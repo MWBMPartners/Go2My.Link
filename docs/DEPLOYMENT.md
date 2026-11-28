@@ -992,6 +992,12 @@ It needs no special database privileges: no stored procedure, trigger or
 function, just `ALTER TABLE`, `UPDATE` and `SELECT`. Tested on MySQL 8.4 and
 MariaDB 11.4.
 
+It works on the database that is **selected** when it runs (phpMyAdmin: the
+one chosen on the left; the `mysql` program: the name after the options),
+whatever that database is called; it no longer switches to
+`mwtools_Go2MyLink` by name (#317). It stops before changing anything when the
+selected database is not a Go2My.Link one.
+
 #### 🧩 Migration `045` — the link choice on deletion requests (needed on an EXISTING database)
 
 `web/_sql/migrations/045_deletion_link_choice.sql` adds the column
@@ -1118,34 +1124,40 @@ See owner action **A44** in
 
 **Summary of migration steps:**
 
-1. 🗄️ Create new database alongside existing `mwtools_mwlink`
-2. 📋 Import all 17 schema files in filename order (`000`, `010`–`015`,
-   `020`–`021`, `030`–`036`, `044` — numbering is deliberately gapped; there is no
-   `001`–`009`)
-3. 🔧 Import both stored procedures (`sp_generateShortCode.sql`,
-   `sp_lookupShortURL.sql`). ⚠️ **Historical:** `sp_logActivity.sql` was
-   **DELETED** — the app now performs a direct `INSERT` into `tblActivityLog`
-   instead (`web/_functions/activity_logger.php`); do not look for or try to
-   import this file
-4. 🌱 Import all 50 seed files in filename order (the list is in step 5 of
-   **New Installation** above)
-5. 🧪 Run dry-run verification: `web/_sql/dry_run.sql`
-6. ▶️ Run migration scripts from `web/_sql/migrations/` in order — `001`–`004`,
-   `006`, `008`–`019`, then `048` (`007` is optional, see Step 7; there is no `005`). See
-   the 🧭 **fresh-install skip list** immediately below before skipping any of
-   them. 🚨 **Then run `044_shared_g2my_codes.sql` straight after `004`, even
-   on a fresh install** (#289): `004` leaves the new `sharedShortCode` column
-   empty, and until `044` fills it in every migrated link answers "not found"
-   on g2my.link. Read the list of left-out links it prints. See
-   `docs/MIGRATION_PLAN.md` Step D4a
-7. ⏳ Optional: Run activity log migration (`007`) in batches
-8. ✅ Verify all 480 URLs resolve correctly
-9. ✅ Verify organisation domain mappings — migration `001` now grandfathers
+1. 🗄️ Create the new database on the **same database host** as the old one,
+   with **one database user added to both** (any names; #317)
+2. 🧰 Install it with the web installer (or import the schema, both stored
+   procedures and all seed files by hand: Phases A–C of
+   [MIGRATION_PLAN.md](MIGRATION_PLAN.md)). ⚠️ **Historical:**
+   `sp_logActivity.sql` was **DELETED** — the app now performs a direct
+   `INSERT` into `tblActivityLog` instead (`web/_functions/activity_logger.php`);
+   do not look for or try to import this file
+3. 🚚 Move the old data with one command, which checks the old tables first,
+   then runs migrations `000`–`004`, `006`, `008` and every batch of `007`,
+   then verifies everything (Phase D of the migration plan):
+   `php web/_sql/move_old_data.php --old-db=OLD_NAME --new-db=NEW_NAME --links-owner=Salem874`.
+   Both database names are given there; no file is edited. Without PHP on the
+   command line, `--write-sql=FOLDER` writes copies with the names filled in
+   for phpMyAdmin. Migration `004` now fills in each link's g2my.link code
+   itself (#289's rule), so `044` is no longer needed after it
+4. ✅ Read every list the verification prints (old rows left behind, links
+   left off g2my.link, links with no owner, rows that differ) and decide each.
+   It ends PASS, FAIL (exit code 1) or NEEDS YOUR DECISION (exit code 3: an
+   old link that worked does not work here or has no owner, or history rows
+   need a look); once decided, `--accept-link-decisions` and
+   `--accept-history-decisions` accept each kind as it is
+5. ✅ Verify organisation domain mappings — migration `001` grandfathers
    every pre-existing short domain as `verificationStatus='verified'` (#160),
    so migrated partner domains are routable immediately without re-proving
    DNS ownership
-10. 🔀 Switch application to new database
-11. 🗑️ Decommission old database after 30-day verification period
+6. 🔐 Change or delete the old database's user (owner decision D-015, #93)
+7. 🔀 Switch application to new database
+8. 🗑️ Decommission old database after 30-day verification period
+
+Migrations `009`–`019` are **not** part of the data move: see the skip list
+below and Phase D of the migration plan. Apart from the data move's files and
+`044`, every migration (including `046` and `048`) still
+starts with `USE mwtools_Go2MyLink;`.
 
 #### 🧭 Fresh-install migration skip list
 

@@ -409,7 +409,13 @@ Each component has a `public_html_landing/` directory with a standalone `index.p
 
 ### 🗄️ Data Migration (Phase 6)
 
-`docs/MIGRATION_PLAN.md` documents the 7-step migration from the legacy MWlink database. `web/_sql/dry_run.sql` provides a non-destructive read-only validation script. Key decisions: all passwords force-reset (legacy is plaintext), `tblLicenses` skipped, activity log migrated in 10K-row batches (429K total). See the migration plan for rollback procedures.
+`docs/MIGRATION_PLAN.md` documents the migration from the legacy MWlink database. `web/_sql/dry_run.sql` provides a non-destructive read-only validation script. Key decisions: all passwords force-reset (legacy is plaintext), `tblLicenses` skipped, activity log migrated in 10K-row batches (429K total). See the migration plan for rollback procedures.
+
+Since #317 the move is run by `web/_sql/move_old_data.php` and tested end to end (`tests/integration/legacy_data_move_test.php`, on invented data in `tests/fixtures/`). Lessons from building it:
+
+- **MariaDB's subquery cache can merge rows that differ only in capitals.** MariaDB remembers a correlated subquery's answer by the outer value, compared by that column's own collation. With an old column in a case-insensitive collation, `FX_ZED` and `fx_zed` got the same answer even though the subquery compared them exactly (`COLLATE utf8mb4_bin`), and the second account was inserted instead of being listed. MySQL has no such cache. Every file of the move therefore runs `SET SESSION optimizer_switch = 'subquery_cache=off'` on MariaDB only (through `PREPARE`, so MySQL never sees the unknown flag). Found by running the same move on MySQL 8.4 and MariaDB 11.4.
+- **Comparing old and new text needs `CONVERT(... USING utf8mb4) COLLATE ...` on the old side.** The old tables' collation is unknown; two columns with different collations cannot be compared ("Illegal mix of collations"), and `COLLATE` alone fails on a column that is not utf8mb4.
+- **A readable stop without stored procedures:** `PREPARE` a `SELECT` from a table named after the message (`` `STOP: select the new database first` ``). The database refuses it with "Table '…STOP: …' doesn't exist", which names the problem, in any client and with no special privilege. Keep the name under 64 characters.
 
 ## 🚀 Release Process
 

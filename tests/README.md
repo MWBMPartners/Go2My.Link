@@ -18,6 +18,8 @@
 | `tests/unit/no_php_in_urls_test.php` | Check for #203 — fails the build when it finds a link, form target, redirect or JavaScript request in the shipping code under `web/` that points at an address ending in `.php`. See "No .php in web addresses" below. |
 | `tests/unit/site_polish_test.php` | The polish check (#288) — fails the build on the parts of the standing polish rule a machine can read from the files. See "The polish check" below. |
 | `tests/integration/` | DB-backed tests against a real MySQL or MariaDB database: the redirect lookup (`sp_lookupShortURL`), sign-in and registration, API keys and endpoints, analytics, LinksPage, data export, scheduled jobs, custom domains, pricing and more. |
+| `tests/integration/legacy_data_move_test.php` | The old MWlink data move (#317), end to end: the installer's own import into a database with a made-up name, the old tables from the fixture below in another, then the check, the move, the verification, a second run, an updated export, and the check stopping on broken old tables. Creates and drops its two databases. |
+| `tests/fixtures/legacy_mwlink_fixture.sql` | **Invented** data in the shape the move scripts assume the old MWlink tables have (no real person, link or key). Its columns must match the list `web/_sql/dry_run.sql` checks; `tests/unit/legacy_data_move_test.php` fails when they do not. |
 
 ## 🧩 Assertion helpers
 
@@ -85,7 +87,11 @@ The code is tested on PHP 8.4, 8.5 and 8.6 (8.4 is the minimum).
   `--add-host example.com:93.184.215.14` where host names do not resolve.
   `G2ML_TEST_DB_CONTAINER` and `G2ML_TEST_NET` rename the database container and the Docker
   network, so two runs can go at the same time (with the fixed default names, two runs remove each
-  other's database).
+  other's database). `G2ML_TEST_DB_IMAGE` picks the database server (default `mysql:8.4`);
+  `G2ML_TEST_DB_IMAGE=mariadb:11.4` runs the database suite on MariaDB, which Dreamhost runs (#317).
+  On 2026-11-28 that gave 314 passed and 5 failed on MariaDB: every #317 test passed, and the five
+  failures are in older tests that assume MySQL's JSON spacing, MySQL's error number for a refused
+  check, and MySQL's `DROP CHECK`.
 - **The strict lint.** `sh scripts/php-lint.sh` runs `php -l` with every notice switched on and
   fails on any syntax error, deprecation, warning or notice. A plain `php -l` prints a deprecation
   but still exits 0.

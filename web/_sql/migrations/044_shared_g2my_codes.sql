@@ -59,11 +59,10 @@
 -- SAFE TO RUN MORE THAN ONCE. Steps 1-3 look in information_schema first and
 -- do nothing when the column, key or check is already there. Step 4 only
 -- touches rows whose column is still empty, and its UPDATE IGNORE skips a
--- row whose code is already taken instead of failing. Run it AGAIN after the
--- old MWlink links are brought across by migration 004 (issue #317): 004
--- does not know about this column, so its rows arrive with it empty, and a
--- second run of this file puts them on g2my.link by the rule above.
--- Re-running also applies the rule to the links of an organisation whose own
+-- row whose code is already taken instead of failing. The old MWlink data
+-- move (migration 004, issue #317) now fills the column itself for the links
+-- it brings, by this same rule, so running this file after 004 is harmless
+-- but no longer needed. Re-running also applies the rule to the links of an organisation whose own
 -- domain has since been switched off: they start opening on g2my.link too
 -- (when their codes are free there), which is what D-003 asks for.
 --
@@ -88,7 +87,23 @@
 -- @since      #289 (owner decision D-003)
 -- =============================================================================
 
-USE `mwtools_Go2MyLink`;
+-- WHICH DATABASE (#317). This file works on the database that is selected
+-- when it runs (phpMyAdmin: the one chosen on the left; the mysql program:
+-- the name given after the options), so it works whatever the database is
+-- called. It used to switch to `mwtools_Go2MyLink` by name. It stops before
+-- changing anything unless the selected database has both tblShortURLs and
+-- tblOrgShortDomains (the old MWlink database has a tblShortURLs table too,
+-- but no tblOrgShortDomains).
+SET @g2ml_044_sql = IF(
+    (SELECT COUNT(*) FROM information_schema.TABLES
+     WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` IN ('tblShortURLs', 'tblOrgShortDomains')) = 2,
+    'DO 0',
+    'SELECT 1 FROM `STOP: select the Go2My.Link database first`'
+);
+
+PREPARE g2ml_044_statement FROM @g2ml_044_sql;
+EXECUTE g2ml_044_statement;
+DEALLOCATE PREPARE g2ml_044_statement;
 
 -- -----------------------------------------------------------------------------
 -- Step 1: the column

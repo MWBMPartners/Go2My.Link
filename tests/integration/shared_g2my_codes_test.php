@@ -815,8 +815,8 @@ test('#289: the database itself refuses a second row with the same g2my.link cod
 // ============================================================================
 
 /**
- * Run a whole SQL file (no DELIMITER lines) against a connection, after
- * replacing its USE line with the given database. Returns every result set,
+ * Run a whole SQL file (no DELIMITER lines) against a connection, with the
+ * given database selected. Returns every result set,
  * each as a list of rows.
  *
  * @param  mysqli $db
@@ -833,7 +833,13 @@ function g2ml_sgc_run_sql_file(mysqli $db, string $path, string $database): arra
         throw new RuntimeException('Could not read ' . $path);
     }
 
-    $sql = str_replace('USE `mwtools_Go2MyLink`;', 'USE `' . $database . '`;', $sql);
+    // The migration works on the selected database (#317: it no longer
+    // switches to mwtools_Go2MyLink by name), so select the copy first. The
+    // test that calls this selects the suite's own database again after.
+    if (mysqli_select_db($db, $database) === false)
+    {
+        throw new RuntimeException('Could not select ' . $database . ': ' . mysqli_error($db));
+    }
 
     $resultSets = [];
 

@@ -5,36 +5,170 @@
 -- Unauthorised copying, modification, or distribution is strictly prohibited.
 
 -- =============================================================================
--- Go2My.Link — Migration 007: Activity Log (Optional)
+-- Go2My.Link — Old data move, step 007: the activity history
 -- =============================================================================
--- Migrates ~429K activity log entries from mwtools_mwlink.tblActivityLog.
+-- Copies the old activity history (mwtools_mwlink.tblActivityLog, about
+-- 429,000 rows) into tblActivityLog. Part of the old data move (#317); run
+-- last, normally through web/_sql/move_old_data.php, which repeats this file
+-- until everything is copied.
 --
--- THIS MIGRATION IS OPTIONAL due to the large volume of data.
--- Run in batches if the server has limited resources.
+-- ALL OF IT, COPIED EXACTLY (owner decision D-018). Every row comes across.
+-- Nothing is removed or changed on the way: old secret keys (custAPIKey), IP
+-- addresses and browser details are copied exactly as they are. (The 90-day
+-- clean-up, once switched on, applies to these rows as it does to any row:
+-- it blanks the IP address and browser details of rows older than its
+-- limit. It does not look inside logData, which holds the old key.)
 --
--- Maps legacy columns to the new structured schema.
--- Note: Geo/UA data (browserName, osName, etc.) is NOT populated during
--- migration — those columns are populated by the new application.
+-- WHERE EACH OLD VALUE GOES
+--   logAction            → logAction
+--   logStatus            → logStatus
+--   logRequestShortCode  → shortCode
+--   logDestinationURL    → destinationURL
+--   logRequestDomain     → requestDomain
+--   logInitiatingURL     → requestPath
+--   logInitiatingMethod  → requestMethod
+--   logReqRefURL         → requestReferer
+--   logReqUserAgent      → requestUserAgent
+--   logReqIP             → ipAddress
+--   activityStart        → createdAt
+--   logUID, errorCode, errorType, errorDebug, logUser, custAPIKey, toolID,
+--   toolVersion, toolDevStatus, logLicenseID → logData, as text exactly as
+--   the old database shows it (logUID as a number, under legacy_logUID)
+-- The columns the new site works out for itself (browser name, country and
+-- so on) are left empty, and so is orgHandle: the old history does not say
+-- which organisation each row belongs to, so the old history does not yet
+-- show in the statistics pages (see docs/MIGRATION_PLAN.md, Phase E).
+--
+-- userUID, ADDED, NOT CHANGED (#317 review). When the old logUser is exactly
+-- the old username of an account the move has brought, the row's userUID is
+-- set to that account. This adds a link to the person without changing any
+-- old value (D-018 still holds: logUser itself stays in logData as it was),
+-- and it lets the account's data export and its erasure find the row
+-- (owner decision D-038, built in #247: erasing a moved person writes
+-- '[erased]' over their old username and key in logData and blanks their
+-- rows' IP address and browser details, and on rows other than clicks also
+-- the referring page, request path and destination; it also replaces the
+-- person's email address with '[erased]' wherever it appears in logData,
+-- the request path or the referring page of ANY row. Until #247 is merged,
+-- erasure only blanks the IP address.) A row of an already erased account
+-- that a later run copies arrives in that erased form (below). The
+-- verification allows exactly those changes, only where they can happen
+-- (docs/MIGRATION_PLAN.md, Phase E). NOT done at copy time: replacing an
+-- erased person's email address inside SOMEONE ELSE's row copied after the
+-- erasure; such a mention arrives as it was in the old data. A row copied before its account came across (in an updated
+-- export) is not given a userUID afterwards. Whether logUser really holds a
+-- username is one of the things only the real export can confirm.
+--
+-- THREE OLD VALUES THE NEW TABLE CANNOT HOLD AS THEY ARE. Three new columns
+-- must have a value. When the old row has none, a stand-in is stored and the
+-- old column's name is listed in logData.legacyReplaced, so the original
+-- can always be told apart from the stand-in:
+--   logAction empty      → 'unknown'
+--   logReqIP empty       → '0.0.0.0' (the value the clean-up uses for "no
+--                          address")
+--   activityStart empty  → '1970-01-01 00:00:00', with the old value (a
+--   or a zero date         zero date, or nothing) in
+--                          logData.legacyActivityStart. (The other steps use
+--                          the time of the move for an empty date; here the
+--                          date IS the history, so a made-up recent date
+--                          would be wrong.)
+-- A value too long for its new column is NOT cut short: the strict mode set
+-- below makes the copy stop with an error instead, and dry_run.sql checks
+-- every length before the move starts.
+--
+-- ONE BATCH PER RUN, SAFE TO RUN AGAIN. Each run copies the 10,000
+-- lowest-numbered old rows not copied yet, in the order of their old
+-- numbers, and records each one's old number in tblLegacyImportMap in the
+-- same transaction. A run that fails copies nothing. No row is copied twice,
+-- and a row is never copied again after it has been deleted here. An old row
+-- with a number below ones already copied (for example one added to an
+-- updated export later) is still copied on the next run (#317 review). By
+-- hand: run this file until its report says rowsLeft = 0. After an updated
+-- export (D-018), run it again. The record holds one small row per history
+-- row (about 429,000).
+
+-- The verification script (web/_sql/verify_old_data_move.sql) compares every
+-- copied row with its old row, allowing for the deliberate clean-ups after
+-- the move (the 90-day clean-up, and erasure under D-038).
 --
 -- @package    Go2My.Link
--- @subpackage Database
--- @author     MWBM Partners Ltd (MWservices)
--- @version    0.2.0
--- @since      Phase 1
+-- @subpackage Migrations
+-- @version    1.0.0
+-- @since      Phase 1; complete, exact and re-runnable in #317 (D-018)
 -- =============================================================================
 
-USE `mwtools_Go2MyLink`;
-
+SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION';
 SET time_zone = '+00:00';
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- =========================================================================
--- Batch migration: Insert in chunks of 10,000 rows
--- Adjust the LIMIT and OFFSET as needed for your server.
--- Run this script multiple times, incrementing the offset.
--- =========================================================================
+-- MariaDB only: switch off its subquery cache for this session. MariaDB can
+-- reuse a subquery's answer for another row whose old value differs only in
+-- capitals (FX_ZED and fx_zed), which would give one account the other's
+-- answer. MySQL has no such cache, so nothing changes there.
+SET @g2ml_engine_sql = IF(VERSION() LIKE '%MariaDB%', 'SET SESSION optimizer_switch = ''subquery_cache=off''', 'DO 0');
+PREPARE g2ml_engine_statement FROM @g2ml_engine_sql;
+EXECUTE g2ml_engine_statement;
+DEALLOCATE PREPARE g2ml_engine_statement;
 
--- Batch 1 (first 10,000 rows)
--- To run subsequent batches, change OFFSET to 10000, 20000, etc.
+-- Safety check (the same in every data-move file).
+SET @g2ml_move_sql = IF(
+    (SELECT COUNT(*) FROM information_schema.COLUMNS
+     WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblShortURLs' AND `COLUMN_NAME` = 'sharedShortCode') = 1
+    AND (SELECT COUNT(*) FROM information_schema.TABLES
+         WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblLegacyImportSkipped') = 1
+    AND DATABASE() <> 'mwtools_mwlink',
+    'DO 0',
+    'SELECT 1 FROM `STOP: select the new database and run step 000 first`'
+);
+PREPARE g2ml_move_statement FROM @g2ml_move_sql;
+EXECUTE g2ml_move_statement;
+DEALLOCATE PREPARE g2ml_move_statement;
+
+-- A third check: a record of the history written by the FIRST version of
+-- this file (#317, before review) kept one row per batch (its last old number
+-- and its row count), not one row per history row. This version cannot read
+-- it and would copy rows twice, so it stops. Such a record can only exist in
+-- a test database. To start the history again there: delete the copied rows
+--   DELETE FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL;
+-- and the old record
+--   DELETE FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblActivityLog';
+-- then run this file again. (This version writes the mark
+-- 'tblActivityLog:format' the first time it runs, which is how it knows.)
+SET @g2ml_move_sql = IF(
+    EXISTS (SELECT 1 FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblActivityLog')
+    AND NOT EXISTS (SELECT 1 FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblActivityLog:format'),
+    'SELECT 1 FROM `STOP: the history record is in the old format (see 007)`',
+    'DO 0'
+);
+PREPARE g2ml_move_statement FROM @g2ml_move_sql;
+EXECUTE g2ml_move_statement;
+DEALLOCATE PREPARE g2ml_move_statement;
+
+START TRANSACTION;
+
+-- The mark that this record is in this version's format (one row per
+-- history row).
+INSERT INTO `tblLegacyImportMap` (`legacyTable`, `legacyKey`, `newKey`)
+SELECT 'tblActivityLog:format', '2', 'one row per history row'
+FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblActivityLog:format');
+
+-- The last old number in this batch: the highest of the 10,000
+-- lowest-numbered old rows not copied yet (NULL when nothing is left).
+SET @g2ml_move_until = (
+    SELECT MAX(`b`.`logUID`)
+    FROM (
+        SELECT `o`.`logUID`
+        FROM `mwtools_mwlink`.`tblActivityLog` `o`
+        WHERE NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblActivityLog'
+            AND `m`.`legacyKey` = CONVERT(`o`.`logUID` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+        ORDER BY `o`.`logUID` ASC
+        LIMIT 10000
+    ) `b`
+);
 
 INSERT INTO `tblActivityLog` (
     `logAction`,
@@ -48,60 +182,98 @@ INSERT INTO `tblActivityLog` (
     `requestUserAgent`,
     `ipAddress`,
     `logData`,
+    `userUID`,
     `createdAt`
 )
+-- A row of an account that has already been ERASED here (a later run, after
+-- an updated export) arrives in the erased form straight away, exactly as
+-- erasure leaves that person's other rows (owner decision D-038, #247):
+-- '[erased]' over a non-empty old username and key, IP '0.0.0.0', no browser
+-- details, no userUID, and, except on a click ('redirect'), no referring
+-- page, request path or destination. `ue` below is that account.
 SELECT
-    IFNULL(old.`logAction`, 'redirect')
-                                    AS `logAction`,
-    IFNULL(old.`logStatus`, 'unknown')
-                                    AS `logStatus`,
-    old.`logRequestShortCode`       AS `shortCode`,
-    old.`logDestinationURL`         AS `destinationURL`,
-    old.`logRequestDomain`          AS `requestDomain`,
-    old.`logInitiatingURL`          AS `requestPath`,
-    old.`logInitiatingMethod`       AS `requestMethod`,
-    old.`logReqRefURL`              AS `requestReferer`,
-    old.`logReqUserAgent`           AS `requestUserAgent`,
-    IFNULL(old.`logReqIP`, '0.0.0.0')
-                                    AS `ipAddress`,
-    -- Pack remaining legacy fields into logData JSON
+    IFNULL(`old`.`logAction`, 'unknown'),
+    `old`.`logStatus`,
+    `old`.`logRequestShortCode`,
+    CASE WHEN (`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0) AND IFNULL(`old`.`logAction`, '') <> 'redirect' THEN NULL ELSE `old`.`logDestinationURL` END,
+    `old`.`logRequestDomain`,
+    CASE WHEN (`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0) AND IFNULL(`old`.`logAction`, '') <> 'redirect' THEN NULL ELSE `old`.`logInitiatingURL` END,
+    `old`.`logInitiatingMethod`,
+    CASE WHEN (`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0) AND IFNULL(`old`.`logAction`, '') <> 'redirect' THEN NULL ELSE `old`.`logReqRefURL` END,
+    CASE WHEN (`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0) THEN NULL ELSE `old`.`logReqUserAgent` END,
+    CASE WHEN (`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0) THEN '0.0.0.0' ELSE IFNULL(`old`.`logReqIP`, '0.0.0.0') END,
     JSON_OBJECT(
-        'legacy_logUID', old.`logUID`,
-        'errorCode', old.`errorCode`,
-        'errorType', old.`errorType`,
-        'errorDebug', old.`errorDebug`,
-        'logUser', old.`logUser`,
-        'custAPIKey', CASE WHEN old.`custAPIKey` = '' THEN NULL ELSE old.`custAPIKey` END,
-        'toolID', old.`toolID`,
-        'toolVersion', old.`toolVersion`,
-        'toolDevStatus', old.`toolDevStatus`,
-        'logLicenseID', old.`logLicenseID`
-    )                               AS `logData`,
-    -- Zero-date/NULL guard: NOT NULL target → fall back to NOW() (#123)
-    IFNULL(NULLIF(NULLIF(CAST(old.`activityStart` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00'), NOW())
-                                    AS `createdAt`
-FROM `mwtools_mwlink`.`tblActivityLog` old
-ORDER BY old.`logUID` ASC
-LIMIT 10000 OFFSET 0;
+        'legacy_logUID',       `old`.`logUID`,
+        'errorCode',           CAST(`old`.`errorCode` AS CHAR),
+        'errorType',           CAST(`old`.`errorType` AS CHAR),
+        'errorDebug',          CAST(`old`.`errorDebug` AS CHAR),
+        'logUser',             CASE WHEN (`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0) AND IFNULL(`old`.`logUser`, '') <> '' THEN '[erased]' ELSE CAST(`old`.`logUser` AS CHAR) END,
+        'custAPIKey',          CASE WHEN (`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0) AND IFNULL(`old`.`custAPIKey`, '') <> '' THEN '[erased]' ELSE CAST(`old`.`custAPIKey` AS CHAR) END,
+        'toolID',              CAST(`old`.`toolID` AS CHAR),
+        'toolVersion',         CAST(`old`.`toolVersion` AS CHAR),
+        'toolDevStatus',       CAST(`old`.`toolDevStatus` AS CHAR),
+        'logLicenseID',        CAST(`old`.`logLicenseID` AS CHAR),
+        'legacyReplaced',      NULLIF(CONCAT_WS(',',
+                                   CASE WHEN `old`.`logAction` IS NULL THEN 'logAction' ELSE NULL END,
+                                   CASE WHEN `old`.`logReqIP` IS NULL THEN 'logReqIP' ELSE NULL END,
+                                   CASE
+                                       WHEN NULLIF(NULLIF(CAST(`old`.`activityStart` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00') IS NULL
+                                       THEN 'activityStart'
+                                       ELSE NULL
+                                   END
+                               ), ''),
+        'legacyActivityStart', CASE
+                                   WHEN NULLIF(NULLIF(CAST(`old`.`activityStart` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00') IS NULL
+                                   THEN CAST(`old`.`activityStart` AS CHAR)
+                                   ELSE NULL
+                               END
+    ),
+    -- the account the move brought under this old username, if any (none
+    -- for an erased account)
+    CASE WHEN (`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0) THEN NULL ELSE `ue`.`userUID` END,
+    IFNULL(NULLIF(NULLIF(CAST(`old`.`activityStart` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00'), '1970-01-01 00:00:00')
+FROM `mwtools_mwlink`.`tblActivityLog` `old`
+LEFT JOIN `tblLegacyImportMap` `mu`
+       ON `mu`.`legacyTable` = 'tblCustomers'
+      AND `mu`.`legacyKey` = SHA2(CONVERT(`old`.`logUser` USING utf8mb4), 256)
+LEFT JOIN `tblUsers` `ue`
+       ON `ue`.`userUID` = CAST(`mu`.`newKey` AS UNSIGNED)
+WHERE `old`.`logUID` <= @g2ml_move_until
+  AND NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblActivityLog'
+            AND `m`.`legacyKey` = CONVERT(`old`.`logUID` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+ORDER BY `old`.`logUID` ASC;
+
+SET @g2ml_move_rows = ROW_COUNT();
+
+-- Record each row copied, in the same transaction as the copy. (The copied
+-- row is found again by logData.legacy_logUID, which is why the new key is
+-- the old number too.)
+INSERT INTO `tblLegacyImportMap` (`legacyTable`, `legacyKey`, `newKey`)
+SELECT 'tblActivityLog',
+       CONVERT(`old`.`logUID` USING utf8mb4),
+       CONVERT(`old`.`logUID` USING utf8mb4)
+FROM `mwtools_mwlink`.`tblActivityLog` `old`
+WHERE `old`.`logUID` <= @g2ml_move_until
+  AND NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblActivityLog'
+            AND `m`.`legacyKey` = CONVERT(`old`.`logUID` USING utf8mb4) COLLATE utf8mb4_bin
+      );
+
+COMMIT;
 
 -- =========================================================================
--- To continue migration, run additional batches:
+-- Report
 -- =========================================================================
--- LIMIT 10000 OFFSET 10000
--- LIMIT 10000 OFFSET 20000
--- ...
--- LIMIT 10000 OFFSET 420000
--- LIMIT 10000 OFFSET 429000
--- =========================================================================
-
--- =========================================================================
--- Verification (run after all batches complete)
--- =========================================================================
-SELECT 'Migration 007 — Activity Log' AS `migration`,
-       COUNT(*) AS `log_count`
-FROM `tblActivityLog`;
-
--- Compare with source
-SELECT 'Source count' AS `check`,
-       COUNT(*) AS `source_count`
-FROM `mwtools_mwlink`.`tblActivityLog`;
+SELECT 'Old data move 007 — activity history batch' AS `report`,
+       @g2ml_move_until AS `upToOldNumber`,
+       CASE WHEN @g2ml_move_until IS NULL THEN 0 ELSE @g2ml_move_rows END AS `rowsCopied`,
+       (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblActivityLog` `o`
+        WHERE NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblActivityLog'
+            AND `m`.`legacyKey` = CONVERT(`o`.`logUID` USING utf8mb4) COLLATE utf8mb4_bin
+      )) AS `rowsLeft`;

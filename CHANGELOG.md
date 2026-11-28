@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🚚 The old data move runs and is checked (2026-11-28)
+
+- ✨ One command moves links, accounts, categories, settings and the whole click history from the
+  old MWlink database, never merging or overwriting, and ends with a verification: PASS, FAIL or
+  NEEDS YOUR DECISION (#317, decisions D-002, D-018, D-028, D-034, D-038).
+- ⚠️ Tested only on invented data: the old table layout must be confirmed against the real export.
+
 ### ⚖️ Deleting an account removes the person's data (2026-11-28)
 
 - 🔒 Erasure now removes personal data from every place it was kept: the account, sessions, API keys,

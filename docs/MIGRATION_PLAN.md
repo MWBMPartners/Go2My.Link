@@ -8,7 +8,7 @@
 | --- | --- |
 | **📅 Created** | 2026-02-23 |
 | **📌 Phase** | Phase 6 (Pre-Launch) |
-| **🔗 Related Issue** | [#67 — Migration execution plan and launch checklist](https://github.com/MWBMPartners/GoToMyLink/issues/67) |
+| **🔗 Related Issue** | [#67 — Migration execution plan and launch checklist](https://github.com/MWBMPartners/GoToMyLink/issues/67); the old data move made runnable and tested in #317 |
 | **📄 See Also** | [DEPLOYMENT.md](DEPLOYMENT.md), [DATABASE.md](DATABASE.md) |
 
 ---
@@ -19,11 +19,20 @@ Complete **all** items before beginning the migration:
 
 ### 🗄️ Database
 
-- [ ] Back up the legacy `mwtools_mwlink` database (full mysqldump)
+- [ ] Back up the old MWlink database (full mysqldump). Today it is called
+      `mwtools_mwlink`; this plan calls it OLD_NAME, because nothing depends
+      on its name any more (#317)
 - [ ] Store backup in at least 2 locations (local + cloud)
 - [ ] Verify backup integrity (test restore on a separate database)
-- [ ] Create the new `mwtools_Go2MyLink` database on Dreamhost
-- [ ] Confirm MySQL version is 8.0+ on the production server
+- [ ] Create the new database on Dreamhost (any name; this plan calls it
+      NEW_NAME, and the installer and the data move are told it)
+- [ ] 🚨 Both databases on the **same database host** (on Dreamhost: the same
+      database host name), with **one database user added to both**. The data
+      move reads the old database and writes the new one through one
+      connection, so it cannot work across two servers. No other privilege is
+      needed: no stored procedures, triggers or special rights
+- [ ] Confirm the server is MySQL 8.0+ or MariaDB 10.3+ (Dreamhost runs
+      MariaDB; the move is tested on MySQL 8.4 and MariaDB 11.4)
 - [ ] Confirm InnoDB storage engine is available
 
 ### 📁 Application Files
@@ -31,7 +40,7 @@ Complete **all** items before beginning the migration:
 - [ ] All 17 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`) are current and tested
 - [ ] All 50 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
-- [ ] All 19 migration scripts (`web/_sql/migrations/001-004,006,008-019,048` — there is no `005`) match legacy schema, with `016` and `019` confirmed MANDATORY (see Phase D). The other eight files there (`020`, `021`, `042`, `043`, `044`, `045`, `046` and `049`) are covered in `docs/DEPLOYMENT.md`
+- [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045`) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
 - [ ] `auth_creds.php` populated with production database credentials
 - [ ] `ENCRYPTION_SALT` generated: `php -r "echo bin2hex(random_bytes(32));"`
 - [ ] CAPTCHA keys configured (Turnstile or reCAPTCHA): both the site key and the secret key, then each form tried in a real browser (#334)
@@ -48,8 +57,9 @@ Complete **all** items before beginning the migration:
       `web/G2My.Link/public_html_legacy/dbConfig.php` still holds a
       real-looking live database credential. It is untracked and gitignored
       (git-safe), but has **not** been rotated or deleted from the server.
-      Rotate the credential at the database and delete this file/directory
-      from the server before cutover.
+      Owner decision **D-015**: the old database is retiring, so change or
+      delete that database user **right after the data move** (Phase D), and
+      delete this file/directory from the server before cutover.
 
 ### 🌐 Infrastructure
 
@@ -61,7 +71,10 @@ Complete **all** items before beginning the migration:
 
 ### 🧪 Testing
 
-- [ ] Run `web/_sql/dry_run.sql` against legacy database to verify readiness
+- [ ] Run the check before moving against the real export on a throwaway
+      local database first (owner decision D-010):
+      `php web/_sql/move_old_data.php --old-db=OLD_NAME --new-db=NEW_NAME --step=check`
+      (it runs `web/_sql/dry_run.sql`; see Phase D)
 - [ ] PHP lint passes on all files: `php-parallel-lint web/`
 - [ ] Test new database schema import on a staging database first
 
@@ -69,11 +82,20 @@ Complete **all** items before beginning the migration:
 
 ## 2️⃣ Migration Execution Steps
 
-> ⏱️ **Estimated time:** 1-2 hours (excluding optional activity log migration)
+> ⏱️ **Estimated time:** 1-2 hours, plus the activity history (about 43
+> batches of 10,000 rows, run one after another by the data-move program).
+
+> 🧭 **Phases A–C are what the web installer does** (`/install/`, owner
+> decision D-002), in its database step: it imports every schema, procedure
+> and seed file into the database you name, then creates the first
+> administrator. The lists below are for doing it by hand. Phase D, the old
+> data move, comes after either way.
 
 ### Phase A: Schema & Seeds (New Database)
 
-Execute these SQL files **in order** against `mwtools_Go2MyLink`:
+Execute these SQL files **in order** against the new database (each file
+starts with `USE mwtools_Go2MyLink`; the installer skips that line and uses
+the database you name, so by hand either use that name or remove the line):
 
 ```
 Step A1: web/_sql/schema/000_create_database.sql
@@ -175,41 +197,231 @@ text.
 This list matches `docs/DEPLOYMENT.md` → New Installation, step 5, as at
 2026-11-28; if the two ever differ, the files in `web/_sql/seeds/` win.
 
-### Phase D: Data Migration & Schema Catch-Up
+### Phase D: The Old Data Move (#317)
 
-> ⚠️ **Requires** both `mwtools_mwlink` and `mwtools_Go2MyLink` to be accessible
-> (data-migration steps D1–D6 only — the schema-catch-up steps D7–D17 touch
-> only `mwtools_Go2MyLink`).
+> Owner decisions: **D-002** (the new install brings the old links and
+> accounts), **D-010** (the owner supplies an export; it is tested on a
+> throwaway local database first and never uploaded), **D-018** (all the old
+> history comes across, copied exactly), **D-003** (g2my.link codes), **D-015**
+> (the old database user is changed or deleted straight after the move).
 
-⚠️ This list previously stopped at `006`; **12 more migrations exist**
-(`008`–`019`, added across later hardening cycles) and were never added
-here. Execute ALL migration scripts below **in order** — this list also
-previously stopped after Step D5 (migration `006`):
+#### 🧾 What is needed first
 
-```
-Step D1:  web/_sql/migrations/001_migrate_organisations.sql        (5 orgs; grandfathers pre-existing short domains as verificationStatus='verified' — #160)
-Step D2:  web/_sql/migrations/002_migrate_users.sql                (7 users, passwords INVALIDATED)
-Step D3:  web/_sql/migrations/003_migrate_categories.sql           (4 categories)
-Step D4:  web/_sql/migrations/004_migrate_shorturls.sql            (480 URLs — CRITICAL)
-Step D4a: web/_sql/migrations/044_shared_g2my_codes.sql            🚨 MANDATORY straight after D4 — see below (#289)
-Step D5:  web/_sql/migrations/006_migrate_settings.sql             (23 settings definitions)
-Step D6:  web/_sql/migrations/008_migrate_account_types.sql        (backfills tblUserAccountTypes from tblUsers.role; needs schema 015 + seed 011 — Phase A7/C11)
-Step D7:  web/_sql/migrations/009_cuercode_qr_integration.sql       ⚠️ SKIP if Phase A/B/C imported today's schema fresh — NOT idempotent, ERRORS if the CueRCode columns already exist
-Step D8:  web/_sql/migrations/010_org_invite_pending_key.sql        ⚠️ SKIP if genuinely fresh — NOT idempotent, ERRORS if pendingKey already exists
-Step D9:  web/_sql/migrations/011_api_request_log_index.sql        (idempotent no-op if already applied)
-Step D10: web/_sql/migrations/012_api_request_log_ip_index.sql     (idempotent no-op if already applied)
-Step D11: web/_sql/migrations/013_short_domain_verification.sql    (idempotent; also grandfathers pre-existing domains to 'verified')
-Step D12: web/_sql/migrations/014_activitylog_analytics_indexes.sql (idempotent no-op if already applied)
-Step D13: web/_sql/migrations/015_org_short_domain_linkspage.sql   (idempotent no-op if already applied)
-Step D14: web/_sql/migrations/016_linkspage_custom_html.sql        🚨 MANDATORY — see below
-Step D15: web/_sql/migrations/017_apikey_prefix_unique.sql         (idempotent no-op if already applied)
-Step D16: web/_sql/migrations/018_deprecate_org_domains.sql        (Part 1 only — table COMMENT; Part 2 is a manual, owner-reviewed audit, never auto-run)
-Step D17: web/_sql/migrations/019_settings_scope_dedupe.sql        🚨 MANDATORY — see below
-Step D18: web/_sql/migrations/048_default_org_dead_link_page.sql   (#290; safe to repeat; needed if the default organisation still has the homepage as its fallback address)
+- The new database installed by the installer (or by Phases A–C by hand) from
+  **today's** files. Every data-move file stops at once if the selected
+  database is not a Go2My.Link database with today's schema.
+- The old data in a database of its own, on the **same database server**,
+  readable by the **same database user** (see the checklist in section 1). With
+  the export file (D-010) that means: create an empty database, import the
+  export into it, and give the new site's database user access to it.
+- PHP on the command line, for the program below: on Dreamhost through SSH, or
+  locally (for example in the project's Docker test image) for the throwaway
+  test run that D-010 asks for. Without it, see "By hand" below.
+
+#### ▶️ One command
+
+```bash
+php web/_sql/move_old_data.php --old-db=OLD_NAME --new-db=NEW_NAME --links-owner=Salem874
 ```
 
-🚨 **`016` and `019` are MANDATORY at this cutover — do not skip them even
-though their own headers say "fresh installs do not need this file":**
+Both database names are given there and nowhere else: no file is edited.
+`--new-db` can be left out on the server, where it is read from the shared
+`web/_auth_keys/auth_creds.php` the installer wrote (`DB_NAME`, with
+`DB_HOST`, `DB_USER`, `DB_PASS`, `DB_PORT`). For a throwaway local database,
+set `G2ML_MOVE_DB_HOST`, `G2ML_MOVE_DB_PORT`, `G2ML_MOVE_DB_USER` and
+`G2ML_MOVE_DB_PASS` instead. `--step=check`, `--step=move` and `--step=verify`
+run one part only. The program prints every table each step produces. Its
+exit code:
+
+- **0** — every step it ran finished, and, if it ran the verification, that
+  said PASS or PASS (accepted). (`--step=check` or `--step=move` alone ends
+  with 0 without any verification having run.)
+- **1** — a step stopped (the check before moving, a migration file, or the
+  connection), or the verification said FAIL.
+- **2** — it was used wrongly: an unknown or misspelt option (refused before
+  anything connects), a bad database name, or no credentials to connect with.
+- **3** — the verification said **NEEDS YOUR DECISION** (below).
+
+`--links-owner=Salem874` names the account that owns the old links that had
+**no organisation** (owner decision **D-028**, which rules out leaving them
+without an owner). Leave it out and they have no owner, and the verification
+says NEEDS YOUR DECISION; a later run with the option still gives them their
+owner (see "Who owns the old links").
+
+`--accept-link-decisions` and `--accept-history-decisions` are for after the
+owner has read the verification's lists: each accepts one kind of question as
+it is (see "The verification's three results").
+
+#### 🔢 What it runs, in order
+
+| Step | File | What it does |
+| --- | --- | --- |
+| Check | `web/_sql/dry_run.sql` | Changes nothing. **Stops with an error** naming the problem when the old tables are not the shape the move needs: a missing table or column, the wrong kind of value, an empty or repeated key, an old value longer than its new column (counting the "[Migrated from MWlink]" put in front of notes; nothing is ever cut short), or an unread old column that looks as if it switches rows off or says whether they are confirmed. Also lists the old columns no script reads, and counts what the move will leave behind. The move never starts when this stops. |
+| D1 | `web/_sql/migrations/000_prepare_old_data_move.sql` | Creates the two record tables `tblLegacyImportMap` (what has been brought across, and what it became) and `tblLegacyImportSkipped` (what has not, and why). |
+| D2 | `web/_sql/migrations/001_migrate_organisations.sql` | Organisations, and each one's own short web address (trusted as `verified`, #160). |
+| D3 | `web/_sql/migrations/002_migrate_users.sql` | Accounts. Every password must be reset (the old ones were plain text). Never merged into an account that already exists. |
+| D4 | `web/_sql/migrations/003_migrate_categories.sql` | Link categories. |
+| D5 | `web/_sql/migrations/004_migrate_shorturls.sql` | Short links: owner, number, code, destination, alias, UTM values, dates; `createdVia = 'import'`; and each link's g2my.link code by the rule of migration `044` (D-003). |
+| D6 | `web/_sql/migrations/006_migrate_settings.sql` | Settings, only those the new site does not have at all. |
+| D7 | `web/_sql/migrations/008_migrate_account_types.sql` | The account type of each old account (admin or user). Only adds what is missing; touches no other account. |
+| D8 | `web/_sql/migrations/007_migrate_activity_log.sql` | The activity history, **all of it, copied exactly** (D-018), 10,000 rows per run; each row is linked to the account its old username belongs to when that account came across; the program repeats it until nothing is left (about 43 runs for 429,000 rows). |
+| Verify | `web/_sql/verify_old_data_move.sql` | Changes nothing. Counts every kind of old row against what was brought and what was listed (none may be neither), lists every old row left behind with its old details, lists the things a person must look at (below), and compares every copied history row with its old row, value by value. It allows for, and counts, the deliberate clean-ups after the move, only on the rows they apply to (see Phase E). Ends with one line: PASS, NEEDS YOUR DECISION or FAIL (below). |
+
+Each file is one transaction: a file that fails changes nothing, and the
+files before it stay done. **Every step is safe to run again**: a row brought
+across once is never brought again, never overwritten from the old data, and
+never brought back after it has been deleted in the new site (a person who
+deletes their account is not brought back by a second run). The only later
+changes the move makes to rows it brought are to links: filling in an empty
+g2my.link code, and giving an owner to a link it brought with none while
+nobody has changed that link (see "Who owns the old links"). Every history
+row is recorded once copied, so an old history row numbered below ones
+already copied (for example one added in an updated export) is still copied.
+
+**After an updated export** (D-018): import it into the old database (or a new
+one) and run the same command again. Old rows that are new come across; old
+rows that changed are **not** copied over the new site's rows, but listed by
+the verification for a person to decide: "Links that now differ from the old
+row" (code, destination, alias) and "Other rows that now differ from the old
+row" (organisations: name, web address, domain, fallback address; short web
+addresses; accounts: email, first and last name, organisation; categories:
+name, description, fallback address; settings: the value). **Not compared:**
+notes, dates, UTM values, yes/no flags, link titles and categories, roles and
+owners. A change to an old row that was left behind is not compared either;
+that row is simply listed again.
+
+#### 🚦 The verification's three results
+
+- **FAIL** — an old row is neither brought nor listed, or the history is not
+  complete and exact. Exit code 1.
+- **NEEDS YOUR DECISION** — every row is accounted for, but an old link that
+  worked does not work here: left behind (for any reason except having no
+  code or no destination, which never worked), left off g2my.link, or (D-028)
+  a link with no organisation has no owner; or history rows look cleaned by
+  the 90-day clean-up while its switch is off, or copied history rows are
+  gone (Phase E). Exit code 3. Decide each one, or accept them as they are
+  (below).
+- **PASS** (or **PASS (accepted)**) — nothing is left to decide.
+
+The two kinds of question are accepted separately, once the owner has read
+them: `--accept-link-decisions` for the link questions (sections 2 and 3) and
+`--accept-history-decisions` for the history questions (section 4). The result
+is PASS (accepted) only when every kind that has questions is accepted; the
+overall line shows how many of each there are and which were accepted. The
+verification also counts, for information only, copied history rows that
+still hold an erased person's email address (a row copied after the erasure
+from an updated export); it does not change the result.
+
+#### 🚫 What is left behind, and listed instead
+
+Nothing is ever merged or overwritten. These old rows stay behind, each listed
+with its reason in `tblLegacyImportSkipped` and, with the old details beside
+it, by the verification:
+
+| Reason | Meaning |
+| --- | --- |
+| `handle-taken` | An organisation made in the new site already has this handle (ignoring capitals). Its old members and links stay behind too (`org-not-moved`). |
+| `domain-taken` | The organisation came across, but its short web address is already used here (for example `g2my.link` itself). |
+| `org-not-moved` | The row's organisation did not come across. (Organisation handles are matched ignoring capitals, as the old database did, so an account, category, link or setting naming `Acme` belongs to the organisation `acme`; it is stored with the organisation's own spelling.) |
+| `no-username` / `no-email` | An old account with no username, or no email address (it could never set a password, because every password must be reset). |
+| `username-taken` / `email-taken` | An account made in the new site already has this username or email (ignoring capitals). **This is how an old account with the same email as the installer's administrator is handled**: it is listed, never merged (before #317 it would have quietly renamed the administrator). The detail gives the new account's number. |
+| `no-id` | An old category with no ID. |
+| `id-taken` | A category made in the new site already has this ID in the same organisation. (A **link** whose old number is taken is not left behind: it comes with a new number, listed by the verification as "Links with a new number"; nothing refers to a link by its number.) |
+| `code-taken` | A link made in the new site already has this code in the same organisation. **Its destination is not changed** (before #317 it would have been quietly replaced). |
+| `no-code` / `no-destination` | An old link with no code, or with neither a destination nor an alias. |
+| `duplicate-in-old` | Two old rows that the new site cannot tell apart (codes, usernames or emails that differ only in capitals; two values of one setting). The first (lowest number, or first username in exact character order) comes across. |
+| `setting-exists` | The new site already has this setting; the new one is kept. |
+| `user-scope` | An old per-account setting: it refers to an old account number, which means somebody else here. |
+
+Two more lists in the verification need a person, though nothing is missing:
+
+- **Links left off g2my.link** because another link holds the code there
+  (D-003). Each needs a new code or a short web address for its organisation.
+  A default-organisation link in this list worked on the old service and does
+  **not** work now.
+- **Links with no owner** (next section).
+
+#### 👤 Who owns the old links
+
+A link shows in "My Links" and in a person's data export only when it has an
+owner (`createdByUserUID`). The old tables, as far as the scripts know them,
+do not record who made a link, so migration `004` works it out:
+
+- a link of an organisation → that organisation's old administrator
+  (`custAdminUsername`), if that account came across; otherwise the
+  organisation's only old account, if it had exactly one; otherwise nobody;
+- a link with no organisation → the account named with
+  `--links-owner=Salem874` (D-028); nobody when none is named.
+
+An owner must be an **active, not suspended account still in the link's
+organisation** (`[default]` for a link with no organisation), so a run never
+gives a link to an erased account or one that has left. Each link the move
+brings without an owner is marked with a fingerprint of it as the move left
+it (organisation, code, destination, alias, on or off). Every later run
+applies the rule again to the marked links that still match their
+fingerprint and still have no owner, for example after `--links-owner` was
+forgotten, or when an organisation's administrator arrives in an updated
+export. A link someone has changed, or whose owner was erased, is never
+handed to anybody; it must be given an owner by hand.
+
+This rule is an assumption (see "What only the real export can confirm").
+Links with no owner still work and still count clicks for their
+organisation.
+
+#### ✋ By hand (no PHP on the command line)
+
+Run `php web/_sql/move_old_data.php --old-db=OLD_NAME --write-sql=FOLDER` on
+any computer with PHP: it writes numbered copies of every file with the old
+database's name filled in. Select the **new** database (phpMyAdmin: on the
+left; the `mysql` program: `mysql NEW_NAME < file`) and run them in number
+order; run `09_007_migrate_activity_log.sql` again until its report says
+`rowsLeft = 0`. To name the owner of the links with no organisation, put
+`SET @g2ml_move_links_owner = 'Salem874';` in front of `06_004_…` in the same
+run (D-028). To accept the verification's link lists, put
+`SET @g2ml_verify_accept_links = 1;` (and, for the history questions,
+`SET @g2ml_verify_accept_history = 1;`) in front of `10_verify_…`. (If the old database really is called `mwtools_mwlink`, the files in
+`web/_sql` can be run as they are.)
+
+#### 🧩 Migration `044` and the schema catch-up files
+
+- **`044_shared_g2my_codes.sql` is no longer needed after `004`**: `004` now
+  gives the links it brings their g2my.link code by the same rule (#289, #317).
+  Running `044` afterwards is harmless. `044` no longer names a database: it
+  works on the selected one.
+- **`009`–`019`** patch columns, keys and checks that today's schema files
+  already have. On a database **made by the installer from today's files**
+  they are not needed: checked for the two marked MANDATORY below, schema
+  `011_core_subscription_tiers.sql` already creates
+  `tblSubscriptionTiers.hasCustomHTML` and `010_core_settings.sql` already
+  creates `settingScopeRefKey`. On a database built up from **older** files
+  they still are, in this order.
+- **Which files still name a fixed database.** Only the data move's files
+  (`000`–`004`, `006`–`008`, `dry_run.sql`, `verify_old_data_move.sql`) and
+  `044` work on the selected database. **Every other migration** — `009`–`021`,
+  `042`, `043`, `045`, and on the main line also `046` and `048` — still starts
+  with `USE mwtools_Go2MyLink;` and so only works on a database of that name
+  unless that line is removed. Every schema and seed file starts with the same
+  line too; the installer skips it and uses the database you name.
+- **Other catch-up files after `019`** (`020`, `021`, `042`, `043`, `045`, and
+  on the main line `046` and `048`) are covered in `docs/DEPLOYMENT.md`. Like
+  `009`–`019`, a database made by the installer from today's files does not
+  need them.
+
+```
+Step D9:  web/_sql/migrations/009_cuercode_qr_integration.sql       ⚠️ SKIP if Phase A/B/C imported today's schema fresh — NOT idempotent, ERRORS if the CueRCode columns already exist
+Step D10: web/_sql/migrations/010_org_invite_pending_key.sql        ⚠️ SKIP if genuinely fresh — NOT idempotent, ERRORS if pendingKey already exists
+Step D11: web/_sql/migrations/011_api_request_log_index.sql        (idempotent no-op if already applied)
+Step D12: web/_sql/migrations/012_api_request_log_ip_index.sql     (idempotent no-op if already applied)
+Step D13: web/_sql/migrations/013_short_domain_verification.sql    (idempotent; also grandfathers pre-existing domains to 'verified')
+Step D14: web/_sql/migrations/014_activitylog_analytics_indexes.sql (idempotent no-op if already applied)
+Step D15: web/_sql/migrations/015_org_short_domain_linkspage.sql   (idempotent no-op if already applied)
+Step D16: web/_sql/migrations/016_linkspage_custom_html.sql        🚨 MANDATORY on an older database — see below
+Step D17: web/_sql/migrations/017_apikey_prefix_unique.sql         (idempotent no-op if already applied)
+Step D18: web/_sql/migrations/018_deprecate_org_domains.sql        (Part 1 only — table COMMENT; Part 2 is a manual, owner-reviewed audit, never auto-run)
+Step D19: web/_sql/migrations/019_settings_scope_dedupe.sql        🚨 MANDATORY on an older database — see below
+```
+
+🚨 **On a database made from older files, `016` and `019` are MANDATORY:**
 
 - **`016_linkspage_custom_html.sql`** — without it, `tblSubscriptionTiers.hasCustomHTML`
   does not exist; `g2ml_getOrgTier()`'s lookup query then errors and the
@@ -220,74 +432,179 @@ though their own headers say "fresh installs do not need this file":**
   and `getSetting()` may read whichever stale/ambiguous duplicate the query
   happens to return first for platform-wide kill-switches and feature toggles.
 
-🚨 **`044` must run straight after `004` (Step D4a), even on a fresh install
-whose schema already has its column (#289, owner decision D-003).** Migration
-`004` copies the old links into `tblShortURLs` but knows nothing of the
-`sharedShortCode` column, so every copied link arrives with it empty. The
-g2my.link redirect now looks codes up in that column, so until `044` fills it
-in, **every migrated link answers "not found" on g2my.link**, including the
-default organisation's. `044` fills it in for the default organisation's links
-and for every organisation without its own verified short domain, and prints a
-list of any links it could not place because two organisations used the same
-code (each needs a decision before launch: a new code, or a short domain for
-that organisation). It is safe to run again; if more old links are brought
-across later, run it again afterwards. Check with Step 8 of the summary in
-`docs/DEPLOYMENT.md` ("Verify all 480 URLs resolve correctly").
-
 `009` and `010` are the opposite case: they are **NOT idempotent** and will
 **error** if run against a database that already has their fix (i.e. one
 provisioned from today's schema/seed files) — confirm via
 `SHOW COLUMNS`/`SHOW CREATE TABLE` before running them if there is any doubt
 about this database's schema history.
 
-### Phase E: Optional — Activity Log Migration
+#### 🔐 Straight after the move
 
-> ⏱️ **Estimated time:** 30-60 minutes (429K rows in batches of 10K)
+- Read every list the verification printed, and decide each row (#317).
+- Change or delete the old database's user (owner decision **D-015**, #93).
+- Keep the two record tables while an updated export may still come (D-018);
+  drop them once the move is finished for good.
 
-```
-Step E1: web/_sql/migrations/007_migrate_activity_log.sql    (run in 43 batches)
-```
+### Phase E: Activity Log
 
-This migration is optional. The activity log is large (429,611 rows) and is migrated in batches of 10,000 rows using `LIMIT/OFFSET`. Run the script 43 times, incrementing the offset each time.
+The activity history is no longer a separate, optional step: it is step D8
+of the move (owner decision **D-018**: all of it, copied exactly), and the
+program repeats it until every row is copied. The fields go where the header
+of `007_migrate_activity_log.sql` lists. Three new columns must hold a value:
+an old row with no action, no IP address or no date gets a stand-in
+(`unknown`, `0.0.0.0`, `1970-01-01 00:00:00`), and the old column's name is
+listed in `logData.legacyReplaced` (the old date, when there was one, in
+`logData.legacyActivityStart`), so the original can always be told apart. The
+old secret keys (`custAPIKey`) are kept in `logData`, exactly as they were.
+Each row is linked (`userUID`) to the account its old username belongs to,
+when that account came across.
 
----
+**Changes made on purpose after the move, which the verification allows —
+only these, only on these rows, in exactly this form** (section 4 of
+`verify_old_data_move.sql` and the header of `007_migrate_activity_log.sql`
+say the same):
+
+| Who | On which rows | Exactly what |
+| --- | --- | --- |
+| The 90-day clean-up (`web/_functions/cron.php`) | Rows dated older than `retention.activity_log_anonymise_days` (0 = never) | IP address set to `0.0.0.0`; browser details (`requestUserAgent`) emptied |
+| Erasing a moved person (owner decision **D-038**, built in #247: `g2ml_eraseMovedHistory()` and `g2ml_eraseActivityLog()` in `web/_functions/data_rights.php`) | That person's rows: those whose old username belongs to an account the move brought that is now erased (`isActive = 0`). Erasure removes `userUID` from most rows, so the old username, through the import record, is how the row is traced | `logData.logUser` and `logData.custAPIKey` set to exactly the text `[erased]` when they were not empty (an empty one stays empty); IP address `0.0.0.0`; browser details emptied. On rows that are **not clicks** (`logAction` other than `redirect`), also the referring page, request path and destination emptied; a click keeps them |
+| The same erasure, its search for the person's email address | **Any** row | The address replaced with `[erased]` inside `logData`, the request path and the referring page. Accepted when the new value contains `[erased]`, the old value held the old email address of an erased moved account (plain, or with `@` written `%40`), and the two are identical once that address and `[erased]` are taken out, ignoring capitals. #247's exact word-boundary rules cannot be repeated in SQL, so this is the closest check; a value mentioning two erased people, or an address the person changed to after the move, shows as a difference |
+
+**When the 90-day clean-up is switched off.** Its master switch is
+`retention.enforcement_enabled` (off as seeded). A row blanked the way the
+clean-up blanks it, on a row old enough, cannot be told apart from one
+blanked while the switch was on earlier, so when the switch is off now such
+rows make the result **NEEDS YOUR DECISION**, never FAIL; when it is on they
+are expected. A blanked row that is **not** old enough, and not explained by
+an erasure, is a difference (FAIL) whatever the switch says.
+
+**Copied rows that are gone.** The move never deletes a history row. A copied
+row missing here counts as "deleted by the clean-up" when the switch is on,
+the purge (`retention.activity_log_purge_days`, off by default) is set and the
+row is older than its limit; any other missing copied row makes the result
+NEEDS YOUR DECISION. An old row never copied is FAIL ("run step 007 again").
+
+**Copied after an erasure.** A later run (an updated export) copies a new old
+row of an account that is already erased in the erased form straight away,
+as above. It does **not** replace an erased person's email address inside
+somebody else's row copied after the erasure: such a mention arrives as it
+was in the old data.
+
+Anything else, on any row, is a difference and the verification says FAIL.
+If #247 changes the form it writes, change section 4 of
+`verify_old_data_move.sql` and migration 007 with it. The verification
+reports how many rows were cleaned by erasure and by the clean-up.
+
+If step 007 stops with "the history record is in the old format", the
+database was used with the first version of #317's step 007 (a test database
+only); the header of `007_migrate_activity_log.sql` says how to start the
+history again.
+
+The old history does **not yet show in the statistics pages**: they count only
+rows with `logAction = 'redirect'`, `logStatus = 'success'` and an
+`orgHandle`, and the old rows have no `orgHandle` (the old history does not
+say which organisation each row belongs to). The check before moving lists the
+old actions and outcomes with their counts, so this can be decided once the
+real export is in (see the next section).
+
+### ❓ What only the real export can confirm
+
+Nothing in the repository or its history describes the old tables apart from
+the move scripts themselves. The scripts' assumptions, which the check before
+moving tests precisely and the test copy (`tests/fixtures/legacy_mwlink_fixture.sql`,
+invented data) follows, are:
+
+1. **The tables and columns.** The seven tables read (`tblCustomerOrg`,
+   `tblCustomers`, `tblCategories`, `tblShortURLs`, `tblSettingsDictionary`,
+   `tblSettings`, `tblActivityLog`) and the 77 columns listed in
+   `dry_run.sql` section 2 exist with those names.
+2. **The kinds of value.** Link and activity numbers (`urlUID`, `logUID`) are
+   whole numbers; dates are dates (the activity date a date and time without
+   fractions of a second); the two yes/no columns are whole numbers; nothing
+   copied is binary.
+3. **The keys.** Organisation handles, organisations' short web addresses,
+   category IDs and setting names are unique ignoring capitals; usernames are
+   unique; link and activity numbers are unique and never empty.
+4. **The lengths.** Every old value fits its new column (the check lists the
+   longest of each).
+5. **Who made each link.** Assumed not recorded, hence the owner rule above.
+   If the check's "old columns the move does not read" shows a column that
+   does record it, `004` should use it instead.
+6. **What `custAdminUsername` holds**: the username of the organisation's
+   administrator, who is also one of its accounts.
+7. **What `settingsScope` and `settingsGroup` hold**: `System`,
+   `Organisation` (with the organisation's handle as the group) or `User`.
+8. **What the old activity words mean**: whether old clicks are recorded as
+   `redirect` / `success`, and whether the old history should be made to show
+   in the statistics (needs `orgHandle` worked out from each row's code and
+   domain; not done in #317).
+9. **That codes were case-sensitive in the old service**: if two old links of
+   one organisation differ only in capitals, only one can come across.
+10. **Collations and engine** (`docs/DATABASE.md`: MyISAM, utf8mb4). The move
+    compares old and new text the new database's way whatever the old
+    collation is, so this only matters if a column is not utf8mb4 and holds
+    characters the conversion cannot keep.
+11. **The time zone of the old dates.** The move copies every date and time
+    as the old database shows it, with the session set to UTC, and the new
+    site reads every stored time as UTC. If the old service stored local
+    (UK) times in DATETIME columns, every old time is out by an hour in
+    summer. A TIMESTAMP column is converted to UTC on the way, which is right.
+12. **How the old service answered on g2my.link.** The move assumes links with
+    no organisation opened on `g2my.link`, and that an organisation's links
+    opened on its own short web address only. Links of an organisation with
+    no verified short address are put on `g2my.link` (D-003), where they may
+    not have opened before; links of an organisation with its own address are
+    not, even if the old service also answered them on `g2my.link`.
+13. **No on/off or confirmation columns.** The move switches every old link
+    on. Accounts arrive switched on and with their email treated as
+    **confirmed** (`emailVerified = 1`), so the password-reset email works:
+    owner decision **D-034**, which rules out importing accounts switched off.
+    If the export has an unread column whose name suggests a row is switched
+    off, deleted, suspended or unconfirmed (words such as active, status,
+    deleted, suspended, verified or confirmed), the check before moving stops
+    and lists it:
+    - for an **account** column, do not switch accounts off (D-034): look at
+      what it says, then accept it with `--accept-columns=tblCustomers.NAME`
+      (by hand: `SET @g2ml_dry_accept_columns = 'tblCustomers.NAME';` before
+      the check), or ask the owner if it shows something D-034 did not
+      foresee, such as deleted accounts;
+    - for a **link, organisation or category** column, read it: either teach
+      the move to use it, or accept it the same way as harmless.
+14. **What `logUser` holds in the history**: assumed to be the old username.
+    When it matches an account the move brought, the history row is linked to
+    that account (`userUID`), so the account's export and erasure find it.
+    Erasing that person strips their old username, key, IP address and
+    browser details from those rows (owner decision **D-038**, built in #247;
+    exactly as in the table in Phase E). Until #247 is merged, erasure blanks
+    the IP address only. A history row copied before its account came across
+    is not linked afterwards.
+
+**Personal data in the record tables.** `tblLegacyImportMap` records an old
+account by a SHA-256 of its old username. That is still personal data (it can
+be matched against the old username) and erasure does not remove it, on
+purpose: it is what stops a second run bringing an erased person back. Drop
+both record tables once the move is finished for good.
 
 ## 3️⃣ Post-Migration Verification
 
 ### ✅ Data Integrity Checks
 
-Run these queries against `mwtools_Go2MyLink` to verify migration success:
+The verification at the end of the move (`web/_sql/verify_old_data_move.sql`,
+or `php web/_sql/move_old_data.php --old-db=OLD_NAME --step=verify`) replaces
+the hand-written count queries this section used to list. It must end with
+`5. Overall | PASS`, or `PASS (accepted)` once the owner has accepted the link
+lists (see "The verification's three results" in Phase D). Read its lists even then (section 2 of its output: every
+old row left behind; section 3: links that differ, links with no owner, links
+left off g2my.link, names filled in).
+
+The new site's own contents, which the move does not touch, can still be
+checked by hand:
 
 ```sql
--- Verify URL count (expect 480)
-SELECT COUNT(*) AS total_urls FROM tblShortURLs;
-
--- Verify all URLs are active
-SELECT COUNT(*) AS active_urls FROM tblShortURLs WHERE isActive = 1;
-
--- Verify user count (expect 7)
-SELECT COUNT(*) AS total_users FROM tblUsers;
-
--- Verify all passwords are invalidated (forcePasswordReset = 1)
-SELECT COUNT(*) AS users_needing_reset FROM tblUsers WHERE forcePasswordReset = 1;
-
--- Verify org count (expect 6: 5 migrated + 1 default)
-SELECT COUNT(*) AS total_orgs FROM tblOrganisations;
-
--- Verify category count (expect 4)
-SELECT COUNT(*) AS total_categories FROM tblCategories;
-
--- Verify settings loaded
-SELECT COUNT(*) AS total_settings FROM tblSettings;
-
--- Verify translations loaded
-SELECT COUNT(*) AS total_translations FROM tblTranslations;
-
--- Verify subscription tiers (expect 4)
-SELECT COUNT(*) AS total_tiers FROM tblSubscriptionTiers;
-
--- Verify languages seeded (expect 10)
-SELECT COUNT(*) AS total_languages FROM tblLanguages;
+SELECT COUNT(*) AS `total_settings` FROM `tblSettings`;
+SELECT COUNT(*) AS `total_translations` FROM `tblTranslations`;
+SELECT COUNT(*) AS `total_tiers` FROM `tblSubscriptionTiers`;      -- expect 4
+SELECT COUNT(*) AS `total_languages` FROM `tblLanguages`;          -- expect 10
 ```
 
 ### 🔗 URL Resolution Testing
@@ -371,7 +688,7 @@ If critical issues are discovered after migration:
 ### 🗄️ Database Rollback
 
 1. Stop the application (set maintenance mode via setting)
-2. Restore `mwtools_mwlink` from pre-migration backup
+2. Restore the old database (OLD_NAME) from the pre-migration backup, if it was changed (the data move only reads it)
 3. Update `auth_creds.php` to point back to the legacy database
 4. Restart the application
 
@@ -441,10 +758,15 @@ Check **daily**:
 - [ ] New database created and schema imported
 - [ ] All seed data loaded (subscriptions, settings, languages, translations)
 - [ ] All stored procedures installed
-- [ ] All 480 URLs migrated and verified
-- [ ] All 7 users migrated (passwords invalidated)
-- [ ] All 5 organisations migrated
-- [ ] All 4 categories migrated
+- [ ] The old data move run against the real export (Phase D) with
+      `--links-owner=Salem874` (D-028), and `verify_old_data_move.sql` ends
+      with `5. Overall | PASS` (or `PASS (accepted)`)
+- [ ] Every list it prints read and decided: old rows left behind, links left
+      off g2my.link, links with no owner, links that differ (#317)
+- [ ] All ~480 URLs, ~7 users (passwords invalidated), ~5 organisations, ~4
+      categories and the whole activity history accounted for (the
+      verification's counts)
+- [ ] Old database user changed or deleted (D-015, #93)
 - [ ] 🚨 Migration `016` (LinksPage custom-HTML entitlement gates) applied — confirm `tblSubscriptionTiers.hasCustomHTML` exists and tier gating (`g2ml_getOrgTier()`) is NOT failing open
 - [ ] 🚨 Migration `019` (System-scope settings dedupe) applied — confirm no duplicate `(settingID, 'System', NULL)` rows remain in `tblSettings`
 

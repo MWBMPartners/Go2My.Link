@@ -5,33 +5,105 @@
 -- Unauthorised copying, modification, or distribution is strictly prohibited.
 
 -- =============================================================================
--- Go2My.Link — Migration 001: Organisations
+-- Go2My.Link — Old data move, step 001: organisations
 -- =============================================================================
--- Migrates 5 organisation records from mwtools_mwlink.tblCustomerOrg
--- to mwtools_Go2MyLink.tblOrganisations and tblOrgShortDomains.
+-- Brings the old organisations (mwtools_mwlink.tblCustomerOrg) into
+-- tblOrganisations, and each one's own short web address into
+-- tblOrgShortDomains. Part of the old data move (#317, owner decisions D-002
+-- and D-010): run the files in the order in docs/MIGRATION_PLAN.md, normally
+-- through web/_sql/move_old_data.php. Needs step 000 first.
 --
--- Preserves custOrgHandle as orgHandle for FK compatibility.
+-- WHAT COMES ACROSS. Each old organisation keeps its handle (custOrgHandle
+-- becomes orgHandle), starts on the Free plan, is marked verified and active,
+-- and gets "[Migrated from MWlink]" in front of its notes. An empty old name
+-- becomes the handle (the verification script lists those).
+--
+-- WHAT DOES NOT, AND IS LISTED INSTEAD (tblLegacyImportSkipped):
+--   handle-taken   an organisation made in the new site already has this
+--                  handle (ignoring capitals). Nothing is merged into it and
+--                  nothing of it is changed. Its old members and links stay
+--                  behind too (reason org-not-moved in their steps).
+--   domain-taken   the organisation came across, but its short web address is
+--                  already used here by another organisation. That row is not
+--                  touched.
+--
+-- SHORT WEB ADDRESSES ARE TRUSTED (#91, #160). They are already live on the
+-- old service, so they come across as verificationStatus = 'verified': the
+-- redirect only uses a short domain that is verified and active
+-- (domain_resolver.php, sp_lookupShortURL). Without this every partner
+-- domain would answer "not found" on the day the new site goes live.
+--
+-- SAFE TO RUN AGAIN. A row already brought across (it is in
+-- tblLegacyImportMap) is never brought again and never overwritten from the
+-- old data, even if it has been edited or deleted in the new site since (a
+-- later change in an updated export is listed by the verification, section
+-- 3a). Old rows added to an updated
+-- export are brought on the next run.
+--
+-- WHICH DATABASES: see step 000. The old database is written below as
+-- `mwtools_mwlink`; web/_sql/move_old_data.php swaps in the real name.
 --
 -- @package    Go2My.Link
--- @subpackage Database
--- @author     MWBM Partners Ltd (MWservices)
--- @version    0.2.0
--- @since      Phase 1
---
--- Prerequisites:
---   - New schema must be created (run all schema/*.sql files first)
---   - Seed data for subscription tiers must be loaded (seeds/001_*.sql)
---   - Old database mwtools_mwlink must be accessible
+-- @subpackage Migrations
+-- @version    1.0.0
+-- @since      Phase 1; made safe and re-runnable in #317
 -- =============================================================================
 
-USE `mwtools_Go2MyLink`;
-
+SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION';
 SET time_zone = '+00:00';
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- MariaDB only: switch off its subquery cache for this session. MariaDB can
+-- reuse a subquery's answer for another row whose old value differs only in
+-- capitals (FX_ZED and fx_zed), which would give one account the other's
+-- answer. MySQL has no such cache, so nothing changes there.
+SET @g2ml_engine_sql = IF(VERSION() LIKE '%MariaDB%', 'SET SESSION optimizer_switch = ''subquery_cache=off''', 'DO 0');
+PREPARE g2ml_engine_statement FROM @g2ml_engine_sql;
+EXECUTE g2ml_engine_statement;
+DEALLOCATE PREPARE g2ml_engine_statement;
+
+-- Safety check (the same in every data-move file): stop before changing
+-- anything unless the selected database is a Go2My.Link database that step
+-- 000 has prepared, and is not the old database.
+SET @g2ml_move_sql = IF(
+    (SELECT COUNT(*) FROM information_schema.COLUMNS
+     WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblShortURLs' AND `COLUMN_NAME` = 'sharedShortCode') = 1
+    AND (SELECT COUNT(*) FROM information_schema.TABLES
+         WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblLegacyImportSkipped') = 1
+    AND DATABASE() <> 'mwtools_mwlink',
+    'DO 0',
+    'SELECT 1 FROM `STOP: select the new database and run step 000 first`'
+);
+PREPARE g2ml_move_statement FROM @g2ml_move_sql;
+EXECUTE g2ml_move_statement;
+DEALLOCATE PREPARE g2ml_move_statement;
 
 START TRANSACTION;
 
 -- =========================================================================
--- Step 1: Migrate organisations
+-- Step 1: the old organisations that cannot come across, and why
+-- =========================================================================
+DELETE FROM `tblLegacyImportSkipped`
+WHERE `legacyTable` IN ('tblCustomerOrg', 'tblCustomerOrg:shortURLDomain');
+
+INSERT INTO `tblLegacyImportSkipped` (`legacyTable`, `legacyKey`, `reason`, `detail`)
+SELECT 'tblCustomerOrg',
+       CONVERT(`old`.`custOrgHandle` USING utf8mb4),
+       'handle-taken',
+       'An organisation made in the new site already has this handle; nothing was merged'
+FROM `mwtools_mwlink`.`tblCustomerOrg` `old`
+WHERE NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblCustomerOrg'
+            AND `m`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+  AND EXISTS (
+          SELECT 1 FROM `tblOrganisations` `n`
+          WHERE `n`.`orgHandle` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+      );
+
+-- =========================================================================
+-- Step 2: bring the others across
 -- =========================================================================
 INSERT INTO `tblOrganisations` (
     `orgHandle`,
@@ -47,45 +119,85 @@ INSERT INTO `tblOrganisations` (
     `updatedAt`
 )
 SELECT
-    old.`custOrgHandle`         AS `orgHandle`,
-    old.`custOrgName`           AS `orgName`,
-    old.`custOrgURL`            AS `orgURL`,
-    old.`custOrgDomain`         AS `orgDomain`,
-    old.`custOrgFallbackURL`    AS `orgFallbackURL`,
-    'free'                      AS `tierID`,       -- All migrated orgs start on Free tier
-    1                           AS `isVerified`,   -- Existing orgs are pre-verified
-    1                           AS `isActive`,
-    CONCAT('[Migrated from MWlink] ', IFNULL(old.`custOrgNotes`, ''))
-                                AS `orgNotes`,
-    -- Zero-date/NULL guard: NOT NULL target → fall back to NOW() (#123)
-    IFNULL(NULLIF(NULLIF(CAST(old.`custOrgDateCreated` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00'), NOW())
-                                AS `createdAt`,
-    -- Zero-date/NULL guard: nullable target → strip zero-dates to NULL (#123)
-    NULLIF(NULLIF(CAST(old.`custOrgLastUpdated` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00')
-                                AS `updatedAt`
-FROM `mwtools_mwlink`.`tblCustomerOrg` old
-ON DUPLICATE KEY UPDATE
-    `orgName` = VALUES(`orgName`),
-    `updatedAt` = NOW();
+    `old`.`custOrgHandle`,
+    -- The name is required here; an empty old name becomes the handle.
+    CASE
+        WHEN `old`.`custOrgName` IS NULL OR TRIM(`old`.`custOrgName`) = ''
+        THEN `old`.`custOrgHandle`
+        ELSE `old`.`custOrgName`
+    END,
+    `old`.`custOrgURL`,
+    `old`.`custOrgDomain`,
+    `old`.`custOrgFallbackURL`,
+    'free',                                   -- every old organisation starts on the Free plan
+    1,                                        -- existing organisations are trusted
+    1,
+    CONCAT('[Migrated from MWlink] ', IFNULL(`old`.`custOrgNotes`, '')),
+    -- Zero-date/NULL guard: required column → the time of the move (#123)
+    IFNULL(NULLIF(NULLIF(CAST(`old`.`custOrgDateCreated` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00'), NOW()),
+    -- Zero-date/NULL guard: optional column → empty (#123)
+    NULLIF(NULLIF(CAST(`old`.`custOrgLastUpdated` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00')
+FROM `mwtools_mwlink`.`tblCustomerOrg` `old`
+WHERE NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblCustomerOrg'
+            AND `m`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+  AND NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportSkipped` `s`
+          WHERE `s`.`legacyTable` = 'tblCustomerOrg'
+            AND `s`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      );
+
+-- Record what was brought across (the same rows as step 2).
+INSERT INTO `tblLegacyImportMap` (`legacyTable`, `legacyKey`, `newKey`)
+SELECT 'tblCustomerOrg',
+       CONVERT(`old`.`custOrgHandle` USING utf8mb4),
+       `n`.`orgHandle`
+FROM `mwtools_mwlink`.`tblCustomerOrg` `old`
+INNER JOIN `tblOrganisations` `n`
+        ON `n`.`orgHandle` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+WHERE NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblCustomerOrg'
+            AND `m`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+  AND NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportSkipped` `s`
+          WHERE `s`.`legacyTable` = 'tblCustomerOrg'
+            AND `s`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      );
 
 -- =========================================================================
--- Step 2: Migrate custom short URL domains to tblOrgShortDomains
+-- Step 3: each organisation's own short web address
 -- =========================================================================
--- ⚠️  GRANDFATHERING (#91): these domains are ALREADY live and serving traffic on
---     the legacy platform, so they are trusted by virtue of having been in
---     production — they must NOT be made to re-prove ownership at cutover.
---
---     `verificationStatus` defaults to 'pending' (schema/012_core_organisations.sql),
---     but the redirect router admits a domain ONLY when it is BOTH 'verified' and
---     active — see domain_resolver.php (`$row['verificationStatus'] === 'verified'`)
---     and sp_lookupShortURL. Inserting without an explicit status would therefore
---     leave every migrated partner short domain unroutable: each one would fall
---     through to '[default]' and 404 the moment the new platform went live.
---
---     migrations/013 carries the same backfill, but its header states that fresh
---     installs do not need it — and the documented cutover path is a FRESH schema
---     import plus the data migrations, so 013 is skipped and cannot be relied on.
---     Setting the status here makes this migration correct standalone.
+-- Only for organisations that came across (now or on an earlier run), whose
+-- address has not been brought across before.
+INSERT INTO `tblLegacyImportSkipped` (`legacyTable`, `legacyKey`, `reason`, `detail`)
+SELECT 'tblCustomerOrg:shortURLDomain',
+       CONVERT(`old`.`custOrgHandle` USING utf8mb4),
+       'domain-taken',
+       CONCAT('The organisation came across, but its short web address is already used here by ',
+              (SELECT MIN(`d`.`orgHandle`) FROM `tblOrgShortDomains` `d`
+               WHERE `d`.`shortDomain` = CONVERT(`old`.`custOrgShortURLDomain` USING utf8mb4) COLLATE utf8mb4_unicode_ci))
+FROM `mwtools_mwlink`.`tblCustomerOrg` `old`
+WHERE `old`.`custOrgShortURLDomain` IS NOT NULL
+  AND TRIM(`old`.`custOrgShortURLDomain`) <> ''
+  AND EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblCustomerOrg'
+            AND `m`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+  AND NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblCustomerOrg:shortURLDomain'
+            AND `m`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+  AND EXISTS (
+          SELECT 1 FROM `tblOrgShortDomains` `d`
+          WHERE `d`.`shortDomain` = CONVERT(`old`.`custOrgShortURLDomain` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+      );
+
 INSERT INTO `tblOrgShortDomains` (
     `orgHandle`,
     `shortDomain`,
@@ -96,36 +208,59 @@ INSERT INTO `tblOrgShortDomains` (
     `createdAt`
 )
 SELECT
-    old.`custOrgHandle`             AS `orgHandle`,
-    old.`custOrgShortURLDomain`     AS `shortDomain`,
-    1                               AS `isDefault`,
-    1                               AS `isActive`,
-    -- Grandfathered: already live on the legacy platform (see note above).
-    'verified'                      AS `verificationStatus`,
-    NOW()                           AS `verifiedAt`,
-    -- Zero-date/NULL guard: NOT NULL target → fall back to NOW() (#123)
-    IFNULL(NULLIF(NULLIF(CAST(old.`custOrgDateCreated` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00'), NOW())
-                                    AS `createdAt`
-FROM `mwtools_mwlink`.`tblCustomerOrg` old
-WHERE old.`custOrgShortURLDomain` IS NOT NULL
-  AND old.`custOrgShortURLDomain` != ''
-ON DUPLICATE KEY UPDATE
-    `shortDomain`         = VALUES(`shortDomain`),
-    -- Re-running must not demote an already-verified domain, and must repair a
-    -- row left 'pending' by an earlier run of this migration.
-    `verificationStatus`  = 'verified',
-    `verifiedAt`          = COALESCE(`verifiedAt`, NOW());
+    `old`.`custOrgHandle`,
+    `old`.`custOrgShortURLDomain`,
+    1,
+    1,
+    'verified',                               -- grandfathered: already live on the old service
+    NOW(),
+    IFNULL(NULLIF(NULLIF(CAST(`old`.`custOrgDateCreated` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00'), NOW())
+FROM `mwtools_mwlink`.`tblCustomerOrg` `old`
+WHERE `old`.`custOrgShortURLDomain` IS NOT NULL
+  AND TRIM(`old`.`custOrgShortURLDomain`) <> ''
+  AND EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblCustomerOrg'
+            AND `m`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+  AND NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblCustomerOrg:shortURLDomain'
+            AND `m`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+  AND NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportSkipped` `s`
+          WHERE `s`.`legacyTable` = 'tblCustomerOrg:shortURLDomain'
+            AND `s`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      );
+
+INSERT INTO `tblLegacyImportMap` (`legacyTable`, `legacyKey`, `newKey`)
+SELECT 'tblCustomerOrg:shortURLDomain',
+       CONVERT(`old`.`custOrgHandle` USING utf8mb4),
+       `d`.`shortDomain`
+FROM `mwtools_mwlink`.`tblCustomerOrg` `old`
+INNER JOIN `tblOrgShortDomains` `d`
+        ON `d`.`shortDomain` = CONVERT(`old`.`custOrgShortURLDomain` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+       AND `d`.`orgHandle`   = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+WHERE NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportMap` `m`
+          WHERE `m`.`legacyTable` = 'tblCustomerOrg:shortURLDomain'
+            AND `m`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+  AND NOT EXISTS (
+          SELECT 1 FROM `tblLegacyImportSkipped` `s`
+          WHERE `s`.`legacyTable` = 'tblCustomerOrg:shortURLDomain'
+            AND `s`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      );
 
 COMMIT;
 
 -- =========================================================================
--- Verification
+-- Report
 -- =========================================================================
--- Expected: 5 organisations, 4-5 short domains (depending on how many have custom domains)
-SELECT 'Migration 001 — Organisations' AS `migration`,
-       COUNT(*) AS `org_count`
-FROM `tblOrganisations`;
-
-SELECT 'Migration 001 — Short Domains' AS `migration`,
-       COUNT(*) AS `domain_count`
-FROM `tblOrgShortDomains`;
+SELECT 'Old data move 001 — organisations' AS `report`,
+       (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblCustomerOrg`) AS `oldRows`,
+       (SELECT COUNT(*) FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblCustomerOrg') AS `broughtAcross`,
+       (SELECT COUNT(*) FROM `tblLegacyImportSkipped` WHERE `legacyTable` = 'tblCustomerOrg') AS `skipped`,
+       (SELECT COUNT(*) FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblCustomerOrg:shortURLDomain') AS `shortDomainsBroughtAcross`,
+       (SELECT COUNT(*) FROM `tblLegacyImportSkipped` WHERE `legacyTable` = 'tblCustomerOrg:shortURLDomain') AS `shortDomainsSkipped`;

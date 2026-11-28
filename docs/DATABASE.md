@@ -27,12 +27,12 @@
 
 ## 📦 Legacy Database
 
-The existing `mwtools_mwlink` database (MyISAM, utf8mb4) contains data to be migrated:
+The existing old MWlink database (today called `mwtools_mwlink`; MyISAM, utf8mb4) contains data to be migrated. The move works with any name for either database (#317): see [MIGRATION_PLAN.md](MIGRATION_PLAN.md), Phase D. Nothing in the repository describes these tables except the move scripts themselves; what they assume, and what only the real export can confirm, is listed there too.
 
 | Table | Records | Migrated? |
 | --- | --- | --- |
 | `tblShortURLs` | 480 | ✅ Yes — core short URL records |
-| `tblActivityLog` | 429,611 | ⏳ Optional — large volume, batched |
+| `tblActivityLog` | 429,611 | ✅ Yes — all of it, copied exactly (owner decision D-018), in batches of 10,000 |
 | `tblQRCodes` | 55 | ❌ **NO** — QR codes handled by separate first-party service |
 | `tblSettingsDictionary` | 23 | ✅ Yes — expanded with new settings |
 | `tblCustomerOrg` | 5 | ✅ Yes — mapped to tblOrganisations |
@@ -518,14 +518,27 @@ Migration scripts are located in `web/_sql/migrations/`.
 
 ### 📋 Migration Sequence
 
+Run by `web/_sql/move_old_data.php` (#317), which checks the old tables first
+(`web/_sql/dry_run.sql`) and verifies everything after
+(`web/_sql/verify_old_data_move.sql`). Every step is safe to run again, never
+merges into or overwrites a row the new site already has, and lists every old
+row it leaves behind, with the reason.
+
+0. 🧾 **Record tables** (`000`) — `tblLegacyImportMap` (each old row brought
+   across and what it became; an old account is recorded by a SHA-256 of its
+   username — still personal data, kept so that a second run never brings an
+   erased person back) and `tblLegacyImportSkipped` (each old row
+   left behind, with its reason). They exist only in a database the move has
+   run in, and should be dropped once the move is finished for good.
 1. 🏢 **Organisations** (5 records) — preserve `custOrgHandle`
 2. 👤 **Users** (7 records) — invalidate all passwords, map roles
 3. 🏷️ **Categories** (4 records) — add organisation FK
-4. 🔗 **Short URLs** (480 records) — preserve `urlUID`, set `isActive=1`, map org FK
-5. ⚙️ **Settings** (23 definitions + 1 value) — expand with new settings
-6. 📊 **Activity Log** (429K records) — optional batch import
-7. ⏭️ **Skip** `tblQRCodes` (handled by separate first-party QR service)
-8. ⏭️ **Skip** `tblLicenses` (legacy NetPLAYER)
+4. 🔗 **Short URLs** (480 records) — preserve `urlUID`, set `isActive=1`, map org FK, set the owner (`createdByUserUID`) and the g2my.link code (`sharedShortCode`)
+5. ⚙️ **Settings** (23 definitions + 1 value) — only those the new site does not have
+6. 👥 **Account types** (`008`) — for the old accounts only
+7. 📊 **Activity Log** (429K records) — all of it, copied exactly, in batches
+8. ⏭️ **Skip** `tblQRCodes` (handled by separate first-party QR service)
+9. ⏭️ **Skip** `tblLicenses` (legacy NetPLAYER)
 
 ### 🚀 Zero-Downtime Cutover
 

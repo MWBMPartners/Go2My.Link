@@ -1,0 +1,327 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🧪 Unit tests — the old MWlink data move's files (#317)
+ * ============================================================================
+ *
+ * Reads the files of the move (no database needed) and fails when one of the
+ * #317 rules is broken:
+ *   - no file of the move names a database except the old one's stand-in
+ *     name, and none switches database with USE;
+ *   - every file stops when the wrong database is selected, sets the strict
+ *     mode that stops a value from being cut short, and switches off
+ *     MariaDB's subquery cache;
+ *   - nothing is silently merged or overwritten (no ON DUPLICATE KEY
+ *     UPDATE, no INSERT IGNORE, no REPLACE);
+ *   - the history copy keeps old keys and IP addresses exactly (D-018);
+ *   - the lists dry_run.sql keeps twice are the same both times, and the
+ *     test copy of the old tables has exactly the columns it checks;
+ *   - the program accepts only safe database names and swaps only the whole
+ *     stand-in name.
+ * The database test (tests/integration/legacy_data_move_test.php) runs the
+ * whole move.
+ *
+ * @package    Go2My.Link
+ * @subpackage Tests
+ * @since      #317
+ * ============================================================================
+ */
+
+declare(strict_types=1);
+
+if (!defined('G2ML_MOVE_FUNCTIONS_ONLY'))
+{
+    define('G2ML_MOVE_FUNCTIONS_ONLY', true);
+}
+
+require_once dirname(__DIR__, 2) . '/web/_sql/move_old_data.php';
+
+/**
+ * Read a file from the repository, failing loudly if it is missing.
+ *
+ * @param  string $relativePath
+ * @return string
+ */
+function g2ml_ldm_unit_read(string $relativePath): string
+{
+    $path     = dirname(__DIR__, 2) . '/' . $relativePath;
+    $contents = @file_get_contents($path);
+
+    if (!is_string($contents))
+    {
+        throw new G2mlAssertionError('Missing file: ' . $relativePath);
+    }
+
+    return $contents;
+}
+
+/**
+ * The SQL with every full-line comment removed.
+ *
+ * @param  string $sql
+ * @return string
+ */
+function g2ml_ldm_unit_statements(string $sql): string
+{
+    $kept = [];
+
+    foreach (preg_split('/\R/', $sql) as $line)
+    {
+        if (str_starts_with(ltrim($line), '--'))
+        {
+            continue;
+        }
+
+        $kept[] = $line;
+    }
+
+    return implode("\n", $kept);
+}
+
+/**
+ * Every copy of a marked list in dry_run.sql (the text between
+ * "-- BEGIN LIST: name" and "-- END LIST: name").
+ *
+ * @param  string $sql
+ * @param  string $name
+ * @return array<int, string>
+ */
+function g2ml_ldm_unit_lists(string $sql, string $name): array
+{
+    $quoted = preg_quote($name, '/');
+    preg_match_all('/-- BEGIN LIST: ' . $quoted . '\R(.*?)\R-- END LIST: ' . $quoted . '/s', $sql, $matches);
+
+    return $matches[1];
+}
+
+/**
+ * The files of the move, plus the check before and after it.
+ *
+ * @return array<int, string>
+ */
+function g2ml_ldm_unit_move_files(): array
+{
+    $files = [];
+
+    foreach (g2ml_move_files() as $relative)
+    {
+        $files[] = 'web/_sql/' . $relative;
+    }
+
+    $files[] = 'web/_sql/dry_run.sql';
+    $files[] = 'web/_sql/verify_old_data_move.sql';
+
+    return $files;
+}
+
+test('#317: the move\'s files are the documented ones, in the documented order', function (): void
+{
+    assert_same(
+        ['migrations/000_prepare_old_data_move.sql', 'migrations/001_migrate_organisations.sql', 'migrations/002_migrate_users.sql',
+         'migrations/003_migrate_categories.sql', 'migrations/004_migrate_shorturls.sql', 'migrations/006_migrate_settings.sql',
+         'migrations/008_migrate_account_types.sql', 'migrations/007_migrate_activity_log.sql'],
+        g2ml_move_files()
+    );
+
+    $plan = g2ml_ldm_unit_read('docs/MIGRATION_PLAN.md');
+
+    foreach (g2ml_move_files() as $relative)
+    {
+        assert_contains('web/_sql/' . $relative, $plan, 'docs/MIGRATION_PLAN.md lists ' . $relative);
+    }
+});
+
+test('#317: no file of the move names a fixed new database or switches database', function (): void
+{
+    foreach (array_merge(g2ml_ldm_unit_move_files(), ['web/_sql/migrations/044_shared_g2my_codes.sql']) as $file)
+    {
+        $statements = g2ml_ldm_unit_statements(g2ml_ldm_unit_read($file));
+
+        assert_false(str_contains($statements, 'mwtools_Go2MyLink'), $file . ' names mwtools_Go2MyLink');
+        assert_false(preg_match('/^\s*USE\s/mi', $statements) === 1, $file . ' has a USE line');
+
+        // The old database appears only as the stand-in, in backticks or as
+        // a quoted name, which the program swaps for the real one.
+        preg_match_all('/mwtools_\w+/', $statements, $names);
+
+        foreach ($names[0] as $name)
+        {
+            assert_same('mwtools_mwlink', $name, $file . ' names another database');
+        }
+    }
+});
+
+test('#317: every file of the move stops in the wrong database, is strict, and switches off MariaDB\'s subquery cache', function (): void
+{
+    foreach (g2ml_ldm_unit_move_files() as $file)
+    {
+        $statements = g2ml_ldm_unit_statements(g2ml_ldm_unit_read($file));
+
+        assert_contains("SELECT 1 FROM `STOP: ", $statements, $file . ' has a stop');
+        assert_contains("DATABASE() <> 'mwtools_mwlink'", $statements, $file . ' refuses the old database');
+        assert_contains("'SET SESSION optimizer_switch = ''subquery_cache=off'''", $statements, $file . ' switches off the MariaDB subquery cache');
+
+        if (str_contains($file, '/migrations/'))
+        {
+            assert_contains("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION';", $statements, $file . ' is strict, so nothing is cut short');
+        }
+
+        assert_false(stripos($statements, 'DELIMITER') !== false, $file . ' must run in any client (no DELIMITER)');
+        assert_false(stripos($statements, 'CREATE PROCEDURE') !== false, $file . ' needs no special privilege');
+        assert_false(stripos($statements, 'CREATE TEMPORARY') !== false, $file . ' needs no special privilege');
+    }
+});
+
+test('#317: nothing is silently merged or overwritten', function (): void
+{
+    foreach (g2ml_ldm_unit_move_files() as $file)
+    {
+        $statements = g2ml_ldm_unit_statements(g2ml_ldm_unit_read($file));
+
+        assert_false(stripos($statements, 'ON DUPLICATE KEY') !== false, $file . ' uses ON DUPLICATE KEY UPDATE');
+        assert_false(stripos($statements, 'INSERT IGNORE') !== false, $file . ' uses INSERT IGNORE');
+        assert_false(preg_match('/\bREPLACE\s+INTO\b/i', $statements) === 1, $file . ' uses REPLACE');
+        assert_false(preg_match('/^\s*UPDATE\s+`?tbl(Organisations|Users|Settings|Categories|OrgShortDomains)`?/mi', $statements) === 1, $file . ' changes an existing row');
+    }
+
+    // The only UPDATEs are 004's, which fill the empty g2my.link code of a
+    // link the move has just brought.
+    $links = g2ml_ldm_unit_statements(g2ml_ldm_unit_read('web/_sql/migrations/004_migrate_shorturls.sql'));
+    assert_same(2, preg_match_all('/^UPDATE IGNORE `tblShortURLs`/m', $links));
+    assert_same(2, substr_count($links, "WHERE  `sharedShortCode` IS NULL"));
+});
+
+test('#317 D-018: the history copy keeps old keys, IP addresses and browser details exactly', function (): void
+{
+    $copy = g2ml_ldm_unit_statements(g2ml_ldm_unit_read('web/_sql/migrations/007_migrate_activity_log.sql'));
+
+    // Copied as they are, except for an account already erased here, whose
+    // rows arrive in the erased form (D-038, #247).
+    $erased = '(`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0)';
+    assert_contains("'custAPIKey',          CASE WHEN " . $erased . " AND IFNULL(`old`.`custAPIKey`, '') <> '' THEN '[erased]' ELSE CAST(`old`.`custAPIKey` AS CHAR) END", $copy, 'The old key is copied as it is');
+    assert_contains('CASE WHEN ' . $erased . ' THEN NULL ELSE `old`.`logReqUserAgent` END', $copy, 'The browser details are copied as they are');
+    assert_contains("CASE WHEN " . $erased . " THEN '0.0.0.0' ELSE IFNULL(`old`.`logReqIP`, '0.0.0.0') END", $copy, 'Only an empty IP address gets a stand-in');
+    assert_same(8, substr_count($copy, $erased), 'The erased form is used only for an erased account (the eight values it changes)');
+    assert_false(str_contains($copy, "`custAPIKey` = ''"), 'An empty key is not turned into nothing');
+    // The one SHA2 looks up the account for userUID; it hashes no copied value.
+    $lookup = '`mu`.`legacyKey` = SHA2(CONVERT(`old`.`logUser` USING utf8mb4), 256)';
+    assert_contains($lookup, $copy, 'userUID is found from the old username');
+    assert_false(preg_match('/SHA2\(|MD5\(|SUBSTRING\(|LEFT\(/', str_replace($lookup, '', $copy)) === 1, 'Nothing copied is hashed or cut short');
+    assert_contains('LIMIT 10000', $copy);
+});
+
+test('#317: the lists dry_run.sql keeps more than once are identical', function (): void
+{
+    $dryRun = g2ml_ldm_unit_read('web/_sql/dry_run.sql');
+
+    $columns = g2ml_ldm_unit_lists($dryRun, 'old columns');
+    assert_same(4, count($columns), 'The column list appears four times');
+    assert_same($columns[0], $columns[1]);
+    assert_same($columns[0], $columns[2]);
+    assert_same($columns[0], $columns[3]);
+
+    $lengths = g2ml_ldm_unit_lists($dryRun, 'lengths');
+    assert_same(2, count($lengths), 'The length list appears twice');
+    assert_same($lengths[0], $lengths[1]);
+
+    // Every variable the length list reads is set by the maxima queries.
+    preg_match_all('/@g2ml_dry_len_\w+/', $lengths[0], $read);
+    preg_match_all('/INTO\s+((?:@g2ml_dry_len_\w+,?\s*)+);/', $dryRun, $setLists);
+    $set = [];
+
+    foreach ($setLists[1] as $list)
+    {
+        preg_match_all('/@g2ml_dry_len_\w+/', $list, $names);
+        $set = array_merge($set, $names[0]);
+    }
+
+    sort($set);
+    $readNames = array_values(array_unique($read[0]));
+    sort($readNames);
+    assert_same($readNames, $set, 'Each length has exactly one maxima query');
+});
+
+test('#317: the test copy of the old tables has exactly the columns dry_run.sql checks', function (): void
+{
+    $dryRun  = g2ml_ldm_unit_read('web/_sql/dry_run.sql');
+    $fixture = g2ml_ldm_unit_read('tests/fixtures/legacy_mwlink_fixture.sql');
+
+    $columns = g2ml_ldm_unit_lists($dryRun, 'old columns');
+    preg_match_all("/SELECT '(tbl\\w+)'(?: AS `oldTable`)?, '(\\w+)'/", $columns[0], $pairs, PREG_SET_ORDER);
+    $checked = [];
+
+    foreach ($pairs as $pair)
+    {
+        $checked[] = $pair[1] . '.' . $pair[2];
+    }
+
+    assert_same(77, count($checked));
+
+    // The fixture's CREATE TABLE statements.
+    preg_match_all('/CREATE TABLE `(\w+)` \((.*?)\n\) ENGINE/s', $fixture, $tables, PREG_SET_ORDER);
+    $inFixture = [];
+
+    foreach ($tables as $table)
+    {
+        preg_match_all('/^\s+`(\w+)`\s+[A-Z]/m', $table[2], $fields);
+
+        foreach ($fields[1] as $field)
+        {
+            $inFixture[] = $table[1] . '.' . $field;
+        }
+    }
+
+    // Columns the fixture has on purpose though no script reads them.
+    $unread = ['tblCustomers.custUID', 'tblCustomers.custPassword', 'tblSettings.settingsUID', 'tblQRCodes.qrUID', 'tblQRCodes.urlUID', 'tblFixtureDigits.d'];
+    $inFixture = array_values(array_diff($inFixture, $unread));
+
+    sort($checked);
+    sort($inFixture);
+    assert_same($checked, $inFixture);
+});
+
+test('#317: the program accepts only safe database names, and swaps only the whole stand-in name', function (): void
+{
+    assert_true(g2ml_move_valid_name('mwtools_mwlink'));
+    assert_true(g2ml_move_valid_name('Old_Export_2026'));
+    assert_false(g2ml_move_valid_name(''));
+    assert_false(g2ml_move_valid_name('old`; DROP DATABASE x; --'));
+    assert_false(g2ml_move_valid_name('old-db'));
+    assert_false(g2ml_move_valid_name('old.db'));
+    assert_false(g2ml_move_valid_name(str_repeat('a', 65)));
+
+    assert_same(
+        "SELECT 1 FROM `old_copy`.`tblShortURLs` WHERE 'old_copy' <> DATABASE() AND `mwtools_mwlinkX` = 1",
+        g2ml_move_fill_names("SELECT 1 FROM `mwtools_mwlink`.`tblShortURLs` WHERE 'mwtools_mwlink' <> DATABASE() AND `mwtools_mwlinkX` = 1", 'old_copy')
+    );
+});
+
+test('#317: the program will not run from a web page', function (): void
+{
+    $program = g2ml_ldm_unit_read('web/_sql/move_old_data.php');
+
+    assert_contains("if (PHP_SAPI !== 'cli')", $program);
+    assert_false(str_contains($program, 'public_html'), 'It is not in a web folder');
+});
+
+test('#317 review: an unknown or misspelt option is refused before anything connects', function (): void
+{
+    $parsed = g2ml_move_parse_options(['--old-db=old_copy', '--stpe=check']);
+    assert_same('Unknown option: --stpe', $parsed['error'], 'A misspelt --step must not be ignored (it would run the whole move)');
+
+    $parsed = g2ml_move_parse_options(['--old-db=old_copy', 'check']);
+    assert_same('Not understood: check', $parsed['error']);
+
+    $parsed = g2ml_move_parse_options(['--old-db=old_copy', '--new-db=new_copy', '--step=check', '--links-owner=Salem874', '--creds=/x', '--write-sql=/y', '--help']);
+    assert_same('', $parsed['error']);
+    assert_same('check', $parsed['options']['step']);
+    assert_same('Salem874', $parsed['options']['links-owner']);
+});
