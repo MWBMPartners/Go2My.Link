@@ -39,6 +39,11 @@
  *     `script-src 'none'` CSP (g2ml_linkspageCustomHtmlCSP()) as the primary
  *     lnks.page route (see below).
  *
+ * 🔞 The 18-or-older step applies here exactly as on lnks.page: both call
+ * g2ml_linkspageApplyAgeGate() (web/Lnks.page/_functions/
+ * linkspage_public.php) before showing a page (#229). The confirmation is
+ * sent to '/', which always shows this domain's page.
+ *
  * 🔒 HOT-PATH RULE: this file is ONLY ever require_once'd from index.php on
  * the two branches that are ALREADY off the normal successful-redirect path
  * — the empty-short-code (root) branch, and the 'not_found' error branch.
@@ -52,7 +57,8 @@
  * Dependencies: web/_functions/db_query.php (dbSelectOne()) — already loaded
  *               via page_init.php before this file is required. Cross-component
  *               requires (guarded) for web/Lnks.page/_functions/
- *               linkspage_resolver.php + linkspage_renderer.php — see the note
+ *               linkspage_resolver.php, linkspage_renderer.php and
+ *               linkspage_public.php — see the note
  *               inside g2ml_renderCustomDomainLinksPageFallback().
  *
  * @package    Go2My.Link
@@ -128,9 +134,10 @@ function g2ml_lookupOrgShortDomainForLinksPage(string $requestDomain): ?array
 // 🚀 g2ml_renderCustomDomainLinksPageFallback — top-level entry point
 // ============================================================================
 // Attempts to render the org's designated LinksPage for a VERIFIED custom
-// short domain. Returns false (renders NOTHING, echoes NOTHING) the instant
-// any precondition is not met, so the caller (index.php) can simply fall
-// through to its EXISTING behaviour unchanged.
+// short domain, or the 18-or-older step in front of it. Returns false
+// (renders NOTHING, echoes NOTHING) the instant any precondition is not met,
+// so the caller (index.php) can simply fall through to its EXISTING behaviour
+// unchanged.
 //
 // Deliberately does NOT call exit() itself — the caller decides when to stop
 // execution (mirrors g2ml_renderLinksPage() and every OTHER function in this
@@ -140,8 +147,10 @@ function g2ml_lookupOrgShortDomainForLinksPage(string $requestDomain): ?array
 //
 // @param  string $requestDomain  The already port-stripped request Host, as
 //                                 passed to resolveShortCode() in index.php.
-// @return bool  true  — a LinksPage was found and its HTML has been echoed
-//                       (the caller should exit() immediately afterwards);
+// @return bool  true  — a LinksPage was found and this request has been
+//                       answered: with the page, with the 18-or-older step, or
+//                       with the redirect that follows a confirmation (the
+//                       caller should exit() immediately afterwards);
 //               false — nothing was rendered; the caller's existing fallback
 //                       behaviour (redirect to redirect.fallback_url, or the
 //                       branded 404 page) applies unchanged.
@@ -195,6 +204,11 @@ function g2ml_renderCustomDomainLinksPageFallback(string $requestDomain): bool
         . DIRECTORY_SEPARATOR . '_functions'
         . DIRECTORY_SEPARATOR . 'linkspage_renderer.php';
 
+    $linkspagePublicPath = dirname(__DIR__, 2)
+        . DIRECTORY_SEPARATOR . 'Lnks.page'
+        . DIRECTORY_SEPARATOR . '_functions'
+        . DIRECTORY_SEPARATOR . 'linkspage_public.php';
+
     if (file_exists($linkspageResolverPath) && !function_exists('g2ml_resolveLinksPageByUID'))
     {
         require_once $linkspageResolverPath;
@@ -205,9 +219,17 @@ function g2ml_renderCustomDomainLinksPageFallback(string $requestDomain): bool
         require_once $linkspageRendererPath;
     }
 
-    if (!function_exists('g2ml_resolveLinksPageByUID') || !function_exists('g2ml_renderLinksPage'))
+    if (file_exists($linkspagePublicPath) && !function_exists('g2ml_linkspageApplyAgeGate'))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_renderCustomDomainLinksPageFallback — Component C resolver/renderer could not be loaded from: ' . $linkspageResolverPath);
+        require_once $linkspagePublicPath;
+    }
+
+    // Without the 18-or-older step no page is shown at all (#229).
+    if (!function_exists('g2ml_resolveLinksPageByUID')
+        || !function_exists('g2ml_renderLinksPage')
+        || !function_exists('g2ml_linkspageApplyAgeGate'))
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_renderCustomDomainLinksPageFallback — Component C files could not be loaded from: ' . dirname($linkspageResolverPath));
         return false;
     }
 
@@ -231,7 +253,24 @@ function g2ml_renderCustomDomainLinksPageFallback(string $requestDomain): bool
     if (!headers_sent())
     {
         http_response_code(200);
+    }
 
+    // 🔞 The 18-or-older step (#229). Anything other than 'open' means this
+    // request has been answered without showing the page.
+    $ageGateOutcome = g2ml_linkspageApplyAgeGate(
+        $pageModel,
+        (string) ($pageModel['page']['slug'] ?? ''),
+        '/',
+        $_SERVER['REQUEST_METHOD'] ?? 'GET'
+    );
+
+    if ($ageGateOutcome !== 'open')
+    {
+        return true;
+    }
+
+    if (!headers_sent())
+    {
         // 🧨 C.6 (#49): if this designated page renders owner-supplied CUSTOM
         // HTML (the resolver only attaches it when the kill-switch is on AND the
         // org's tier permits it), serve it under the strict `script-src 'none'`

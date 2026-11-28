@@ -174,9 +174,23 @@ User → lnks.page/{slug} → .htaccess → index.php?slug={slug}
                                           │
                                           ├── Resolve slug to user/org
                                           ├── Load template
+                                          ├── 18-or-older step (if any link is marked adult)
                                           ├── Render links page
                                           └── Log activity
+
+User → partner's verified domain (root, or a path that is not a short code)
+       → G2My.Link index.php → linkspage_fallback.php
+                                          │
+                                          ├── Load the domain's chosen page
+                                          ├── 18-or-older step (the same code)
+                                          └── Render links page
 ```
+
+The 18-or-older step is `g2ml_linkspageApplyAgeGate()` in
+`web/Lnks.page/_functions/linkspage_public.php`. Any address that shows a page
+to the public must call it first (#229). Its cookies belong to one address, so a
+visitor confirms once on each. The owner's preview in the dashboard does not
+ask: only the signed-in owner can see it.
 
 ## 🔒 Security Architecture
 

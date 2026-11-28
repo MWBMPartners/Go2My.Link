@@ -813,7 +813,7 @@ function g2ml_linkspageBuildOwnerPreviewModel(array $pageRow, array $itemRows): 
  * explicitly requires the flow to work with NO JavaScript. Gating the whole
  * page is the simplest mechanism that satisfies "gated item hrefs are never
  * emitted before confirmation" without any script at all — see
- * web/Lnks.page/public_html/index.php's Step 8.5 for where this is used.
+ * g2ml_linkspageApplyAgeGate() (linkspage_public.php) for where this is used.
  *
  * @param  array $items  The page model's 'items' array (already isActive = 1
  *                        filtered by the resolver above).

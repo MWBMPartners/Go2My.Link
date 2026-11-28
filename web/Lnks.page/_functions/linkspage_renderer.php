@@ -1322,8 +1322,8 @@ function g2ml_renderLinksPage(array $pageModel): string
 
 /**
  * Render the good-faith age-verification interstitial shown INSTEAD OF the
- * real page whenever web/Lnks.page/public_html/index.php determines the
- * page has at least one requiresAgeGate = 1 item (see
+ * real page whenever g2ml_linkspageApplyAgeGate() (linkspage_public.php)
+ * finds the page has at least one requiresAgeGate = 1 item (see
  * linkspage_resolver.php's g2ml_linkspageHasAgeGatedItems()) and the visitor
  * does not already carry a valid signed g2ml_agegate cookie (see
  * web/_functions/adult_content.php's g2ml_ageGateHasValidCookie()).
@@ -1335,7 +1335,7 @@ function g2ml_renderLinksPage(array $pageModel): string
  *     data is passed in or read here at all. It is therefore architecturally
  *     IMPOSSIBLE for any item's itemURL/itemTitle to leak through this
  *     output, because this function never has access to it in the first
- *     place. The caller (index.php) must call this function INSTEAD OF
+ *     place. The caller must call this function INSTEAD OF
  *     g2ml_renderLinksPage() while the gate is unconfirmed — never both.
  *   - This is a GOOD-FAITH gate: a single boolean confirmation. No date of
  *     birth (or any other personal data) is ever requested, collected, or
@@ -1343,7 +1343,7 @@ function g2ml_renderLinksPage(array $pageModel): string
  *     exact legal-age threshold is not disclosed beyond the generic "18+"
  *     label, per the task's requirement not to reveal the precise value in
  *     a way that would help a minor argue around the gate.
- *   - The Confirm action is a same-origin POST back to this exact slug,
+ *   - The Confirm action is a same-origin POST back to this page's own path,
  *     protected by the standard session-backed CSRF pair
  *     (g2ml_csrfField()/g2ml_validateCSRFToken()) — Component C already
  *     starts a PHP session for every visitor (see page_init.php Step 7), so
@@ -1363,15 +1363,22 @@ function g2ml_renderLinksPage(array $pageModel): string
  * and `autofocus` on the primary action so keyboard/screen-reader users
  * land on it immediately.
  *
- * @param  string $slug  The ALREADY shape-validated slug (see
- *                         g2ml_linkspageIsValidSlug()) for this page — used
- *                         ONLY to build the same-origin form action path and
- *                         the per-page CSRF form name.
+ * @param  string $slug  This page's slug — used ONLY for the per-page CSRF
+ *                         form name and, when $formAction is empty, the form
+ *                         action path.
+ * @param  string $formAction  The same-origin path the form is sent to. Empty
+ *                         means '/<slug>' (lnks.page). A partner's own domain
+ *                         shows the page at '/' (#229).
  * @return string  A complete, self-contained HTML document.
  */
-function g2ml_linkspageRenderAgeGateInterstitial(string $slug): string
+function g2ml_linkspageRenderAgeGateInterstitial(string $slug, string $formAction = ''): string
 {
-    $escapedSlug = g2ml_linkspageEscape($slug);
+    if ($formAction === '')
+    {
+        $formAction = '/' . $slug;
+    }
+
+    $escapedFormAction = g2ml_linkspageEscape($formAction);
 
     if (function_exists('__'))
     {
@@ -1432,7 +1439,7 @@ function g2ml_linkspageRenderAgeGateInterstitial(string $slug): string
     $html .= '        <h1 id="lp-agegate-heading" class="lp-agegate-heading">' . $escapedHeading . '</h1>' . "\n";
     $html .= '        <p class="lp-agegate-body">' . $escapedBody . '</p>' . "\n";
     $html .= '        <div class="lp-agegate-actions">' . "\n";
-    $html .= '            <form method="POST" action="/' . $escapedSlug . '">' . "\n";
+    $html .= '            <form method="POST" action="' . $escapedFormAction . '">' . "\n";
     $html .= '                ' . $csrfFieldHTML . "\n";
     $html .= '                <input type="hidden" name="g2ml_agegate_confirm" value="1">' . "\n";
     $html .= '                <button type="submit" class="lp-agegate-confirm" autofocus>' . $escapedConfirm . '</button>' . "\n";

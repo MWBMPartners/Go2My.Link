@@ -18,7 +18,8 @@
  *
  * Flow:
  *   1. Bootstrap (auth_creds, component constants, page_init).
- *   2. Load the LinksPage resolver + renderer (web/Lnks.page/_functions/).
+ *   2. Load the LinksPage resolver, renderer and shared visitor steps
+ *      (web/Lnks.page/_functions/).
  *   3. No slug — show the (self-contained) home page.
  *   4. A slug is present:
  *      a. Validate its charset/length BEFORE ever touching the database
@@ -30,8 +31,8 @@
  *      d. Age gate (C.5, #50): if ANY active item on the page is flagged
  *         requiresAgeGate = 1, the WHOLE page is gated behind a good-faith
  *         interstitial until a valid signed g2ml_agegate cookie is present —
- *         see g2ml_linkspageHasAgeGatedItems() / g2ml_ageGateHasValidCookie()
- *         / g2ml_linkspageRenderAgeGateInterstitial(). A same-origin,
+ *         see g2ml_linkspageApplyAgeGate() (linkspage_public.php), which the
+ *         custom-domain route calls too (#229). A same-origin,
  *         CSRF-protected POST confirms and redirects back (Post/Redirect/Get).
  *      e. Found (and not gated, or already confirmed) → render
  *         (g2ml_renderLinksPage()) and emit the HTML.
@@ -149,6 +150,9 @@ require_once $componentFunctionsDir
 
 require_once $componentFunctionsDir
     . DIRECTORY_SEPARATOR . 'linkspage_renderer.php';
+
+require_once $componentFunctionsDir
+    . DIRECTORY_SEPARATOR . 'linkspage_public.php';
 
 // ============================================================================
 // 📋 Step 5: Read & Trim the Slug
@@ -436,69 +440,21 @@ if ($pageModel === null)
 // ============================================================================
 // 🔞 Step 8.5: Age Verification Gate (Component C.5, #50)
 // ============================================================================
-// Whole-page gating: if ANY active item on this page is flagged
-// requiresAgeGate = 1 (auto-flagged for known adult domains, or manually set
-// by the owner — see web/_functions/linkspage_manage.php and
-// web/_functions/adult_content.php's g2ml_isAdultDomain()), the ENTIRE page
-// is set aside behind a good-faith interstitial until the visitor confirms
-// via a signed, HMAC g2ml_agegate cookie. See
-// g2ml_linkspageHasAgeGatedItems()'s docblock (linkspage_resolver.php) for
-// why this is a whole-page (not per-item) gate — in short: a per-item reveal
-// would need JavaScript, which this component's CSP forbids.
-//
-// 🔒 Gated (and non-gated) item URLs are NEVER selected into
-// g2ml_linkspageRenderAgeGateInterstitial() at all — it takes only the
-// slug, never $pageModel — so it is architecturally impossible for an
-// itemURL to leak through the interstitial's output.
+// The step itself is in _functions/linkspage_public.php, shared with the
+// custom-domain route so that both addresses behave the same (#229). Anything
+// other than 'open' means the answer to this request has already been sent.
 // ============================================================================
 
-$pageRequiresAgeGate = g2ml_linkspageHasAgeGatedItems($pageModel['items']);
+$ageGateOutcome = g2ml_linkspageApplyAgeGate(
+    $pageModel,
+    $slug,
+    '/' . rawurlencode($slug),
+    $_SERVER['REQUEST_METHOD'] ?? 'GET'
+);
 
-if ($pageRequiresAgeGate === true)
+if ($ageGateOutcome !== 'open')
 {
-    $requestMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-
-    // Handle the Confirm form submission FIRST (Post/Redirect/Get) — a
-    // same-origin POST, CSRF-protected via the standard session-backed
-    // g2ml_validateCSRFToken() (Component C already starts a PHP session for
-    // every visitor — see page_init.php Step 7).
-    if ($requestMethod === 'POST' && isset($_POST['g2ml_agegate_confirm']))
-    {
-        $submittedCSRFToken = $_POST['_csrf_token'] ?? '';
-
-        if (g2ml_validateCSRFToken($submittedCSRFToken, 'linkspage_agegate_confirm_' . $slug))
-        {
-            g2ml_ageGateSetConfirmedCookie();
-
-            logActivity('linkspage_agegate', 'confirmed', 200, [
-                'logData' => ['slug' => $slug, 'pageUID' => $pageModel['page']['pageUID'] ?? null],
-            ]);
-        }
-        else
-        {
-            logActivity('linkspage_agegate', 'invalid_csrf', 403, [
-                'logData' => ['slug' => $slug],
-            ]);
-        }
-
-        // Always redirect back to the SAME slug via GET regardless of the
-        // token's validity — the browser never resubmits the form, and
-        // whether the visitor is now unlocked is decided purely by whether
-        // a valid cookie is present on the follow-up GET, not by this
-        // response's body/status.
-        header('Location: /' . rawurlencode($slug));
-        exit;
-    }
-
-    if (!g2ml_ageGateHasValidCookie())
-    {
-        logActivity('linkspage_view', 'age_gate_shown', 200, [
-            'logData' => ['slug' => $slug, 'pageUID' => $pageModel['page']['pageUID'] ?? null],
-        ]);
-
-        echo g2ml_linkspageRenderAgeGateInterstitial($slug);
-        exit;
-    }
+    exit;
 }
 
 // ============================================================================

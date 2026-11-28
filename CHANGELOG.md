@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔞 The age check applies on custom web addresses (2026-11-28)
+
+- 🔒 A LinksPage served on an organisation's own web address showed adult-marked content without the
+  18-or-older confirmation. It now asks, as lnks.page does (#229).
+
 ### 📊 Each plan sees its own window of statistics (2026-11-28)
 
 - 🔒 Free accounts, including people in no organisation, see the last 30 days on the dashboard,
