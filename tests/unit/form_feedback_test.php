@@ -340,6 +340,9 @@ test('form feedback: a failed contact send shows the visitor their own text, esc
     $script  = g2mlFormFeedbackTest_childPreamble();
     $script .= 'function getSetting(string $key, $default = \'\') { return $default; }' . "\n";
     $script .= 'function logActivity() { }' . "\n";
+    // The shared CAPTCHA check, as page_init.php loads it. Without it the form
+    // refuses every send (#334). With no keys set it asks for nothing.
+    $script .= 'require $root . \'/web/_functions/captcha.php\';' . "\n";
     $script .= '$_SERVER[\'REQUEST_METHOD\'] = \'POST\';' . "\n";
     $script .= '$_POST = array(' . "\n";
     $script .= '    \'_csrf_token\'     => g2ml_generateCSRFToken(\'contact_form\'),' . "\n";

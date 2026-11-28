@@ -69,7 +69,15 @@ RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
     # here and is redirected there, and browsers apply form-action to that
     # redirect too (#278).
     # 📖 Reference: https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
-    Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com; font-src 'self' cdnjs.cloudflare.com data:; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https://admin.go2my.link"
+    # A page that shows the CAPTCHA box sends this same policy from PHP, plus the
+    # configured provider's addresses (web/_functions/captcha.php, #334). This
+    # line must then add nothing: a browser given two policies obeys both, so the
+    # box would stay blocked. "setifempty" alone is not enough where PHP runs as
+    # CGI or FastCGI (shared hosting), because Apache keeps PHP's headers in a
+    # second list that setifempty does not look at; the "expr=" part looks at the
+    # response itself. Keep this text the same as g2ml_captchaBasePolicy().
+    # 📖 Reference: https://httpd.apache.org/docs/2.4/mod/mod_headers.html#header
+    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com; font-src 'self' cdnjs.cloudflare.com data:; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https://admin.go2my.link" "expr=-z %{resp:Content-Security-Policy}"
 
     # HSTS — enforce HTTPS for 1 year
     # 📖 Reference: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security

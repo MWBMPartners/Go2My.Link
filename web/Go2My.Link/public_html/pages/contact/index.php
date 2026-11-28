@@ -77,40 +77,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         $contactSubject = trim(g2ml_sanitiseInput($_POST['contact_subject'] ?? ''));
         $contactMessage = trim(g2ml_sanitiseInput($_POST['contact_message'] ?? ''));
 
-        // 🤖 Server-side CAPTCHA verification (mirrors api/create and register).
-        // Load the shared verifyCaptcha() helper if it is not already available.
-        if (!function_exists('verifyCaptcha'))
-        {
-            $captchaHelperPath = dirname(__DIR__, 3)
-                . DIRECTORY_SEPARATOR . '_functions'
-                . DIRECTORY_SEPARATOR . 'shorturl_create.php';
+        // 🤖 Server-side CAPTCHA verification (web/_functions/captcha.php).
+        // Refused unless it passed or no keys are set; also refused if that
+        // file did not load.
+        $captchaOutcome = 'unavailable';
 
-            if (file_exists($captchaHelperPath))
-            {
-                require_once $captchaHelperPath;
-            }
+        if (function_exists('g2ml_captchaCheck'))
+        {
+            $captchaOutcome = g2ml_captchaCheck($_POST);
         }
 
-        $turnstileSecretKey = getSetting('captcha.turnstile_secret_key', '');
-        $recaptchaSecretKey = getSetting('captcha.recaptcha_secret_key', '');
-        $captchaError       = '';
+        $captchaError = '';
 
-        if ($turnstileSecretKey !== '')
+        if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
         {
-            $captchaResponse = $_POST['cf-turnstile-response'] ?? '';
-
-            if ($captchaResponse === '' || !function_exists('verifyCaptcha') || !verifyCaptcha('turnstile', $captchaResponse, $turnstileSecretKey))
-            {
-                $captchaError = 'CAPTCHA verification failed. Please try again.';
+            if ($captchaOutcome === 'unavailable') {
+                $captchaMessageKey = 'captcha.error_unavailable';
+                $captchaMessage    = 'We could not check the CAPTCHA just now. Please try again in a few minutes.';
+            } else {
+                $captchaMessageKey = 'captcha.error_failed';
+                $captchaMessage    = 'CAPTCHA verification failed. Please try again.';
             }
-        }
-        elseif ($recaptchaSecretKey !== '')
-        {
-            $captchaResponse = $_POST['g-recaptcha-response'] ?? '';
 
-            if ($captchaResponse === '' || !function_exists('verifyCaptcha') || !verifyCaptcha('recaptcha', $captchaResponse, $recaptchaSecretKey))
-            {
-                $captchaError = 'CAPTCHA verification failed. Please try again.';
+            if (function_exists('__')) {
+                $captchaError = __($captchaMessageKey);
+            } else {
+                $captchaError = $captchaMessage;
             }
         }
 
@@ -255,19 +247,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
 }
 
-// CAPTCHA config (same pattern as home.php)
-$turnstileSiteKey = getSetting('captcha.turnstile_site_key', '');
-$recaptchaSiteKey = getSetting('captcha.recaptcha_site_key', '');
-$captchaType      = 'none';
+// CAPTCHA box, and the security policy that lets the browser load it
+$captchaWidget = ['type' => 'none', 'siteKey' => ''];
 
-if ($turnstileSiteKey !== '')
+if (function_exists('g2ml_captchaPrepareWidget'))
 {
-    $captchaType = 'turnstile';
+    $captchaWidget = g2ml_captchaPrepareWidget();
 }
-elseif ($recaptchaSiteKey !== '')
-{
-    $captchaType = 'recaptcha';
-}
+
+$captchaType      = $captchaWidget['type'];
+$turnstileSiteKey = $captchaWidget['siteKey'];
+$recaptchaSiteKey = $captchaWidget['siteKey'];
 ?>
 
 <!-- ====================================================================== -->

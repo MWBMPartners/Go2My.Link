@@ -65,28 +65,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
     else
     {
-        // Verify CAPTCHA if configured
-        $captchaValid = true;
-        $turnstileKey = getSetting('captcha.turnstile_site_key', '');
-        $recaptchaKey = getSetting('captcha.recaptcha_site_key', '');
+        // Verify CAPTCHA if configured (web/_functions/captcha.php). Refused
+        // unless it passed or no keys are set; also refused if that file did
+        // not load.
+        $captchaOutcome = 'unavailable';
 
-        if ($turnstileKey !== '' && function_exists('_g2ml_verifyTurnstile'))
+        if (function_exists('g2ml_captchaCheck'))
         {
-            $captchaResponse = $_POST['cf-turnstile-response'] ?? '';
-            $captchaValid    = _g2ml_verifyTurnstile($captchaResponse);
-        }
-        elseif ($recaptchaKey !== '' && function_exists('_g2ml_verifyRecaptcha'))
-        {
-            $captchaResponse = $_POST['g-recaptcha-response'] ?? '';
-            $captchaValid    = _g2ml_verifyRecaptcha($captchaResponse);
+            $captchaOutcome = g2ml_captchaCheck($_POST);
         }
 
-        if (!$captchaValid)
+        if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
         {
-            if (function_exists('__')) {
-                $formError = __('forgot_password.error_captcha');
+            if ($captchaOutcome === 'unavailable') {
+                $captchaMessageKey = 'captcha.error_unavailable';
+                $captchaMessage    = 'We could not check the CAPTCHA just now. Please try again in a few minutes.';
             } else {
-                $formError = 'CAPTCHA verification failed. Please try again.';
+                $captchaMessageKey = 'forgot_password.error_captcha';
+                $captchaMessage    = 'CAPTCHA verification failed. Please try again.';
+            }
+
+            if (function_exists('__')) {
+                $formError = __($captchaMessageKey);
+            } else {
+                $formError = $captchaMessage;
             }
         }
         else
@@ -151,19 +153,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
 }
 
-// CAPTCHA config
-$turnstileSiteKey = getSetting('captcha.turnstile_site_key', '');
-$recaptchaSiteKey = getSetting('captcha.recaptcha_site_key', '');
-$captchaType      = 'none';
+// CAPTCHA box, and the security policy that lets the browser load it
+$captchaWidget = ['type' => 'none', 'siteKey' => ''];
 
-if ($turnstileSiteKey !== '')
+if (function_exists('g2ml_captchaPrepareWidget'))
 {
-    $captchaType = 'turnstile';
+    $captchaWidget = g2ml_captchaPrepareWidget();
 }
-elseif ($recaptchaSiteKey !== '')
-{
-    $captchaType = 'recaptcha';
-}
+
+$captchaType      = $captchaWidget['type'];
+$turnstileSiteKey = $captchaWidget['siteKey'];
+$recaptchaSiteKey = $captchaWidget['siteKey'];
 ?>
 
 <!-- ====================================================================== -->

@@ -1,0 +1,434 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🤖 Go2My.Link — The "are you human" check (CAPTCHA) (#334)
+ * ============================================================================
+ *
+ * The one place that reads the CAPTCHA keys, asks the provider whether an
+ * answer is right, and lets the browser load the provider's box. Every form
+ * that shows a CAPTCHA uses this file. page_init.php loads it for every
+ * component.
+ *
+ * Two providers are supported: Cloudflare Turnstile and Google reCAPTCHA v2.
+ * Turnstile is used when both pairs of keys are filled in.
+ *
+ * WHEN A FORM IS REFUSED (docs/decisions/D-042-fix-captcha-before-launch.md)
+ *
+ *   - no keys at all                     no CAPTCHA, the form is accepted
+ *   - keys filled in, right answer       accepted
+ *   - keys filled in, no answer or wrong refused
+ *   - an answer over 2048 characters     refused without asking the provider
+ *   - the provider rejects OUR secret    refused as "cannot check" and logged
+ *     key                                as an error: not the visitor's fault
+ *   - keys filled in, provider cannot    refused ("try again in a few
+ *     be reached or answers nonsense     minutes"). Letting the form through
+ *                                        would let anyone skip the check while
+ *                                        the provider is unreachable.
+ *   - a key filled in but no complete    refused, and written to the error
+ *     pair (site key AND secret key)     log: the check cannot be made
+ *   - this file did not load             each form refuses (they all check
+ *                                        that the function exists first)
+ *
+ * THE BROWSER SECURITY POLICY
+ * The Content-Security-Policy header tells the browser which addresses a page
+ * may load scripts and frames from. web/Go2My.Link/public_html/.htaccess sends
+ * the everyday policy, which does not name any CAPTCHA provider. A page that
+ * is about to show the box calls g2ml_captchaPrepareWidget(), which sends the
+ * same policy plus the configured provider's addresses; the .htaccess line
+ * then leaves PHP's header alone, so the browser gets exactly one policy.
+ *
+ * 📖 Reference: https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
+ * 📖 Reference: https://developers.cloudflare.com/turnstile/reference/content-security-policy/
+ * 📖 Reference: https://developers.google.com/recaptcha/docs/verify
+ * 📖 Reference: https://developers.google.com/recaptcha/docs/faq (Content Security Policy)
+ *
+ * Dependencies: settings.php (getSetting), security.php (g2ml_getClientIP)
+ *
+ * @package    Go2My.Link
+ * @subpackage Functions
+ * @author     MWBM Partners Ltd (MWservices)
+ * @since      v1.0.0 — Launch (#334)
+ * ============================================================================
+ */
+
+// ============================================================================
+// 🛡️ Direct Access Guard
+// ============================================================================
+// Compares the real resolved paths, not just the file names (#198).
+// realpath('') returns the current folder, hence the empty check.
+$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
+{
+    header('Location: https://go2my.link');
+    exit;
+}
+unset($g2mlGuardScriptPath);
+
+/**
+ * PURE — work out what the four key settings add up to.
+ *
+ * @return array{state: string, provider: string, siteKey: string, secretKey: string}
+ *   state: 'off' (no key at all), 'ready' (a provider has both keys) or
+ *   'misconfigured' (some key is filled in but no provider has both).
+ */
+function g2ml_captchaConfigFrom(
+    string $turnstileSiteKey,
+    string $turnstileSecretKey,
+    string $recaptchaSiteKey,
+    string $recaptchaSecretKey
+): array {
+    $pairs = [
+        'turnstile' => [trim($turnstileSiteKey), trim($turnstileSecretKey)],
+        'recaptcha' => [trim($recaptchaSiteKey), trim($recaptchaSecretKey)],
+    ];
+    $anyKey = false;
+
+    foreach ($pairs as $provider => $pair)
+    {
+        if ($pair[0] !== '' && $pair[1] !== '')
+        {
+            return [
+                'state'     => 'ready',
+                'provider'  => $provider,
+                'siteKey'   => $pair[0],
+                'secretKey' => $pair[1],
+            ];
+        }
+
+        if ($pair[0] !== '' || $pair[1] !== '')
+        {
+            $anyKey = true;
+        }
+    }
+
+    $state = 'off';
+
+    if ($anyKey)
+    {
+        $state = 'misconfigured';
+    }
+
+    return ['state' => $state, 'provider' => '', 'siteKey' => '', 'secretKey' => ''];
+}
+
+/**
+ * The CAPTCHA settings of this installation.
+ *
+ * @return array{state: string, provider: string, siteKey: string, secretKey: string}
+ */
+function g2ml_captchaConfig(): array
+{
+    return g2ml_captchaConfigFrom(
+        (string) getSetting('captcha.turnstile_site_key', ''),
+        (string) getSetting('captcha.turnstile_secret_key', ''),
+        (string) getSetting('captcha.recaptcha_site_key', ''),
+        (string) getSetting('captcha.recaptcha_secret_key', '')
+    );
+}
+
+/**
+ * Send the question to the provider.
+ *
+ * A test may put a function in $GLOBALS['g2ml_captcha_transport'] to stand in
+ * for the provider, so that no test makes a real network call. Nothing a
+ * visitor sends can set it.
+ *
+ * @param  string $url   The provider's checking address
+ * @param  string $body  The form-encoded question
+ * @return string|false  The provider's reply, or false when there was none
+ */
+function g2ml_captchaHttpPost(string $url, string $body): string|false
+{
+    if (isset($GLOBALS['g2ml_captcha_transport']) && is_callable($GLOBALS['g2ml_captcha_transport']))
+    {
+        return call_user_func($GLOBALS['g2ml_captcha_transport'], $url, $body);
+    }
+
+    // 📖 Reference: https://www.php.net/manual/en/function.stream-context-create.php
+    $context = stream_context_create([
+        'http' => [
+            'method'  => 'POST',
+            'header'  => 'Content-Type: application/x-www-form-urlencoded' . "\r\n"
+                       . 'Content-Length: ' . strlen($body) . "\r\n",
+            'content' => $body,
+            'timeout' => 10,
+        ],
+        'ssl' => [
+            'verify_peer'      => true,
+            'verify_peer_name' => true,
+        ],
+    ]);
+
+    return @file_get_contents($url, false, $context);
+}
+
+/**
+ * PURE — the provider's answer from the submitted fields. '' when it is not
+ * there or is not a single piece of text (a list, for example).
+ *
+ * @param array<mixed> $post  The submitted fields
+ */
+function g2ml_captchaAnswerFrom(array $post, string $provider): string
+{
+    $fields = [
+        'turnstile' => 'cf-turnstile-response',
+        'recaptcha' => 'g-recaptcha-response',
+    ];
+
+    if (isset($fields[$provider], $post[$fields[$provider]]) && is_string($post[$fields[$provider]]))
+    {
+        return $post[$fields[$provider]];
+    }
+
+    return '';
+}
+
+/**
+ * Ask the provider whether one answer is right.
+ *
+ * @param  string $provider   'turnstile' or 'recaptcha'
+ * @param  string $answer     The token the box put into the form
+ * @param  string $secretKey  The provider's secret key
+ * @return string  'passed', 'missing', 'failed' or 'unavailable'
+ */
+#[\NoDiscard('the form must be refused unless this says passed')]
+function g2ml_captchaVerifyAnswer(string $provider, string $answer, string $secretKey): string
+{
+    $addresses = [
+        'turnstile' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+        'recaptcha' => 'https://www.google.com/recaptcha/api/siteverify',
+    ];
+
+    if (!isset($addresses[$provider]) || $secretKey === '')
+    {
+        return 'unavailable';
+    }
+
+    if ($answer === '')
+    {
+        return 'missing';
+    }
+
+    // Turnstile's documented longest answer is 2048 characters. Anything longer
+    // is not passed on.
+    if (strlen($answer) > 2048)
+    {
+        return 'failed';
+    }
+
+    $reply = g2ml_captchaHttpPost($addresses[$provider], http_build_query([
+        'secret'   => $secretKey,
+        'response' => $answer,
+        'remoteip' => g2ml_getClientIP(),
+    ]));
+
+    if ($reply === false)
+    {
+        error_log('[Go2My.Link] WARNING: CAPTCHA provider could not be reached: ' . $provider);
+
+        return 'unavailable';
+    }
+
+    $data = json_decode($reply, true);
+
+    if (!is_array($data) || !isset($data['success']) || !is_bool($data['success']))
+    {
+        error_log('[Go2My.Link] WARNING: CAPTCHA provider gave an unreadable reply: ' . $provider);
+
+        return 'unavailable';
+    }
+
+    if ($data['success'] === true)
+    {
+        return 'passed';
+    }
+
+    // The provider's own reason. It holds neither the key nor the visitor's
+    // answer.
+    $reasons = [];
+
+    if (isset($data['error-codes']) && is_array($data['error-codes']))
+    {
+        $reasons = $data['error-codes'];
+    }
+
+    if (in_array('missing-input-secret', $reasons, true) || in_array('invalid-input-secret', $reasons, true))
+    {
+        $title  = 'CAPTCHA secret key refused by the provider';
+        $detail = $provider . ' did not accept the configured secret key. Every form with a CAPTCHA is being refused.';
+
+        if (function_exists('g2ml_logError'))
+        {
+            g2ml_logError('error', null, $title, $detail);
+        }
+        else
+        {
+            error_log('[Go2My.Link] ERROR: ' . $title . ': ' . $detail);
+        }
+
+        return 'unavailable';
+    }
+
+    if (count($reasons) > 0)
+    {
+        error_log('[Go2My.Link] CAPTCHA refused by ' . $provider . ': ' . json_encode($reasons));
+    }
+
+    return 'failed';
+}
+
+/**
+ * Check the CAPTCHA on a submitted form.
+ *
+ * The form may go ahead ONLY on 'passed' or 'not_configured'.
+ *
+ * @param  array<mixed> $post  The submitted fields (normally $_POST)
+ * @return string  'passed', 'not_configured', 'missing', 'failed' or 'unavailable'
+ */
+#[\NoDiscard('the form must be refused unless this says passed or not_configured')]
+function g2ml_captchaCheck(array $post): string
+{
+    $config = g2ml_captchaConfig();
+
+    if ($config['state'] === 'off')
+    {
+        return 'not_configured';
+    }
+
+    if ($config['state'] !== 'ready')
+    {
+        error_log('[Go2My.Link] ERROR: CAPTCHA keys are incomplete (a provider needs both its site key and its secret key). Forms are being refused.');
+
+        return 'unavailable';
+    }
+
+    $answer = g2ml_captchaAnswerFrom($post, $config['provider']);
+
+    return g2ml_captchaVerifyAnswer($config['provider'], $answer, $config['secretKey']);
+}
+
+/**
+ * PURE — the main site's everyday Content-Security-Policy.
+ *
+ * This MUST stay the same as the Content-Security-Policy line in
+ * web/Go2My.Link/public_html/.htaccess; tests/unit/captcha_test.php fails when
+ * they differ. Change both together.
+ *
+ * @return array<string, string>  Directive name => allowed sources
+ */
+function g2ml_captchaBasePolicy(): array
+{
+    return [
+        'default-src'     => "'self'",
+        'script-src'      => "'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com",
+        'style-src'       => "'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com",
+        'font-src'        => "'self' cdnjs.cloudflare.com data:",
+        'img-src'         => "'self' data: https:",
+        'connect-src'     => "'self'",
+        'frame-ancestors' => "'self'",
+        'base-uri'        => "'self'",
+        'form-action'     => "'self' https://admin.go2my.link",
+    ];
+}
+
+/**
+ * PURE — the addresses a provider's box needs, per directive.
+ *
+ * Turnstile loads one script and shows one frame from its own host; the calls
+ * it makes happen inside that frame. reCAPTCHA loads scripts from Google's two
+ * hosts, shows frames from two, and Google's instructions also allow it to
+ * call back to www.google.com/recaptcha/. A trailing "/" means "anything
+ * below this folder".
+ *
+ * @return array<string, array<int, string>>  Empty for an unknown provider
+ */
+function g2ml_captchaProviderSources(string $provider): array
+{
+    if ($provider === 'turnstile')
+    {
+        return [
+            'script-src' => ['https://challenges.cloudflare.com'],
+            'frame-src'  => ['https://challenges.cloudflare.com'],
+        ];
+    }
+
+    if ($provider === 'recaptcha')
+    {
+        return [
+            'script-src'  => ['https://www.google.com/recaptcha/', 'https://www.gstatic.com/recaptcha/'],
+            'frame-src'   => ['https://www.google.com/recaptcha/', 'https://recaptcha.google.com/recaptcha/'],
+            'connect-src' => ['https://www.google.com/recaptcha/'],
+        ];
+    }
+
+    return [];
+}
+
+/**
+ * PURE — the policy for a main-site page that shows the provider's box.
+ */
+function g2ml_captchaContentSecurityPolicy(string $provider): string
+{
+    $policy = g2ml_captchaBasePolicy();
+
+    foreach (g2ml_captchaProviderSources($provider) as $directive => $sources)
+    {
+        if (!isset($policy[$directive]))
+        {
+            // Without a directive of its own a frame follows default-src,
+            // which allows our own pages; keep that.
+            $policy[$directive] = "'self'";
+        }
+
+        $policy[$directive] .= ' ' . implode(' ', $sources);
+    }
+
+    $parts = [];
+
+    foreach ($policy as $directive => $sources)
+    {
+        $parts[] = $directive . ' ' . $sources;
+    }
+
+    return implode('; ', $parts);
+}
+
+/**
+ * Get ready to show the box on a MAIN-SITE page: send the policy that lets the
+ * browser load it, and say which box to print.
+ *
+ * Call it only on a page that really will show the box, and before the page
+ * has been sent (main-site pages are held back until their header is printed,
+ * so a page file may call it).
+ *
+ * @return array{type: string, siteKey: string}  type is 'turnstile',
+ *   'recaptcha' or 'none' (no keys, or keys incomplete)
+ */
+function g2ml_captchaPrepareWidget(): array
+{
+    $config = g2ml_captchaConfig();
+
+    if ($config['state'] !== 'ready')
+    {
+        return ['type' => 'none', 'siteKey' => ''];
+    }
+
+    if (headers_sent())
+    {
+        error_log('[Go2My.Link] ERROR: too late to send the CAPTCHA security policy; the box may be blocked.');
+    }
+    else
+    {
+        header('Content-Security-Policy: ' . g2ml_captchaContentSecurityPolicy($config['provider']));
+    }
+
+    return ['type' => $config['provider'], 'siteKey' => $config['siteKey']];
+}

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🤖 The "are you human" check works (2026-11-28)
+
+- 🔒 The sign-in and forgot-password pages now actually check the CAPTCHA answer, and the pages that
+  show the box allow the chosen provider's addresses so it can appear. If the provider cannot be
+  reached, protected forms ask the visitor to try again (#334, decision D-042).
+- 🗄️ **On deploy:** apply seed `087_captcha_translations.sql` (checklist row A43), and try the box on
+  the live site before relying on it: it has not been tried against a real provider.
+
 ### 🚦 "Do Not Track" no longer skips the limits (2026-11-28)
 
 - 🔒 The sign-in "are you human" threshold and the home-page link limit now count every attempt,

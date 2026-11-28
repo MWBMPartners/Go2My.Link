@@ -65,28 +65,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
     else
     {
-        // Verify CAPTCHA if configured
-        $captchaValid = true;
-        $turnstileKey = getSetting('captcha.turnstile_site_key', '');
-        $recaptchaKey = getSetting('captcha.recaptcha_site_key', '');
+        // Verify CAPTCHA if configured (web/_functions/captcha.php). Refused
+        // unless it passed or no keys are set; also refused if that file did
+        // not load.
+        $captchaOutcome = 'unavailable';
 
-        if ($turnstileKey !== '')
+        if (function_exists('g2ml_captchaCheck'))
         {
-            $captchaResponse = $_POST['cf-turnstile-response'] ?? '';
-            $captchaValid    = _g2ml_verifyTurnstile($captchaResponse);
-        }
-        elseif ($recaptchaKey !== '')
-        {
-            $captchaResponse = $_POST['g-recaptcha-response'] ?? '';
-            $captchaValid    = _g2ml_verifyRecaptcha($captchaResponse);
+            $captchaOutcome = g2ml_captchaCheck($_POST);
         }
 
-        if (!$captchaValid)
+        if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
         {
-            if (function_exists('__')) {
-                $formError = __('register.error_captcha');
+            if ($captchaOutcome === 'unavailable') {
+                $captchaMessageKey = 'captcha.error_unavailable';
+                $captchaMessage    = 'We could not check the CAPTCHA just now. Please try again in a few minutes.';
             } else {
-                $formError = 'CAPTCHA verification failed. Please try again.';
+                $captchaMessageKey = 'register.error_captcha';
+                $captchaMessage    = 'CAPTCHA verification failed. Please try again.';
+            }
+
+            if (function_exists('__')) {
+                $formError = __($captchaMessageKey);
+            } else {
+                $formError = $captchaMessage;
             }
         }
         else
@@ -184,19 +186,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
 }
 
-// CAPTCHA config
-$turnstileSiteKey = getSetting('captcha.turnstile_site_key', '');
-$recaptchaSiteKey = getSetting('captcha.recaptcha_site_key', '');
-$captchaType      = 'none';
+// CAPTCHA box, and the security policy that lets the browser load it
+$captchaWidget = ['type' => 'none', 'siteKey' => ''];
 
-if ($turnstileSiteKey !== '')
+if (function_exists('g2ml_captchaPrepareWidget'))
 {
-    $captchaType = 'turnstile';
+    $captchaWidget = g2ml_captchaPrepareWidget();
 }
-elseif ($recaptchaSiteKey !== '')
-{
-    $captchaType = 'recaptcha';
-}
+
+$captchaType      = $captchaWidget['type'];
+$turnstileSiteKey = $captchaWidget['siteKey'];
+$recaptchaSiteKey = $captchaWidget['siteKey'];
 ?>
 
 <!-- ====================================================================== -->
@@ -417,106 +417,6 @@ elseif ($recaptchaSiteKey !== '')
 </section>
 
 <?php
-// CAPTCHA helper functions (reusable across auth pages)
-// These are defined here so they're available in the page scope
-
-/**
- * Verify a Cloudflare Turnstile CAPTCHA response.
- * @param  string $response  The cf-turnstile-response token
- * @return bool
- */
-function _g2ml_verifyTurnstile(string $response): bool
-{
-    if ($response === '')
-    {
-        return false;
-    }
-
-    $secretKey = getSetting('captcha.turnstile_secret_key', '');
-
-    if ($secretKey === '')
-    {
-        return true; // No secret key configured — pass through
-    }
-
-    $verifyURL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
-    $postData  = http_build_query([
-        'secret'   => $secretKey,
-        'response' => $response,
-        'remoteip' => g2ml_getClientIP(),
-    ]);
-
-    // 📖 Reference: https://www.php.net/manual/en/function.file-get-contents.php
-    $context = stream_context_create([
-        'http' => [
-            'method'  => 'POST',
-            'header'  => 'Content-Type: application/x-www-form-urlencoded',
-            'content' => $postData,
-            'timeout' => 5,
-        ],
-    ]);
-
-    $result = @file_get_contents($verifyURL, false, $context);
-
-    if ($result === false)
-    {
-        error_log('[Go2My.Link] WARNING: Turnstile verification request failed.');
-        return false;
-    }
-
-    $data = json_decode($result, true);
-
-    return isset($data['success']) && $data['success'] === true;
-}
-
-/**
- * Verify a Google reCAPTCHA v2 response.
- * @param  string $response  The g-recaptcha-response token
- * @return bool
- */
-function _g2ml_verifyRecaptcha(string $response): bool
-{
-    if ($response === '')
-    {
-        return false;
-    }
-
-    $secretKey = getSetting('captcha.recaptcha_secret_key', '');
-
-    if ($secretKey === '')
-    {
-        return true; // No secret key configured — pass through
-    }
-
-    $verifyURL = 'https://www.google.com/recaptcha/api/siteverify';
-    $postData  = http_build_query([
-        'secret'   => $secretKey,
-        'response' => $response,
-        'remoteip' => g2ml_getClientIP(),
-    ]);
-
-    $context = stream_context_create([
-        'http' => [
-            'method'  => 'POST',
-            'header'  => 'Content-Type: application/x-www-form-urlencoded',
-            'content' => $postData,
-            'timeout' => 5,
-        ],
-    ]);
-
-    $result = @file_get_contents($verifyURL, false, $context);
-
-    if ($result === false)
-    {
-        error_log('[Go2My.Link] WARNING: reCAPTCHA verification request failed.');
-        return false;
-    }
-
-    $data = json_decode($result, true);
-
-    return isset($data['success']) && $data['success'] === true;
-}
-
 // Load CAPTCHA JS SDK if needed
 if ($captchaType === 'turnstile') {
 ?>

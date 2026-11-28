@@ -12,8 +12,8 @@
  * ✨ Go2My.Link — Short URL Creation Logic (Component A)
  * ============================================================================
  *
- * Provides functions for creating short URLs, rate limiting anonymous
- * creation, and verifying CAPTCHA responses.
+ * Provides functions for creating short URLs and rate limiting anonymous
+ * creation. (The CAPTCHA check is in web/_functions/captcha.php, #334.)
  *
  * Functions:
  *   - createShortURL()           — Create a new short URL
@@ -22,7 +22,6 @@
  *   - g2ml_linkUsesSharedShortCodes() — Whether a new link uses the shared
  *                                  g2my.link codes (#289)
  *   - g2ml_findLinkForInfo()     — Find the link the public info page shows (#289)
- *   - verifyCaptcha()           — Verify Turnstile/reCAPTCHA response
  *
  * Dependencies: db_query.php, settings.php, security.php, activity_logger.php,
  *               entitlements.php (all loaded via page_init.php), link_limit.php
@@ -1465,88 +1464,4 @@ function g2ml_findLinkForInfo(string $shortCode, string $lookupDomain): ?array
     $linkRow['shortDomain'] = $displayDomain;
 
     return $linkRow;
-}
-
-// ============================================================================
-// 🤖 verifyCaptcha — Verify a Turnstile or reCAPTCHA response
-// ============================================================================
-// Performs server-side verification of the CAPTCHA response by posting to
-// the provider's verify endpoint. Uses PHP streams (no cURL dependency)
-// for shared hosting compatibility.
-//
-// 📖 Reference: https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
-// 📖 Reference: https://developers.google.com/recaptcha/docs/verify
-// 📖 Reference: https://www.php.net/manual/en/function.file-get-contents.php
-//
-// @param  string $type       'turnstile' or 'recaptcha'
-// @param  string $response   The CAPTCHA response token from the client
-// @param  string $secretKey  The server-side secret key
-// @return bool               True if verification succeeded
-// ============================================================================
-function verifyCaptcha(string $type, string $response, string $secretKey): bool
-{
-    if ($response === '' || $secretKey === '')
-    {
-        return false;
-    }
-
-    // Determine the verify endpoint URL
-    switch ($type)
-    {
-        case 'turnstile':
-            $verifyURL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
-            break;
-
-        case 'recaptcha':
-            $verifyURL = 'https://www.google.com/recaptcha/api/siteverify';
-            break;
-
-        default:
-            return false;
-    }
-
-    // Build the POST data
-    // 📖 Reference: https://www.php.net/manual/en/function.http-build-query.php
-    $postData = http_build_query([
-        'secret'   => $secretKey,
-        'response' => $response,
-        'remoteip' => g2ml_getClientIP(),
-    ]);
-
-    // Create the stream context for the POST request
-    // 📖 Reference: https://www.php.net/manual/en/function.stream-context-create.php
-    $context = stream_context_create([
-        'http' => [
-            'method'  => 'POST',
-            'header'  => 'Content-Type: application/x-www-form-urlencoded' . "\r\n"
-                       . 'Content-Length: ' . strlen($postData) . "\r\n",
-            'content' => $postData,
-            'timeout' => 10, // 10 second timeout
-        ],
-        'ssl' => [
-            'verify_peer'      => true,
-            'verify_peer_name' => true,
-        ],
-    ]);
-
-    // Make the verification request
-    $responseBody = @file_get_contents($verifyURL, false, $context);
-
-    if ($responseBody === false)
-    {
-        error_log('[Go2My.Link] WARNING: CAPTCHA verification request failed for type: ' . $type);
-        return false;
-    }
-
-    // Parse the JSON response
-    // 📖 Reference: https://www.php.net/manual/en/function.json-decode.php
-    $result = json_decode($responseBody, true);
-
-    if (!is_array($result))
-    {
-        error_log('[Go2My.Link] WARNING: CAPTCHA verification returned invalid JSON');
-        return false;
-    }
-
-    return isset($result['success']) && $result['success'] === true;
 }

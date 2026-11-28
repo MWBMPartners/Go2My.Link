@@ -302,6 +302,14 @@ if (file_exists(G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'form_rate_limit.php'))
 // Layer 2 — Core services (depend on Layer 1)
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'error_handler.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'settings.php';
+
+// The CAPTCHA check (#334). Guarded: on a partly-deployed tree missing this
+// file the page still loads, and every form that uses it refuses.
+if (file_exists(G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'captcha.php'))
+{
+    require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'captcha.php';
+}
+
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'api_response.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'api_auth.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'api_ratelimit.php';

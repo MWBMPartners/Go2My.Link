@@ -17,7 +17,8 @@
  *
  * This endpoint handles:
  *   - CSRF token validation (for form submissions)
- *   - Bot protection verification (Turnstile/reCAPTCHA, conditional)
+ *   - Bot protection verification (Turnstile/reCAPTCHA, conditional;
+ *     web/_functions/captcha.php)
  *   - IP-based rate limiting
  *   - URL validation and creation
  *   - No-JS fallback (redirect to the homepage with a one-time session
@@ -174,89 +175,60 @@ if (!g2ml_validateCSRFToken($csrfToken, 'shorten_url'))
 // ============================================================================
 // 🤖 Step 5: Verify Bot Protection (Conditional)
 // ============================================================================
-// Only verify if CAPTCHA keys are configured in settings.
-// Turnstile is checked first; if not configured, reCAPTCHA is checked.
-// If neither is configured, bot protection is skipped entirely.
+// web/_functions/captcha.php. The request goes on only if the answer passed
+// or no CAPTCHA keys are set. It is refused if the answer is missing or wrong,
+// if the provider cannot be asked, or if that file did not load.
 //
-// 📖 Reference: web/Go2My.Link/_functions/shorturl_create.php — verifyCaptcha()
+// 📖 Reference: web/_functions/captcha.php — g2ml_captchaCheck()
 // ============================================================================
 
-$turnstileSecretKey = getSetting('captcha.turnstile_secret_key', '');
-$recaptchaSecretKey = getSetting('captcha.recaptcha_secret_key', '');
+$captchaOutcome = 'unavailable';
 
-if ($turnstileSecretKey !== '')
+if (function_exists('g2ml_captchaCheck'))
 {
-    // Cloudflare Turnstile verification
-    $captchaResponse = $_POST['cf-turnstile-response'] ?? '';
-
-    if ($captchaResponse === '')
-    {
-        $errorMsg = 'Please complete the CAPTCHA verification.';
-
-        if ($isStructuredRequest)
-        {
-            g2ml_apiRespond(['success' => false, 'error' => $errorMsg], 422);
-        }
-        else
-        {
-            g2ml_flashSet('shorten_error', $errorMsg);
-            header('Location: /', true, 303);
-        }
-        exit;
-    }
-
-    if (!verifyCaptcha('turnstile', $captchaResponse, $turnstileSecretKey))
-    {
-        $errorMsg = 'CAPTCHA verification failed. Please try again.';
-
-        if ($isStructuredRequest)
-        {
-            g2ml_apiRespond(['success' => false, 'error' => $errorMsg], 403);
-        }
-        else
-        {
-            g2ml_flashSet('shorten_error', $errorMsg);
-            header('Location: /', true, 303);
-        }
-        exit;
-    }
+    $captchaOutcome = g2ml_captchaCheck($_POST);
 }
-elseif ($recaptchaSecretKey !== '')
+
+if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
 {
-    // Google reCAPTCHA verification
-    $captchaResponse = $_POST['g-recaptcha-response'] ?? '';
-
-    if ($captchaResponse === '')
+    if ($captchaOutcome === 'missing')
     {
-        $errorMsg = 'Please complete the CAPTCHA verification.';
-
-        if ($isStructuredRequest)
-        {
-            g2ml_apiRespond(['success' => false, 'error' => $errorMsg], 422);
-        }
-        else
-        {
-            g2ml_flashSet('shorten_error', $errorMsg);
-            header('Location: /', true, 303);
-        }
-        exit;
+        $errorKey    = 'captcha.error_missing';
+        $errorText   = 'Please complete the CAPTCHA verification.';
+        $errorStatus = 422;
+    }
+    elseif ($captchaOutcome === 'failed')
+    {
+        $errorKey    = 'captcha.error_failed';
+        $errorText   = 'CAPTCHA verification failed. Please try again.';
+        $errorStatus = 403;
+    }
+    else
+    {
+        $errorKey    = 'captcha.error_unavailable';
+        $errorText   = 'We could not check the CAPTCHA just now. Please try again in a few minutes.';
+        $errorStatus = 503;
     }
 
-    if (!verifyCaptcha('recaptcha', $captchaResponse, $recaptchaSecretKey))
+    if (function_exists('__'))
     {
-        $errorMsg = 'CAPTCHA verification failed. Please try again.';
-
-        if ($isStructuredRequest)
-        {
-            g2ml_apiRespond(['success' => false, 'error' => $errorMsg], 403);
-        }
-        else
-        {
-            g2ml_flashSet('shorten_error', $errorMsg);
-            header('Location: /', true, 303);
-        }
-        exit;
+        $errorMsg = __($errorKey);
     }
+    else
+    {
+        $errorMsg = $errorText;
+    }
+
+    if ($isStructuredRequest)
+    {
+        g2ml_apiRespond(['success' => false, 'error' => $errorMsg], $errorStatus);
+    }
+    else
+    {
+        g2ml_flashSet('shorten_error', $errorMsg);
+        header('Location: /', true, 303);
+    }
+    exit;
 }
 // If neither is configured, skip CAPTCHA entirely (rate limiting is the safety net)
 

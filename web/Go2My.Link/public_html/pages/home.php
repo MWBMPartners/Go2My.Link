@@ -37,19 +37,17 @@ if (function_exists('__')) {
     $pageDesc = 'Shorten long web addresses for free, with no account needed. Sign up free to keep all your links in one place and see how often each one is clicked.';
 }
 
-// 🤖 Determine bot protection configuration
-$turnstileSiteKey = getSetting('captcha.turnstile_site_key', '');
-$recaptchaSiteKey = getSetting('captcha.recaptcha_site_key', '');
-$captchaType      = 'none';
+// 🤖 Bot protection box, and the security policy that lets the browser load it
+$captchaWidget = ['type' => 'none', 'siteKey' => ''];
 
-if ($turnstileSiteKey !== '')
+if (function_exists('g2ml_captchaPrepareWidget'))
 {
-    $captchaType = 'turnstile';
+    $captchaWidget = g2ml_captchaPrepareWidget();
 }
-elseif ($recaptchaSiteKey !== '')
-{
-    $captchaType = 'recaptcha';
-}
+
+$captchaType      = $captchaWidget['type'];
+$turnstileSiteKey = $captchaWidget['siteKey'];
+$recaptchaSiteKey = $captchaWidget['siteKey'];
 
 // ♿ No-JS fallback results, handed over by api/create/ as one-time session
 // messages. They are never read from the address: a ?error= or ?created=

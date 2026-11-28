@@ -130,7 +130,12 @@ timed jobs and clean-ups**; see
 3. Sign in to the admin dashboard at **`https://admin.go2my.link/`** with the
    GlobalAdmin account you created.
 4. Bot protection (Turnstile or reCAPTCHA) is switched on by database
-   settings in `tblSettings` (for example `captcha.turnstile_secret_key`).
+   settings in `tblSettings`. Fill in **both** keys of one provider
+   (`captcha.turnstile_site_key` and `captcha.turnstile_secret_key`, or the two
+   `captcha.recaptcha_*` keys). With only one of the pair, every form that uses
+   the CAPTCHA refuses. It also refuses while the provider cannot be reached.
+   Turnstile is used if both pairs are filled in. Try each form in a browser
+   afterwards.
    The admin dashboard has no settings page yet, and nothing reads the
    third-party key constants in `auth_creds.php`.
 5. 🛡️ **Behind a reverse proxy?** Only then, define the OPTIONAL

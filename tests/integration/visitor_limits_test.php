@@ -146,6 +146,18 @@ function g2mlLimitsTest_setting(mysqli $db, string $settingID, string $value, st
     };
 }
 
+function g2mlLimitsTest_keys(mysqli $db): callable
+{
+    $site   = g2mlLimitsTest_setting($db, 'captcha.turnstile_site_key', 'test-site-key-332', 'string');
+    $secret = g2mlLimitsTest_setting($db, 'captcha.turnstile_secret_key', 'test-secret-332', 'string');
+
+    return function () use ($site, $secret): void
+    {
+        $secret();
+        $site();
+    };
+}
+
 /**
  * Forget everything counted against the test servers' visitor (127.0.0.1).
  */
@@ -317,7 +329,7 @@ foreach (g2mlLimitsTest_unloggedVisitors() as $g2mlLimitsTestName => $g2mlLimits
     {
         g2mlLimitsTest_clear($db);
         $restore = [
-            g2mlLimitsTest_setting($db, 'captcha.turnstile_site_key', 'test-site-key-332', 'string'),
+            g2mlLimitsTest_keys($db),
             g2mlLimitsTest_setting($db, 'auth.login_captcha_threshold', '3', 'integer'),
             g2mlLimitsTest_setting($db, 'analytics.log_activity', $g2mlLimitsTestVisitor['logging'], 'boolean'),
         ];
@@ -431,7 +443,7 @@ test('sign-in CAPTCHA (#332): a successful sign-in is not counted, and nothing i
             $withoutKey();
         }
 
-        $restore = g2mlLimitsTest_setting($db, 'captcha.turnstile_site_key', 'test-site-key-332', 'string');
+        $restore = g2mlLimitsTest_keys($db);
 
         $success = g2mlLimitsTest_signIn(['DNT: 1'], $email, 'Right-password-332!');
         assert_same(302, $success['status'], 'Signed in');
@@ -454,13 +466,13 @@ test('sign-in CAPTCHA (#332): a successful sign-in is not counted, and nothing i
 
 test('attempt records unavailable (#332): the link form refuses, and sign-in asks for the CAPTCHA', function () use ($db): void
 {
-    $restore = g2mlLimitsTest_setting($db, 'captcha.turnstile_site_key', 'test-site-key-332', 'string');
 
     g2mlLimitsTest_query($db, 'RENAME TABLE `tblFormAttempts` TO `tblFormAttempts_332`');
 
     try
     {
         assert_same(503, g2mlLimitsTest_shorten([]), 'The link form fails closed');
+        $restore = g2mlLimitsTest_keys($db);
 
         $page = g2mlLimitsTest_open('/index.php?route=login');
         assert_true(g2mlLimitsTest_hasCaptcha($page['body']), 'The sign-in page asks for the CAPTCHA');
