@@ -26,6 +26,8 @@
  *                                (NEW features, LP-01 #216 — see below)
  *   - g2ml_featureLimit()      — check a numeric limit by its registry name
  *                                (NEW features, LP-01 #216 — see below)
+ *   - g2ml_featureLimitOrFallback() — as g2ml_featureLimit(), but gives a
+ *                                chosen number when it cannot be read (#259)
  *   - g2ml_clearOrgTierCache() — invalidate the request caches (called by
  *                                updateOrganisation() when tierID changes)
  *
@@ -992,9 +994,10 @@ function g2ml_featureAllowed(string $orgHandle, string $featureSlug): bool
  * that is not a limit, and an unlimited value. A limit only ever blocks a
  * create-type action, and the house rule (#146) is that a fault in the
  * entitlement system must never block a legitimate action. The first three
- * of those also write one error_log line so the fault is visible. Callers
- * that use ['limit'] as a WINDOW (statistics history) must therefore treat
- * null as "show everything", never as "show nothing".
+ * of those also write one error_log line so the fault is visible. A caller
+ * that uses a limit as a WINDOW on what somebody may see (statistics history)
+ * should use g2ml_featureLimitOrFallback() below, so a fault does not show
+ * everything (#259, decision D-045).
  *
  * ALWAYS UNLIMITED: the '[default]' org and a GlobalAdmin acting context.
  *
@@ -1094,4 +1097,48 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
         'limit'     => $limitValueInt,
         'remaining' => $remaining,
     ];
+}
+
+/**
+ * Read a limit's number, giving $whenUnreadable instead of "unlimited" when it
+ * cannot be read: a system error, a name that is not in the registry (or is
+ * switched off there), or a value that is not a limit. For limits that guard
+ * what somebody may SEE, where "allow" would show too much (#259, decision
+ * D-045). Everything that limits creating something keeps g2ml_featureLimit().
+ *
+ * The '[default]' org and a GlobalAdmin acting context are unlimited, as there.
+ *
+ * @param  string $orgHandle       The org whose plan decides; '' for no org.
+ * @param  string $featureSlug     The registry name.
+ * @param  int    $whenUnreadable  The number to use when it cannot be read.
+ * @return int|null                The number, or null for unlimited.
+ */
+function g2ml_featureLimitOrFallback(string $orgHandle, string $featureSlug, int $whenUnreadable): ?int
+{
+    $featureValues = _g2ml_resolveFeatureValues($orgHandle);
+
+    if ($featureValues !== false)
+    {
+        if ($featureValues['unlimited'] === true)
+        {
+            return null;
+        }
+
+        if (array_key_exists($featureSlug, $featureValues['features']))
+        {
+            $limitValue = $featureValues['features'][$featureSlug];
+
+            if ($limitValue === null || is_int($limitValue))
+            {
+                return $limitValue;
+            }
+        }
+    }
+
+    error_log(
+        '[Go2My.Link] ERROR: entitlements — could not read "' . $featureSlug . '" for org "' . $orgHandle
+        . '" — using ' . $whenUnreadable . '.'
+    );
+
+    return $whenUnreadable;
 }

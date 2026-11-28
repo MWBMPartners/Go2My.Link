@@ -13,9 +13,10 @@
  * ============================================================================
  *
  * Decision D-020: the pricing page shows the Free plan with its 50 active
- * links, says paid plans are coming, shows no prices, and does not describe a
- * 30-day statistics window or an API limit on Free. Paid plans cannot be
- * bought, so no message may ask anybody to upgrade.
+ * links, says paid plans are coming, shows no prices, and does not describe an
+ * API limit on Free. Paid plans cannot be bought, so no message may ask anybody
+ * to upgrade. The 30-day statistics window is enforced since #259 (D-025), so
+ * the page now says it, and the number is checked against seed 018.
  *
  * WHAT THIS CHECK CANNOT DO
  *
@@ -130,7 +131,7 @@ test('pricing page: no prices, no unenforced limits, no unbuilt plan list (#209,
 {
     $words = _g2mlPlanClaimsTestPricingWords();
 
-    foreach (array('$', '£', '€', 'unlimited', '30 days', 'API', 'Enterprise', 'Premium', 'Basic') as $phrase)
+    foreach (array('$', '£', '€', 'unlimited', 'API', 'Enterprise', 'Premium', 'Basic') as $phrase)
     {
         assert_true(stripos($words, $phrase) === false, 'The pricing page says "' . $phrase . '"');
     }
@@ -138,6 +139,16 @@ test('pricing page: no prices, no unenforced limits, no unbuilt plan list (#209,
     $source = _g2mlPlanClaimsTestRead('web/Go2My.Link/public_html/pages/pricing/index.php');
 
     assert_true(preg_match('/[£€]|\$\d/u', $source) !== 1, 'The pricing page source holds a price');
+});
+
+test('pricing page: the statistics window it states is the one in the plan data (#259)', function (): void
+{
+    assert_contains('showing the last 30 days', _g2mlPlanClaimsTestPricingWords());
+    assert_same(
+        1,
+        preg_match("/WHEN 'free'\s+THEN 30\b.*?'analytics\.retention_days'/s", _g2mlPlanClaimsTestRead('web/_sql/seeds/018_pricing_feature_registry.sql')),
+        'Seed 018 no longer gives Free 30 days of statistics, so the pricing page is wrong'
+    );
 });
 
 test('no public wording asks anybody to upgrade, names an Owner role or promises "shared link libraries" (#209, #294)', function (): void
@@ -170,10 +181,11 @@ test('no public wording asks anybody to upgrade, names an Owner role or promises
 
 test('help: the country breakdown is described as conditional (#294 item 8)', function (): void
 {
-    $rows = _g2mlPlanClaimsTestSeedRows('web/_sql/seeds/082_plans_and_pricing_translations.sql');
+    $rows = _g2mlPlanClaimsTestSeedRows('web/_sql/seeds/086_statistics_window_translations.sql');
 
-    assert_true(isset($rows['help.home.qa5_a_v2']), 'Seed 082 has no help.home.qa5_a_v2');
-    assert_contains('only where the site operator has switched on location lookup', $rows['help.home.qa5_a_v2']);
+    assert_true(isset($rows['help.home.qa5_a_v3']), 'Seed 086 has no help.home.qa5_a_v3');
+    assert_contains('only where the site operator has switched on location lookup', $rows['help.home.qa5_a_v3']);
+    assert_contains('The Free plan does not show country figures', $rows['help.home.qa5_a_v3']);
 });
 
 test('every seed 082 text is used, and matches the English fallback in the code (#209)', function (): void
@@ -191,8 +203,8 @@ test('every seed 082 text is used, and matches the English fallback in the code 
 
     assert_same(21, count($rows), 'Unexpected number of rows in seed 082');
 
-    // Replaced by newer keys in seed 084 (#327).
-    foreach (array('pricing.free_limit_organisations', 'help.short_links.s9_item6_v2') as $replaced)
+    // Replaced by newer keys in seed 084 (#327) and seed 086 (#259).
+    foreach (array('pricing.free_limit_organisations', 'help.short_links.s9_item6_v2', 'pricing.free_statistics', 'help.home.qa5_a_v2') as $replaced)
     {
         assert_true(isset($rows[$replaced]), 'Seed 082 has no ' . $replaced);
         unset($rows[$replaced]);

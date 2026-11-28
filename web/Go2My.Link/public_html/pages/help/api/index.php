@@ -122,7 +122,7 @@ if (function_exists('__')) {
                         <?php if (function_exists('__')) { echo __('help.api.s2_stats_heading'); } else { echo 'Click statistics'; } ?>
                     </h3>
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.api.s2_stats_desc'); } else { echo 'Get an overview of clicks across all your links, or the click details for one specific link.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.api.s2_stats_desc_v2'); } else { echo 'Get an overview of clicks across all your links, or the click details for one specific link. How far back the figures and click counts go depends on your plan, and the reply says which dates it covers.'; } ?>
                     </p>
 
                     <h3 class="h6 fw-bold mt-4 mb-2">

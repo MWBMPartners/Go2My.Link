@@ -232,7 +232,7 @@ function g2ml_limit_test_edit(array $link, int $userUID, bool $active, string $t
     $script .= 'function getCurrentUser(): array { return array(\'userUID\' => ' . $userUID . ', \'orgHandle\' => \'[default]\', \'role\' => \'User\'); }' . "\n";
     $script .= 'function hasMinimumRole(string $role, string $needed): bool { return false; }' . "\n";
 
-    foreach (['_functions/db_connect.php', '_functions/db_query.php', '_functions/security.php', '_functions/settings.php', '_functions/activity_logger.php', '_functions/entitlements.php', '_includes/accessibility.php', 'Go2My.Link/_functions/shorturl_create.php'] as $file)
+    foreach (['_functions/db_connect.php', '_functions/db_query.php', '_functions/security.php', '_functions/settings.php', '_functions/activity_logger.php', '_functions/pricing.php', '_functions/entitlements.php', '_functions/analytics.php', '_includes/accessibility.php', 'Go2My.Link/_functions/shorturl_create.php'] as $file)
     {
         $script .= 'require_once ' . var_export($root . '/web/' . $file, true) . ';' . "\n";
     }

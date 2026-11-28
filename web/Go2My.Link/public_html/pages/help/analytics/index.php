@@ -189,7 +189,11 @@ if (function_exists('__')) {
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s4_p1'); } else { echo 'At the top of the Analytics page you can pick one of three quick ranges — the last 7 days, the last 30 days (the one shown by default), or the last 90 days.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s4_p1_v2'); } else { echo 'At the top of the Analytics page you can pick a quick range: the last 7 days, the last 30 days (the one shown by default), or the last 90 days. Choices longer than your plan shows are not offered.'; } ?>
+                    </p>
+
+                    <p>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s4_window'); } else { echo 'How far back you can look depends on your plan. The Free plan, which includes accounts without an organisation, shows the last 30 days, counted from midnight UTC. This covers the Analytics page, CSV downloads, the click counts on your dashboard and links, and the click counts in your data download. Those counts leave out visits that were not recorded, either because the visitor asked not to be tracked or because the site operator had recording switched off. Asking for older dates shortens the range, and the Analytics page says so. If your plan cannot be checked, the last 30 days are shown. The limit only changes what you can see: it does not delete anything. Paid plans are coming and cannot be bought yet.'; } ?>
                     </p>
 
                     <p>
@@ -236,7 +240,7 @@ if (function_exists('__')) {
                         </li>
                         <li>
                             <strong><?php if (function_exists('__')) { echo __('help.analytics.s5_item_country_label'); } else { echo 'Country'; } ?></strong> —
-                            <?php if (function_exists('__')) { echo __('help.analytics.s5_item_country_desc'); } else { echo 'a breakdown by visitor country. As explained above, this only has anything in it when the site operator has switched on IP-based location lookup — otherwise it simply shows no data.'; } ?>
+                            <?php if (function_exists('__')) { echo __('help.analytics.s5_item_country_desc_v2'); } else { echo 'a breakdown by visitor country. The Free plan, which includes accounts without an organisation, does not show it. On plans that do, it only has anything in it when the site operator has switched on location lookup.'; } ?>
                         </li>
                         <li>
                             <strong><?php if (function_exists('__')) { echo __('help.analytics.s5_item_referrers_label'); } else { echo 'Top Referrers'; } ?></strong> —

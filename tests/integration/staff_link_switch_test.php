@@ -246,7 +246,7 @@ function g2ml_stafflink_test_page(string $page, int $userUID, array $get, array 
         $script .= 'function isAuthenticated(): bool { return ' . $signedIn . '; }' . "\n";
     }
 
-    foreach (['_functions/db_connect.php', '_functions/db_query.php', '_functions/security.php', '_functions/settings.php', '_functions/activity_logger.php', '_includes/accessibility.php', 'Go2My.Link/_functions/shorturl_create.php', 'Go2My.Link/_functions/info_display.php'] as $file)
+    foreach (['_functions/db_connect.php', '_functions/db_query.php', '_functions/security.php', '_functions/settings.php', '_functions/activity_logger.php', '_functions/pricing.php', '_functions/entitlements.php', '_functions/analytics.php', '_includes/accessibility.php', 'Go2My.Link/_functions/shorturl_create.php', 'Go2My.Link/_functions/info_display.php'] as $file)
     {
         $script .= 'require_once ' . var_export($root . '/web/' . $file, true) . ';' . "\n";
     }

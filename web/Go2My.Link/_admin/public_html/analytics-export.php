@@ -65,7 +65,9 @@
  *                resolved via g2ml_analyticsDashboardResolveRange(), which
  *                never throws (bad input degrades to the 30-day default,
  *                matching the dashboard's own tolerant style for the parts of
- *                the request that are not security-relevant).
+ *                the request that are not security-relevant). The range is then
+ *                shortened to the plan's statistics window (#259), and the
+ *                header "X-G2ML-Range-Clamped: 1" says when it was.
  *   ?bucket=     Optional, for type=clicks-over-time only. One of 'day' |
  *                'week' | 'month'; an absent/unrecognised value falls back to
  *                g2ml_analyticsDashboardBucketForRangeDays() — the same
@@ -259,6 +261,25 @@ if ($exportType === 'breakdown' && !in_array($rawDimension, g2ml_analyticsValidD
 
 $dimension = $rawDimension;
 
+// Country figures only on a plan that includes them (#259, D-046).
+if ($exportType === 'breakdown' && $dimension === 'countryCode'
+    && !g2ml_analyticsCountryAllowed((string) $orgHandle, (int) ($currentUser['userUID'] ?? 0)))
+{
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=utf-8');
+
+    if (function_exists('__'))
+    {
+        echo __('analytics.country_not_in_plan');
+    }
+    else
+    {
+        echo 'Country figures are not included in your plan.';
+    }
+
+    exit;
+}
+
 // ============================================================================
 // 📆 Step 9: Date range — same preset/custom resolution as the dashboard.
 // ============================================================================
@@ -285,6 +306,15 @@ if (isset($_GET['to']) && is_string($_GET['to']))
 }
 
 $range = g2ml_analyticsDashboardResolveRange($rawRangeParam, $rawFromParam, $rawToParam);
+
+// The plan's statistics window (#259): older dates are never exported.
+$windowDays = g2ml_analyticsWindowDays((string) $orgHandle, (int) ($currentUser['userUID'] ?? 0));
+$range      = g2ml_analyticsDashboardApplyWindow($range, $windowDays, time());
+
+if ($range['clamped'] === true)
+{
+    header('X-G2ML-Range-Clamped: 1');
+}
 
 // ============================================================================
 // 🪣 Step 10: ?bucket= — only meaningful for type=clicks-over-time; falls

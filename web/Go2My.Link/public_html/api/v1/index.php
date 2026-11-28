@@ -584,7 +584,16 @@ try
 {
     $g2mlApiResponseData = call_user_func($g2mlApiRoute['handler'], $g2mlApiKeyRow, $g2mlApiContext);
 
-    $g2mlApiEnvelope = g2ml_apiEnvelope($g2mlApiResponseData, [
+    // A handler may put extra "meta" fields under '_meta' (analytics: range).
+    $g2mlApiExtraMeta = [];
+
+    if (is_array($g2mlApiResponseData) && isset($g2mlApiResponseData['_meta']))
+    {
+        $g2mlApiExtraMeta = $g2mlApiResponseData['_meta'];
+        unset($g2mlApiResponseData['_meta']);
+    }
+
+    $g2mlApiEnvelope = g2ml_apiEnvelope($g2mlApiResponseData, $g2mlApiExtraMeta + [
         'requestId' => $g2mlApiRequestId,
         'rateLimit' => [
             'limit'     => $g2mlApiRateLimit['limit'],

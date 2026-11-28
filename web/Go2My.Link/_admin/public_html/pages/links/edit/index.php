@@ -340,7 +340,26 @@ if (function_exists('getDefaultShortDomain')) {
                                 <input type="text" class="form-control" id="short-url-display" readonly
                                        value="<?php echo g2ml_sanitiseOutput('https://' . $shortDomain . '/' . $linkData['shortCode']); ?>">
                                 <span class="input-group-text">
-                                    <span class="badge bg-secondary"><?php echo number_format((int) $linkData['clickCount']); ?> clicks</span>
+                                    <?php
+                                    // A plan with a statistics window sees only the
+                                    // clicks inside it, not the all-time counter (#259).
+                                    $windowDays = g2ml_analyticsWindowDays((string) $currentUser['orgHandle'], (int) $userUID);
+                                    if ($windowDays === null)
+                                    {
+                                        $clicksLabel = number_format((int) $linkData['clickCount']) . ' clicks';
+                                    }
+                                    else
+                                    {
+                                        $windowClicks = g2ml_analyticsLinkClicksSince([(int) $linkData['urlUID']], g2ml_analyticsEarliestAllowed($windowDays, time()));
+                                        $shownClicks  = number_format($windowClicks[(int) $linkData['urlUID']] ?? 0);
+                                        if (function_exists('__')) {
+                                            $clicksLabel = __('edit_link.clicks_window', ['count' => $shownClicks, 'days' => $windowDays]);
+                                        } else {
+                                            $clicksLabel = $shownClicks . ' clicks in the last ' . $windowDays . ' days';
+                                        }
+                                    }
+                                    ?>
+                                    <span class="badge bg-secondary" id="link-click-count"><?php echo g2ml_sanitiseOutput($clicksLabel); ?></span>
                                 </span>
                             </div>
                         </div>

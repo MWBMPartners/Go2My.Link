@@ -52,16 +52,28 @@ if (($linkCountRow !== null && $linkCountRow !== false)) {
     $totalLinks = 0;
 }
 
-// Total clicks across all user's links
-$clickCountRow = dbSelectOne(
-    "SELECT COALESCE(SUM(clickCount), 0) AS total FROM tblShortURLs WHERE createdByUserUID = ?",
-    'i',
-    [$userUID]
-);
-if (($clickCountRow !== null && $clickCountRow !== false)) {
-    $totalClicks = (int) $clickCountRow['total'];
-} else {
-    $totalClicks = 0;
+// Clicks across all the user's links. A plan with a statistics window (#259)
+// is shown the clicks inside it; the links' all-time counters are statistics
+// too, so they are used only when there is no limit.
+$windowDays  = g2ml_analyticsWindowDays((string) $currentUser['orgHandle'], (int) $userUID);
+$windowSince = g2ml_analyticsEarliestAllowed($windowDays, time());
+
+if ($windowSince !== null)
+{
+    $totalClicks = g2ml_analyticsUserClicksSince((int) $userUID, $windowSince);
+}
+else
+{
+    $clickCountRow = dbSelectOne(
+        "SELECT COALESCE(SUM(clickCount), 0) AS total FROM tblShortURLs WHERE createdByUserUID = ?",
+        'i',
+        [$userUID]
+    );
+    if (($clickCountRow !== null && $clickCountRow !== false)) {
+        $totalClicks = (int) $clickCountRow['total'];
+    } else {
+        $totalClicks = 0;
+    }
 }
 
 // Active links
@@ -78,7 +90,7 @@ if (($activeCountRow !== null && $activeCountRow !== false)) {
 
 // Recent links (last 5)
 $recentLinks = dbSelect(
-    "SELECT shortCode, destinationURL, clickCount, isActive, createdAt
+    "SELECT urlUID, shortCode, destinationURL, clickCount, isActive, createdAt
      FROM tblShortURLs
      WHERE createdByUserUID = ?
      ORDER BY createdAt DESC
@@ -90,6 +102,32 @@ $recentLinks = dbSelect(
 if ($recentLinks === false)
 {
     $recentLinks = [];
+}
+
+if ($windowSince !== null)
+{
+    $recentClicks = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($recentLinks, 'urlUID')), $windowSince);
+
+    foreach (array_keys($recentLinks) as $recentIndex)
+    {
+        $recentLinks[$recentIndex]['clickCount'] = $recentClicks[(int) $recentLinks[$recentIndex]['urlUID']] ?? 0;
+    }
+}
+
+if (function_exists('__')) {
+    $clicksStatLabel   = __('dashboard.stat_total_clicks');
+    $clicksColumnLabel = __('dashboard.col_clicks');
+    if ($windowDays !== null) {
+        $clicksStatLabel   = __('dashboard.stat_clicks_window', ['days' => $windowDays]);
+        $clicksColumnLabel = __('links.col_clicks_window', ['days' => $windowDays]);
+    }
+} else {
+    $clicksStatLabel   = 'Total Clicks';
+    $clicksColumnLabel = 'Clicks';
+    if ($windowDays !== null) {
+        $clicksStatLabel   = 'Clicks in the last ' . $windowDays . ' days';
+        $clicksColumnLabel = 'Clicks (last ' . $windowDays . ' days)';
+    }
 }
 
 // Get default short domain for building full URLs
@@ -142,7 +180,7 @@ if (function_exists('getDefaultShortDomain')) {
                         <i class="fas fa-mouse-pointer fa-2x text-success mb-2" aria-hidden="true"></i>
                         <p class="display-6 fw-bold mb-0"><?php echo number_format($totalClicks); ?></p>
                         <p class="text-body-secondary mb-0">
-                            <?php if (function_exists('__')) { echo __('dashboard.stat_total_clicks'); } else { echo 'Total Clicks'; } ?>
+                            <?php echo g2ml_sanitiseOutput($clicksStatLabel); ?>
                         </p>
                     </div>
                 </div>
@@ -190,7 +228,7 @@ if (function_exists('getDefaultShortDomain')) {
                             <tr>
                                 <th scope="col"><?php if (function_exists('__')) { echo __('dashboard.col_short_url'); } else { echo 'Short URL'; } ?></th>
                                 <th scope="col"><?php if (function_exists('__')) { echo __('dashboard.col_destination'); } else { echo 'Destination'; } ?></th>
-                                <th scope="col" class="text-center"><?php if (function_exists('__')) { echo __('dashboard.col_clicks'); } else { echo 'Clicks'; } ?></th>
+                                <th scope="col" class="text-center"><?php echo g2ml_sanitiseOutput($clicksColumnLabel); ?></th>
                                 <th scope="col"><?php if (function_exists('__')) { echo __('dashboard.col_status'); } else { echo 'Status'; } ?></th>
                                 <th scope="col"><?php if (function_exists('__')) { echo __('dashboard.col_created'); } else { echo 'Created'; } ?></th>
                             </tr>

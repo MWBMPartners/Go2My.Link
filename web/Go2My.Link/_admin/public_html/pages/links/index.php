@@ -169,6 +169,31 @@ if ($links === false)
 }
 
 // ============================================================================
+// 🗓️ Click figures inside the plan's statistics window (#259)
+// ============================================================================
+// A link's all-time counter is a statistic, so a plan with a window sees only
+// the clicks inside it. The stored counter is not changed.
+$windowDays        = g2ml_analyticsWindowDays((string) $currentUser['orgHandle'], (int) $userUID);
+$windowSince       = g2ml_analyticsEarliestAllowed($windowDays, time());
+$clicksColumnLabel = 'Clicks';
+
+if ($windowSince !== null)
+{
+    $windowClicks = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($links, 'urlUID')), $windowSince);
+
+    foreach (array_keys($links) as $linkIndex)
+    {
+        $links[$linkIndex]['clickCount'] = $windowClicks[(int) $links[$linkIndex]['urlUID']] ?? 0;
+    }
+
+    if (function_exists('__')) {
+        $clicksColumnLabel = __('links.col_clicks_window', ['days' => $windowDays]);
+    } else {
+        $clicksColumnLabel = 'Clicks (last ' . $windowDays . ' days)';
+    }
+}
+
+// ============================================================================
 // 🏷️ Tags for the listed links (FG-002)
 // ============================================================================
 // Fetch every tag for the links on this page in ONE query (avoids an N+1 loop)
@@ -307,7 +332,7 @@ if (function_exists('getDefaultShortDomain')) {
                             <tr>
                                 <th scope="col">Short URL</th>
                                 <th scope="col">Destination</th>
-                                <th scope="col" class="text-center">Clicks</th>
+                                <th scope="col" class="text-center"><?php echo g2ml_sanitiseOutput($clicksColumnLabel); ?></th>
                                 <th scope="col">Status</th>
                                 <th scope="col">Created</th>
                                 <th scope="col" class="text-end">Actions</th>

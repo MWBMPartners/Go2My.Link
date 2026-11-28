@@ -255,6 +255,30 @@ exist**, so the API never reveals whether somebody else's link exists.
 
 The summary takes `from`, `to` and `limit` (1 to 100, default 10).
 
+### 🗓️ How far back the figures go
+
+Each plan shows only its **statistics window** (#259): on the seeded plans, Free
+30 days, Basic 90, Premium 365, Enterprise no limit. A global administrator's
+key has no limit. The window starts at midnight UTC that many days ago.
+Everything is still stored. If the plan cannot be read, the window is 30 days.
+
+- Both routes above shorten an older (or, with a window, not real) `from` to the
+  oldest moment allowed. This is never an error. A range wholly before the
+  window gives empty figures.
+- Both reply with `meta.range`: `from`, `to`, `clamped` and `earliestAllowed`
+  (`null` when there is no limit). `data.period` holds the same shortened dates.
+- `click_count` on `GET /urls`, `GET /urls/{code}` and `PUT /urls/{code}` counts
+  clicks inside the window, and `click_count_since` says from when. With no
+  limit, `click_count` is the link's all-time counter and `click_count_since` is
+  `null`. A windowed count comes from the click records. These leave out
+  visitors who asked not to be tracked while that setting is on, and hold
+  nothing for any time when activity logging (`analytics.log_activity`) was
+  switched off, although the all-time counter still went up.
+- `dimension=countryCode` is answered only on a plan with country figures (on
+  the seeded plans: Basic, Premium and Enterprise, not Free), or for a global
+  administrator's key. Otherwise, including when the plan cannot be read, the
+  reply is `403` "Country breakdown is not included in this plan."
+
 The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `limit`, and
 `dimension`. Setting `dimension` adds a `breakdown` to the reply and may be one of
 `browserName`, `osName`, `deviceType`, `requestReferer`, `scanSource` or `countryCode`.
@@ -274,7 +298,7 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | ✨ 201 | Created — a new link, or a bulk batch |
 | ⚠️ 400 | The JSON body could not be read |
 | 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, or its owner is no longer an administrator of the organisation |
-| 🚫 403 | The plan does not include API access, or the key lacks the permission this route needs. Also returned if the request is not over HTTPS |
+| 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs. Also returned if the request is not over HTTPS |
 | 🔍 404 | No such route, or no such link *for you* |
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
 | 📋 422 | A value you sent is not acceptable. `error.field` names it |

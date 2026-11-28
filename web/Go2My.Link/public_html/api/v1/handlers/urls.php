@@ -122,6 +122,41 @@ function _g2ml_apiUrlsRequestBody(array $context): array
 }
 
 /**
+ * Replace each row's all-time click counter with the clicks inside the plan's
+ * statistics window, when the plan has one (#259). Every row that leaves this
+ * file with a click_count must pass through here.
+ *
+ * @param  array<int, array> $rows    Rows carrying urlUID and clickCount, already
+ *                                    limited to the key's organisation.
+ * @param  array             $keyRow  The verified API key row.
+ * @return array<int, array>          The rows, each also carrying clickCountSince
+ *                                    (null when the count is the all-time one).
+ */
+function _g2ml_apiUrlsApplyStatisticsWindow(array $rows, array $keyRow): array
+{
+    $windowDays = g2ml_analyticsWindowDays((string) $keyRow['orgHandle'], (int) ($keyRow['userUID'] ?? 0));
+    $since      = g2ml_analyticsEarliestAllowed($windowDays, time());
+    $counts     = [];
+
+    if ($since !== null)
+    {
+        $counts = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($rows, 'urlUID')), $since);
+    }
+
+    foreach (array_keys($rows) as $index)
+    {
+        $rows[$index]['clickCountSince'] = $since;
+
+        if ($since !== null)
+        {
+            $rows[$index]['clickCount'] = $counts[(int) $rows[$index]['urlUID']] ?? 0;
+        }
+    }
+
+    return $rows;
+}
+
+/**
  * Format a tblShortURLs row into the /api/v1 urls response shape.
  *
  * @param  array $row  A row carrying at least the columns selected by
@@ -136,6 +171,7 @@ function _g2ml_apiUrlsFormatRow(array $row): array
         'title'           => $row['title'],
         'is_active'       => ((int) $row['isActive'] === 1),
         'click_count'     => (int) $row['clickCount'],
+        'click_count_since' => $row['clickCountSince'],
         'created_at'      => $row['createdAt'],
         'updated_at'      => $row['updatedAt'],
     ];
@@ -612,7 +648,7 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
 
     $items = [];
 
-    foreach ($rows as $row)
+    foreach (_g2ml_apiUrlsApplyStatisticsWindow($rows, $keyRow) as $row)
     {
         $formatted              = _g2ml_apiUrlsFormatRow($row);
         $formatted['url_uid']   = (int) $row['urlUID'];
@@ -661,7 +697,7 @@ function g2ml_apiHandleUrlsGet(array $keyRow, array $context): array
         throw new G2mlApiHandlerException(404, 'No such short URL in this account.');
     }
 
-    return _g2ml_apiUrlsFormatRow($row);
+    return _g2ml_apiUrlsFormatRow(_g2ml_apiUrlsApplyStatisticsWindow([$row], $keyRow)[0]);
 }
 
 // ============================================================================
@@ -803,7 +839,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         throw new RuntimeException('Updated short URL row could not be reloaded.');
     }
 
-    return _g2ml_apiUrlsFormatRow($updatedRow);
+    return _g2ml_apiUrlsFormatRow(_g2ml_apiUrlsApplyStatisticsWindow([$updatedRow], $keyRow)[0]);
 }
 
 // ============================================================================

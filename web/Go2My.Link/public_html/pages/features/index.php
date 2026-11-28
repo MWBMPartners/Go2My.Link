@@ -88,7 +88,7 @@ if (function_exists('__')) {
                         // 058_truthful_marketing_translations.sql).
                         ?>
                         <p class="text-body-secondary mb-0">
-                            <?php if (function_exists('__')) { echo __('features.analytics_desc_v2'); } else { echo 'Track clicks, device types, referrers and more on a clear dashboard. Country breakdown where enabled.'; } ?>
+                            <?php if (function_exists('__')) { echo __('features.analytics_desc_v3'); } else { echo 'Track clicks, device types, referrers and more on a clear dashboard.'; } ?>
                         </p>
                     </div>
                 </div>

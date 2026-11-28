@@ -242,7 +242,7 @@ $errorMsg = g2ml_flashTake('shorten_error');
                     // as-is in the database, unused from here on; the wording moves to a
                     // new key rather than editing that row (seed 058_truthful_marketing_translations.sql).
                     ?>
-                    <p class="text-body-secondary"><?php if (function_exists('__')) { echo __('home.feature_analytics_desc_v2'); } else { echo 'Track clicks, devices, referrers and more. Country breakdown where enabled.'; } ?></p>
+                    <p class="text-body-secondary"><?php if (function_exists('__')) { echo __('home.feature_analytics_desc_v3'); } else { echo 'Track clicks, devices, referrers and more.'; } ?></p>
                 </div>
             </div>
             <div class="col-md-4">

@@ -234,3 +234,45 @@ SELECT t.`tierID`, f.`featureUID`, t.`hasCustomHTML`
 FROM   `tblSubscriptionTiers` t
 JOIN   `tblFeatures` f ON f.`legacyColumn` = 'hasCustomHTML'
 ON DUPLICATE KEY UPDATE `tierFeatureUID` = `tblTierFeatures`.`tierFeatureUID`;
+
+-- -----------------------------------------------------------------------------
+-- 4. The statistics window per plan (#259, owner decisions D-025 and #243
+--    decision 38): Free 30 days, Basic 90, Premium 365, Enterprise unlimited.
+--    A plan with no row gets the registry default, 30. Live from the moment it
+--    is loaded, with the pricing engine off or on. A value an operator has
+--    changed is never overwritten. An existing database gets the same rows from
+--    web/_sql/migrations/049_statistics_window_plan_rows.sql.
+-- -----------------------------------------------------------------------------
+INSERT INTO `tblTierFeatures` (`tierID`, `featureUID`, `valueInt`, `isUnlimited`)
+SELECT `t`.`tierID`, `f`.`featureUID`,
+       CASE `t`.`tierID`
+           WHEN 'free'       THEN 30
+           WHEN 'basic'      THEN 90
+           WHEN 'premium'    THEN 365
+           ELSE NULL
+       END,
+       CASE `t`.`tierID`
+           WHEN 'enterprise' THEN 1
+           ELSE 0
+       END
+FROM   `tblSubscriptionTiers` AS `t`
+INNER JOIN `tblFeatures` AS `f` ON `f`.`featureSlug` = 'analytics.retention_days'
+WHERE  `t`.`tierID` IN ('free', 'basic', 'premium', 'enterprise')
+ON DUPLICATE KEY UPDATE `tierFeatureUID` = `tblTierFeatures`.`tierFeatureUID`;
+
+-- -----------------------------------------------------------------------------
+-- 5. Country figures per plan (#259, owner decision D-046): not on Free; on
+--    Basic, Premium and Enterprise. A plan with no row gets the registry
+--    default, which is off. The paid plans' values are placeholders (#243
+--    decision 28). Same rows in migration 049.
+-- -----------------------------------------------------------------------------
+INSERT INTO `tblTierFeatures` (`tierID`, `featureUID`, `valueBoolean`)
+SELECT `t`.`tierID`, `f`.`featureUID`,
+       CASE `t`.`tierID`
+           WHEN 'free' THEN 0
+           ELSE 1
+       END
+FROM   `tblSubscriptionTiers` AS `t`
+INNER JOIN `tblFeatures` AS `f` ON `f`.`featureSlug` = 'analytics.geo_country'
+WHERE  `t`.`tierID` IN ('free', 'basic', 'premium', 'enterprise')
+ON DUPLICATE KEY UPDATE `tierFeatureUID` = `tblTierFeatures`.`tierFeatureUID`;

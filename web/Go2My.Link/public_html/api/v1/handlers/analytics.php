@@ -43,6 +43,11 @@
  *                   A date-only 'from' is treated as 00:00:00 that day; a
  *                   date-only 'to' is treated as 23:59:59 that day (an
  *                   inclusive whole-day range).
+ *
+ *   The range is then shortened to the plan's statistics window (#259). The
+ *   response says what was used in meta.range (from, to, clamped,
+ *   earliestAllowed). A range wholly before the window is empty, not an error.
+ *
  *   ?bucket=        {code} only. One of day|week|month (default day).
  *   ?dimension=     {code} only. One of browserName|osName|deviceType|
  *                   requestReferer|scanSource|countryCode — when supplied,
@@ -208,6 +213,21 @@ function _g2ml_apiAnalyticsResolveRange(): array
 }
 
 /**
+ * Shorten the requested range to the key's statistics window (#259). The window
+ * is the key organisation's plan; a global administrator's key has no limit.
+ *
+ * @param  array{from: string, to: string} $range
+ * @param  array                           $keyRow  The verified API key row.
+ * @return array{from: string, to: string, clamped: bool, earliestAllowed: string|null}
+ */
+function _g2ml_apiAnalyticsApplyWindow(array $range, array $keyRow): array
+{
+    $windowDays = g2ml_analyticsWindowDays((string) $keyRow['orgHandle'], (int) ($keyRow['userUID'] ?? 0));
+
+    return g2ml_analyticsClampRangeToWindow($range['from'], $range['to'], $windowDays, time());
+}
+
+/**
  * Validate the ?bucket= query parameter against the fixed whitelist,
  * defaulting to 'day' when absent.
  *
@@ -326,7 +346,8 @@ function _g2ml_apiAnalyticsFormatTotals(array $totals): array
  * @return array            {short_code, period, totals, clicks_over_time,
  *                           scan_sources, breakdown?}
  *
- * @throws G2mlApiHandlerException  404 (code not in this org), 422 (bad query params).
+ * @throws G2mlApiHandlerException  403 (country breakdown not in the plan),
+ *                                   404 (code not in this org), 422 (bad query params).
  */
 function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
 {
@@ -372,7 +393,7 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
         throw new G2mlApiHandlerException(404, 'No such short URL in this account.');
     }
 
-    $range = _g2ml_apiAnalyticsResolveRange();
+    $range = _g2ml_apiAnalyticsApplyWindow(_g2ml_apiAnalyticsResolveRange(), $keyRow);
 
     $rawBucket = null;
 
@@ -391,6 +412,12 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
     }
 
     $dimension = _g2ml_apiAnalyticsValidateDimension($rawDimension);
+
+    // Country figures only on a plan that includes them (#259, D-046).
+    if ($dimension === 'countryCode' && !g2ml_analyticsCountryAllowed($orgHandle, (int) ($keyRow['userUID'] ?? 0)))
+    {
+        throw new G2mlApiHandlerException(403, 'Country breakdown is not included in this plan.', 'dimension');
+    }
 
     $totals         = g2ml_analyticsTotals($orgHandle, $code, $range['from'], $range['to'], $apiUserScope);
     $clicksOverTime = g2ml_analyticsClicksOverTime($orgHandle, $code, $range['from'], $range['to'], $bucket, $apiUserScope);
@@ -417,6 +444,8 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
     }
 
     $result = [
+        // Moved into the response's "meta" by the front controller.
+        '_meta'      => ['range' => $range],
         'short_code' => $code,
         'period'     => [
             'from'   => $range['from'],
@@ -490,7 +519,7 @@ function g2ml_apiHandleAnalyticsSummary(array $keyRow, array $context): array
         $apiUserScope = (int) ($keyRow['userUID'] ?? 0);
     }
 
-    $range = _g2ml_apiAnalyticsResolveRange();
+    $range = _g2ml_apiAnalyticsApplyWindow(_g2ml_apiAnalyticsResolveRange(), $keyRow);
 
     $rawLimit = null;
 
@@ -515,6 +544,8 @@ function g2ml_apiHandleAnalyticsSummary(array $keyRow, array $context): array
     }
 
     return [
+        // Moved into the response's "meta" by the front controller.
+        '_meta'  => ['range' => $range],
         'period' => [
             'from' => $range['from'],
             'to'   => $range['to'],

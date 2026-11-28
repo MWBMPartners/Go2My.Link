@@ -13,8 +13,10 @@
  * ============================================================================
  *
  * Shows the Free plan and says paid plans are coming (#209, decision D-020).
- * It shows no prices. It does not describe a statistics time window or limit
- * the API by plan, because neither is enforced yet.
+ * It shows no prices. It says Free shows 30 days of statistics, which is
+ * enforced (#259, g2ml_analyticsWindowDays()). That number is written in the
+ * text too, so it must be changed here if the plan data changes. It does not
+ * describe the API limit by plan (#328).
  *
  * The 50-link sentence covers people with and without an organisation: the
  * limit is checked when a link is created or switched back on (#327,
@@ -74,7 +76,7 @@ if (function_exists('__')) {
                         </p>
                         <ul class="list-unstyled text-start mb-4">
                             <li class="mb-2"><i class="fas fa-check text-success" aria-hidden="true"></i> <?php if (function_exists('__')) { echo __('pricing.free_limit_v3'); } else { echo 'You can create a link, or switch one back on, while fewer than 50 are switched on. A link past its end date still counts until it is switched off. Without an organisation the 50 are your own; in an organisation they are shared by all members.'; } ?></li>
-                            <li class="mb-2"><i class="fas fa-check text-success" aria-hidden="true"></i> <?php if (function_exists('__')) { echo __('pricing.free_statistics'); } else { echo 'Click statistics for your links'; } ?></li>
+                            <li class="mb-2"><i class="fas fa-check text-success" aria-hidden="true"></i> <?php if (function_exists('__')) { echo __('pricing.free_statistics_v2'); } else { echo 'Click statistics for your links, showing the last 30 days, without country figures. This limits what you can see; it does not delete older figures.'; } ?></li>
                             <li class="mb-2"><i class="fas fa-check text-success" aria-hidden="true"></i> <?php if (function_exists('__')) { echo __('pricing.free_feature_3'); } else { echo 'g2my.link short domain'; } ?></li>
                             <li class="mb-2"><i class="fas fa-check text-success" aria-hidden="true"></i> <?php if (function_exists('__')) { echo __('pricing.free_feature_linkspage'); } else { echo 'A link page on Lnks.Page'; } ?></li>
                         </ul>

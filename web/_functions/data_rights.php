@@ -19,7 +19,9 @@
  *   - Consent history
  *
  * Dependencies: db_connect.php, db_query.php, settings.php, email.php,
- *               security.php, auth.php
+ *               security.php, auth.php; the data export's click counts also
+ *               need analytics.php and entitlements.php (without the plan code
+ *               every plan gets the 30-day count)
  *
  * @package    Go2My.Link
  * @subpackage Functions
@@ -107,7 +109,7 @@ function g2ml_requestDataExport(int $userUID): array
         $stmt->close();
 
         // Gather short URLs
-        $sql  = "SELECT shortCode, destinationURL, title, isActive, clickCount,
+        $sql  = "SELECT urlUID, shortCode, destinationURL, title, isActive, clickCount,
                         createdAt, updatedAt, startDate, endDate
                  FROM tblShortURLs WHERE createdByUserUID = ?";
         $stmt = $db->prepare($sql);
@@ -115,6 +117,47 @@ function g2ml_requestDataExport(int $userUID): array
         $stmt->execute();
         $userData['short_urls'] = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
+
+        // Click counts follow the person's statistics window (#259, decision
+        // D-048; legal review still to confirm it). clickCountSince says from
+        // when a count runs; null means it is the all-time one. Every link and
+        // every other field is still exported.
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_query.php';
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'analytics.php';
+
+        $sql  = "SELECT orgHandle FROM tblUsers WHERE userUID = ?";
+        $stmt = $db->prepare($sql);
+        $stmt->bind_param('i', $userUID);
+        $stmt->execute();
+        $orgRow = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        $windowDays   = g2ml_analyticsWindowDays((string) ($orgRow['orgHandle'] ?? '[default]'), $userUID);
+        $clicksSince  = g2ml_analyticsEarliestAllowed($windowDays, time());
+        $windowCounts = [];
+
+        if ($clicksSince !== null)
+        {
+            $windowCounts = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($userData['short_urls'], 'urlUID')), $clicksSince);
+
+            if ($windowCounts === null)
+            {
+                throw new RuntimeException('The click counts could not be read.');
+            }
+        }
+
+        foreach (array_keys($userData['short_urls']) as $urlIndex)
+        {
+            if ($clicksSince !== null)
+            {
+                $urlUID = (int) $userData['short_urls'][$urlIndex]['urlUID'];
+
+                $userData['short_urls'][$urlIndex]['clickCount'] = $windowCounts[$urlUID] ?? 0;
+            }
+
+            $userData['short_urls'][$urlIndex]['clickCountSince'] = $clicksSince;
+            unset($userData['short_urls'][$urlIndex]['urlUID']);
+        }
 
         // Gather consent records
         $sql  = "SELECT consentType, consentGiven, consentMethod, jurisdiction,

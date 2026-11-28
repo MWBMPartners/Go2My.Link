@@ -333,6 +333,11 @@ if (isset($_GET['to']) && is_string($_GET['to']))
 }
 
 $range  = g2ml_analyticsDashboardResolveRange($rawRangeParam, $rawFromParam, $rawToParam);
+
+// The plan's statistics window (#259): applied here, on the server, so that no
+// address typed by hand can reach older figures.
+$windowDays = g2ml_analyticsWindowDays((string) $orgHandle, (int) ($currentUser['userUID'] ?? 0));
+$range      = g2ml_analyticsDashboardApplyWindow($range, $windowDays, time());
 $bucket = g2ml_analyticsDashboardBucketForRangeDays($range['rangeDays']);
 
 // ============================================================================
@@ -359,9 +364,15 @@ $refererBreakdown  = g2ml_analyticsBreakdown($orgHandle, $shortCode, 'requestRef
 
 // countryCode (#43) — empty whenever geolocation has never run (the default,
 // until an operator turns analytics.geolocation_enabled on AND deploys a
-// GeoIP database); the widget below renders the same "no data" state as any
-// other breakdown with zero rows, so no extra handling is needed here.
-$countryBreakdown  = g2ml_analyticsBreakdown($orgHandle, $shortCode, 'countryCode', $range['from'], $range['to'], 8, $analyticsUserScope);
+// GeoIP database). Read only when the plan includes country figures (#259,
+// D-046); otherwise the widget below says they are not included.
+$countryAllowed   = g2ml_analyticsCountryAllowed((string) $orgHandle, (int) ($currentUser['userUID'] ?? 0));
+$countryBreakdown = [];
+
+if ($countryAllowed === true)
+{
+    $countryBreakdown = g2ml_analyticsBreakdown($orgHandle, $shortCode, 'countryCode', $range['from'], $range['to'], 8, $analyticsUserScope);
+}
 
 // ============================================================================
 // 🧮 Human/bot percentages for the totals cards (guard divide-by-zero)
@@ -471,6 +482,21 @@ if ($chartPayloadJSON === false)
                     <?php if (function_exists('__')) { echo __('analytics.range_heading'); } else { echo 'Date range'; } ?>
                 </h2>
 
+                <?php if ($windowDays !== null) { ?>
+                <p class="small text-body-secondary mb-2" id="analytics-window-note">
+                    <?php if (function_exists('__')) { echo g2ml_sanitiseOutput(__('analytics.window_note', ['days' => $windowDays])); } else { echo g2ml_sanitiseOutput('Your plan shows the last ' . $windowDays . ' days of statistics. This limits what you can see; it does not delete older figures.'); } ?>
+                </p>
+                <?php } ?>
+
+                <?php if ($range['clamped'] === true) { ?>
+                <div class="alert alert-info py-2" role="status" id="analytics-window-clamped">
+                    <?php
+                    $earliestShown = date('j M Y', strtotime($range['earliestAllowed']));
+                    if (function_exists('__')) { echo g2ml_sanitiseOutput(__('analytics.window_clamped', ['date' => $earliestShown])); } else { echo g2ml_sanitiseOutput('The dates you asked for go back further than your plan shows, so nothing before ' . $earliestShown . ' is included.'); }
+                    ?>
+                </div>
+                <?php } ?>
+
                 <div class="btn-group mb-2" role="group" aria-label="<?php if (function_exists('__')) { echo g2ml_sanitiseOutput(__('analytics.range_heading')); } else { echo 'Date range'; } ?>">
                     <?php
                     $presetLabels = [
@@ -495,6 +521,12 @@ if ($chartPayloadJSON === false)
                         // cast back to string so the active-preset comparison
                         // and the generated link both match the real types.
                         $presetValueString = (string) $presetValue;
+
+                        // A choice longer than the plan's window is not offered.
+                        if ($windowDays !== null && (int) $presetValue > $windowDays)
+                        {
+                            continue;
+                        }
 
                         $isActivePreset = ($range['rangeLabel'] === $presetValueString);
 
@@ -526,6 +558,16 @@ if ($chartPayloadJSON === false)
                     ?>
                 </div>
 
+                <?php
+                // The date boxes offer only dates the plan shows. The server
+                // applies the same limit whatever is sent.
+                $dateLimitAttributes = '';
+                if ($range['earliestAllowed'] !== null)
+                {
+                    $dateLimitAttributes = ' min="' . g2ml_sanitiseOutput(substr($range['earliestAllowed'], 0, 10)) . '"'
+                        . ' max="' . g2ml_sanitiseOutput(gmdate('Y-m-d')) . '"';
+                }
+                ?>
                 <details class="mt-1">
                     <summary>
                         <?php if (function_exists('__')) { echo __('analytics.range_custom_toggle'); } else { echo 'Custom range'; } ?>
@@ -538,14 +580,14 @@ if ($chartPayloadJSON === false)
                             <label for="analytics-range-from" class="form-label">
                                 <?php if (function_exists('__')) { echo __('analytics.range_from'); } else { echo 'From'; } ?>
                             </label>
-                            <input type="date" class="form-control" id="analytics-range-from" name="from"
+                            <input type="date" class="form-control" id="analytics-range-from" name="from"<?php echo $dateLimitAttributes; ?>
                                    value="<?php echo g2ml_sanitiseOutput(substr($range['from'], 0, 10)); ?>">
                         </div>
                         <div class="col-auto">
                             <label for="analytics-range-to" class="form-label">
                                 <?php if (function_exists('__')) { echo __('analytics.range_to'); } else { echo 'To'; } ?>
                             </label>
-                            <input type="date" class="form-control" id="analytics-range-to" name="to"
+                            <input type="date" class="form-control" id="analytics-range-to" name="to"<?php echo $dateLimitAttributes; ?>
                                    value="<?php echo g2ml_sanitiseOutput(substr($range['to'], 0, 10)); ?>">
                         </div>
                         <div class="col-auto">
@@ -796,7 +838,11 @@ if ($chartPayloadJSON === false)
                                 <figcaption class="g2ml-chart-figcaption text-body-secondary mb-2">
                                     <?php echo g2ml_sanitiseOutput($widgetDesc); ?>
                                 </figcaption>
-                                <?php if (count($widget['items']) === 0) { ?>
+                                <?php if ($widget['dimension'] === 'countryCode' && $countryAllowed === false) { ?>
+                                <p class="text-body-secondary small" id="analytics-country-not-in-plan">
+                                    <?php if (function_exists('__')) { echo __('analytics.country_not_in_plan'); } else { echo 'Country figures are not included in your plan.'; } ?>
+                                </p>
+                                <?php } elseif (count($widget['items']) === 0) { ?>
                                 <p class="text-body-secondary small">
                                     <?php if (function_exists('__')) { echo __('analytics.no_data'); } else { echo 'No data for this period.'; } ?>
                                 </p>

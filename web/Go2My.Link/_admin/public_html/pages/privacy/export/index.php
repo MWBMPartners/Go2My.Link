@@ -197,7 +197,7 @@ foreach ($exportRequests as $req)
             <div class="card-body">
                 <ul class="mb-0">
                     <li><?php if (function_exists('__')) { echo __('export.includes_profile'); } else { echo 'Your profile information (name, email, timezone, account dates)'; } ?></li>
-                    <li><?php if (function_exists('__')) { echo __('export.includes_links'); } else { echo 'All short URLs you have created (codes, destinations, click counts, dates)'; } ?></li>
+                    <li><?php if (function_exists('__')) { echo __('export.includes_links_v2'); } else { echo 'All short URLs you have created (codes, destinations, dates and click counts). The counts cover the period your plan shows, which is the last 30 days on the Free plan.'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('export.includes_consent'); } else { echo 'Cookie consent records (type, decision, method, dates)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('export.includes_sessions'); } else { echo 'Login sessions (device info, dates — tokens excluded for security)'; } ?></li>
                     <?php

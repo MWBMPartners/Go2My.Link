@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📊 Each plan sees its own window of statistics (2026-11-28)
+
+- 🔒 Free accounts, including people in no organisation, see the last 30 days on the dashboard,
+  exports, the API and the data download, and no country figures; Basic 90 days, Premium a year,
+  Enterprise everything. If the plan cannot be read, 30 days are shown. Nothing is deleted (#259,
+  decisions D-025, D-043, D-045, D-046, D-048).
+- 🗄️ **On deploy to an existing database:** migration `049_statistics_window_plan_rows.sql` and seed
+  `086` (checklist row A44). The data download change needs legal review.
+
 ### 🤖 The "are you human" check works (2026-11-28)
 
 - 🔒 The sign-in and forgot-password pages now actually check the CAPTCHA answer, and the pages that

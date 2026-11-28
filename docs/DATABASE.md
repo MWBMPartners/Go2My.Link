@@ -254,7 +254,24 @@ What the older limits do at launch (#209, checked 2026-11-28):
   - If the plan, the owner or the count cannot be read, the link is allowed and the error log says so (D-037). People and organisations are treated alike. A failed lock query is logged too, but the count is still made, without the lock, and the link is refused at the limit.
   - Removing a staff block (#325) restores the link without counting, so it can leave an owner above the limit (D-036).
 - `maxCustomDomains` (0 on Free) is checked when a short domain is added.
-- `hasAnalytics` and `hasAPIAccess` (both off on Free in the seed) are **not checked**: a Free organisation gets the statistics pages and can create API keys. The 30-day statistics window is not built. The pricing page therefore does not mention either (decision D-020).
+- `hasAnalytics` (off on Free in the seed) is **not checked**: a Free organisation gets the statistics pages. What they show is limited by the statistics window below. `hasAPIAccess` is checked (#328; see `docs/API.md`).
+
+### 🗓️ The statistics window (#259)
+
+The registry feature `analytics.retention_days` says how many days of statistics a plan may **see**. Nothing is deleted or changed because of it.
+
+| Plan | Free | Basic | Premium | Enterprise | A plan with no row |
+| --- | --- | --- | --- | --- | --- |
+| Days (`analytics.retention_days`) | 30 | 90 | 365 | No limit | 30 (the registry default) |
+| Country figures (`analytics.geo_country`) | No | Yes | Yes | Yes | No (the registry default) |
+
+- The rows come from seed `018` (fresh install) or migration `049` (existing database). To change a number, change that one `tblTierFeatures` row; the pricing and help pages say "30 days" in words, so change those too if Free changes.
+- Read by `g2ml_analyticsWindowDays()` in `web/_functions/analytics.php`, the same with the pricing engine off or on. People in no organisation get Free's window. Global administrators have no limit.
+- Applied to the Analytics page, the CSV download, both API analytics routes, `click_count` in the API's link replies, the click figures on the dashboard home, My Links and the edit page, and the click counts in a person's own data export (D-048, still to be confirmed by the legal review). The staff screen is not limited.
+- Country figures (D-046) are left off the Analytics page, and the CSV download and the API answer `403`, unless the plan includes them.
+- If the plan cannot be read, 30 days are shown and country figures are hidden, and the error log says so (D-045). This is the opposite of the limits on creating things.
+- Windowed counts come from `tblActivityLog`, so they leave out Do Not Track visits and any time when `analytics.log_activity` was off.
+- A new page or route that shows statistics must apply it itself: the query functions do not.
 
 New features deliberately do **not** get a new column. Adding a column for every feature means a schema change and a deploy each time; the registry means the owner moves a feature between plans by changing **one row**, with no code change:
 
@@ -304,9 +321,13 @@ The same check is step 1 of the deploy steps in [DEPLOYMENT.md](DEPLOYMENT.md) (
 | A feature name that is not in the registry (usually a typo) | ❌ Denied, and one line in the error log | ✅ Allowed, unlimited, and one line in the error log |
 | A plan with no row for the feature | The registry default (off for every LinksPage feature) | The registry default |
 
+The statistics window is the one exception: it is read with
+`g2ml_featureLimitOrFallback()`, which on a fault gives the shortest window
+(30 days) and hides country figures (#259, decision D-045).
+
 The yes/no check fails **closed** on purpose: every feature behind it is an optional extra on a page that still works without it, so a fault can only hide a paid extra — it can never block creating a link, a redirect or a login. The number check fails **open**, like the older `g2ml_checkLimit()`, because a limit only ever blocks creating something, and a fault in this system must never block a legitimate action.
 
-To read a limit's value rather than test a count against it (for example how many days of statistics a plan may see), call `g2ml_featureLimit($org, 'linkspage.analytics_retention_days', 0)` and use `['limit']`. `null` means unlimited.
+To read a limit's value rather than test a count against it (for example how many days of statistics a plan may see), call `g2ml_featureLimit($org, 'linkspage.analytics_retention_days', 0)` and use `['limit']`. `null` means unlimited. (That LinksPage feature is separate from the links' `analytics.retention_days` above, and nothing reads it yet.)
 
 A LinksPage whose organisation was deleted has a `NULL` `orgHandle`. Callers pass `''` in that case, which resolves to the Free plan; they never skip the check.
 

@@ -871,7 +871,12 @@ components:
       description: |
         Inclusive range start. `YYYY-MM-DD` (expanded to `00:00:00` that
         day) or `YYYY-MM-DD HH:MM:SS` (a `T` separator is also accepted).
-        Defaults to `to` minus 30 days.
+        Defaults to `to` minus 30 days. A date older than the plan's
+        statistics window (30, 90 or 365 days on the seeded plans; no limit on
+        the largest, or for a global administrator's key), or one that is not a
+        real date while the plan has a window, is moved to the oldest moment
+        allowed, and `meta.range.clamped` says so. A range wholly before the
+        window returns empty figures, not an error.
       schema:
         type: string
       example: "2026-06-01"
@@ -902,7 +907,8 @@ components:
       description: |
         When supplied, adds a `breakdown` block grouping clicks by this
         single whitelisted dimension. Omitted entirely when this
-        parameter is absent.
+        parameter is absent. `countryCode` needs a plan with country figures
+        (or a global administrator's key); otherwise the reply is `403`.
       schema:
         type: string
         enum: [browserName, osName, deviceType, requestReferer, scanSource, countryCode]
@@ -1121,6 +1127,41 @@ components:
           example: "aZ3xQ9mK"
         rateLimit:
           $ref: "#/components/schemas/RateLimitMeta"
+    AnalyticsResponseMeta:
+      description: The response meta of the two analytics routes.
+      allOf:
+        - $ref: "#/components/schemas/ResponseMeta"
+        - type: object
+          required:
+            - range
+          properties:
+            range:
+              $ref: "#/components/schemas/AnalyticsRangeMeta"
+    AnalyticsRangeMeta:
+      type: object
+      description: |
+        The dates the figures cover, after the plan's statistics window was
+        applied. All times are UTC, `YYYY-MM-DD HH:MM:SS`.
+      required:
+        - from
+        - to
+        - clamped
+        - earliestAllowed
+      properties:
+        from:
+          type: string
+          example: "2026-10-29 00:00:00"
+        to:
+          type: string
+          example: "2026-11-28 12:00:00"
+        clamped:
+          type: boolean
+          description: True when the requested range was shortened to fit the window.
+          example: true
+        earliestAllowed:
+          type: ["string", "null"]
+          description: The oldest moment the plan may see; null when there is no limit.
+          example: "2026-10-29 00:00:00"
     RateLimitMeta:
       type: object
       required:
@@ -1299,6 +1340,7 @@ components:
         - title
         - is_active
         - click_count
+        - click_count_since
         - created_at
         - updated_at
       properties:
@@ -1317,7 +1359,14 @@ components:
           example: true
         click_count:
           type: integer
+          description: |
+            Clicks inside the plan's statistics window, counted from
+            `click_count_since`; the all-time counter when that is null.
           example: 128
+        click_count_since:
+          type: ["string", "null"]
+          description: UTC, `YYYY-MM-DD HH:MM:SS`; null when the plan has no statistics window.
+          example: "2026-10-29 00:00:00"
         start_date:
           type: ["string", "null"]
           format: date-time
@@ -1358,6 +1407,7 @@ components:
         - title
         - is_active
         - click_count
+        - click_count_since
         - created_at
         - updated_at
         - url_uid
@@ -1377,7 +1427,14 @@ components:
           example: true
         click_count:
           type: integer
+          description: |
+            Clicks inside the plan's statistics window, counted from
+            `click_count_since`; the all-time counter when that is null.
           example: 128
+        click_count_since:
+          type: ["string", "null"]
+          description: UTC, `YYYY-MM-DD HH:MM:SS`; null when the plan has no statistics window.
+          example: "2026-10-29 00:00:00"
         created_at:
           type: string
           format: date-time
@@ -1807,7 +1864,7 @@ components:
         data:
           $ref: "#/components/schemas/AnalyticsSummary"
         meta:
-          $ref: "#/components/schemas/ResponseMeta"
+          $ref: "#/components/schemas/AnalyticsResponseMeta"
     AnalyticsDetail:
       type: object
       required:
@@ -1847,4 +1904,4 @@ components:
         data:
           $ref: "#/components/schemas/AnalyticsDetail"
         meta:
-          $ref: "#/components/schemas/ResponseMeta"
+          $ref: "#/components/schemas/AnalyticsResponseMeta"

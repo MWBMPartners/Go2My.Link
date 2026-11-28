@@ -71,7 +71,8 @@
  * decision, per #125's "review whether standalone indexes remain
  * justified" ask).
  *
- * Dependencies: db_query.php (dbSelect/dbSelectOne).
+ * Dependencies: db_query.php (dbSelect/dbSelectOne); the statistics window at
+ * the end of the file also uses entitlements.php.
  *
  * @package    Go2My.Link
  * @subpackage Functions
@@ -779,4 +780,322 @@ function g2ml_analyticsDashboardBucketForRangeDays(int $rangeDays): string
     }
 
     return 'month';
+}
+
+// ============================================================================
+// 🗓️ The statistics window: how far back a plan may look (#259, D-025)
+// ============================================================================
+// Each plan may SEE only so many days of statistics. Everything is still
+// stored: nothing in this section writes or deletes.
+//
+// The number is the registry feature below (tblFeatures, tblTierFeatures), read
+// with g2ml_featureLimitOrFallback(), so it is the same with the pricing engine off or on
+// and no plan name is written in the code. NULL means no limit.
+//
+// WHO GETS WHAT
+//   - People in no organisation ('[default]') get the Free plan's window.
+//   - Global administrators have no limit, signed in or (for the API) as the
+//     key's owner.
+//   - If the plan cannot be read, only the shortest window, 30 days, is shown
+//     and country figures are hidden (decision D-045). This differs on purpose
+//     from limits on creating things, which allow on a fault (#146, D-037).
+//
+// COUNTRY FIGURES are shown only on a plan with the registry feature
+// 'analytics.geo_country' (decision D-046).
+//
+// EVERY PLACE THAT SHOWS STATISTICS MUST CALL THIS. The query functions above
+// do not apply the window or the country rule themselves.
+// ============================================================================
+
+/**
+ * The registry names of the window and of the country figures.
+ */
+const G2ML_ANALYTICS_WINDOW_FEATURE  = 'analytics.retention_days';
+const G2ML_ANALYTICS_COUNTRY_FEATURE = 'analytics.geo_country';
+
+/**
+ * The window used when the plan cannot be read (D-045).
+ */
+const G2ML_ANALYTICS_FAULT_WINDOW_DAYS = 30;
+
+/**
+ * Is this person a global administrator? A failed lookup answers no.
+ *
+ * @param  int|null $userUID
+ * @return bool
+ */
+function _g2ml_analyticsIsGlobalAdmin(?int $userUID): bool
+{
+    if ($userUID === null || $userUID <= 0)
+    {
+        return false;
+    }
+
+    $row = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [$userUID]);
+
+    return is_array($row) && $row['role'] === 'GlobalAdmin';
+}
+
+/**
+ * The organisation whose plan decides what is shown.
+ *
+ * @param  string $orgHandle
+ * @return string  '' for a person in no organisation, which is the Free plan.
+ */
+function _g2ml_analyticsPlanHandle(string $orgHandle): string
+{
+    if ($orgHandle === '[default]')
+    {
+        return '';
+    }
+
+    return $orgHandle;
+}
+
+/**
+ * How many days of statistics may be shown.
+ *
+ * @param  string   $orgHandle      The organisation whose statistics are shown;
+ *                                  '[default]' for a person in no organisation.
+ * @param  int|null $viewerUserUID  The person looking (for the API, the key's
+ *                                  owner), so a global administrator is found
+ *                                  when nobody is signed in.
+ * @return int|null                 Days, or null for no limit.
+ */
+function g2ml_analyticsWindowDays(string $orgHandle, ?int $viewerUserUID): ?int
+{
+    if (_g2ml_analyticsIsGlobalAdmin($viewerUserUID))
+    {
+        return null;
+    }
+
+    if (!function_exists('g2ml_featureLimitOrFallback'))
+    {
+        error_log('[Go2My.Link] ERROR: statistics window — entitlements.php is not loaded, so the shortest window was used for org: ' . $orgHandle);
+
+        return G2ML_ANALYTICS_FAULT_WINDOW_DAYS;
+    }
+
+    return g2ml_featureLimitOrFallback(
+        _g2ml_analyticsPlanHandle($orgHandle),
+        G2ML_ANALYTICS_WINDOW_FEATURE,
+        G2ML_ANALYTICS_FAULT_WINDOW_DAYS
+    );
+}
+
+/**
+ * May country figures be shown? A plan that cannot be read answers no.
+ *
+ * @param  string   $orgHandle      As for g2ml_analyticsWindowDays().
+ * @param  int|null $viewerUserUID  As for g2ml_analyticsWindowDays().
+ * @return bool
+ */
+function g2ml_analyticsCountryAllowed(string $orgHandle, ?int $viewerUserUID): bool
+{
+    if (_g2ml_analyticsIsGlobalAdmin($viewerUserUID))
+    {
+        return true;
+    }
+
+    if (!function_exists('g2ml_featureAllowed'))
+    {
+        error_log('[Go2My.Link] ERROR: country figures — entitlements.php is not loaded, so they were hidden for org: ' . $orgHandle);
+
+        return false;
+    }
+
+    return g2ml_featureAllowed(_g2ml_analyticsPlanHandle($orgHandle), G2ML_ANALYTICS_COUNTRY_FEATURE);
+}
+
+/**
+ * The oldest moment that may be shown: the start (UTC) of the day that was
+ * $windowDays days ago. Pure.
+ *
+ * @param  int|null $windowDays    Days, or null for no limit. Below 0 counts as 0.
+ * @param  int      $nowTimestamp  The current Unix time.
+ * @return string|null             'Y-m-d 00:00:00', or null for no limit.
+ */
+function g2ml_analyticsEarliestAllowed(?int $windowDays, int $nowTimestamp): ?string
+{
+    if ($windowDays === null)
+    {
+        return null;
+    }
+
+    // A hundred years is the most that is worked out, so that a huge number
+    // cannot produce a date the database cannot compare.
+    $days = min(max(0, $windowDays), 36500);
+
+    return gmdate('Y-m-d 00:00:00', $nowTimestamp - ($days * 86400));
+}
+
+/**
+ * Is this a real date and time written exactly as 'Y-m-d H:i:s'?
+ *
+ * @param  string $value
+ * @return bool
+ */
+function _g2ml_analyticsIsDateTime(string $value): bool
+{
+    $parsed = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new DateTimeZone('UTC'));
+
+    if ($parsed === false)
+    {
+        return false;
+    }
+
+    return $parsed->format('Y-m-d H:i:s') === $value;
+}
+
+/**
+ * Shorten a requested date range to the plan's window. Pure.
+ *
+ * With a limit, a start that is too old, or is not a real date (the database
+ * might read it as "the beginning of time"), becomes the oldest moment allowed.
+ * A range that ends before that moment becomes an empty one, not an error.
+ *
+ * @param  string   $from          'Y-m-d H:i:s'
+ * @param  string   $to            'Y-m-d H:i:s'
+ * @param  int|null $windowDays    Days, or null for no limit.
+ * @param  int      $nowTimestamp  The current Unix time.
+ * @return array{from: string, to: string, clamped: bool, earliestAllowed: string|null}
+ */
+function g2ml_analyticsClampRangeToWindow(string $from, string $to, ?int $windowDays, int $nowTimestamp): array
+{
+    $earliest = g2ml_analyticsEarliestAllowed($windowDays, $nowTimestamp);
+    $clamped  = false;
+
+    if ($earliest !== null)
+    {
+        if (!_g2ml_analyticsIsDateTime($from) || $from < $earliest)
+        {
+            $from    = $earliest;
+            $clamped = true;
+        }
+
+        if (!_g2ml_analyticsIsDateTime($to))
+        {
+            $to      = gmdate('Y-m-d H:i:s', $nowTimestamp);
+            $clamped = true;
+        }
+
+        if ($to < $earliest)
+        {
+            $to      = $earliest;
+            $clamped = true;
+        }
+    }
+
+    return [
+        'from'            => $from,
+        'to'              => $to,
+        'clamped'         => $clamped,
+        'earliestAllowed' => $earliest,
+    ];
+}
+
+/**
+ * Apply the window to a range from g2ml_analyticsDashboardResolveRange(), for
+ * the dashboard and the CSV download. A shortened range is labelled 'custom',
+ * so links built from it carry the shortened dates.
+ *
+ * @param  array    $range         from, to, rangeDays, rangeLabel.
+ * @param  int|null $windowDays    Days, or null for no limit.
+ * @param  int      $nowTimestamp  The current Unix time.
+ * @return array                   The same keys, plus clamped and earliestAllowed.
+ */
+function g2ml_analyticsDashboardApplyWindow(array $range, ?int $windowDays, int $nowTimestamp): array
+{
+    $window = g2ml_analyticsClampRangeToWindow($range['from'], $range['to'], $windowDays, $nowTimestamp);
+
+    $range['from']            = $window['from'];
+    $range['to']              = $window['to'];
+    $range['clamped']         = $window['clamped'];
+    $range['earliestAllowed'] = $window['earliestAllowed'];
+
+    if ($window['clamped'] === true)
+    {
+        $spanSeconds         = (int) strtotime($window['to']) - (int) strtotime($window['from']);
+        $range['rangeDays']  = max(1, (int) ceil($spanSeconds / 86400));
+        $range['rangeLabel'] = 'custom';
+    }
+
+    return $range;
+}
+
+/**
+ * Clicks on each of some links since a moment, counted from the activity log.
+ * Used where a plan with a window may not be shown a link's all-time counter.
+ * Visits that were not logged (Do Not Track, or logging switched off) are not
+ * counted.
+ *
+ * The caller must already have checked that the person may see these links.
+ *
+ * @param  array<int, int> $urlUIDs
+ * @param  string          $since    'Y-m-d H:i:s'
+ * @return array<int, int>|null      urlUID => clicks; a link with none is
+ *                                   absent. Null when a query fails: a page
+ *                                   then shows 0, never the all-time counter.
+ */
+function g2ml_analyticsLinkClicksSince(array $urlUIDs, string $since): ?array
+{
+    $counts = [];
+
+    // In batches, so a person with very many links cannot exceed the number of
+    // values one statement may hold.
+    foreach (array_chunk(array_values($urlUIDs), 1000) as $batch)
+    {
+        $placeholders = implode(', ', array_fill(0, count($batch), '?'));
+        $types        = 's' . str_repeat('i', count($batch));
+        $params       = array_merge([$since], $batch);
+
+        $rows = dbSelect(
+            'SELECT `s`.`urlUID`, COUNT(*) AS `clicks` '
+            . 'FROM `tblShortURLs` AS `s` '
+            . 'INNER JOIN `tblActivityLog` AS `a` ON `a`.`shortCode` = `s`.`shortCode` AND `a`.`orgHandle` = `s`.`orgHandle` '
+            . "WHERE `a`.`logAction` = 'redirect' AND `a`.`logStatus` = 'success' AND `a`.`createdAt` >= ? "
+            . 'AND `s`.`urlUID` IN (' . $placeholders . ') '
+            . 'GROUP BY `s`.`urlUID`',
+            $types,
+            $params
+        );
+
+        if (!is_array($rows))
+        {
+            return null;
+        }
+
+        foreach ($rows as $row)
+        {
+            $counts[(int) $row['urlUID']] = (int) $row['clicks'];
+        }
+    }
+
+    return $counts;
+}
+
+/**
+ * Clicks since a moment on all the links one person created.
+ *
+ * @param  int    $userUID
+ * @param  string $since    'Y-m-d H:i:s'
+ * @return int              0 when the query fails.
+ */
+function g2ml_analyticsUserClicksSince(int $userUID, string $since): int
+{
+    $row = dbSelectOne(
+        'SELECT COUNT(*) AS `clicks` '
+        . 'FROM `tblShortURLs` AS `s` '
+        . 'INNER JOIN `tblActivityLog` AS `a` ON `a`.`shortCode` = `s`.`shortCode` AND `a`.`orgHandle` = `s`.`orgHandle` '
+        . "WHERE `s`.`createdByUserUID` = ? AND `a`.`logAction` = 'redirect' AND `a`.`logStatus` = 'success' AND `a`.`createdAt` >= ?",
+        'is',
+        [$userUID, $since]
+    );
+
+    if (!is_array($row))
+    {
+        return 0;
+    }
+
+    return (int) $row['clicks'];
 }
