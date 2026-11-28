@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS `tblOrganisations` (
     `orgNotes`              TEXT                DEFAULT NULL
         COMMENT 'Internal admin notes',
 
+    `removedAt`             DATETIME            DEFAULT NULL
+        COMMENT 'D-031/D-041 (#247): when this organisation''s details were removed because its only member was erased. Set only by that removal (g2ml_removeOrganisationDetails()); the scheduled job finishes removed organisations by this column, never by their name',
+
     `createdAt`             DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`             DATETIME            DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -190,6 +193,9 @@ CREATE TABLE IF NOT EXISTS `tblOrgShortDomains` (
 
     `linksPageUID`          BIGINT UNSIGNED     DEFAULT NULL
         COMMENT 'Component C.4 (#46) — the org''s published LinksPage shown at this domain''s root, or for a path that does not resolve to a short code, instead of a 404. FK to tblLinksPages.pageUID added as a deferred ALTER at the end of 032_linkspage.sql (tblLinksPages is defined later in import order). NULL = no fallback configured (existing 404 behaviour is unchanged).',
+
+    `blockedAt`             DATETIME            DEFAULT NULL
+        COMMENT 'D-039 (#247): when this address was removed with its organisation. A blocked row is kept only so the address answers "not found" and nobody else can claim it; it can never be verified, switched on or deleted through the dashboard',
 
     `createdAt`             DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`             DATETIME            DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

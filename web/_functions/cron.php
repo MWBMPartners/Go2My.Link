@@ -635,8 +635,11 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
 }
 
 /**
- * Select the oldest pending deletion requests that have already cleared their
- * grace period, oldest (closest to SLA breach) first.
+ * Select pending deletion requests that have already cleared their grace
+ * period: those never tried yet first (oldest first), then those that failed
+ * before, the longest since their last try first (#247). So a request that
+ * keeps failing goes to the back each time and can never fill the batch and
+ * starve the others.
  *
  * Only requestType='deletion' rows are ever selected — 'export' rows and the
  * (never-inserted) 'anonymisation' enum value are excluded by the WHERE
@@ -657,7 +660,7 @@ function g2ml_cronFindDueDeletionRequests(int $graceDays, int $batchLimit): arra
           WHERE requestType = 'deletion'
             AND status = 'pending'
             AND createdAt <= DATE_SUB(NOW(), INTERVAL ? DAY)
-          ORDER BY createdAt ASC
+          ORDER BY (lastAttemptAt IS NOT NULL) ASC, lastAttemptAt ASC, createdAt ASC
           LIMIT ?",
         'ii',
         [$graceDays, $batchLimit]
@@ -669,7 +672,8 @@ function g2ml_cronFindDueDeletionRequests(int $graceDays, int $batchLimit): arra
 // ============================================================================
 
 /**
- * Run every retention sweep. Form attempt records are always cleared; the
+ * Run every retention sweep. Form attempt records are always cleared, and the
+ * erasure follow-ups always run (g2ml_retentionErasureFollowUps()); the
  * other sweeps are gated behind the single master switch
  * retention.enforcement_enabled. All sweeps are idempotent — re-running
  * converges (their WHERE clauses exclude already-treated rows) — so there is
@@ -679,7 +683,7 @@ function g2ml_cronFindDueDeletionRequests(int $graceDays, int $batchLimit): arra
  * @param  int $timeBudgetSeconds  Overall soft time budget for this call.
  * @param  int $batchSize          LIMIT per UPDATE/DELETE chunk (already
  *                                 clamped by the caller).
- * @return array                   {enabled, partial, anonymise, purge, exports, sessions, forms}
+ * @return array                   {enabled, partial, anonymise, purge, exports, sessions, forms, erasure}
  */
 function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize): array
 {
@@ -689,11 +693,20 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize): array
     // Privacy Policy promises they last about a day.
     $formsReport = g2ml_retentionPurgeFormAttempts($batchSize, $deadline);
 
+    // Erasure follow-ups (#247) also run whatever the switch says: they finish
+    // erasures that were promised, rather than cleaning up old data.
+    $erasureReport = g2ml_retentionErasureFollowUps($deadline);
+
     $enforcementEnabled = getSetting('retention.enforcement_enabled', false);
 
     if ($enforcementEnabled !== true)
     {
-        return ['enabled' => false, 'partial' => $formsReport['partial'], 'forms' => $formsReport];
+        return [
+            'enabled' => false,
+            'partial' => ($formsReport['partial'] || $erasureReport['partial']),
+            'forms'   => $formsReport,
+            'erasure' => $erasureReport,
+        ];
     }
 
     $anonymiseDays = g2ml_cronClampInt(getSetting('retention.activity_log_anonymise_days', 90), 0, 3650, 90);
@@ -730,7 +743,7 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize): array
 
     $partial = false;
 
-    $partialCandidates = [$anonymiseReport, $purgeReport, $exportReport, $formsReport];
+    $partialCandidates = [$anonymiseReport, $purgeReport, $exportReport, $formsReport, $erasureReport];
 
     foreach ($partialCandidates as $subReport)
     {
@@ -748,6 +761,40 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize): array
         'exports'   => $exportReport,
         'sessions'  => $sessionsReport,
         'forms'     => $formsReport,
+        'erasure'   => $erasureReport,
+    ];
+}
+
+/**
+ * Finish what account erasure promised but could not do at the time (#247):
+ *
+ *   - an organisation question e-mailed to an erased person (D-040) whose
+ *     deadline has passed is settled as 'remove'
+ *     (g2ml_orgChoiceApplyExpired(), data_rights.php);
+ *   - a removed organisation's custom short web addresses, kept while one of
+ *     its links still worked, are blocked once none does (D-039,
+ *     g2ml_blockFreedDomains()).
+ *
+ * Both are safe to run at the same time from the endpoint and the page-load
+ * hook: each row is settled once inside its own transaction.
+ *
+ * @param  float $deadline  microtime(true) value to stop by.
+ * @return array{orgChoices: array, domains: array, partial: bool}
+ */
+function g2ml_retentionErasureFollowUps(float $deadline): array
+{
+    if (!function_exists('g2ml_orgChoiceApplyExpired') || !function_exists('g2ml_blockFreedDomains'))
+    {
+        return ['orgChoices' => ['settled' => 0, 'partial' => false], 'domains' => ['blocked' => 0, 'partial' => false], 'partial' => false];
+    }
+
+    $orgChoices = g2ml_orgChoiceApplyExpired(50, $deadline);
+    $domains    = g2ml_blockFreedDomains(50, $deadline);
+
+    return [
+        'orgChoices' => $orgChoices,
+        'domains'    => $domains,
+        'partial'    => ($orgChoices['partial'] || $domains['partial']),
     ];
 }
 
@@ -808,10 +855,15 @@ function g2ml_retentionPurgeFormAttempts(int $batchSize, float $deadline): array
  * analytics, matching the published "90 days detailed, then aggregated"
  * promise.
  *
- * Idempotent by construction: the `ipAddress <> '0.0.0.0'` predicate drops
- * already-anonymised rows out of the working set, so re-running converges to
- * zero affected rows and stays cheap. Uses the existing IDX_log_created index
- * — no new index or migration required.
+ * A row is treated when it still has EITHER an IP address OR a browser
+ * string. Checking the IP address alone (as this sweep used to, #247) skipped
+ * every row that already carried '0.0.0.0' but still held a browser string:
+ * rows erased by older code, and rows logged with no usable address. Those
+ * browser strings were then kept for ever.
+ *
+ * Idempotent by construction: once both are cleared the row no longer
+ * matches, so re-running converges to zero affected rows. Uses the existing
+ * IDX_log_created index — no new index or migration required.
  *
  * @param  int   $olderThanDays  Age threshold in days. 0 disables this sweep.
  * @param  int   $batchSize      LIMIT per UPDATE chunk.
@@ -838,10 +890,10 @@ function g2ml_retentionAnonymiseActivityLog(int $olderThanDays, int $batchSize, 
         }
 
         $affected = dbUpdate(
-            "UPDATE tblActivityLog
-                SET ipAddress = '0.0.0.0', requestUserAgent = NULL
-              WHERE createdAt < DATE_SUB(NOW(), INTERVAL ? DAY)
-                AND ipAddress <> '0.0.0.0'
+            "UPDATE `tblActivityLog`
+                SET `ipAddress` = '0.0.0.0', `requestUserAgent` = NULL
+              WHERE `createdAt` < DATE_SUB(NOW(), INTERVAL ? DAY)
+                AND (`ipAddress` <> '0.0.0.0' OR `requestUserAgent` IS NOT NULL)
               LIMIT ?",
             'ii',
             [$olderThanDays, $batchSize]
@@ -1188,7 +1240,8 @@ function g2ml_cronReportUnknownCopy(string $environment, string $channel): void
  *      disabled entirely.
  *   3. Roll mt_rand(1, divisor) — only a 1-in-divisor chance continues.
  *   4. Check retention.enforcement_enabled — the master gate. When off,
- *      clear only old form attempt records (#212) and return.
+ *      clear only old form attempt records (#212), run the erasure
+ *      follow-ups (#247, g2ml_retentionErasureFollowUps()) and return.
  *   5. Try to acquire the advisory lock — if another run already holds it,
  *      skip quietly rather than compete or queue.
  *   6. Run the retention job with the fallback time budget, then release the
@@ -1247,7 +1300,10 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
         $offTimeBudget = g2ml_cronClampInt(getSetting('retention.fallback_time_budget_seconds', 2), 1, 30, 2);
         $offBatchSize  = g2ml_cronClampInt(getSetting('retention.batch_size', 500), 50, 2000, 500);
 
-        g2ml_retentionPurgeFormAttempts($offBatchSize, microtime(true) + $offTimeBudget);
+        $offDeadline = microtime(true) + $offTimeBudget;
+
+        g2ml_retentionPurgeFormAttempts($offBatchSize, $offDeadline);
+        g2ml_retentionErasureFollowUps($offDeadline);
 
         return;
     }

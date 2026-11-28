@@ -98,6 +98,21 @@ CREATE TABLE IF NOT EXISTS `tblDataDeletionRequests` (
                             NOT NULL DEFAULT 'off'
         COMMENT 'Deletion requests only (#246): what happens to the person''s short links when the account is erased',
 
+    `orgChoice`             ENUM('remove', 'keep') DEFAULT NULL
+        COMMENT 'Deletion requests only (#247, D-031, D-040): whether the details of an organisation the person was the only member of are removed or kept. NULL = not answered (yet)',
+
+    `orgChoiceTokenHash`    CHAR(64)            DEFAULT NULL
+        COMMENT 'D-040: SHA-256 of the one-off link e-mailed at erasure to ask about the organisation. Set only while the answer is awaited; the e-mail address is never stored',
+
+    `orgChoiceDeadline`     DATETIME            DEFAULT NULL
+        COMMENT 'D-040: UTC time after which an unanswered organisation question counts as remove (gdpr.org_choice_wait_days)',
+
+    `orgChoiceSendFailedAt` DATETIME            DEFAULT NULL
+        COMMENT 'D-047: when the organisation question e-mail first failed to send. After gdpr.org_choice_send_retry_days the account is erased anyway and the question counts as unanswered',
+
+    `lastAttemptAt`         DATETIME            DEFAULT NULL
+        COMMENT 'When the erasure was last tried and did not complete. The scheduled job takes requests never tried first, then the longest-waiting, so a request that keeps failing never blocks the others',
+
     `adminNotes`            TEXT                DEFAULT NULL
         COMMENT 'Internal notes from admin processing',
 
@@ -120,6 +135,7 @@ CREATE TABLE IF NOT EXISTS `tblDataDeletionRequests` (
     INDEX `IDX_deletion_user` (`userUID`),
     INDEX `IDX_deletion_status` (`status`),
     INDEX `IDX_deletion_created` (`createdAt`),
+    INDEX `IDX_deletion_org_choice_token` (`orgChoiceTokenHash`),
 
     CONSTRAINT `FK_deletion_user`
         FOREIGN KEY (`userUID`)

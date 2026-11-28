@@ -159,6 +159,9 @@ CREATE TABLE IF NOT EXISTS `tblShortURLs` (
     `qrCodeLinkedAt`        DATETIME            DEFAULT NULL
         COMMENT 'UTC timestamp when a CueRCode QR was linked to this short URL',
 
+    `keptByDeletionRequestUID` BIGINT UNSIGNED  DEFAULT NULL
+        COMMENT 'D-041 (#247): the deletion request whose person chose to keep this link working (30 days, 90 days, 1 year or for ever). When that person''s organisation is removed, only links kept by the remover stay on; every other link of the organisation is switched off',
+
     -- UTM parameters
     `utmSource`             VARCHAR(255)        DEFAULT NULL,
     `utmMedium`             VARCHAR(255)        DEFAULT NULL,

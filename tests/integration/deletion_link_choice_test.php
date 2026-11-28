@@ -287,9 +287,11 @@ function g2ml_linkchoice_test_request(mysqli $db, int $userUID): array
 /**
  * Request deletion with a choice, then erase the account.
  */
-function g2ml_linkchoice_test_erase(mysqli $db, int $userUID, int $actorUID, string $linkChoice): void
+function g2ml_linkchoice_test_erase(mysqli $db, int $userUID, int $actorUID, string $linkChoice, ?string $orgChoice = null): void
 {
-    $result = g2ml_requestDataDeletion($userUID, null, $linkChoice);
+    // $orgChoice: the answer about an organisation the person is the only
+    // member of (#247, D-031). Without one they would be e-mailed (D-040).
+    $result = g2ml_requestDataDeletion($userUID, null, $linkChoice, $orgChoice);
     assert_true($result['success'], 'The deletion request is accepted');
 
     assert_true(g2ml_processDataDeletion((int) $result['requestUID'], $actorUID), 'The erasure succeeds');
@@ -569,7 +571,7 @@ test('link choice (#246): links in an organisation with nobody else active follo
     $actor = g2ml_linkchoice_test_user($db, $world);
     $code  = g2ml_linkchoice_test_link($db, $world, 'a', $user, $solo);
 
-    g2ml_linkchoice_test_erase($db, $user, $actor, 'off');
+    g2ml_linkchoice_test_erase($db, $user, $actor, 'off', 'keep');
 
     $link = g2ml_linkchoice_test_fetch_link($db, $code);
     assert_same(0, (int) $link['isActive'], 'Switched off');

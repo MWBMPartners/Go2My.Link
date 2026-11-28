@@ -19,6 +19,8 @@
  *     a per-IP-per-hour setting is reached
  *   - links made on the home page (#332), refused once the hourly or daily
  *     setting is reached
+ *   - the one-off organisation-choice page (#247, D-040), refused the same way
+ *     as the three forms
  *   - failed sign-ins (#332), which are never refused here: after enough of
  *     them the sign-in page asks for a CAPTCHA
  *
@@ -91,7 +93,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
  */
 function g2ml_formRateLimitKeyIsValid(string $formKey): bool
 {
-    $validFormKeys = ['register', 'contact', 'password_reset', 'login_failure', 'anonymous_link'];
+    // 'org_choice' (#247, D-040): the one-off page where an erased person
+    // answers what happens to their organisation.
+    $validFormKeys = ['register', 'contact', 'password_reset', 'login_failure', 'anonymous_link', 'org_choice'];
 
     return in_array($formKey, $validFormKeys, true);
 }

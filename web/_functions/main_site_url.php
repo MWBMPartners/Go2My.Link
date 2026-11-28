@@ -74,3 +74,39 @@ function g2ml_mainSiteURLForComponent(string $path, string $component): string
 
     return 'https://go2my.link' . $path;
 }
+
+/**
+ * PURE — the main site's own address for the environment the code runs in,
+ * for links that leave the site (e-mails, for example) and so cannot be
+ * relative. The test sites share the production database (D-029), so the
+ * address cannot be a database setting; it follows the environment that
+ * web/_includes/page_init.php works out from the host name instead.
+ *
+ *   production → https://go2my.link
+ *   alpha      → https://alpha.go2my.link
+ *   beta       → https://beta.go2my.link
+ *   local      → http://<the host being used>, when one is known
+ *
+ * @param  string      $environment  'production', 'alpha', 'beta' or 'local'.
+ * @param  string|null $localHost    The host name in use, for 'local'.
+ * @return string                    No trailing slash.
+ */
+function g2ml_mainSiteBaseURL(string $environment, ?string $localHost = null): string
+{
+    if ($environment === 'alpha')
+    {
+        return 'https://alpha.go2my.link';
+    }
+
+    if ($environment === 'beta')
+    {
+        return 'https://beta.go2my.link';
+    }
+
+    if ($environment === 'local' && $localHost !== null && preg_match('/^[a-z0-9.\-]+(:[0-9]+)?$/i', $localHost) === 1)
+    {
+        return 'http://' . $localHost;
+    }
+
+    return 'https://go2my.link';
+}

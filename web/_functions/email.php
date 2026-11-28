@@ -305,7 +305,10 @@ function g2ml_sendEmail(
 
     if (!$sent)
     {
-        error_log('[Go2My.Link] ERROR: mail() failed for recipient: ' . $to . ' | template: ' . $template);
+        // The address itself is not written here: this line is repeated on
+        // every retry, and the server's log is not something erasure can
+        // reach (#247).
+        error_log('[Go2My.Link] ERROR: mail() failed | template: ' . $template);
     }
 
     return $sent;

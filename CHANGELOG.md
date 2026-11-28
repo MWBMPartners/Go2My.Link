@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⚖️ Deleting an account removes the person's data (2026-11-28)
+
+- 🔒 Erasure now removes personal data from every place it was kept: the account, sessions, API keys,
+  activity, error and consent records, invitations and export files; erasure also works on MariaDB,
+  where it would have failed (#247).
+- ✨ The sole member of an organisation chooses whether its details are removed; if they were never
+  asked, they are e-mailed a one-off link (retried, then erased anyway). A removed organisation's
+  links and QR codes are kept but switched off unless a keep-working period was chosen, and its web
+  address keeps answering "not found" (decisions D-030, D-031, D-038 to D-041, D-047).
+- 🗄️ **On deploy to an existing database:** migration `047_deletion_org_choice.sql` and seed `080`
+  before the code (checklist row A35). Outgoing e-mail must work. New wording needs legal review.
+
 ### 🔞 The age check applies on custom web addresses (2026-11-28)
 
 - 🔒 A LinksPage served on an organisation's own web address showed adult-marked content without the

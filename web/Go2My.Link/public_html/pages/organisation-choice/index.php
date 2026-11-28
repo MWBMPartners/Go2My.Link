@@ -1,0 +1,281 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🏢 Go2My.Link — Organisation choice after erasure (#247, decision D-040)
+ * ============================================================================
+ *
+ * A person who asked to be erased, is the only member of an organisation and
+ * was never asked what should happen to it, is e-mailed a one-off link to
+ * this page just BEFORE their account is erased:
+ * <main site>/organisation-choice?token=<token>. When they open it, the
+ * erasure may have happened or may still be waiting (while the e-mail of
+ * someone else's question is retried, D-047, or after a failure part-way),
+ * so the page says only what the answer actually did
+ * (g2ml_orgChoiceSettle()).
+ *
+ *   - It works without an account (the account may already be gone).
+ *   - The token is checked by its SHA-256 against tblDataDeletionRequests; the
+ *     e-mail address is never stored.
+ *   - It works once: answering forgets the token (g2ml_orgChoiceAnswer() in
+ *     web/_functions/data_rights.php).
+ *   - Every visit that carries a token counts towards a per-IP-per-hour
+ *     limit (security.org_choice_max_per_ip_per_hour, form key 'org_choice').
+ *   - After the deadline (gdpr.org_choice_wait_days) the answer is no longer
+ *     taken; the organisation's details are removed.
+ *   - The page is never stored by browsers (a "token" in the address makes
+ *     web/_functions/cache_headers.php send no-store, #213) and is kept out
+ *     of search results.
+ *
+ * @package    Go2My.Link
+ * @subpackage Pages
+ * @since      v1.2.0 — Phase 8 (#247)
+ * ============================================================================
+ */
+
+$pageRobots = 'noindex, nofollow';
+
+if (function_exists('__')) {
+    $pageTitle = __('org_choice.title');
+} else {
+    $pageTitle = 'Your organisation';
+}
+if (function_exists('__')) {
+    $pageDesc = __('org_choice.description');
+} else {
+    $pageDesc = 'Choose what happens to the details of your organisation.';
+}
+
+$token = '';
+
+if (isset($_GET['token']) && is_string($_GET['token']))
+{
+    $token = trim($_GET['token']);
+}
+
+$question    = null;
+$pageError   = '';
+$formError   = '';
+$answerState = '';
+
+// Every visit with a token counts towards the limit, so a link cannot be
+// guessed by trying many.
+$attempt = 'unavailable';
+
+if ($token !== '' && function_exists('g2ml_formRateLimitTake'))
+{
+    $attempt = g2ml_formRateLimitTake('org_choice', (int) getSetting('security.org_choice_max_per_ip_per_hour', 10));
+}
+
+if ($token === '')
+{
+    if (function_exists('__')) {
+        $pageError = __('org_choice.error_invalid');
+    } else {
+        $pageError = 'This link is not valid, or it has already been used.';
+    }
+}
+elseif ($attempt === 'limited')
+{
+    if (function_exists('__')) {
+        $pageError = __('org_choice.error_rate_limit');
+    } else {
+        $pageError = 'Too many attempts. Please try again later.';
+    }
+}
+elseif ($attempt !== 'allowed')
+{
+    if (function_exists('__')) {
+        $pageError = __('form.error_unavailable');
+    } else {
+        $pageError = 'We cannot process this form just now. Please try again later.';
+    }
+}
+else
+{
+    $question = g2ml_orgChoiceFind($token);
+
+    if ($question === null)
+    {
+        if (function_exists('__')) {
+            $pageError = __('org_choice.error_invalid');
+        } else {
+            $pageError = 'This link is not valid, or it has already been used.';
+        }
+    }
+    elseif ($question['expired'])
+    {
+        // The deadline's own outcome is applied now rather than waiting for
+        // the scheduled job.
+        g2ml_orgChoiceAnswer($token, G2ML_ORG_CHOICE_DEFAULT);
+        $question = null;
+
+        if (function_exists('__')) {
+            $pageError = __('org_choice.error_expired');
+        } else {
+            $pageError = 'The time to answer has passed, so the answer is taken as remove. The details are removed once your account is erased, unless the organisation now has another active member.';
+        }
+    }
+}
+
+if ($question !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
+{
+    $csrfToken = $_POST['_csrf_token'] ?? '';
+
+    $postedChoice = '';
+
+    if (isset($_POST['org_choice']) && is_string($_POST['org_choice']))
+    {
+        $postedChoice = $_POST['org_choice'];
+    }
+
+    if (!g2ml_validateCSRFToken($csrfToken, 'org_choice_form'))
+    {
+        if (function_exists('__')) {
+            $formError = __('org_choice.error_csrf');
+        } else {
+            $formError = 'Your session has expired. Please reload the page and try again.';
+        }
+    }
+    elseif (!g2ml_isValidOrgChoice($postedChoice))
+    {
+        if (function_exists('__')) {
+            $formError = __('delete.org_error_invalid');
+        } else {
+            $formError = 'Please choose what should happen to your organisation\'s details.';
+        }
+    }
+    else
+    {
+        $answerResult = g2ml_orgChoiceAnswer($token, $postedChoice);
+
+        if (in_array($answerResult, ['kept', 'removed', 'removed_later', 'team'], true))
+        {
+            $answerState = $answerResult;
+        }
+        elseif ($answerResult === 'expired')
+        {
+            if (function_exists('__')) {
+                $pageError = __('org_choice.error_expired');
+            } else {
+                $pageError = 'The time to answer has passed, so the answer is taken as remove. The details are removed once your account is erased, unless the organisation now has another active member.';
+            }
+        }
+        else
+        {
+            if (function_exists('__')) {
+                $pageError = __('org_choice.error_invalid');
+            } else {
+                $pageError = 'This link is not valid, or it has already been used.';
+            }
+        }
+
+        $question = null;
+    }
+}
+?>
+
+<!-- ====================================================================== -->
+<!-- Page Header                                                             -->
+<!-- ====================================================================== -->
+<section class="page-header text-center" aria-labelledby="org-choice-heading">
+    <div class="container">
+        <h1 id="org-choice-heading" class="display-5 fw-bold">
+            <?php if (function_exists('__')) { echo __('org_choice.heading'); } else { echo 'Your organisation'; } ?>
+        </h1>
+    </div>
+</section>
+
+<section class="py-5" aria-labelledby="org-choice-form-heading">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-6 col-md-8">
+                <div class="card shadow-sm">
+                    <div class="card-body p-4">
+                        <h2 id="org-choice-form-heading" class="h5 mb-3">
+                            <?php if (function_exists('__')) { echo __('org_choice.form_heading'); } else { echo 'What should happen to its details?'; } ?>
+                        </h2>
+
+                        <?php if ($answerState === 'removed') { ?>
+                        <div class="alert alert-success" role="status">
+                            <?php if (function_exists('__')) { echo __('org_choice.done_remove'); } else { echo 'Thank you. Your organisation\'s details have been removed.'; } ?>
+                        </div>
+                        <?php } elseif ($answerState === 'removed_later') { ?>
+                        <div class="alert alert-success" role="status">
+                            <?php if (function_exists('__')) { echo __('org_choice.done_remove_later'); } else { echo 'Thank you. Your answer is saved. Your organisation\'s details will be removed when your account is erased, if you are still its only member then.'; } ?>
+                        </div>
+                        <?php } elseif ($answerState === 'team') { ?>
+                        <div class="alert alert-info" role="status">
+                            <?php if (function_exists('__')) { echo __('org_choice.done_team'); } else { echo 'Thank you. Your organisation now has another active member, so its details stay with them and nothing has been removed.'; } ?>
+                        </div>
+                        <?php } elseif ($answerState === 'kept') { ?>
+                        <div class="alert alert-success" role="status">
+                            <?php if (function_exists('__')) { echo __('org_choice.done_keep'); } else { echo 'Thank you. Your organisation\'s details are kept.'; } ?>
+                        </div>
+                        <?php } elseif ($pageError !== '') { ?>
+                        <div class="alert alert-danger" role="alert">
+                            <?php echo g2ml_sanitiseOutput($pageError); ?>
+                        </div>
+                        <?php } elseif ($question !== null) { ?>
+
+                        <?php if ($formError !== '') { ?>
+                        <div class="alert alert-danger" role="alert">
+                            <?php echo g2ml_sanitiseOutput($formError); ?>
+                        </div>
+                        <?php } ?>
+
+                        <p>
+                            <?php if (function_exists('__')) { echo __('org_choice.intro', ['orgName' => g2ml_sanitiseOutput($question['orgName'])]); } else { echo 'Your account is being erased, as you asked. You are the only member of the organisation ' . g2ml_sanitiseOutput($question['orgName']) . ', so you decide what happens to its name, description, notes, web addresses and custom domains.'; } ?>
+                        </p>
+
+                        <form action="/organisation-choice?token=<?php echo urlencode($token); ?>" method="POST" novalidate>
+                            <?php echo g2ml_csrfField('org_choice_form'); ?>
+                            <fieldset class="mb-3" aria-describedby="org-choice-page-domains org-choice-page-deadline">
+                                <legend class="visually-hidden">
+                                    <?php if (function_exists('__')) { echo __('org_choice.form_heading'); } else { echo 'What should happen to its details?'; } ?>
+                                </legend>
+                                <?php
+                                $orgChoiceLabels = [
+                                    'remove' => 'Remove its details (default)',
+                                    'keep'   => 'Keep its details',
+                                ];
+
+                                foreach ($orgChoiceLabels as $orgChoiceValue => $orgChoiceFallback)
+                                {
+                                ?>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="org_choice"
+                                           id="org-choice-page-<?php echo g2ml_sanitiseOutput($orgChoiceValue); ?>"
+                                           value="<?php echo g2ml_sanitiseOutput($orgChoiceValue); ?>"<?php if ($orgChoiceValue === 'remove') { echo ' checked'; } ?>>
+                                    <label class="form-check-label" for="org-choice-page-<?php echo g2ml_sanitiseOutput($orgChoiceValue); ?>">
+                                        <?php if (function_exists('__')) { echo __('delete.org_option_' . $orgChoiceValue); } else { echo $orgChoiceFallback; } ?>
+                                    </label>
+                                </div>
+                                <?php
+                                }
+                                ?>
+                                <p id="org-choice-page-domains" class="form-text">
+                                    <?php if (function_exists('__')) { echo __('delete.org_domains_note'); } else { echo 'Its links are kept, with any QR codes connected to them. Only the links you chose to keep working stay on, for the time you chose; all its other links are switched off. Its custom domains stay while any of its short links still works, so those links keep working; after that, a custom domain is kept only as a blocked entry, so visits to it show "not found" and nobody else can claim it.'; } ?>
+                                </p>
+                                <p id="org-choice-page-deadline" class="form-text mb-0">
+                                    <?php if (function_exists('__')) { echo __('org_choice.deadline_note'); } else { echo 'This link works once. If you do not answer in time, the details are removed.'; } ?>
+                                </p>
+                            </fieldset>
+                            <button type="submit" class="btn btn-primary">
+                                <?php if (function_exists('__')) { echo __('org_choice.submit'); } else { echo 'Save my answer'; } ?>
+                            </button>
+                        </form>
+                        <?php } ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>

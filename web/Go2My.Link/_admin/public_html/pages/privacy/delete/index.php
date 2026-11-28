@@ -51,6 +51,26 @@ $actionError   = '';
 // (for example a mistyped password) so the person's choice is not lost.
 $selectedLinkChoice = 'off';
 
+// The organisation question (#247, decision D-031) is asked only of a person
+// who is the only active member of an organisation other than the shared
+// default one. 'remove' is preselected, the safer answer for their privacy.
+$soleOrganisation  = null;
+$selectedOrgChoice = 'remove';
+
+try
+{
+    $deleteDB = getDB();
+
+    if ($deleteDB !== null && function_exists('g2ml_soleOrganisationFor'))
+    {
+        $soleOrganisation = g2ml_soleOrganisationFor($deleteDB, (int) $userUID);
+    }
+}
+catch (\Throwable $e)
+{
+    error_log('[Go2My.Link] ERROR: delete page could not check the organisation: ' . $e->getMessage());
+}
+
 // Distinguish which POST action was submitted (cancel vs request deletion).
 $postAction = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
@@ -119,7 +139,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'cancel')
             {
                 // Cancel the request by setting status to 'rejected'
                 $updateResult = dbUpdate(
-                    "UPDATE tblDataDeletionRequests SET status = 'rejected', processedAt = NOW() WHERE requestUID = ?",
+                    // A waiting organisation question (#247) dies with the request.
+                    "UPDATE tblDataDeletionRequests SET status = 'rejected', processedAt = NOW(),
+                            orgChoiceTokenHash = NULL, orgChoiceDeadline = NULL WHERE requestUID = ?",
                     'i',
                     [$cancelRequestUID]
                 );
@@ -171,6 +193,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
     if (g2ml_isValidLinkChoice($postedLinkChoice))
     {
         $selectedLinkChoice = $postedLinkChoice;
+    }
+
+    // Only sent when the question was shown. g2ml_requestDataDeletion()
+    // checks again whether it applies: it refuses an answer that is neither
+    // remove nor keep, and stores no answer when none was sent, in which
+    // case the person is asked by e-mail at erasure (D-040).
+    $postedOrgChoice = null;
+
+    if (isset($_POST['org_choice']) && is_string($_POST['org_choice']))
+    {
+        $postedOrgChoice = $_POST['org_choice'];
+
+        if (g2ml_isValidOrgChoice($postedOrgChoice))
+        {
+            $selectedOrgChoice = $postedOrgChoice;
+        }
     }
 
     $csrfToken = $_POST['_csrf_token'] ?? '';
@@ -237,7 +275,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                 } else {
                     $reasonParam = null;
                 }
-                $result = g2ml_requestDataDeletion($userUID, $reasonParam, $postedLinkChoice);
+                $result = g2ml_requestDataDeletion($userUID, $reasonParam, $postedLinkChoice, $postedOrgChoice);
 
                 if ($result['success'])
                 {
@@ -356,6 +394,11 @@ foreach ($allRequests as $req)
                     <li>
                         <?php echo g2ml_sanitiseOutput(g2ml_linkChoiceSummary((string) ($pendingDeletion['linkChoice'] ?? 'off'))); ?>
                     </li>
+                    <?php if (($pendingDeletion['orgChoice'] ?? null) !== null) { ?>
+                    <li>
+                        <?php echo g2ml_sanitiseOutput(g2ml_orgChoiceSummary((string) $pendingDeletion['orgChoice'])); ?>
+                    </li>
+                    <?php } ?>
                 </ul>
                 <p class="text-body-secondary">
                     <?php if (function_exists('__')) { echo __('delete.links_pending_change'); } else { echo 'To change this choice, cancel the request and submit a new one. The grace period then starts again.'; } ?>
@@ -427,6 +470,21 @@ foreach ($allRequests as $req)
                         <i class="fas fa-link-slash text-danger" aria-hidden="true"></i>
                         <?php if (function_exists('__')) { echo __('delete.warning_linkspages'); } else { echo 'Your LinksPages, and every link on them, will be permanently deleted and will stop being visible at their lnks.page address.'; } ?>
                     </li>
+                    <li>
+                        <i class="fas fa-building text-danger" aria-hidden="true"></i>
+                        <?php if (function_exists('__')) { echo __('delete.warning_org_later', ['days' => (string) g2ml_orgChoiceWaitDays()]); } else { echo 'If you are the only member of an organisation when your account is erased and we have not asked you what should happen to its details, we e-mail you a one-off link to choose. If you do not answer within ' . g2ml_orgChoiceWaitDays() . ' days, the details are removed.'; } ?>
+                    </li>
+                    <li>
+                        <?php
+                            /*
+                                Added for #247: erasure keeps a few records with nothing
+                                that identifies the person (see g2ml_anonymiseUserData()),
+                                so "permanently removed" above is only true with this line.
+                            */
+                        ?>
+                        <i class="fas fa-file-shield text-danger" aria-hidden="true"></i>
+                        <?php if (function_exists('__')) { echo __('delete.warning_kept_records'); } else { echo 'A few records are kept with nothing that identifies you: the record of your request to be erased, your cookie choices (without your IP address or browser details), and counts of activity and clicks that cannot be connected to you.'; } ?>
+                    </li>
                 </ul>
 
                 <div class="alert alert-info mb-0" role="note">
@@ -457,7 +515,7 @@ foreach ($allRequests as $req)
                     <?php echo g2ml_csrfField('account_delete'); ?>
 
                     <!-- What happens to short links (#246) -->
-                    <fieldset class="mb-4" aria-describedby="link-choice-help link-choice-kept link-choice-org">
+                    <fieldset class="mb-4" aria-describedby="link-choice-help link-choice-kept link-choice-address link-choice-org">
                         <legend class="fs-6 fw-semibold">
                             <?php if (function_exists('__')) { echo __('delete.links_legend'); } else { echo 'What should happen to your short links?'; } ?>
                         </legend>
@@ -490,10 +548,51 @@ foreach ($allRequests as $req)
                         <p id="link-choice-kept" class="form-text">
                             <?php if (function_exists('__')) { echo __('delete.links_kept_note'); } else { echo 'Links you keep are disconnected from your account, so you cannot change them, switch them off or see their statistics afterwards. Their titles and private notes are removed. The destination addresses stay as you entered them, so check that they contain nothing personal. Our terms still apply, and a link that breaks them can still be switched off.'; } ?>
                         </p>
+                        <p id="link-choice-address" class="form-text">
+                            <?php if (function_exists('__')) { echo __('delete.links_address_note'); } else { echo 'Every link keeps its short code and the address it points to, including a link that is switched off, so check that those addresses contain nothing personal.'; } ?>
+                        </p>
                         <p id="link-choice-org" class="form-text mb-0">
                             <?php if (function_exists('__')) { echo __('delete.links_org_note'); } else { echo 'Links that belong to an organisation with other active members stay with that organisation. This choice does not change them; they are only disconnected from your account.'; } ?>
                         </p>
                     </fieldset>
+
+                    <?php if ($soleOrganisation !== null) { ?>
+                    <!-- What happens to an organisation they are the only member of (#247, D-031) -->
+                    <fieldset class="mb-4" aria-describedby="org-choice-help org-choice-domains org-choice-recheck">
+                        <legend class="fs-6 fw-semibold">
+                            <?php if (function_exists('__')) { echo __('delete.org_legend', ['orgName' => g2ml_sanitiseOutput($soleOrganisation['orgName'])]); } else { echo 'What should happen to your organisation ' . g2ml_sanitiseOutput($soleOrganisation['orgName']) . '?'; } ?>
+                        </legend>
+                        <p id="org-choice-help" class="form-text mt-0">
+                            <?php if (function_exists('__')) { echo __('delete.org_help'); } else { echo 'You are its only active member, so you decide what happens to its details when your account is erased: its name, description, notes, web addresses and custom domains.'; } ?>
+                        </p>
+                        <?php
+                        $orgChoiceLabels = [
+                            'remove' => 'Remove its details (default)',
+                            'keep'   => 'Keep its details',
+                        ];
+
+                        foreach ($orgChoiceLabels as $orgChoiceValue => $orgChoiceFallback)
+                        {
+                        ?>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="org_choice"
+                                   id="org-choice-<?php echo g2ml_sanitiseOutput($orgChoiceValue); ?>"
+                                   value="<?php echo g2ml_sanitiseOutput($orgChoiceValue); ?>"<?php if ($orgChoiceValue === $selectedOrgChoice) { echo ' checked'; } ?>>
+                            <label class="form-check-label" for="org-choice-<?php echo g2ml_sanitiseOutput($orgChoiceValue); ?>">
+                                <?php if (function_exists('__')) { echo __('delete.org_option_' . $orgChoiceValue); } else { echo $orgChoiceFallback; } ?>
+                            </label>
+                        </div>
+                        <?php
+                        }
+                        ?>
+                        <p id="org-choice-domains" class="form-text">
+                            <?php if (function_exists('__')) { echo __('delete.org_domains_note'); } else { echo 'Its links are kept, with any QR codes connected to them. Only the links you chose to keep working stay on, for the time you chose; all its other links are switched off. Its custom domains stay while any of its short links still works, so those links keep working; after that, a custom domain is kept only as a blocked entry, so visits to it show "not found" and nobody else can claim it.'; } ?>
+                        </p>
+                        <p id="org-choice-recheck" class="form-text mb-0">
+                            <?php if (function_exists('__')) { echo __('delete.org_recheck_note'); } else { echo 'If somebody else becomes an active member before your account is erased, the organisation stays with them and nothing about it changes.'; } ?>
+                        </p>
+                    </fieldset>
+                    <?php } ?>
 
                     <!-- Password Confirmation -->
                     <div class="mb-3">

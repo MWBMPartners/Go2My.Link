@@ -118,7 +118,7 @@ Schema files are located in `web/_sql/schema/`.
 | Table | Purpose |
 | --- | --- |
 | `tblConsentRecords` | ✅ GDPR/CCPA consent tracking |
-| `tblDataDeletionRequests` | 🗑️ Data subject deletion requests. `linkChoice` (`off` by default, `30_days`, `90_days`, `1_year`, `forever`) records what happens to the person's short links at erasure (#246) |
+| `tblDataDeletionRequests` | 🗑️ Data subject deletion requests. `linkChoice` (`off` by default, `30_days`, `90_days`, `1_year`, `forever`) records what happens to the person's short links at erasure (#246); `orgChoice` (`remove`, `keep`, or NULL when not answered) what happens to an organisation they are the only member of (#247, D-031); `orgChoiceTokenHash` and `orgChoiceDeadline` hold the one-off e-mailed question while it waits (D-040) |
 
 > 🔗 **Short links when an account is erased (#246, owner decisions D-017 and D-021).**
 > One choice, stored in `tblDataDeletionRequests.linkChoice`, is applied by
@@ -131,7 +131,113 @@ Schema files are located in `web/_sql/schema/`.
 > active member is the organisation's: the choice does not touch it. Every link
 > the person created loses `createdByUserUID` and `createdViaAPIKeyUID`; their
 > own links also lose `title` and `urlNotes`. `destinationURL` and the UTM
-> columns are kept, and the activity log is not covered (#247).
+> columns are kept. The activity log is covered by #247 (below).
+
+> 🔒 **What account erasure removes and keeps (#247).** `g2ml_anonymiseUserData()`
+> (`web/_functions/data_rights.php`) runs in one transaction; a failure rolls it
+> all back and the request stays `pending` so it is retried, and running it
+> again on an erased account changes nothing. Values that grow are cut to fit
+> their column, the text matching uses no pattern engine, and a stand-in email
+> or username somebody already holds gets a random part, so nothing a person
+> typed can block it.
+>
+> - **Removed:** on `tblUsers` the email (a stand-in address), `username`
+>   (`[erased-<userUID>]`), names, password hash, avatar, every token and
+>   two-factor value, `lastLoginIP`/`lastLoginAt`, `userNotes`,
+>   `suspendedReason`; `timezone`/`locale` go back to the defaults. The
+>   person's `tblUserSessions`, `tblUserSocialLogins` and `tblUserPassKeys`
+>   rows are deleted. Their own `tblAPIKeys` rows are deleted after their
+>   `tblAPIRequestLog` rows lose IP, browser string and request body; a key
+>   made in a team (an organisation with another active member) is kept,
+>   switched off and renamed `[erased]`, and its log rows lose only IP and
+>   browser string. `tblConsentRecords` loses IP, browser string and
+>   `sessionID`. `tblOrgInvitations` rows sent to their address are deleted.
+>   `tblDataDeletionRequests.requestReason` is cleared and their export files
+>   are deleted from disk. `tblLinksPages` and `tblShortURLs` as above; every
+>   link keeps its short code and `destinationURL`, even when switched off
+>   (owner decision D-030).
+> - **Activity log:** rows with their `userUID` lose the connection details
+>   (`G2ML_ERASURE_ACTIVITY_IDENTITY_SET`: IP, browser, system, device,
+>   referrer, location), the path, and the link to them; `logData` is kept but
+>   loses their address and page addresses. Rows recording something they did
+>   to somebody else (`G2ML_ERASURE_AUDIT_ACTIONS`, for example
+>   `staff_link_disabled` or `change_org_member_role`) keep the link to the
+>   emptied account. A `destinationURL` on their rows goes unless the link is a
+>   team's. A click row (`redirect`) keeps the columns of the link owner's
+>   statistics and the location (`G2ML_ERASURE_ACTIVITY_CLICK_SET`, owner
+>   decision 7 on #243). API-made `create_link` rows (logged without a
+>   `userUID`) for links they made lose the connection details, and for their
+>   own links the address. Any other row whose `logData`, path or referrer
+>   holds their address has the address replaced with `[erased]`, matched as a
+>   whole address (`%XX` sequences are read as the character they stand for)
+>   so `jimbob@`, `o'bob@`, `jim+bob@` or `o%27bob%40` is never touched. Only
+>   a row that is their own signed-out action
+>   (`G2ML_ERASURE_OWN_SIGNED_OUT_ACTIONS`: registering, signing in, a
+>   password reset, an e-mail to them, naming them in `email` or
+>   `recipient`) also loses the connection details; a click or page view
+>   that merely carries the address keeps the link owner's statistics. Rows
+>   about their LinksPages, including pages they deleted earlier, lose the
+>   slug, in `logData` and in `requestPath`. Old history moved from the
+>   previous system (#317) and linked to them loses `logData.logUser` and
+>   `logData.custAPIKey` (owner decision D-038).
+> - **Error log:** their rows lose `userUID`, IP, web address and headers, and
+>   their address and username in the text; other rows have the address
+>   replaced, and a row with no `userUID` recorded on one of their own
+>   signed-out pages (`/register`, `/login`, `/forgot-password`,
+>   `/reset-password`, `/verify-email`) also loses IP and headers.
+> - **An organisation whose only active member they are** (not `[default]`;
+>   checked again at erasure): `tblDataDeletionRequests.orgChoice` (D-031,
+>   migration `047`) says `remove` or `keep`. If they were never asked (they
+>   became the only member after asking, or asked before the question
+>   existed), the account is still erased on time and they are e-mailed a
+>   one-off link to `/organisation-choice` on the main site of the
+>   environment (D-040); only `orgChoiceTokenHash` (SHA-256) and
+>   `orgChoiceDeadline` are stored, never the address. The question is asked
+>   before the erasure transaction, each step committed on its own (token
+>   first, then the e-mail), so a later failure never kills the link and a
+>   re-run never sends twice or to the stand-in address. If it cannot be
+>   sent (or the address fails the e-mail check), the erasure waits and is
+>   retried for `gdpr.org_choice_send_retry_days` (default 7) from the first
+>   failure (`orgChoiceSendFailedAt`); then the account is erased anyway, the
+>   question counts as unanswered (a deadline with no token), and the
+>   administrator is told in the activity log (`org_choice_undelivered`) and
+>   the error log, without the address (D-047). A failed erasure sets
+>   `lastAttemptAt`, and the job takes never-tried requests first, so a stuck
+>   one never fills its batch. The page works without an account, once, rate-limited by
+>   `security.org_choice_max_per_ip_per_hour`; no answer within
+>   `gdpr.org_choice_wait_days` (default 30) is settled as `remove` by the
+>   retention job (and its page-load hook) whatever the retention switch
+>   says. Remove sets `orgName` to `[DELETED]`, sets `removedAt` (the only
+>   marker the follow-up job uses), clears description, notes, logo, website,
+>   domain and fallback address, cancels pending invitations and replaces the
+>   name in the log. Its links are never deleted and keep their QR
+>   connections (`qrCodeExternalID`, `qrCodeUUID`, `qrCodeLinkedAt`). Only the
+>   links the remover chose to keep working (`tblShortURLs.keptByDeletionRequestUID`
+>   is their request) stay on, for the chosen period; every other link of the
+>   organisation, including links left by members erased earlier, is switched
+>   off at once (D-041). Once none of its links works (`isActive = 1` or
+>   `staffPreviousIsActive = 1`, and not past `endDate`), the links still
+>   marked on are set to `isActive = 0`, the organisation's `isActive` becomes
+>   0, its `tblOrgDomains` rows are deleted, and each `tblOrgShortDomains` row
+>   becomes a blocked entry (`blockedAt` set, switched off, token, default and
+>   page pointer cleared, D-039): `sp_lookupShortURL` still finds it, so it
+>   never falls back to g2my.link codes, the redirect page shows "not found",
+>   the unique key stops anyone else adding it, and the dashboard refuses to
+>   verify, change or delete it. The retention job finishes this later for an
+>   organisation whose links were still working at erasure.
+> - **Kept, on purpose:** the empty `tblUsers` row and the deletion request
+>   (the record that erasure was asked for and done); consent type, given or
+>   not, method, notice version, jurisdiction and dates (to show consent was
+>   asked properly — needs legal review); invitations the person sent (the
+>   invited person's data, and the team keeps working, D-022);
+>   `tblFormAttempts` (a one-way scrambled IP, no account link, deleted after a
+>   day); a team organisation and everything it holds.
+> - **Not reached:** the server's PHP error log file, backups, search-engine
+>   and browser copies, email already sent.
+>
+> The activity-log clean-up sweep (`g2ml_retentionAnonymiseActivityLog()`,
+> `web/_functions/cron.php`) now treats a row that still has a browser string
+> even when its IP is already `0.0.0.0`.
 
 > ✅ **LinksPages are covered by data export and erasure (fixed 2026-09-21, issue #219).**
 > `g2ml_requestDataExport()` and `g2ml_anonymiseUserData()`

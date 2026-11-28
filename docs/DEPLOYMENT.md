@@ -646,9 +646,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **17** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **49** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **50** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   twenty-six later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   twenty-seven later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -667,6 +667,7 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `076_shared_g2my_codes_translations.sql`,
    `077_deletion_link_choice_translations.sql`,
    `079_staff_link_switch_translations.sql`,
+   `080_erasure_complete_translations.sql`,
    `081_dead_link_page_translations.sql`,
    `082_plans_and_pricing_translations.sql`,
    `083_api_plan_access_translations.sql`,
@@ -675,14 +676,14 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `086_statistics_window_translations.sql`,
    `087_captcha_translations.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 49 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 50 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-28: 17 schema files, 2 stored procedures, 49 seeds,
-> 27 migrations. Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-11-28: 17 schema files, 2 stored procedures, 50 seeds,
+> 28 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
-> `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `081` and `082` were added later still, outside the 001-023 run —
+> `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
 > see below. Seed `057`, schema `044` and migration `043`, the form
 > rate-limit table, were added for #212 — see below. Migration `044` and seed
 > `076`, the shared g2my.link codes, were added for #289 — see below. Seed `077` and migration
@@ -697,6 +698,8 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 > Seed `083`, the plan and role rules for API access, was added for #328.
 > Seed `085`, the Privacy Policy words about attempt records, was added for #332.
 > Seed `086` and migration `049`, the statistics each plan shows, were added for #259.
+> Seed `080` and migration `047`, the erasure wording and the organisation
+> choice on account deletion, were added for #247 — see below.
 
 #### 🚨 The collation check — do this first, every time
 
@@ -789,6 +792,7 @@ key names instead of words:
 | `076_shared_g2my_codes_translations.sql` | 1 string for #289: a paragraph on the Short Links help page saying that each ending on g2my.link is used once by anybody, organisation members included, and that an organisation with its own verified short web address has its own set of endings | Nothing breaks: the help page shows the English written in the page itself |
 | `077_deletion_link_choice_translations.sql` | 20 strings for #246: the choice of what happens to short links on the Delete Account page, the sentence describing it (also used in the confirmation email), the corrected warning line and Privacy dashboard card, and two Privacy Policy retention texts (new legal wording, needs the owner's review) | The Delete Account page, the Privacy dashboard and the Privacy Policy show key names instead of words |
 | `079_staff_link_switch_translations.sql` | 56 strings for #325: the staff "Find a Short Link" page, the menu entry, the notices an owner sees when staff have switched a link off, and the visitor wording for a disabled link | The staff page and its menu entry show built-in English or a key name; the disabled-link error page and My Links show key names such as `redirect.link_disabled_message` |
+| `080_erasure_complete_translations.sql` | 33 strings and 3 settings for #247: the Privacy Policy's account-data and short-links retention rows (what erasure removes and keeps, D-030, D-039, D-040, D-041), the Delete Account page's new lines and its organisation question (D-031), the one-off organisation-choice page and its e-mail (D-040); the settings `gdpr.org_choice_wait_days` (30), `gdpr.org_choice_send_retry_days` (7) and `security.org_choice_max_per_ip_per_hour` (10). New legal wording, needs the owner's review | The Privacy Policy, the Delete Account page, the organisation-choice page and its e-mail show key names instead of words; without the settings the code uses the same defaults |
 | `081_dead_link_page_translations.sql` | 32 strings for #290: the g2my.link pages for a link that does not open or cannot be looked up, the safety check page, and three corrected help paragraphs; also new descriptions for the settings `redirect.fallback_url` and `redirect.fallback_delay` | The g2my.link pages show the English written in the code; the three help paragraphs on the Short Links and Click statistics help pages show key names |
 | `082_plans_and_pricing_translations.sql` | 21 strings for #209: the pricing page (the Free plan and "paid plans are coming", no prices), the corrected words about teams, custom domains, the country breakdown and the API's request limits, and the plan-limit messages that no longer ask anybody to upgrade | The pricing, features, about and help pages and the plan-limit messages show key names |
 | `083_api_plan_access_translations.sql` | 19 strings for #328 (owner decision D-025): the message given when a plan has no API access or cannot be checked, the API Keys page's notice and empty state, the "Owner has left" and "Owner is not an administrator" key statuses, the refusal to make a key for a non-administrator, and two paragraphs on the API help page | The API Keys page and the API help page show key names such as `apikeys.plan_heading`; the API's own messages fall back to English |
@@ -797,8 +801,8 @@ key names instead of words:
 | `086_statistics_window_translations.sql` | 16 strings for #259: the notes on the Analytics page, the labels of the click figures on the dashboard and links, the pricing, help, marketing and data download sentences about the 30-day statistics window and country figures | Those pages show key names |
 | `087_captcha_translations.sql` | 3 strings for #334: the CAPTCHA messages for no answer, a wrong answer, and a check that could not be made | The forms that use the CAPTCHA show key names instead of these messages |
 
-All twenty-eight are safe to run more than once and safe on a database that already has them.
-Twenty-five are plain `INSERT IGNORE`. `057` and `074` write their settings with
+All twenty-nine are safe to run more than once and safe on a database that already has them.
+Twenty-five are plain `INSERT IGNORE`. `057`, `074` and `080` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `081` also rewrites the descriptions of two settings and leaves their values alone.
 
@@ -1021,6 +1025,7 @@ editing and switching off, the link information page, the staff page and account
 erasure use the new columns, so without them they fail. The migration checks for
 each part first, so it is safe to run more than once. It changes
 `tblShortURLs`, so run it at a quiet time. See owner action **A34** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
 #### 🔗 Migration `048` — links that do not open show a page (needed on an EXISTING database)
 
@@ -1039,6 +1044,46 @@ g2my.link visit, with no code, goes.
 exist. A "Link Not Found" page should show, with status 404.
 
 See owner action **A36** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
+
+#### 🧩 Migration `047` — what happens to an organisation when its only member is erased (needed on an EXISTING database)
+
+`web/_sql/migrations/047_deletion_org_choice.sql` adds five columns to
+`tblDataDeletionRequests` and one each to `tblOrgShortDomains`,
+`tblOrganisations` and `tblShortURLs` (#247, owner decisions D-031, D-039,
+D-040, D-041). It changes `tblShortURLs`, so run it at a quiet time:
+
+- `orgChoice`: the person's answer, remove or keep, about the details of an
+  organisation they are the only active member of. The Delete Account page
+  asks when it applies.
+- `orgChoiceTokenHash` and `orgChoiceDeadline`: when the person was never
+  asked, their account is still erased on time and they are e-mailed a
+  one-off link to answer. Only the token's SHA-256 and the deadline are
+  stored, never the address. No answer by the deadline means remove.
+- `orgChoiceSendFailedAt` and `lastAttemptAt`: when that e-mail first failed
+  (it is retried for `gdpr.org_choice_send_retry_days`, default 7, then the
+  account is erased anyway, D-047), and when an erasure last failed (the job
+  tries the others first).
+- `tblOrgShortDomains.blockedAt`: a custom short web address removed with its
+  organisation stays only as a blocked entry, so a visit shows "not found"
+  and nobody else can claim it.
+- `tblOrganisations.removedAt`: set only when an organisation's details are
+  removed this way; the scheduled job finishes removed organisations by it.
+- `tblShortURLs.keptByDeletionRequestUID`: which person's deletion request
+  chose to keep a link working, so that removing their organisation leaves
+  only those links on.
+
+Requests already waiting get NULL. A fresh install gets the columns from
+schemas `034_legal_compliance.sql`, `012_core_organisations.sql` and
+`020_shorturls_categories_tags.sql`, so it does not need this file.
+
+**Run it, and seed `080_erasure_complete_translations.sql`, before uploading
+the #247 code.** The new code reads and writes the columns; without them the
+Delete Account page cannot record requests and the scheduled erasure job
+cannot run. Seed 080 also adds two settings a global administrator can
+change: `gdpr.org_choice_wait_days` (30), `gdpr.org_choice_send_retry_days`
+(7) and `security.org_choice_max_per_ip_per_hour` (10). The migration checks for each
+part first, so it is safe to run more than once. See owner action **A35** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
 #### 🗓️ Migration `049` — what statistics each plan shows (needed on an EXISTING database)
@@ -1082,7 +1127,7 @@ See owner action **A44** in
    **DELETED** — the app now performs a direct `INSERT` into `tblActivityLog`
    instead (`web/_functions/activity_logger.php`); do not look for or try to
    import this file
-4. 🌱 Import all 49 seed files in filename order (the list is in step 5 of
+4. 🌱 Import all 50 seed files in filename order (the list is in step 5 of
    **New Installation** above)
 5. 🧪 Run dry-run verification: `web/_sql/dry_run.sql`
 6. ▶️ Run migration scripts from `web/_sql/migrations/` in order — `001`–`004`,

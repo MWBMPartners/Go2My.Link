@@ -39,8 +39,9 @@ require_once dirname(__DIR__, 1) . '/../web/_functions/form_rate_limit.php';
 // g2ml_formRateLimitKeyIsValid()
 // ----------------------------------------------------------------------------
 
-test('g2ml_formRateLimitKeyIsValid: accepts exactly the five known keys', function (): void
+test('g2ml_formRateLimitKeyIsValid: accepts exactly the six known keys', function (): void
 {
+    assert_true(g2ml_formRateLimitKeyIsValid('org_choice'), 'org_choice (#247) is a recognised form key');
     assert_true(g2ml_formRateLimitKeyIsValid('register'), 'register is a recognised form key');
     assert_true(g2ml_formRateLimitKeyIsValid('contact'), 'contact is a recognised form key');
     assert_true(g2ml_formRateLimitKeyIsValid('password_reset'), 'password_reset is a recognised form key');

@@ -29,7 +29,7 @@ Complete **all** items before beginning the migration:
 ### 📁 Application Files
 
 - [ ] All 17 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`) are current and tested
-- [ ] All 49 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
+- [ ] All 50 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] All 19 migration scripts (`web/_sql/migrations/001-004,006,008-019,048` — there is no `005`) match legacy schema, with `016` and `019` confirmed MANDATORY (see Phase D). The other eight files there (`020`, `021`, `042`, `043`, `044`, `045`, `046` and `049`) are covered in `docs/DEPLOYMENT.md`
 - [ ] `auth_creds.php` populated with production database credentials
@@ -157,17 +157,18 @@ Step C39:  web/_sql/seeds/075_linkspage_announcement_translations.sql
 Step C40:  web/_sql/seeds/076_shared_g2my_codes_translations.sql
 Step C41:  web/_sql/seeds/077_deletion_link_choice_translations.sql
 Step C42:  web/_sql/seeds/079_staff_link_switch_translations.sql
-Step C43:  web/_sql/seeds/081_dead_link_page_translations.sql
-Step C44:  web/_sql/seeds/082_plans_and_pricing_translations.sql
-Step C45:  web/_sql/seeds/083_api_plan_access_translations.sql
-Step C46:  web/_sql/seeds/084_link_limit_translations.sql
-Step C47:  web/_sql/seeds/085_visitor_limit_translations.sql
-Step C48:  web/_sql/seeds/086_statistics_window_translations.sql
-Step C49:  web/_sql/seeds/087_captcha_translations.sql
+Step C43:  web/_sql/seeds/080_erasure_complete_translations.sql
+Step C44:  web/_sql/seeds/081_dead_link_page_translations.sql
+Step C45:  web/_sql/seeds/082_plans_and_pricing_translations.sql
+Step C46:  web/_sql/seeds/083_api_plan_access_translations.sql
+Step C47:  web/_sql/seeds/084_link_limit_translations.sql
+Step C48:  web/_sql/seeds/085_visitor_limit_translations.sql
+Step C49:  web/_sql/seeds/086_statistics_window_translations.sql
+Step C50:  web/_sql/seeds/087_captcha_translations.sql
 ```
 
-⚠️ **All 49 must be loaded, in filename order.** The numbers have gaps (there
-is no `024`–`028`, `030`–`056`, `060`–`063`, `078` or `080`); that is expected. Many
+⚠️ **All 50 must be loaded, in filename order.** The numbers have gaps (there
+is no `024`–`028`, `030`–`056`, `060`–`063` or `078`); that is expected. Many
 features read settings these seeds define, and the later ones hold the words
 the pages show, so most pages without their seed show key names instead of
 text.

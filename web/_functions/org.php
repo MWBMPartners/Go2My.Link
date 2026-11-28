@@ -1523,6 +1523,13 @@ function verifyOrgShortDomain(int $shortDomainUID, string $orgHandle): array
         return ['success' => false, 'verified' => false, 'error' => 'Short domain not found.'];
     }
 
+    // A blocked address (#247, D-039) is kept only so it answers "not found"
+    // and nobody can claim it; it must never be verified, changed or deleted.
+    if (($domain['blockedAt'] ?? null) !== null)
+    {
+        return ['success' => false, 'verified' => false, 'error' => 'Short domain not found.'];
+    }
+
     if ($domain['verificationToken'] === null || $domain['verificationToken'] === '')
     {
         return [
@@ -1627,6 +1634,13 @@ function removeOrgShortDomain(int $shortDomainUID, string $orgHandle): array
         return ['success' => false, 'error' => 'Short domain not found.'];
     }
 
+    // A blocked address (#247, D-039) is kept only so it answers "not found"
+    // and nobody can claim it; it must never be verified, changed or deleted.
+    if (($domain['blockedAt'] ?? null) !== null)
+    {
+        return ['success' => false, 'error' => 'Short domain not found.'];
+    }
+
     if ((int) $domain['isDefault'] === 1)
     {
         return ['success' => false, 'error' => 'Cannot remove the default short domain. Set another domain as default first.'];
@@ -1674,6 +1688,13 @@ function setDefaultShortDomain(int $shortDomainUID, string $orgHandle): array
     );
 
     if ($domain === null || $domain === false)
+    {
+        return ['success' => false, 'error' => 'Short domain not found.'];
+    }
+
+    // A blocked address (#247, D-039) is kept only so it answers "not found"
+    // and nobody can claim it; it must never be verified, changed or deleted.
+    if (($domain['blockedAt'] ?? null) !== null)
     {
         return ['success' => false, 'error' => 'Short domain not found.'];
     }
@@ -1812,6 +1833,13 @@ function setShortDomainLinksPage(int $shortDomainUID, string $orgHandle, ?int $l
     );
 
     if ($domain === null || $domain === false)
+    {
+        return ['success' => false, 'error' => 'Short domain not found.'];
+    }
+
+    // A blocked address (#247, D-039) is kept only so it answers "not found"
+    // and nobody can claim it; it must never be verified, changed or deleted.
+    if (($domain['blockedAt'] ?? null) !== null)
     {
         return ['success' => false, 'error' => 'Short domain not found.'];
     }

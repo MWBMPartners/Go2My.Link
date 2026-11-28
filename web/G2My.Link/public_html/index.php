@@ -659,6 +659,22 @@ switch ($status)
         http_response_code(404);
         $errorTitle   = g2ml_shortlinkText('shortlink.domain_not_configured_title', 'Domain Not Configured');
         $errorMessage = g2ml_shortlinkText('shortlink.domain_not_configured_message', 'This domain is not yet verified for use with Go2My.Link. If you own the domain, finish the DNS verification from your dashboard.');
+
+        // A web address removed with its organisation when its only member
+        // was erased (#247, owner decision D-039) is kept only as a blocked
+        // entry: it answers like a link that does not exist, and never says
+        // anything about verifying it.
+        $blockedDomain = dbSelectOne(
+            "SELECT `blockedAt` FROM `tblOrgShortDomains` WHERE `shortDomain` = ? LIMIT 1",
+            's',
+            [$requestDomain]
+        );
+
+        if (is_array($blockedDomain) && $blockedDomain['blockedAt'] !== null)
+        {
+            $errorTitle   = g2ml_shortlinkText('shortlink.not_found_title', 'Link Not Found');
+            $errorMessage = g2ml_shortlinkText('shortlink.not_found_message', 'This short link does not exist, or it has been removed. Check that the address was typed correctly.');
+        }
         break;
 
     default:
