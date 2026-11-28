@@ -60,6 +60,9 @@ if (file_exists($componentAuthPath))
 define('G2ML_COMPONENT',        'B');
 define('G2ML_COMPONENT_NAME',   'Shortlink Redirect');
 define('G2ML_COMPONENT_DOMAIN', 'g2my.link');
+// Has its own defaults, so it answers without a database too. A 503 on
+// robots.txt can make search engines stop visiting altogether (#292).
+define('G2ML_ALLOW_NO_DATABASE', true);
 define('G2ML_ROOT', dirname(__DIR__, 2));
 
 require_once G2ML_ROOT

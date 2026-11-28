@@ -396,7 +396,8 @@ function listUserSessions(int $userUID): array
         $session['isCurrent'] = ($session['sessionToken'] === $currentTokenHash);
 
         // Mask IP for privacy (show first 2 octets only for IPv4)
-        $session['ipMasked'] = _g2ml_maskIP($session['ipAddress']);
+        // The column may be empty (NULL); that must not stop the page (#292).
+        $session['ipMasked'] = _g2ml_maskIP((string) ($session['ipAddress'] ?? ''));
 
         // Remove the raw token hash from the response (security)
         unset($session['sessionToken']);

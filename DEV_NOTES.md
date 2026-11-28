@@ -497,6 +497,19 @@ XML files have schemas too. `external/sitemap-0.9.xsd` is the Sitemaps 0.9 schem
 
 ## 💡 Gotchas & Tips
 
+### ⚠️ Failed requests and request values (#292)
+
+- `page_init.php` holds back everything a request prints, so a fault can replace the half-built page
+  with the 500 page. Code that streams a file calls `g2ml_stopOutputGuard()` just before sending it.
+- Without a database every page and API call answers `503`. An address that can work without one
+  defines `G2ML_ALLOW_NO_DATABASE` before loading `page_init.php`.
+- A new API or plain-text address defines `G2ML_ERROR_FORMAT` and `web/_functions/error_page.php`
+  must know the value, or its failures are answered with a web page.
+- A new form field that is a list must be added to `G2ML_LIST_POST_FIELDS`
+  (`web/_functions/request_input.php`), or it arrives as empty text. A unit test finds such fields
+  written as `name="x[` in HTML or `'name' => 'x['` in a PHP array; one built any other way is not
+  found.
+
 ### ⚠️ Supporting several PHP versions (8.4, 8.5, 8.6)
 
 The code must run on every version we test, with 8.4 the lowest. The rules (#308):

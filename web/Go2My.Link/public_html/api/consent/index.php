@@ -63,6 +63,8 @@ if (function_exists('header_remove'))
 define('G2ML_COMPONENT', 'A');
 define('G2ML_COMPONENT_NAME', 'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');
+// Tells the 500 and 503 answers what kind of reply to send (#292).
+define('G2ML_ERROR_FORMAT', 'api-consent');
 
 // Calculate G2ML_ROOT: api/consent/index.php → public_html → Go2My.Link → web
 define('G2ML_ROOT', dirname(__DIR__, 4));

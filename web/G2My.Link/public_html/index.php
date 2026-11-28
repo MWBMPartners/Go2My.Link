@@ -88,6 +88,10 @@ define('G2ML_COMPONENT',        'B');
 define('G2ML_COMPONENT_NAME',   'Shortlink Redirect');
 define('G2ML_COMPONENT_DOMAIN', 'g2my.link');
 
+// With no database this site still answers: it words its own 503 for a link it
+// cannot look up (#290), and an empty address still goes to the main site.
+define('G2ML_ALLOW_NO_DATABASE', true);
+
 // Define G2ML_ROOT before page_init.php (web/ directory)
 define('G2ML_ROOT', dirname(__DIR__, 2));
 

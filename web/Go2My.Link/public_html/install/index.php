@@ -123,6 +123,17 @@ if (function_exists('header_remove') && !headers_sent())
 // ============================================================================
 
 $g2mlWebRoot   = dirname(__DIR__, 3);
+
+// A list sent where text is expected must not stop the installer (#292). The
+// installer does not load page_init.php, which does this for every other page.
+$g2mlInputFile = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'request_input.php';
+
+if (file_exists($g2mlInputFile))
+{
+    require_once $g2mlInputFile;
+    g2ml_normaliseRequestInput();
+}
+
 $g2mlAuthDir   = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_auth_keys';
 $g2mlCredsFile = $g2mlAuthDir . DIRECTORY_SEPARATOR . 'auth_creds.php';
 $g2mlLockFile  = $g2mlAuthDir . DIRECTORY_SEPARATOR . '.installed';

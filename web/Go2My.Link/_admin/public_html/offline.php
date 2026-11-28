@@ -50,6 +50,9 @@ if (file_exists($componentAuthPath))
 define('G2ML_COMPONENT',        'Admin');
 define('G2ML_COMPONENT_NAME',   'Admin Dashboard');
 define('G2ML_COMPONENT_DOMAIN', 'admin.go2my.link');
+// This page exists for when things cannot be reached, and has its own
+// fallback words, so it answers without a database too (#292).
+define('G2ML_ALLOW_NO_DATABASE', true);
 define('G2ML_ROOT', dirname(__DIR__, 3));
 
 require_once G2ML_ROOT . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'page_init.php';

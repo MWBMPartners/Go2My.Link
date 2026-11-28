@@ -79,6 +79,8 @@ else
 define('G2ML_COMPONENT',        'A');
 define('G2ML_COMPONENT_NAME',   'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');
+// Tells the 500 and 503 answers what kind of reply to send (#292).
+define('G2ML_ERROR_FORMAT', 'api-create');
 define('G2ML_ROOT', dirname(__DIR__, 4));
 
 require_once G2ML_ROOT

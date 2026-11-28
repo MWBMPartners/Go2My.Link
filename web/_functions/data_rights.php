@@ -510,6 +510,12 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: no-store, private');
 
+    // Send the file straight out rather than holding it in memory first (#292)
+    if (function_exists('g2ml_stopOutputGuard'))
+    {
+        g2ml_stopOutputGuard();
+    }
+
     echo $jsonContent;
 
     exit;

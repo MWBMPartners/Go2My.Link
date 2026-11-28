@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧯 Faults show a proper page (2026-11-28)
+
+- 🐛 A fault now shows a branded error page instead of a blank or half-built one; when the database
+  is down all sites answer "try again shortly"; list values sent where text is expected no longer
+  cause errors (#292).
+- 🗄️ **On deploy:** apply seed `089_error_page_translations.sql` (checklist row A47).
+
 ### 🚚 The old data move runs and is checked (2026-11-28)
 
 - ✨ One command moves links, accounts, categories, settings and the whole click history from the

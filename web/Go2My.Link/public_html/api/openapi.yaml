@@ -506,9 +506,17 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           description: |
-            The public API has been switched off, OR the link limit could not
-            be checked because other creates for the same person or
-            organisation were in progress for too long. Try again.
+            The public API has been switched off, OR the service could not
+            check whether the organisation's plan includes API access
+            (`Retry-After: 60`), OR the database cannot be reached
+            (`Retry-After: 120`), OR the link limit could not be checked
+            because other creates for the same person or organisation were in
+            progress for too long. Try again.
+          headers:
+            Retry-After:
+              description: Sent when the plan could not be checked or the database cannot be reached. Seconds to wait before retrying.
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -1060,12 +1068,13 @@ components:
             $ref: "#/components/schemas/ErrorEnvelope"
     ServiceUnavailable:
       description: |
-        The public API has been switched off, or the service could not check
-        whether the organisation's plan includes API access. The second case
-        sends `Retry-After: 60`.
+        The public API has been switched off, the service could not check
+        whether the organisation's plan includes API access, or the database
+        cannot be reached. The second case sends `Retry-After: 60` and the
+        third `Retry-After: 120`.
       headers:
         Retry-After:
-          description: Sent only when the plan could not be checked. Seconds to wait before retrying.
+          description: Sent when the plan could not be checked or the database cannot be reached. Seconds to wait before retrying.
           schema:
             type: integer
       content:
@@ -1086,6 +1095,13 @@ components:
                 error:
                   code: 503
                   message: "We could not check whether the plan includes API access. Please try again shortly."
+                  field: null
+            databaseUnreachable:
+              value:
+                status: error
+                error:
+                  code: 503
+                  message: "The service is temporarily unavailable. Please try again shortly."
                   field: null
         application/xml:
           schema:

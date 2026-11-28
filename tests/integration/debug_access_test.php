@@ -207,6 +207,8 @@ function g2mlDebugTest_site(): array
     $roots = array(
         'main'  => $web . '/Go2My.Link/public_html',
         'admin' => $web . '/Go2My.Link/_admin/public_html',
+        'short' => $web . '/G2My.Link/public_html',
+        'links' => $web . '/Lnks.page/public_html',
     );
 
     $ports     = array();
@@ -542,7 +544,11 @@ test('debug output (#319): with the database down, even an administrator sees no
     }
     finally
     {
-        file_put_contents($site['web'] . '/Go2My.Link/.auth/auth_creds.php', $original);
+        // Every component's file was rewritten above, so put every one back.
+        foreach (array('Go2My.Link/.auth', 'G2My.Link/.auth', 'Lnks.page/.auth', '_auth_keys') as $folder)
+        {
+            file_put_contents($site['web'] . '/' . $folder . '/auth_creds.php', $original);
+        }
     }
 });
 

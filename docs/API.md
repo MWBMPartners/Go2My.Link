@@ -303,13 +303,14 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
 | 📋 422 | A value you sent is not acceptable. `error.field` names it |
 | ⏱️ 429 | Too many requests. Check `Retry-After` |
-| 🔧 503 | The operator has switched the public API off (`api.public_enabled`), or the plan could not be checked (`Retry-After: 60`) |
+| 🔧 503 | The operator has switched the public API off (`api.public_enabled`), the plan could not be checked (`Retry-After: 60`), or the database cannot be reached (`Retry-After: 120`) |
 | 💥 500 | Something went wrong at our end. The cause is never revealed to the caller |
 
 ## 🔒 What happens before your request reaches a route
 
 Every call runs the same gauntlet, and every outcome is written to the audit log whether it
-succeeded or not:
+succeeded or not. The one exception: when the database cannot be reached, the call is answered
+`503` with `Retry-After: 120` before any of these steps, and cannot be logged there.
 
 1. HTTPS is required (outside local development) — otherwise `403`.
 2. An unrecognised or malformed route is treated as `404`, never as a more specific error.

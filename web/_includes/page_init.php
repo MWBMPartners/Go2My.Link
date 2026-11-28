@@ -21,7 +21,8 @@
  *   3. Environment detection (alpha/beta/rc/local/production)
  *   4. Switch on-screen errors off (debug mode is decided after step 7)
  *   5. Load all _functions/*.php in dependency order
- *   6. Register error/exception/shutdown handlers
+ *   6. Register error/exception/shutdown handlers (done as soon as the error
+ *      handler is loaded), then answer 503 if the database cannot be reached
  *   7. Start session (secure config)
  *   8. Load settings cache (Default + System)
  *   9. Detect and set locale
@@ -165,6 +166,18 @@ if (function_exists('ini_set'))
 }
 
 // ============================================================================
+// 🧹 Step 1.6: Incoming Values of the Wrong Shape (#292)
+// ============================================================================
+// "?route[]=x" arrives as a list where text is expected, which would stop the
+// request with a 500. This must run before anything reads the request.
+// ============================================================================
+
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions'
+    . DIRECTORY_SEPARATOR . 'request_input.php';
+
+g2ml_normaliseRequestInput();
+
+// ============================================================================
 // ⏱️ Step 10 (early): Record start time and memory for debug panel
 // ============================================================================
 // We record these at the very top so the debug panel shows accurate totals.
@@ -301,6 +314,25 @@ if (file_exists(G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'form_rate_limit.php'))
 
 // Layer 2 — Core services (depend on Layer 1)
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'error_handler.php';
+
+// ============================================================================
+// ⚠️ Step 6: Register Error/Exception/Shutdown Handlers
+// ============================================================================
+// Registered as soon as the handlers exist, so that a fault while loading the
+// rest also gets the 500 page. The output guard holds back everything the
+// request prints, so a half-built page can be thrown away (#292).
+//
+// 📖 Reference: https://www.php.net/manual/en/function.set-error-handler.php
+// ============================================================================
+
+// Set aside for reporting a request that runs out of memory.
+$GLOBALS['_g2ml_reserved_memory'] = str_repeat('x', 262144);
+
+g2ml_startOutputGuard();
+set_error_handler('g2ml_errorHandler');
+set_exception_handler('g2ml_exceptionHandler');
+register_shutdown_function('g2ml_shutdownHandler');
+
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'settings.php';
 
 // The CAPTCHA check (#334). Guarded: on a partly-deployed tree missing this
@@ -390,17 +422,22 @@ require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'breach_response.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'linkspage_manage.php';
 
 // ============================================================================
-// ⚠️ Step 6: Register Error/Exception/Shutdown Handlers
+// 🗄️ Step 6.5: No Database, No Page (#292)
 // ============================================================================
-// Must be registered AFTER loading error_handler.php but BEFORE any application
-// code runs, so all errors are caught.
+// Without the database almost nothing here can be shown truthfully, and the
+// words themselves come from it. Answer 503 with Retry-After, before a session
+// is started.
 //
-// 📖 Reference: https://www.php.net/manual/en/function.set-error-handler.php
+// An entry point that can do its job without the database defines
+// G2ML_ALLOW_NO_DATABASE first: the short-link site (which words its own 503,
+// #290), its robots.txt and favicon, and the offline pages.
 // ============================================================================
 
-set_error_handler('g2ml_errorHandler');
-set_exception_handler('g2ml_exceptionHandler');
-register_shutdown_function('g2ml_shutdownHandler');
+if (!defined('G2ML_ALLOW_NO_DATABASE') && getDB() === null)
+{
+    g2ml_sendFailureResponse(503, false);
+    exit;
+}
 
 // ============================================================================
 // 🔒 Step 7: Start Session
@@ -524,9 +561,10 @@ if (function_exists('g2ml_sendPrivatePageCacheHeaders'))
     g2ml_sendPrivatePageCacheHeaders();
 }
 
-// Validate and refresh authenticated sessions against the database
+// Validate and refresh authenticated sessions against the database. With no
+// database nothing can be checked, so nobody is signed out for that reason.
 // 📖 Reference: session.php → validateUserSession(), refreshUserSession()
-if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0)
+if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0 && getDB() !== null)
 {
     if (function_exists('validateUserSession') && !validateUserSession())
     {

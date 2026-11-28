@@ -31,8 +31,12 @@
  * routes it through index.php at all.
  *
  * ----------------------------------------------------------------------------
- * Safety model — every failure path is a byte-identical generic 404
+ * Safety model — every refusal is a byte-identical generic 404
  * ----------------------------------------------------------------------------
+ * (A fault is not a refusal: with the database unreachable the answer is a
+ * plain-text 503 with Retry-After, and a request that breaks is a plain-text
+ * 500. page_init.php sends these, as it does for every address, #292.)
+ *
  * cron.enabled defaults OFF and cron.dispatch_token defaults to NULL (see
  * web/_sql/seeds/020_cron_gdpr_settings.sql) — a fresh install's endpoint
  * answers 404 to every request, indistinguishable from a file that does not
@@ -96,6 +100,9 @@ if (function_exists('header_remove'))
 // ============================================================================
 
 define('G2ML_CRON_DISPATCH', true);
+
+// A 500 or 503 from here is a line of plain text, not a web page (#292).
+define('G2ML_ERROR_FORMAT', 'text');
 
 // ============================================================================
 // 📦 Step 1: Load Component Auth Credentials (mirrors analytics-export.php)
@@ -202,6 +209,14 @@ if (g2ml_cronVerifyToken($providedToken, $storedToken) !== true)
 // ============================================================================
 
 $rawJob  = $_GET['job'] ?? null;
+
+// A list ("?job[]=x") was emptied by page_init.php, and empty means "run every
+// job". Refuse it instead (#292).
+if (g2ml_queryValueWasList('job'))
+{
+    $rawJob = [];
+}
+
 $jobName = g2ml_cronNormaliseJobName($rawJob);
 
 if ($jobName === null)

@@ -22,6 +22,10 @@
  * that were passed to a function (passwords, tokens and so on). Traces are
  * rebuilt or cleaned so that only file, line and function names remain (#312).
  *
+ * A request that cannot be finished throws away anything half-printed and
+ * sends the 500 page (or 503 when the database connection was lost), from
+ * error_page.php (#292).
+ *
  * Dependencies: db_connect.php (getDB()), db_query.php (dbInsert())
  *
  * @package    Go2My.Link
@@ -58,6 +62,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 // Makes values fit their database columns, so a row is never refused (#312)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
+
+// The 500 and 503 answers, and the buffer around each request (#292)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'error_page.php';
 
 // ============================================================================
 // 📝 Error Severity Mapping
@@ -527,6 +534,9 @@ function g2ml_exceptionHandler(\Throwable $exception): void
             . ' in ' . $previous->getFile() . ':' . $previous->getLine();
     }
 
+    // Throw away the half-built page first (#292)
+    g2ml_discardOutput();
+
     g2ml_logError(
         'exception',
         $code,
@@ -537,42 +547,88 @@ function g2ml_exceptionHandler(\Throwable $exception): void
         $backtrace
     );
 
-    // The message can itself contain a stack trace, so clean it before the
-    // debug page below can show it
-    $message = g2ml_stripTraceArguments($message);
-
-    // Everyone gets a generic error page, except a signed-in global
-    // administrator (#319). If that cannot be established, for example because
-    // the error happened early in the request, no details are shown.
+    // Everyone gets the 500 page (503 if the database connection was lost),
+    // except a signed-in global administrator (#319). If that cannot be
+    // established, for example because the error happened early in the
+    // request, no details are shown.
     if (!function_exists('g2ml_debugOutputAllowed') || !g2ml_debugOutputAllowed())
     {
-        if (!headers_sent())
-        {
-            http_response_code(500);
-            // A minimal error display — will be replaced with a branded error page in Phase 4
-            echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">'
-                . '<title>Error</title></head><body>'
-                . '<h1>Something went wrong</h1>'
-                . '<p>An unexpected error occurred. Please try again later.</p>'
-                . '</body></html>';
-        }
+        g2ml_sendFailureResponse(g2ml_failureStatusFor($exception));
     }
     else
     {
-        // Global administrator in debug mode: show the exception details
-        if (!headers_sent())
-        {
-            http_response_code(500);
-            echo '<pre style="background:#1a1a2e;color:#e94560;padding:20px;font-size:14px;">';
-            echo '<strong>Uncaught Exception:</strong> ' . htmlspecialchars($className, ENT_QUOTES, 'UTF-8') . "\n";
-            echo '<strong>Message:</strong> ' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . "\n";
-            echo '<strong>Code:</strong> ' . $code . "\n";
-            echo '<strong>File:</strong> ' . htmlspecialchars($file, ENT_QUOTES, 'UTF-8') . ':' . $line . "\n\n";
-            echo '<strong>Stack Trace:</strong>' . "\n";
-            echo htmlspecialchars($backtrace, ENT_QUOTES, 'UTF-8');
-            echo '</pre>';
-        }
+        // Global administrator in debug mode: show the exception details.
+        // The message can itself contain a stack trace or an address with a
+        // secret in it, so it is cleaned first.
+        g2ml_showErrorDetails(
+            'Uncaught Exception',
+            $className,
+            g2ml_redactLogText(g2ml_stripTraceArguments($message)),
+            $code,
+            $file . ':' . $line,
+            g2ml_redactLogText($backtrace)
+        );
     }
+}
+
+/**
+ * The status to answer an uncaught exception with: 503 when it says the
+ * database connection is gone (so trying again later may work), otherwise 500.
+ *
+ * @param  \Throwable $exception
+ * @return int
+ */
+function g2ml_failureStatusFor(\Throwable $exception): int
+{
+    // Cannot connect (2002), too many connections (1040), server shutting
+    // down (1053), and the lost-connection numbers db_connect.php lists.
+    $unreachableCodes = [1040, 1053, 2002, 2006, 2013, 2055, 4031];
+
+    if ($exception instanceof \mysqli_sql_exception && in_array($exception->getCode(), $unreachableCodes, true))
+    {
+        return 503;
+    }
+
+    return 500;
+}
+
+/**
+ * Replace the unfinished page with the error details. Only call this after
+ * g2ml_debugOutputAllowed() has said yes.
+ *
+ * @param  string $heading   For example 'Uncaught Exception'
+ * @param  string $type      The exception class or error type
+ * @param  string $message   Already cleaned of arguments and secrets
+ * @param  int    $code      The error code
+ * @param  string $location  "file:line"
+ * @param  string $trace     The stack trace, or '' when there is none
+ * @return void
+ */
+function g2ml_showErrorDetails(string $heading, string $type, string $message, int $code, string $location, string $trace): void
+{
+    g2ml_discardOutput();
+
+    if (headers_sent())
+    {
+        return;
+    }
+
+    http_response_code(500);
+    header_remove('Location');
+    header_remove('Content-Disposition');
+    header_remove('Content-Length');
+    header('Cache-Control: no-store, private');
+    header('Content-Type: text/html; charset=UTF-8');
+
+    echo '<pre style="background:#1a1a2e;color:#e94560;padding:20px;font-size:14px;">';
+    echo '<strong>' . htmlspecialchars($heading, ENT_QUOTES, 'UTF-8') . ':</strong> '
+        . htmlspecialchars($type, ENT_QUOTES, 'UTF-8') . "\n";
+    echo '<strong>Message:</strong> ' . htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "\n";
+    echo '<strong>Code:</strong> ' . $code . "\n";
+    echo '<strong>File:</strong> ' . htmlspecialchars($location, ENT_QUOTES, 'UTF-8') . "\n\n";
+    echo '<strong>Stack Trace:</strong>' . "\n";
+    echo htmlspecialchars($trace, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    echo '</pre>';
 }
 
 // ============================================================================
@@ -590,6 +646,10 @@ function g2ml_exceptionHandler(\Throwable $exception): void
  */
 function g2ml_shutdownHandler(): void
 {
+    // Give back the memory set aside in page_init.php, so there is room to
+    // report a request that ran out of memory (#292).
+    unset($GLOBALS['_g2ml_reserved_memory']);
+
     // 📖 Reference: https://www.php.net/manual/en/function.error-get-last.php
     $error = error_get_last();
 
@@ -603,6 +663,17 @@ function g2ml_shutdownHandler(): void
             $severity  = _g2ml_mapErrorSeverity($error['type']);
             $errorType = _g2ml_mapErrorType($error['type']);
 
+            // An out-of-memory error leaves no room to build a reply, so
+            // allow a little more for what follows.
+            if (strpos($error['message'], 'Allowed memory size') === 0 && function_exists('ini_set'))
+            {
+                ini_set('memory_limit', (string) (memory_get_usage(true) + 16 * 1024 * 1024));
+            }
+
+            // Throw away the half-built page, and anything PHP itself printed
+            // about the error (#292)
+            g2ml_discardOutput();
+
             // PHP 8.5 and later can add a 'trace' entry to some fatal errors.
             // When it is missing, no backtrace is logged, as before.
             g2ml_logError(
@@ -614,6 +685,22 @@ function g2ml_shutdownHandler(): void
                 $error['line'],
                 _g2ml_fatalErrorBacktrace($error)
             );
+
+            if (!function_exists('g2ml_debugOutputAllowed') || !g2ml_debugOutputAllowed())
+            {
+                g2ml_sendFailureResponse(500);
+            }
+            else
+            {
+                g2ml_showErrorDetails(
+                    'Fatal Error',
+                    $errorType,
+                    g2ml_redactLogText(g2ml_stripTraceArguments($error['message'])),
+                    $error['type'],
+                    $error['file'] . ':' . $error['line'],
+                    g2ml_redactLogText((string) _g2ml_fatalErrorBacktrace($error))
+                );
+            }
         }
     }
 }

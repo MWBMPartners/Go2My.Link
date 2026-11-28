@@ -74,6 +74,8 @@ if (function_exists('header_remove'))
 define('G2ML_COMPONENT', 'A');
 define('G2ML_COMPONENT_NAME', 'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');
+// A 500 or 503 from here is an API error body, not a web page (#292).
+define('G2ML_ERROR_FORMAT', 'api-v1');
 
 // api/v1/index.php -> v1 -> api -> public_html -> Go2My.Link -> web
 define('G2ML_ROOT', dirname(__DIR__, 4));
