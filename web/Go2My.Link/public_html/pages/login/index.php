@@ -46,43 +46,28 @@ if (function_exists('__')) {
 // ============================================================================
 // Determine if CAPTCHA should be shown (after N failed attempts from this IP)
 // ============================================================================
+// Failures are counted in tblFormAttempts, as a keyed hash of the address.
+// They used to be counted from tblActivityLog, which is not written for a Do
+// Not Track or Global Privacy Control visitor, or when analytics.log_activity
+// is off (#332). If the count cannot be taken, the CAPTCHA is asked for.
+// With no CAPTCHA site key there is nothing to show, so nothing is counted.
+// ============================================================================
 
 $captchaThreshold = (int) getSetting('auth.login_captcha_threshold', 3);
-$clientIP         = g2ml_getClientIP();
-
-$failedFromIP = dbSelectOne(
-    "SELECT COUNT(*) AS cnt
-     FROM tblActivityLog
-     WHERE logAction = 'login'
-       AND logStatus = 'wrong_password'
-       AND ipAddress = ?
-       AND createdAt >= DATE_SUB(NOW(), INTERVAL 1 HOUR)",
-    's',
-    [$clientIP]
-);
-
-if (($failedFromIP !== null && $failedFromIP !== false)) {
-    $recentFailures = (int) $failedFromIP['cnt'];
-} else {
-    $recentFailures = 0;
-}
-
-$showCaptcha = ($recentFailures >= $captchaThreshold);
 
 // CAPTCHA config
-$turnstileSiteKey = getSetting('captcha.turnstile_site_key', '');
-$recaptchaSiteKey = getSetting('captcha.recaptcha_site_key', '');
-$captchaType      = 'none';
+$turnstileSiteKey  = getSetting('captcha.turnstile_site_key', '');
+$recaptchaSiteKey  = getSetting('captcha.recaptcha_site_key', '');
+$captchaConfigured = ($turnstileSiteKey !== '' || $recaptchaSiteKey !== '');
+$showCaptcha       = false;
 
-if ($showCaptcha)
+if ($captchaConfigured)
 {
-    if ($turnstileSiteKey !== '')
+    $showCaptcha = true;
+
+    if (function_exists('g2ml_loginCaptchaRequired'))
     {
-        $captchaType = 'turnstile';
-    }
-    elseif ($recaptchaSiteKey !== '')
-    {
-        $captchaType = 'recaptcha';
+        $showCaptcha = g2ml_loginCaptchaRequired($captchaThreshold);
     }
 }
 
@@ -147,6 +132,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
     else
     {
+        // Count this attempt before the password is tried, so many sent at
+        // once cannot all slip under the threshold (#332).
+        $loginAttemptUID = null;
+
+        if ($captchaConfigured && function_exists('g2ml_loginAttemptReserve'))
+        {
+            $loginAttempt    = g2ml_loginAttemptReserve($captchaThreshold);
+            $showCaptcha     = $loginAttempt['captchaRequired'];
+            $loginAttemptUID = $loginAttempt['attemptUID'];
+        }
+
         // Verify CAPTCHA if required
         $captchaValid = true;
 
@@ -166,6 +162,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
         if (!$captchaValid)
         {
+            // The password was never tried, so this is not a failed sign-in.
+            if (function_exists('g2ml_formRateLimitRelease'))
+            {
+                g2ml_formRateLimitRelease($loginAttemptUID);
+            }
+
             if (function_exists('__')) {
                 $formError = __('login.error_captcha');
             } else {
@@ -178,6 +180,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             $password = $_POST['password'] ?? '';
 
             $result = loginUser($email, $password);
+
+            // A successful sign-in is not counted. A forced password reset means the
+            // password was right.
+            if (($result['success'] || !empty($result['forcePasswordReset'])) && function_exists('g2ml_formRateLimitRelease'))
+            {
+                g2ml_formRateLimitRelease($loginAttemptUID);
+            }
 
             if ($result['success'])
             {
@@ -214,6 +223,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $lockSeconds = $result['lockSeconds'];
             }
         }
+    }
+
+    // The failure just made may have reached the threshold: show the CAPTCHA
+    // on this very page, so the next attempt can answer it.
+    if ($captchaConfigured && function_exists('g2ml_loginCaptchaRequired'))
+    {
+        $showCaptcha = g2ml_loginCaptchaRequired($captchaThreshold);
+    }
+}
+
+// Which widget to show
+$captchaType = 'none';
+
+if ($showCaptcha)
+{
+    if ($turnstileSiteKey !== '')
+    {
+        $captchaType = 'turnstile';
+    }
+    elseif ($recaptchaSiteKey !== '')
+    {
+        $captchaType = 'recaptcha';
     }
 }
 ?>

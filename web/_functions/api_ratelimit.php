@@ -13,11 +13,10 @@
  * ============================================================================
  *
  * No background daemon is available on Dreamhost shared hosting, so the rate
- * limiter counts recent rows in tblAPIRequestLog directly (the same pattern
- * already used by checkAnonymousRateLimit() against tblActivityLog — see
- * web/Go2My.Link/_functions/shorturl_create.php). Every API request writes
- * exactly one tblAPIRequestLog row, which doubles as the rate-limit source
- * and the audit trail.
+ * limiter counts recent rows in tblAPIRequestLog directly. Every API request
+ * writes exactly one tblAPIRequestLog row, whatever the visitor's tracking
+ * preference or the activity logging setting, and that row doubles as the
+ * rate-limit source and the audit trail.
  *
  * NEVER stored here: the Authorization header, the presented API key, or any
  * password/token-shaped field in a request body — g2ml_apiRedactRequestBody()

@@ -263,13 +263,37 @@ elseif ($recaptchaSecretKey !== '')
 // ============================================================================
 // ⏱️ Step 6: Check Rate Limit
 // ============================================================================
-// 📖 Reference: web/Go2My.Link/_functions/shorturl_create.php — checkAnonymousRateLimit()
+// Takes a place before the link is made; it is handed back below if no link
+// is made, so only links actually created count (#332).
+// 📖 Reference: web/Go2My.Link/_functions/shorturl_create.php — g2ml_anonymousLinkReserve()
 // ============================================================================
 
-$clientIP  = g2ml_getClientIP();
-$rateCheck = checkAnonymousRateLimit($clientIP);
+$rateCheck = g2ml_anonymousLinkReserve();
 
-if (!$rateCheck['allowed'])
+if ($rateCheck['outcome'] === 'unavailable')
+{
+    if (function_exists('__'))
+    {
+        $errorMsg = __('form.error_unavailable');
+    }
+    else
+    {
+        $errorMsg = 'We cannot process this form just now. Please try again later.';
+    }
+
+    if ($isStructuredRequest)
+    {
+        g2ml_apiRespond(['success' => false, 'error' => $errorMsg], 503);
+    }
+    else
+    {
+        g2ml_flashSet('shorten_error', $errorMsg);
+        header('Location: /', true, 303);
+    }
+    exit;
+}
+
+if ($rateCheck['outcome'] !== 'allowed')
 {
     $errorMsg = 'Rate limit exceeded. Please try again later.';
 
@@ -305,6 +329,8 @@ $longURL = trim($_POST['longURL'] ?? '');
 
 if ($longURL === '')
 {
+    g2ml_formRateLimitRelease($rateCheck['attemptUID']);
+
     $errorMsg = 'Please enter a URL to shorten.';
 
     if ($isStructuredRequest)
@@ -329,6 +355,11 @@ $result = createShortURL($longURL, [
     'orgHandle' => '[default]',
     'userUID'   => $_SESSION['user_uid'] ?? null, // null for anonymous users
 ]);
+
+if (!$result['success'])
+{
+    g2ml_formRateLimitRelease($rateCheck['attemptUID']);
+}
 
 // ============================================================================
 // 📤 Step 9: Return the Response

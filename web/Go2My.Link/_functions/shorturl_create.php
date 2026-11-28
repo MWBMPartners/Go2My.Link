@@ -17,7 +17,7 @@
  *
  * Functions:
  *   - createShortURL()           — Create a new short URL
- *   - checkAnonymousRateLimit()  — Check IP-based rate limits
+ *   - g2ml_anonymousLinkReserve() — The home page form's per-address limit
  *   - getDefaultShortDomain()    — Get the default short domain for an org
  *   - g2ml_linkUsesSharedShortCodes() — Whether a new link uses the shared
  *                                  g2my.link codes (#289)
@@ -1253,72 +1253,47 @@ function createShortURL(string $longURL, array $options = []): array
 }
 
 // ============================================================================
-// ⏱️ checkAnonymousRateLimit — Check IP-based rate limits
+// ⏱️ g2ml_anonymousLinkReserve — The home page link form's limit, per address
 // ============================================================================
-// Uses tblActivityLog to count recent 'create_link' actions from the same IP.
-// No Redis needed — pure MySQL query against indexed columns.
+// Counts links made from this IP address in tblFormAttempts (as a keyed hash,
+// see web/_functions/form_rate_limit.php) and takes a place before the link is
+// made. It used to count 'create_link' rows in tblActivityLog, which is not
+// written for a Do Not Track or Global Privacy Control visitor, or when
+// analytics.log_activity is off, so the limit did not apply to them (#332).
 //
-// 📖 Reference: https://dev.mysql.com/doc/refman/8.0/en/date-and-time-functions.html
+// The caller hands the place back with g2ml_formRateLimitRelease() when no
+// link was made. If the count cannot be taken the answer is 'unavailable' and
+// the caller must refuse: this is the only limit on strangers making links
+// when no CAPTCHA keys are set.
 //
-// @param  string $ipAddress  The client IP address
-// @return array              ['allowed' => bool, 'remaining' => int,
-//                             'hourlyCount' => int, 'dailyCount' => int]
+// A setting of 0 refuses every link, as it did before #332.
+//
+// @return array  ['outcome' => 'allowed'|'limited'|'unavailable',
+//                 'attemptUID' => int|null,
+//                 'hourlyCount' => int, 'dailyCount' => int]
 // ============================================================================
-function checkAnonymousRateLimit(string $ipAddress): array
+#[\NoDiscard('the link must not be made unless this says allowed')]
+function g2ml_anonymousLinkReserve(): array
 {
-    // Get rate limit settings
-    $perHour = (int) getSetting('ratelimit.anonymous_per_hour', 10);
-    $perDay  = (int) getSetting('ratelimit.anonymous_per_day', 50);
+    $reservation = [
+        'outcome'    => 'unavailable',
+        'attemptUID' => null,
+        'counts'     => [],
+    ];
 
-    // Count recent creations from this IP (hourly window)
-    // Uses IDX_log_ip, IDX_log_action, IDX_log_created indexes
-    $hourlyRow = dbSelectOne(
-        "SELECT COUNT(*) AS cnt
-         FROM tblActivityLog
-         WHERE logAction = 'create_link'
-           AND ipAddress = ?
-           AND createdAt >= DATE_SUB(NOW(), INTERVAL 1 HOUR)",
-        's',
-        [$ipAddress]
-    );
-
-    if (($hourlyRow !== null && $hourlyRow !== false)) {
-        $hourlyCount = (int) $hourlyRow['cnt'];
-    } else {
-        $hourlyCount = 0;
-    }
-
-    // Count recent creations from this IP (daily window)
-    $dailyRow = dbSelectOne(
-        "SELECT COUNT(*) AS cnt
-         FROM tblActivityLog
-         WHERE logAction = 'create_link'
-           AND ipAddress = ?
-           AND createdAt >= DATE_SUB(NOW(), INTERVAL 24 HOUR)",
-        's',
-        [$ipAddress]
-    );
-
-    if (($dailyRow !== null && $dailyRow !== false)) {
-        $dailyCount = (int) $dailyRow['cnt'];
-    } else {
-        $dailyCount = 0;
-    }
-
-    // Check if limits are exceeded
-    $allowed   = ($hourlyCount < $perHour) && ($dailyCount < $perDay);
-    $remaining = min($perHour - $hourlyCount, $perDay - $dailyCount);
-
-    if ($remaining < 0)
+    if (function_exists('g2ml_formRateLimitReserve'))
     {
-        $remaining = 0;
+        $reservation = g2ml_formRateLimitReserve('anonymous_link', [
+            3600  => (int) getSetting('ratelimit.anonymous_per_hour', 10),
+            86400 => (int) getSetting('ratelimit.anonymous_per_day', 50),
+        ]);
     }
 
     return [
-        'allowed'     => $allowed,
-        'remaining'   => $remaining,
-        'hourlyCount' => $hourlyCount,
-        'dailyCount'  => $dailyCount,
+        'outcome'     => $reservation['outcome'],
+        'attemptUID'  => $reservation['attemptUID'],
+        'hourlyCount' => $reservation['counts'][3600] ?? 0,
+        'dailyCount'  => $reservation['counts'][86400] ?? 0,
     ];
 }
 

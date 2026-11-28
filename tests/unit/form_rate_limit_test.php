@@ -39,16 +39,18 @@ require_once dirname(__DIR__, 1) . '/../web/_functions/form_rate_limit.php';
 // g2ml_formRateLimitKeyIsValid()
 // ----------------------------------------------------------------------------
 
-test('g2ml_formRateLimitKeyIsValid: accepts exactly the three known form keys', function (): void
+test('g2ml_formRateLimitKeyIsValid: accepts exactly the five known keys', function (): void
 {
     assert_true(g2ml_formRateLimitKeyIsValid('register'), 'register is a recognised form key');
     assert_true(g2ml_formRateLimitKeyIsValid('contact'), 'contact is a recognised form key');
     assert_true(g2ml_formRateLimitKeyIsValid('password_reset'), 'password_reset is a recognised form key');
+    assert_true(g2ml_formRateLimitKeyIsValid('login_failure'), 'login_failure is a recognised key (#332)');
+    assert_true(g2ml_formRateLimitKeyIsValid('anonymous_link'), 'anonymous_link is a recognised key (#332)');
 });
 
 test('g2ml_formRateLimitKeyIsValid: refuses anything else, including a near-miss', function (): void
 {
-    assert_false(g2ml_formRateLimitKeyIsValid('login'), 'login is not one of the three protected forms');
+    assert_false(g2ml_formRateLimitKeyIsValid('login'), 'login is not one of the recognised keys');
     assert_false(g2ml_formRateLimitKeyIsValid('Register'), 'Matching is exact, not case-insensitive');
     assert_false(g2ml_formRateLimitKeyIsValid(''), 'An empty string is not a valid form key');
     assert_false(g2ml_formRateLimitKeyIsValid('register '), 'Trailing whitespace makes it a different string, not a valid key');

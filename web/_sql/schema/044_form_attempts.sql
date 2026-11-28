@@ -35,11 +35,20 @@
 -- hash cannot be turned back into an address without the secret key, but it
 -- still counts as personal data and the Privacy Policy lists it.
 --
+-- ALSO COUNTED HERE SINCE #332
+-- -----------------------------
+-- formKey 'login_failure' (a sign-in that failed; decides when the sign-in
+-- page asks for a CAPTCHA) and 'anonymous_link' (a link made on the home
+-- page). Both used to count rows in tblActivityLog and so missed the same
+-- visitors. The column comment below lists only the first three keys, so that
+-- an older database and a new one stay identical.
+--
 -- WHY ROWS ARE SHORT-LIVED
 -- --------------------------
--- No form limit reads this table over more than one hour. Rows older than a
--- day are deleted by g2ml_formRateLimitTake() when a form is next used, and by
--- the retention job (web/_functions/cron.php) whenever it runs.
+-- Nothing reads this table over more than 24 hours (the home page link form's
+-- daily limit; everything else looks at one hour). Rows older than a
+-- day are deleted by g2ml_formRateLimitReserve() when a record is next made,
+-- and by the retention job (web/_functions/cron.php) whenever it runs.
 --
 -- COLUMNS
 -- --------
@@ -80,7 +89,7 @@ CREATE TABLE IF NOT EXISTS `tblFormAttempts` (
     -- from this hashed IP address, since the start of the window?"
     INDEX `IDX_form_attempts_lookup` (`formKey`, `ipHash`, `createdAt`),
 
-    -- Read by the housekeeping delete in g2ml_formRateLimitTake(), which
+    -- Read by the housekeeping delete in g2ml_formRateLimitReserve(), which
     -- removes rows older than a day regardless of which form they belong to.
     INDEX `IDX_form_attempts_created` (`createdAt`)
 

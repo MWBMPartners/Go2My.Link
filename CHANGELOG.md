@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🚦 "Do Not Track" no longer skips the limits (2026-11-28)
+
+- 🔒 The sign-in "are you human" threshold and the home-page link limit now count every attempt,
+  whatever the browser's tracking preference or the logging setting. Failed sign-ins for unknown
+  addresses count too (#332).
+- 🗄️ **On deploy:** apply seed `085_visitor_limit_translations.sql` (checklist row A41). New privacy
+  wording needs legal review.
+
 ### 🔒 Odd text can no longer hide a request (2026-11-28)
 
 - 🔒 A request whose browser name or address held invalid text, or was too long, could leave no

@@ -67,7 +67,7 @@ Schema files are located in `web/_sql/schema/`.
 | `tblOrgShortDomains` | 🔗 Organisation custom short domains — the ONLY table the redirect resolver and LinksPage custom-domain fallback (#46) read (`isActive` + `verificationStatus='verified'`, #91) |
 | `tblAccountTypes` | 🏷️ Reference table of available account types (system + custom) |
 | `tblUserAccountTypes` | 🔀 Junction table linking users to account types (org-scoped, multi-type) |
-| `tblFormAttempts` | 🚦 Per-IP attempt counts for the rate-limited registration, contact and password-reset forms (#212). Holds only a keyed hash of the IP address (`ipHash`), never the address itself; rows older than a day are deleted when one of these forms is next used. See `web/_sql/schema/044_form_attempts.sql` and `web/_functions/form_rate_limit.php`. |
+| `tblFormAttempts` | 🚦 Per-IP attempt counts for the registration, contact and password-reset forms (#212), and, since #332, for failed sign-ins (`formKey` `login_failure`, which decides when the sign-in CAPTCHA is shown) and links made on the home page (`anonymous_link`). Written whatever the visitor's tracking preference or `analytics.log_activity` says. Holds only a keyed hash of the IP address (`ipHash`), never the address itself; rows older than a day are deleted when a record is next made or by the retention job. See `web/_sql/schema/044_form_attempts.sql` and `web/_functions/form_rate_limit.php`. |
 
 #### 🔗 Short URLs
 

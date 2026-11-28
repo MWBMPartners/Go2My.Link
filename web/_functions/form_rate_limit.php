@@ -9,13 +9,24 @@
 
 /**
  * ============================================================================
- * 🚦 Go2My.Link — Public Form Rate Limiting
+ * 🚦 Go2My.Link — Public Form and Visitor Rate Limiting
  * ============================================================================
  *
- * Counts attempts at the three public forms that can be abused by an
- * automated script — registration, the contact form, and forgot-password —
- * against tblFormAttempts, and refuses once a per-IP-per-hour setting is
- * reached (#212).
+ * Counts, per IP address, the things on the public site that an automated
+ * script can abuse, in tblFormAttempts:
+ *
+ *   - registration, the contact form and forgot-password (#212), refused once
+ *     a per-IP-per-hour setting is reached
+ *   - links made on the home page (#332), refused once the hourly or daily
+ *     setting is reached
+ *   - failed sign-ins (#332), which are never refused here: after enough of
+ *     them the sign-in page asks for a CAPTCHA
+ *
+ * WHAT HAPPENS WHEN THE COUNT CANNOT BE TAKEN (database fault, no lock, table
+ * missing). The forms and the link form refuse ("fail closed"): each writes to
+ * the database or sends email for a stranger, and this is their only limit
+ * when no CAPTCHA keys are set. Sign-in asks for the CAPTCHA instead of
+ * refusing, so a fault here cannot by itself stop people signing in.
  *
  * WHY THIS FILE EXISTS, AND WHY NOT tblActivityLog. Registration had no rate
  * limit at all; the contact form and forgot-password each counted their own
@@ -80,7 +91,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
  */
 function g2ml_formRateLimitKeyIsValid(string $formKey): bool
 {
-    $validFormKeys = ['register', 'contact', 'password_reset'];
+    $validFormKeys = ['register', 'contact', 'password_reset', 'login_failure', 'anonymous_link'];
 
     return in_array($formKey, $validFormKeys, true);
 }
@@ -195,22 +206,147 @@ function g2ml_formRateLimitCount(string $formKey, int $windowSeconds): ?int
 }
 
 // ============================================================================
-// 🚦 Take one attempt
+// 🎟️ Reserve a place
 // ============================================================================
 
 /**
- * Ask for permission to make one attempt at $formKey, and record it if allowed.
+ * Count the visitor's recent attempts at $formKey and, unless a maximum is
+ * already reached, record one more.
  *
  * The count and the insert happen while holding a database lock named after
  * this visitor and form, so requests sent at the same moment are handled one
  * at a time and cannot all see the same free place.
  *
- * Anything that goes wrong (unknown form, no lock, failed read or write) gives
- * 'unavailable', and the caller must refuse. Refused attempts are not recorded.
+ * The row is recorded BEFORE the caller does its work. A caller that only
+ * counts some results (a link actually made, a sign-in that actually failed)
+ * removes the row afterwards with g2ml_formRateLimitRelease(). If the request
+ * dies in between, the row stays and counts.
  *
  * Rows older than a day are never counted. Up to 100 of them are deleted each
  * time an attempt is recorded. The retention clean-up in cron.php deletes them
  * too, so on a quiet site they do not depend on another submission.
+ *
+ * @param  string                $formKey  One of g2ml_formRateLimitKeyIsValid()'s keys
+ * @param  array<int, int|null>  $windows  Window in seconds => most attempts
+ *                                          allowed in it; null counts the
+ *                                          window but never refuses
+ * @return array                 ['outcome' => 'allowed'|'limited'|'unavailable',
+ *                                'attemptUID' => int|null (set when allowed),
+ *                                'counts' => window => attempts found BEFORE
+ *                                this one (empty when unavailable)]
+ */
+#[\NoDiscard('the result says whether this attempt may go ahead')]
+function g2ml_formRateLimitReserve(string $formKey, array $windows): array
+{
+    $unavailable = ['outcome' => 'unavailable', 'attemptUID' => null, 'counts' => []];
+
+    if (!g2ml_formRateLimitKeyIsValid($formKey))
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_formRateLimitReserve() called with an unrecognised formKey "' . $formKey . '".');
+
+        return $unavailable;
+    }
+
+    $ipHash   = g2ml_formRateLimitIpHash();
+    $lockName = 'g2ml_form_' . substr(hash('sha256', $formKey . '|' . $ipHash), 0, 40);
+
+    $lockRow = dbSelectOne('SELECT GET_LOCK(?, 5) AS `gotLock`', 's', [$lockName]);
+
+    if (!is_array($lockRow) || (int) $lockRow['gotLock'] !== 1)
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_formRateLimitReserve() could not get its database lock for "' . $formKey . '".');
+
+        return $unavailable;
+    }
+
+    try
+    {
+        $counts  = [];
+        $limited = false;
+
+        foreach ($windows as $windowSeconds => $maximum)
+        {
+            $currentCount = g2ml_formRateLimitCount($formKey, $windowSeconds);
+
+            if ($currentCount === null)
+            {
+                return $unavailable;
+            }
+
+            $counts[$windowSeconds] = $currentCount;
+
+            if ($maximum !== null && $currentCount >= $maximum)
+            {
+                $limited = true;
+            }
+        }
+
+        if ($limited)
+        {
+            return ['outcome' => 'limited', 'attemptUID' => null, 'counts' => $counts];
+        }
+
+        $attemptUID = dbInsert(
+            "INSERT INTO `tblFormAttempts` (`formKey`, `ipHash`) VALUES (?, ?)",
+            'ss',
+            [$formKey, $ipHash]
+        );
+
+        if (!is_int($attemptUID))
+        {
+            return $unavailable;
+        }
+
+        // Only the live copy clears old rows: test copies share its database
+        // (#158). The limit itself only counts recent rows either way.
+        if (g2ml_cleanupAllowed())
+        {
+            dbDelete(
+                "DELETE FROM `tblFormAttempts` WHERE `createdAt` < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY) LIMIT 100"
+            );
+        }
+
+        return ['outcome' => 'allowed', 'attemptUID' => $attemptUID, 'counts' => $counts];
+    }
+    finally
+    {
+        dbSelectOne('SELECT RELEASE_LOCK(?) AS `released`', 's', [$lockName]);
+    }
+}
+
+/**
+ * Remove a row made by g2ml_formRateLimitReserve(), because what it stood for
+ * did not happen. A null is ignored. If the delete fails the row simply stays
+ * and counts, which errs on the strict side.
+ *
+ * @param  int|null $attemptUID
+ * @return void
+ */
+function g2ml_formRateLimitRelease(?int $attemptUID): void
+{
+    if ($attemptUID === null)
+    {
+        return;
+    }
+
+    $deleted = dbDelete('DELETE FROM `tblFormAttempts` WHERE `attemptUID` = ?', 'i', [$attemptUID]);
+
+    if ($deleted === false)
+    {
+        error_log('[Go2My.Link] WARNING: g2ml_formRateLimitRelease() could not remove an attempt record.');
+    }
+}
+
+// ============================================================================
+// 🚦 Take one attempt
+// ============================================================================
+
+/**
+ * Ask for permission to make one attempt at $formKey, and record it if allowed.
+ * Used by the forms that count every attempt, whatever happens next.
+ *
+ * Anything that goes wrong (unknown form, no lock, failed read or write) gives
+ * 'unavailable', and the caller must refuse. Refused attempts are not recorded.
  *
  * @param  string $formKey    One of g2ml_formRateLimitKeyIsValid()'s keys
  * @param  int    $maxPerHour The limit from the matching System setting; 0 or
@@ -232,56 +368,67 @@ function g2ml_formRateLimitTake(string $formKey, int $maxPerHour): string
         return 'allowed';
     }
 
-    $ipHash   = g2ml_formRateLimitIpHash();
-    $lockName = 'g2ml_form_' . substr(hash('sha256', $formKey . '|' . $ipHash), 0, 40);
+    $reservation = g2ml_formRateLimitReserve($formKey, [3600 => $maxPerHour]);
 
-    $lockRow = dbSelectOne('SELECT GET_LOCK(?, 5) AS `gotLock`', 's', [$lockName]);
+    return $reservation['outcome'];
+}
 
-    if (!is_array($lockRow) || (int) $lockRow['gotLock'] !== 1)
+// ============================================================================
+// 🔐 Failed sign-ins (#332)
+// ============================================================================
+
+/**
+ * Should the sign-in page show a CAPTCHA to this visitor? Reads only.
+ *
+ * @param  int  $threshold  auth.login_captcha_threshold: failures in the last
+ *                           hour from this address before one is asked for;
+ *                           0 or less means always
+ * @return bool             Also true when the count cannot be read
+ */
+function g2ml_loginCaptchaRequired(int $threshold): bool
+{
+    if ($threshold <= 0)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_formRateLimitTake() could not get its database lock for "' . $formKey . '".');
-
-        return 'unavailable';
+        return true;
     }
 
-    try
+    $failures = g2ml_formRateLimitCount('login_failure', 3600);
+
+    if ($failures === null)
     {
-        $currentCount = g2ml_formRateLimitCount($formKey, 3600);
-
-        if ($currentCount === null)
-        {
-            return 'unavailable';
-        }
-
-        if ($currentCount >= $maxPerHour)
-        {
-            return 'limited';
-        }
-
-        $inserted = dbInsert(
-            "INSERT INTO `tblFormAttempts` (`formKey`, `ipHash`) VALUES (?, ?)",
-            'ss',
-            [$formKey, $ipHash]
-        );
-
-        if ($inserted === false)
-        {
-            return 'unavailable';
-        }
-
-        // Only the live copy clears old rows: test copies share its database
-        // (#158). The limit itself only counts recent rows either way.
-        if (g2ml_cleanupAllowed())
-        {
-            dbDelete(
-                "DELETE FROM `tblFormAttempts` WHERE `createdAt` < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY) LIMIT 100"
-            );
-        }
-
-        return 'allowed';
+        return true;
     }
-    finally
+
+    return $failures >= $threshold;
+}
+
+/**
+ * Record that a sign-in attempt is starting, and say whether it needs a
+ * CAPTCHA. It is counted as a failure from this moment, so many attempts sent
+ * at once cannot all slip under the threshold. Hand the row back with
+ * g2ml_formRateLimitRelease() if the password was never tried or was right.
+ *
+ * @param  int   $threshold  As for g2ml_loginCaptchaRequired()
+ * @return array             ['captchaRequired' => bool, 'attemptUID' => int|null]
+ */
+#[\NoDiscard('the sign-in must ask for a CAPTCHA when this says so')]
+function g2ml_loginAttemptReserve(int $threshold): array
+{
+    if ($threshold <= 0)
     {
-        dbSelectOne('SELECT RELEASE_LOCK(?) AS `released`', 's', [$lockName]);
+        // Always asked for, so there is nothing to count.
+        return ['captchaRequired' => true, 'attemptUID' => null];
     }
+
+    $reservation = g2ml_formRateLimitReserve('login_failure', [3600 => null]);
+
+    if ($reservation['outcome'] !== 'allowed')
+    {
+        return ['captchaRequired' => true, 'attemptUID' => null];
+    }
+
+    return [
+        'captchaRequired' => $reservation['counts'][3600] >= $threshold,
+        'attemptUID'      => $reservation['attemptUID'],
+    ];
 }

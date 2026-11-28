@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS `tblFormAttempts` (
     -- from this hashed IP address, since the start of the window?"
     INDEX `IDX_form_attempts_lookup` (`formKey`, `ipHash`, `createdAt`),
 
-    -- Read by the housekeeping delete in g2ml_formRateLimitTake(), which
+    -- Read by the housekeeping delete in g2ml_formRateLimitReserve(), which
     -- removes rows older than a day regardless of which form they belong to.
     INDEX `IDX_form_attempts_created` (`createdAt`)
 
