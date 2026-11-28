@@ -62,3 +62,5 @@ tracked on its own issue.
 | [D-044](D-044-dated-tallies-for-no-tracking-visits.md) | 2026-11-28 | Visits that ask not to be tracked are counted in dated daily totals | In force |
 | [D-045](D-045-plan-fault-shows-30-days.md) | 2026-11-28 | If the plan cannot be read, only 30 days of statistics are shown | In force |
 | [D-046](D-046-hide-countries-on-free-before-launch.md) | 2026-11-28 | Country figures are hidden from Free accounts before launch | In force |
+| [D-047](D-047-undeliverable-question-retry-then-erase.md) | 2026-11-28 | If the organisation question cannot be e-mailed, retry, then erase anyway | In force |
+| [D-048](D-048-export-click-counts-30-days-on-free.md) | 2026-11-28 | A Free person's data download shows 30-day click counts | In force |
