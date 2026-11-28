@@ -2897,7 +2897,18 @@
    {"key": "SX-213", "issue": 213, "commit": "6ef5e82", "what": "fix(security): do not let browsers store signed-in, dashboard or one-time-link pages (#213)"},
    {"key": "SX-290", "issue": 290, "commit": "398945a", "what": "fix(redirect): show a page explaining a dead short link instead of going to the homepage (#290)"},
    {"key": "SX-209", "issue": 209, "commit": "3133ef4", "what": "fix(pricing): say only what is true on the pricing and other public pages (#209)"},
-   {"key": "SX-330", "issue": 330, "commit": "33b077a", "what": "test(db): run the database tests on MariaDB too, and fix what failed there (#330)"}
+   {"key": "SX-330", "issue": 330, "commit": "33b077a", "what": "test(db): run the database tests on MariaDB too, and fix what failed there (#330)"},
+   {"key": "SX-327", "issue": 327, "commit": "6281c60", "what": "fix(limits): apply the Free active-link limit to individuals and to switching links on (#327)"},
+   {"key": "SX-328", "issue": 328, "commit": "b0f039a", "what": "feat(api): no API access on the Free plan; keys follow their maker's role (#328)"},
+   {"key": "SX-158", "issue": 158, "commit": "8b85a6e", "what": "feat(deploy): upload each branch to its own copy safely; keep test copies away from live jobs (#158)"},
+   {"key": "SX-331", "issue": 331, "commit": "72c8d46", "what": "fix(security): always record a request, whatever text it carries (#331)"},
+   {"key": "SX-332", "issue": 332, "commit": "1a31a17", "what": "fix(security): count sign-in failures and home-page links whatever the tracking preference (#332)"},
+   {"key": "SX-334", "issue": 334, "commit": "64eeab0", "what": "fix(security): check the CAPTCHA answer everywhere, and let its box appear (#334)"},
+   {"key": "SX-259", "issue": 259, "commit": "0177bf6", "what": "feat(analytics): each plan sees only its own window of statistics; Free sees 30 days (#259)"},
+   {"key": "SX-229", "issue": 229, "commit": "d7a0047", "what": "fix(linkspage): ask for the 18-or-older confirmation on custom web addresses too (#229)"},
+   {"key": "SX-247", "issue": 247, "commit": "7dcba84", "what": "fix(privacy): erase a person's data everywhere when their account is deleted (#247)"},
+   {"key": "SX-317", "issue": 317, "commit": "44eb62e", "what": "feat(migration): make the old MWlink data move runnable, safe and checked (#317)"},
+   {"key": "SX-292", "issue": 292, "commit": "37ed769", "what": "fix(errors): show a proper page on faults, and answer 503 when the database is down (#292)"}
   ],
   "next": [
    "PF-13",

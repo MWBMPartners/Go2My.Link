@@ -38,47 +38,47 @@
 
 ---
 
-## ⏯️ RESUME HERE (2026-11-28, morning) — read this section first
+## ⏯️ RESUME HERE (2026-11-28, evening) — read this section first
 
 **Goal (owner):** carry on without stopping until the first version of the service can be installed
 and launched; put every question to the owner as a question. **Scope:** essentials first (D-001),
-with the old data moved across (D-002). **Decisions:** `docs/decisions/` D-001 to D-040.
+with the old data moved across (D-002). **Decisions:** `docs/decisions/` D-001 to D-048.
 
 **Working branch:** `feat/2026-09-21-linkspage-and-sweep` (push finished pieces to it, D-005). One
-pull request to `alpha` when the essentials are done (D-016).
+pull request to `alpha` when the essentials are done (D-016). `origin/alpha` is merged in.
 
 **Done and pushed:** #212, #316, #312, #320, #246, #323, #289, #319, #291, #325, #213, #290, #209
-(launch part), #330 (database tests now run on MariaDB too).
+(launch part), #330, #327, #328, #158, #331, #332, #334, #259 (launch part), #229 (age gate), #247,
+#317, #292.
 
-**In flight** (each in `.claude/worktrees/w<issue>`, branch `wip/launch-<issue>`, uncommitted until
-reviewed): #247 full erasure (D-030, D-031, D-038 to D-040; migration 047, seed 080) · #317 old-data
-move (D-028, D-034) · #327 Free link limits (D-024, D-035 to D-037; seed 084, row A40) · #328 no API
-on Free (D-025, D-033; seed 083, row A38) · #158 upload set-up (D-007, D-019, D-029, D-032; row A39)
-· #331 bad text dropping audit rows.
+**In flight** (each in `.claude/worktrees/w<issue>`, branch `wip/launch-<issue>`): #256 daily click
+totals (in review; migration 050, seed 090, A45) · #311 export write check (in review; seed 091) ·
+#178 timed-jobs admin screen (being built; migration 051, seed 092, A46) · #293 dead controls (being
+built; seed 093).
 
-**Queue after those:** #259 30-day statistics window (D-025) · #178 timed-jobs admin screen (D-008)
-and the D-040 period setting · #253 clean-up on at launch · #311 · #229 age gate on custom domains ·
-#292 failure pages · #293 dead controls · D-029 separate fields for test sites (detail to confirm) ·
-#321 spelling (alone) · #318 install runbook · #322 legal-box list · merge `origin/alpha` (one small
-conflict in `sftp-deploy.yml`, resolve with #158), open the pull request, read the first CI run ·
-full rehearsal with the owner's old-database export.
+**Queue after those:** #253 clean-up on at launch · D-029 separate fields for test sites (detail to
+confirm with the owner) · #321 spelling (alone) · #318 install runbook · #322 legal-box list · full
+documentation sweep and polish check · open the pull request and read the first CI run · rehearsal
+with the owner's old-database export.
 
-**Codex catch-up owed** (reviewed by Claude only): #319, #291, #213, #290, #209, #330, and the
-Claude-resolved merges. Codex needs `-c model="gpt-6-astra"` and has a small allowance.
+**Codex catch-up owed:** everything since #319 that is marked so in its commit message. One catch-up
+run on 2026-11-28 ran out of allowance part-way; the next is after 2026-11-30 23:15.
 
 **Waiting on the owner:** the export of the old `mwtools_mwlink` database (D-010, D-018); email
 sending for `noreply@go2my.link` with SPF and DKIM; legal review (D-014); the Dreamhost folder and
-GitHub environment for uploads (D-007, in `docs/DEPLOYMENT.md` once #158 lands); retiring the old
-database user (D-015).
+GitHub environment (`docs/DEPLOYMENT.md`, "Owner set-up"); CAPTCHA keys and a live try-out; retiring
+the old database user (D-015); the checklist rows A1 to A47.
 
-**Verification so far:** strict lint and 1183 unit tests on PHP 8.4, 8.5 and 8.6; 327 database tests
-on each, on MySQL 8.4 and MariaDB 11.4 (`sh .claude/programme/run-tests.sh all`). No page has been
-looked at in the owner's browser. Nothing has run on GitHub.
+**Verification so far:** strict lint and 1268 unit tests on PHP 8.4, 8.5 and 8.6; 485 database tests
+on each, on MySQL 8.4 and MariaDB 11.4 (`sh .claude/programme/run-tests.sh all`; give each run its
+own `G2ML_TEST_DB_CONTAINER`/`G2ML_TEST_NET`, and add the `--add-host` settings in `tests/README.md`
+if public names fail inside Docker). No page has been looked at in the owner's browser. Nothing has
+run on GitHub.
 
-**Merging a finished worktree:** apply `git diff --cached` onto `main-line` with `git apply --3way
---index`; expect conflicts in the seed and migration lists and counts in `docs/DEPLOYMENT.md` and
-`docs/MIGRATION_PLAN.md` and the checklist; add the CHANGELOG entry; run all tests; commit with
-`G2ML_ALLOW_COMMIT=1`, push with `G2ML_ALLOW_PUSH=1`.
+**Merging a finished worktree:** `git -C <wt> add -A`, apply `git diff --cached` onto `main-line`
+with `git apply --3way --index`; expect conflicts in the seed and migration lists and counts in
+`docs/DEPLOYMENT.md` and `docs/MIGRATION_PLAN.md` and in the checklist; add the CHANGELOG entry; run
+all tests; commit with `G2ML_ALLOW_COMMIT=1`, push with `G2ML_ALLOW_PUSH=1`.
 
 ---
 
