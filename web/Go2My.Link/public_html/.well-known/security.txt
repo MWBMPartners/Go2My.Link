@@ -1,0 +1,15 @@
+# How to report a security problem to Go2My.Link (RFC 9116, issue #339).
+# Copyright (c) 2024-2026 MWBM Partners Ltd (MWservices). All rights reserved.
+# Where to send a report (owner decision D-059).
+Contact: mailto:security@go2my.link
+# After this date the file counts as out of date. Renew it in all four sites
+# together, never more than a year ahead; a unit test fails 60 days before.
+Expires: 2027-10-31T00:00:00Z
+# The language we can read reports in.
+Preferred-Languages: en
+# The addresses this file is published at (live site, then the test copies).
+Canonical: https://go2my.link/.well-known/security.txt
+Canonical: https://www.go2my.link/.well-known/security.txt
+Canonical: https://alpha.go2my.link/.well-known/security.txt
+Canonical: https://beta.go2my.link/.well-known/security.txt
+Canonical: https://rc.go2my.link/.well-known/security.txt

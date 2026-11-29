@@ -82,8 +82,9 @@ OWNED_FOLDERS=(
     "Lnks.page/public_html"
 )
 
-# Never uploaded and never removed. Each pattern is a regular expression matched
-# against the path inside the folder being mirrored; a folder's path ends in "/".
+# Never uploaded and never removed (except as INCLUDES says). Each pattern is a
+# regular expression matched against the path inside the folder being mirrored;
+# a folder's path ends in "/".
 #
 # .user.ini and .htaccess are NOT here on purpose: the repository owns them (they
 # keep PHP errors off the screen, #319), so the upload replaces any change made
@@ -112,7 +113,9 @@ EXCLUDES=(
     '(^|/)_backups/'
     '(^|/)_logs/'
     '(^|/)private_html/'
-    '(^|/)\.well-known/'
+    # Everything inside .well-known/ (certificate checks live there). The folder
+    # itself is not matched, so that INCLUDES can let our one file through.
+    '(^|/)\.well-known/.'
     '(^|/)\.dh-diag(/|$)'
     '(^|/)\.htpasswd$'
     '(^|/)error_log$'
@@ -122,6 +125,12 @@ EXCLUDES=(
     '(^|/)\.g2ml-channel$'
     # The GeoIP database is uploaded on its own, without removing anything
     '\.mmdb$'
+)
+
+# Exceptions to EXCLUDES, applied after them (lftp: the last match wins).
+INCLUDES=(
+    # The security contact file, which the repository owns (#339)
+    '(^|/)\.well-known/security\.txt$'
 )
 
 fail()
@@ -361,6 +370,11 @@ for pattern in "${EXCLUDES[@]}"
 do
     # Single quotes: lftp reads an unquoted "|" as a pipe (#156).
     EXCLUDE_FLAGS="${EXCLUDE_FLAGS} --exclude '${pattern}'"
+done
+# The exceptions must come after every exclude, or they have no effect.
+for pattern in "${INCLUDES[@]}"
+do
+    EXCLUDE_FLAGS="${EXCLUDE_FLAGS} --include '${pattern}'"
 done
 
 # Check every owned folder before anything is sent: an empty or missing source

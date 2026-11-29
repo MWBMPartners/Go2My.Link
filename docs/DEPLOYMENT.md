@@ -587,7 +587,8 @@ Never uploaded and never removed, in every copy:
 | `_auth_keys/`, `.auth/`, `auth_creds.php` | Credentials |
 | `.installed`, `.install_token` | Install lock and token |
 | `_uploads/`, `_backups/`, `_logs/` | User files, backups and logs |
-| `private_html/`, `.well-known/`, `.dh-diag`, `.htpasswd` | Belong to the host (certificate checks live in `.well-known/`) |
+| `private_html/`, `.dh-diag`, `.htpasswd` | Belong to the host |
+| Everything inside `.well-known/` except `security.txt` | Belongs to the host (certificate checks live there). `security.txt` is ours: the upload replaces it (#339) |
 | `error_log`, `php_errors.log` | Server error logs |
 | `.g2ml-service-folder` | The marker file |
 | `.g2ml-channel` | Names the copy; the upload writes it separately and never removes it |

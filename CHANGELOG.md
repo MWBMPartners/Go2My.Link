@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔐 A security contact file on every site (2026-11-29)
+
+- ✨ Each site and its test copies answer `/.well-known/security.txt` (RFC 9116) with
+  `security@go2my.link`, so people know where to report a security problem. The upload now sends
+  that one file and still leaves everything else in `.well-known/` alone (#339, decisions D-054
+  and D-059).
+- 🗄️ **Owner:** make the address receive mail and renew the date by 2027-09-01 (checklist row A50).
+
 ### 🗂️ A written list of the personal data kept (2026-11-29)
 
 - 📝 `docs/privacy/data-inventory.md` lists each kind of personal data, where it is kept, what deletes

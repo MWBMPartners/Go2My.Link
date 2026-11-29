@@ -213,7 +213,7 @@ Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in th
 | Errors, including a refused CAPTCHA key (`tblErrorLog`, server log) | Nobody is notified |
 | API failed-sign-in back-off (`tblAPIRequestLog`) | 30 days; no alert |
 | New-sign-in e-mail to the user | Only a new IP |
-| Reports: GitHub private reporting or the contact page (`.github/SECURITY.md`) | `security.txt` ([D-059](../decisions/D-059-security-contact-address.md)) not found |
+| Reports: GitHub private reporting or the contact page (`.github/SECURITY.md`) | `security.txt` on each site gives `security@go2my.link` ([D-059](../decisions/D-059-security-contact-address.md)); the owner must make that address receive mail |
 
 **There is no automatic alert to anyone.**
 
