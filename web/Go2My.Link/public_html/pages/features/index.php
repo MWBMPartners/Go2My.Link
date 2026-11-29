@@ -188,7 +188,7 @@ if (function_exists('__')) {
                     <li class="mb-2"><i class="fas fa-check text-success" aria-hidden="true"></i> <?php if (function_exists('__')) { echo __('features.linkspage_item_age_gate'); } else { echo 'An 18-or-older confirmation for pages with links marked as adult content'; } ?></li>
                 </ul>
                 <div>
-                    <a href="https://lnks.page/" class="btn btn-outline-primary">
+                    <a href="<?php echo g2ml_currentSiteURL('linkspage', '/'); ?>" class="btn btn-outline-primary">
                         <i class="fas fa-address-card" aria-hidden="true"></i>
                         <?php if (function_exists('__')) { echo __('features.linkspage_button'); } else { echo 'See what Lnks.Page does'; } ?>
                     </a>

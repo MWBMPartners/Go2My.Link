@@ -47,7 +47,7 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
 }
 
 $org = getOrganisation($orgHandle);
-$actionSuccess = '';
+$actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $actionError   = '';
 
 // ============================================================================
@@ -71,9 +71,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     // tokens per form name, see security.php) pushes out earlier rows' tokens
     // as the loop renders later rows' forms, and on a long list the first
     // rows' actions would fail. (Before #291 it kept only one, so only the
-    // LAST-rendered row worked.) add_account_type and remove_account_type have
-    // no form on this page yet, but are namespaced the same way now so a
-    // future form for them is safe by default.
+    // LAST-rendered row worked.)
+    //
+    // This page used to also accept add_account_type and remove_account_type,
+    // although no control ever sent them. Both were removed (#293): code that
+    // changes what somebody may do should not sit here unused.
     // ========================================================================
 
     if ($actionType === 'change_role')
@@ -88,14 +90,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     {
         $csrfFormName = 'org_invite_cancel_' . $invUID;
     }
-    elseif ($actionType === 'add_account_type')
-    {
-        $csrfFormName = 'org_member_add_account_type_' . $targetUID;
-    }
-    elseif ($actionType === 'remove_account_type')
-    {
-        $csrfFormName = 'org_member_remove_account_type_' . $targetUID;
-    }
     else
     {
         $csrfFormName = '';
@@ -103,18 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
     if ($csrfFormName === '')
     {
-        // #147: this branch is new (the switch below used to have no
-        // default, so an unknown action_type fell through silently
-        // instead of showing this message) — new user-facing text must go
-        // through __(), same as $pageTitle/$pageDesc above on this page.
-        if (function_exists('__'))
-        {
-            $actionError = __('org.members_error_unknown_action');
-        }
-        else
-        {
-            $actionError = 'Unknown action.';
-        }
+        $actionError = g2ml_words('errors.unknown_action', 'That action was not recognised, so nothing was changed. Reload the page and try again.');
     }
     elseif (!g2ml_validateCSRFToken($csrfToken, $csrfFormName))
     {
@@ -148,178 +131,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 if ($result['success']) { $actionSuccess = 'Invitation cancelled.'; }
                 else { $actionError = $result['error']; }
                 break;
-
-            case 'add_account_type':
-                // $targetUID was already parsed above; reused here
-                // unchanged.
-                $addTypeID = $_POST['account_type_id'] ?? '';
-
-                if ($addTypeID !== '' && function_exists('assignAccountType'))
-                {
-                    // (a) The target must actually be a member of THIS org —
-                    // otherwise an org Admin could target any user UID on
-                    // the platform, in any other org, by guessing a UID.
-                    $targetMember = dbSelectOne(
-                        "SELECT userUID FROM tblUsers WHERE userUID = ? AND orgHandle = ? LIMIT 1",
-                        'is',
-                        [$targetUID, $orgHandle]
-                    );
-
-                    if ($targetMember === null || $targetMember === false)
-                    {
-                        $actionError = 'That user is not a member of this organisation.';
-                    }
-                    else
-                    {
-                        $grantType = null;
-
-                        if (function_exists('getAccountType'))
-                        {
-                            $grantType = getAccountType($addTypeID);
-                        }
-
-                        if ($grantType === null)
-                        {
-                            $actionError = 'Unknown or inactive account type.';
-                        }
-                        else
-                        {
-                            // (b) Privilege ceiling: a non-GlobalAdmin must
-                            // never be able to grant an account type at or
-                            // above their own effective role level — this
-                            // is what stops an org Admin (a role any user
-                            // gets for free by creating their own org)
-                            // minting themselves a platform-wide GlobalAdmin.
-                            $globalAdminLevel = 3;
-                            $actingRoleLevel  = 0;
-
-                            // 'GlobalAdmin' is a fixed key in the
-                            // G2ML_ROLE_LEVELS literal (see auth.php), so
-                            // once the constant is defined that offset is
-                            // always present — only the defined() guard
-                            // (for the case this constant's defining file
-                            // wasn't loaded) is meaningful here. The second
-                            // lookup, by the acting user's own DB-sourced
-                            // role name, is NOT guaranteed present, so it
-                            // keeps its isset() check.
-                            if (defined('G2ML_ROLE_LEVELS'))
-                            {
-                                $globalAdminLevel = G2ML_ROLE_LEVELS['GlobalAdmin'];
-
-                                if (isset(G2ML_ROLE_LEVELS[$currentUser['role']]))
-                                {
-                                    $actingRoleLevel = G2ML_ROLE_LEVELS[$currentUser['role']];
-                                }
-                            }
-
-                            $grantedRoleLevel = (int) $grantType['roleLevel'];
-
-                            if ($actingRoleLevel < $globalAdminLevel && $grantedRoleLevel >= $actingRoleLevel)
-                            {
-                                $actionError = 'You do not have permission to grant an account type at or above your own privilege level.';
-                            }
-                            else
-                            {
-                                $result = assignAccountType($targetUID, $addTypeID, $orgHandle, $currentUser['userUID']);
-
-                                if ($result['success'])
-                                {
-                                    $actionSuccess = 'Account type assigned.';
-                                }
-                                else
-                                {
-                                    $actionError = $result['error'] ?? 'Failed to assign account type.';
-                                }
-                            }
-                        }
-                    }
-                }
-                break;
-
-            case 'remove_account_type':
-                // $targetUID was already parsed above; reused here
-                // unchanged.
-                $removeTypeID = $_POST['account_type_id'] ?? '';
-
-                if ($removeTypeID !== '' && function_exists('revokeAccountType'))
-                {
-                    // (a) The target must actually be a member of THIS org.
-                    $targetMember = dbSelectOne(
-                        "SELECT userUID FROM tblUsers WHERE userUID = ? AND orgHandle = ? LIMIT 1",
-                        'is',
-                        [$targetUID, $orgHandle]
-                    );
-
-                    if ($targetMember === null || $targetMember === false)
-                    {
-                        $actionError = 'That user is not a member of this organisation.';
-                    }
-                    else
-                    {
-                        $revokeType = null;
-
-                        if (function_exists('getAccountType'))
-                        {
-                            $revokeType = getAccountType($removeTypeID);
-                        }
-
-                        if ($revokeType === null)
-                        {
-                            $actionError = 'Unknown or inactive account type.';
-                        }
-                        else
-                        {
-                            // (b) Same privilege ceiling as the grant path —
-                            // also prevents a rogue Admin from stripping a
-                            // real GlobalAdmin's status (privilege-removal
-                            // DoS against the platform's own administrators).
-                            $globalAdminLevel = 3;
-                            $actingRoleLevel  = 0;
-
-                            // 'GlobalAdmin' is a fixed key in the
-                            // G2ML_ROLE_LEVELS literal (see auth.php), so
-                            // once the constant is defined that offset is
-                            // always present — only the defined() guard
-                            // (for the case this constant's defining file
-                            // wasn't loaded) is meaningful here. The second
-                            // lookup, by the acting user's own DB-sourced
-                            // role name, is NOT guaranteed present, so it
-                            // keeps its isset() check.
-                            if (defined('G2ML_ROLE_LEVELS'))
-                            {
-                                $globalAdminLevel = G2ML_ROLE_LEVELS['GlobalAdmin'];
-
-                                if (isset(G2ML_ROLE_LEVELS[$currentUser['role']]))
-                                {
-                                    $actingRoleLevel = G2ML_ROLE_LEVELS[$currentUser['role']];
-                                }
-                            }
-
-                            $revokedRoleLevel = (int) $revokeType['roleLevel'];
-
-                            if ($actingRoleLevel < $globalAdminLevel && $revokedRoleLevel >= $actingRoleLevel)
-                            {
-                                $actionError = 'You do not have permission to revoke an account type at or above your own privilege level.';
-                            }
-                            else
-                            {
-                                $result = revokeAccountType($targetUID, $removeTypeID, $orgHandle);
-
-                                if ($result['success'])
-                                {
-                                    $actionSuccess = 'Account type revoked.';
-                                }
-                                else
-                                {
-                                    $actionError = $result['error'] ?? 'Failed to revoke account type.';
-                                }
-                            }
-                        }
-                    }
-                }
-                break;
         }
     }
+}
+
+// The change worked: redirect, so a reload does not send the form again (#293).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = ['message' => $actionSuccess];
 }
 
 // Load data

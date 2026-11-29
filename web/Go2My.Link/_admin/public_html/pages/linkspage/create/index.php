@@ -104,9 +104,10 @@ $currentPageCount = g2ml_linkspageManageCountActivePagesForUser($userUID);
 $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCount);
 
 $formError   = '';
-$formSuccess = false;
-$createdSlug = '';
-$createdUID  = 0;
+// Filled after the redirect that follows a page being made (#293).
+$formSuccess = isset($GLOBALS['_g2ml_saved']['slug']);
+$createdSlug = (string) ($GLOBALS['_g2ml_saved']['slug'] ?? '');
+$createdUID  = (int) ($GLOBALS['_g2ml_saved']['pageUID'] ?? 0);
 
 // Sticky form values (repopulated on a validation failure, or defaulted for
 // a first GET render).
@@ -202,6 +203,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             $formSuccess = true;
             $createdSlug = $formSlug;
             $createdUID  = $createResult['pageUID'];
+            $GLOBALS['_g2ml_after_save'] = ['slug' => $createdSlug, 'pageUID' => $createdUID];
         }
         else
         {

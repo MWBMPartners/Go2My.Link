@@ -49,6 +49,14 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The addresses of our own sites on the copy that is running (#294). Loaded
+// here because pages that link to another of our sites always load this file.
+// Guarded: a test loads a copy of this file on its own.
+if (file_exists(__DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php'))
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
+}
+
 // ============================================================================
 // 🌍 Non-English Letters In Web Addresses (url_ascii.php)
 // ============================================================================
@@ -1149,6 +1157,31 @@ function g2ml_safePostLoginRedirect(string $value): string
     }
 
     return $value;
+}
+
+/**
+ * Words for a person: the translation of $key, or the English $fallback where
+ * the translation functions are not loaded (command-line tools and tests).
+ * The English given here must match the seeded en-GB row.
+ *
+ * @param  string $key           Translation key
+ * @param  string $fallback      The seeded English, with any {name} places
+ * @param  array  $replacements  name => value for the {name} places
+ * @return string                Plain text; escape it where it is printed
+ */
+function g2ml_words(string $key, string $fallback, array $replacements = []): string
+{
+    if (function_exists('__'))
+    {
+        return __($key, $replacements);
+    }
+
+    foreach ($replacements as $name => $value)
+    {
+        $fallback = str_replace('{' . $name . '}', (string) $value, $fallback);
+    }
+
+    return $fallback;
 }
 
 /**

@@ -639,6 +639,66 @@ function _g2ml_maskIP(string $ip): string
 // ============================================================================
 
 /**
+ * Where to send the browser after a dashboard change that worked, or '' for no
+ * redirect (#293). Without this, reloading the page sent the form again.
+ *
+ * A page says its change worked by putting what it needs to show into
+ * $GLOBALS['_g2ml_after_save']. The router then calls this, which keeps that
+ * for the next request and gives back the page's own address to redirect to.
+ *
+ * @param  string $method   The request method
+ * @param  string $address  The request's own path and query (REQUEST_URI)
+ * @return string           $address, or '' when there is nothing to redirect for
+ */
+function g2ml_afterSaveRedirectAddress(string $method, string $address): string
+{
+    $state = $GLOBALS['_g2ml_after_save'] ?? null;
+
+    // Only a path on this site: one slash, no second slash or backslash.
+    if ($method !== 'POST' || !is_array($state) || $state === array()
+        || preg_match('~^/(?![/\\\\])[^\x00-\x20\x7F\\\\]*$~D', $address) !== 1)
+    {
+        return '';
+    }
+
+    $encoded = json_encode($state, JSON_INVALID_UTF8_SUBSTITUTE);
+
+    if ($encoded === false)
+    {
+        return '';
+    }
+
+    g2ml_flashSet('after_save:' . $address, $encoded);
+
+    return $address;
+}
+
+/**
+ * What the page at $address is to show after such a redirect. Read once; empty
+ * for any other request.
+ *
+ * @param  string $method   The request method
+ * @param  string $address  The request's own path and query (REQUEST_URI)
+ * @return array
+ */
+function g2ml_afterSaveTake(string $method, string $address): array
+{
+    if ($method !== 'GET')
+    {
+        return array();
+    }
+
+    $state = json_decode(g2ml_flashTake('after_save:' . $address), true);
+
+    if (!is_array($state))
+    {
+        return array();
+    }
+
+    return $state;
+}
+
+/**
  * Keep a message for the next page this visitor opens.
  *
  * @param  string $key    Which message (for example 'shorten_error')

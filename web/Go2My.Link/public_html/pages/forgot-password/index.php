@@ -49,6 +49,7 @@ if (function_exists('__')) {
 
 $formError   = '';
 $formSuccess = false;
+$emailError  = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
@@ -136,6 +137,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
                 if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false)
                 {
+                    $emailError = g2ml_words('errors.field_email', 'Enter an email address, for example name@example.com.');
+
                     if (function_exists('__')) {
                         $formError = __('forgot_password.error_email');
                     } else {
@@ -242,6 +245,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'required'     => true,
                                     'autocomplete' => 'email',
                                     'value' => $fieldValue,
+                                    'error' => $emailError,
                                 ]);
                                 ?>
 

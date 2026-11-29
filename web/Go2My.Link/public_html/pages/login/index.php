@@ -228,7 +228,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 // Forced password reset (e.g., after breach response)
                 // 🛡️ Token is stored in $_SESSION['forced_reset_token'] by loginUser()
                 // Redirect without token in URL to prevent leakage via Referer/logs/history
-                header('Location: https://go2my.link/reset-password?forced=1');
+                header('Location: /reset-password?forced=1');
                 exit;
             }
             else
@@ -365,13 +365,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                             ]);
                             ?>
 
-                            <div class="d-flex justify-content-between align-items-center mb-3">
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" id="remember-me" name="remember_me" value="1">
-                                    <label class="form-check-label" for="remember-me">
-                                        <?php if (function_exists('__')) { echo __('login.remember_me'); } else { echo 'Remember me'; } ?>
-                                    </label>
-                                </div>
+                            <div class="d-flex justify-content-end mb-3">
                                 <a href="/forgot-password" class="small">
                                     <?php if (function_exists('__')) { echo __('login.forgot_password'); } else { echo 'Forgot password?'; } ?>
                                 </a>

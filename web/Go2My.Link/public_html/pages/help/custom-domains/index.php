@@ -136,9 +136,9 @@ if (function_exists('getSetting')) {
 
                     <p>
                         <?php if (function_exists('__')) { echo __('help.custom_domains.s2_p1'); } else { echo 'Sign in at'; } ?>
-                        <a href="https://admin.go2my.link/">admin.go2my.link</a>,
+                        <a href="<?php echo g2ml_currentSiteURL('admin', '/'); ?>">admin.go2my.link</a>,
                         <?php if (function_exists('__')) { echo __('help.custom_domains.s2_p1b'); } else { echo 'then go to'; } ?>
-                        <a href="https://admin.go2my.link/org/short-domains"><?php if (function_exists('__')) { echo __('help.custom_domains.s2_p1_link'); } else { echo 'Organisation &rarr; Short Domains'; } ?></a>.
+                        <a href="<?php echo g2ml_currentSiteURL('admin', '/org/short-domains'); ?>"><?php if (function_exists('__')) { echo __('help.custom_domains.s2_p1_link'); } else { echo 'Organisation &rarr; Short Domains'; } ?></a>.
                     </p>
 
                     <p>

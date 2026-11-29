@@ -100,7 +100,7 @@ else
                             </p>
 
                             <?php if (function_exists('isAuthenticated') && isAuthenticated()) { ?>
-                            <a href="https://admin.go2my.link/" class="btn btn-primary">
+                            <a href="<?php echo g2ml_currentSiteURL('admin', '/'); ?>" class="btn btn-primary">
                                 <i class="fas fa-tachometer-alt" aria-hidden="true"></i>
                                 <?php if (function_exists('__')) { echo __('verify_email.go_to_dashboard'); } else { echo 'Go to Dashboard'; } ?>
                             </a>
@@ -123,8 +123,12 @@ else
                                 <?php echo g2ml_sanitiseOutput($verifyError); ?>
                             </p>
 
-                            <div class="d-flex justify-content-center gap-2">
-                                <a href="/login" class="btn btn-primary">
+                            <div class="d-flex flex-wrap justify-content-center gap-2">
+                                <a href="/resend-verification" class="btn btn-primary">
+                                    <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                                    <?php echo g2ml_sanitiseOutput(g2ml_words('resend.link', 'Send a new link')); ?>
+                                </a>
+                                <a href="/login" class="btn btn-outline-primary">
                                     <i class="fas fa-sign-in-alt" aria-hidden="true"></i>
                                     <?php if (function_exists('__')) { echo __('verify_email.go_to_login'); } else { echo 'Log In'; } ?>
                                 </a>

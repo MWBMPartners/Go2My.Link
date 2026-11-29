@@ -53,6 +53,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The addresses of our own sites on the copy that is running (#294).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
+
 // ============================================================================
 // 🔒 Permission Check
 // ============================================================================
@@ -180,7 +183,8 @@ function g2ml_orgAccessDeniedHTML(string $orgHandle, string $deniedMessage): str
 }
 
 /**
- * Print the access-refused block and mark the response as 403 Forbidden.
+ * Print the access-refused block and set the response status: 200 for a
+ * person with no organisation yet, 403 Forbidden for anyone else.
  *
  * Each dashboard page that needs an organisation calls this and then
  * returns. The front controller runs each page into a buffer before any
@@ -193,7 +197,18 @@ function g2ml_orgAccessDeniedHTML(string $orgHandle, string $deniedMessage): str
  */
 function g2ml_renderOrgAccessDenied(string $orgHandle, string $deniedMessage): void
 {
-    http_response_code(403);
+    // Having no organisation yet is an ordinary empty page with a next step,
+    // so it answers 200; a 403 there showed as a red error in the browser
+    // console for most new people (#294). A member who may not manage the
+    // organisation is refused, with 403.
+    if ($orgHandle === '[default]')
+    {
+        http_response_code(200);
+    }
+    else
+    {
+        http_response_code(403);
+    }
 
     echo g2ml_orgAccessDeniedHTML($orgHandle, $deniedMessage);
 }
@@ -306,7 +321,7 @@ function createOrganisation(string $name, string $handle, array $options = []): 
 
     if ($insertResult === false)
     {
-        return ['success' => false, 'error' => 'Failed to create organisation. Please try again.'];
+        return ['success' => false, 'error' => g2ml_words('errors.org_create', 'Your organisation was not created. Please try again. If it keeps happening, contact us.')];
     }
 
     // Move creator to the new org and promote to Admin
@@ -433,7 +448,7 @@ function updateOrganisation(string $orgHandle, array $data): array
 
     if ($result === false)
     {
-        return ['success' => false, 'error' => 'Failed to update organisation.'];
+        return ['success' => false, 'error' => g2ml_words('errors.org_update', 'Your changes to the organisation were not saved. Please try again. If it keeps happening, contact us.')];
     }
 
     logActivity('update_org', 'success', 200, [
@@ -549,7 +564,7 @@ function removeMember(string $orgHandle, int $userUID): array
 
     if ($result === false)
     {
-        return ['success' => false, 'error' => 'Failed to remove member.'];
+        return ['success' => false, 'error' => g2ml_words('errors.member_remove', 'The member was not removed. Please try again. If it keeps happening, contact us.')];
     }
 
     // Deactivate all account types in the old org and assign base 'user' in [default]
@@ -664,7 +679,7 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
 
         if (!$assigned['success'])
         {
-            return ['success' => false, 'error' => $assigned['error'] ?? 'Failed to change member role.'];
+            return ['success' => false, 'error' => $assigned['error'] ?? g2ml_words('errors.member_role', 'The member\'s role was not changed. Please try again. If it keeps happening, contact us.')];
         }
     }
 
@@ -676,7 +691,7 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
 
     if ($result === false)
     {
-        return ['success' => false, 'error' => 'Failed to change member role.'];
+        return ['success' => false, 'error' => g2ml_words('errors.member_role', 'The member\'s role was not changed. Please try again. If it keeps happening, contact us.')];
     }
 
     if ($usesAccountTypes)
@@ -816,7 +831,7 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
 
     if ($insertResult === false)
     {
-        return ['success' => false, 'error' => 'Failed to create invitation.'];
+        return ['success' => false, 'error' => g2ml_words('errors.invitation_create', 'The invitation was not created or sent. Please try again. If it keeps happening, contact us.')];
     }
 
     // Get org name for email
@@ -824,7 +839,7 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
     $orgName = $org['orgName'] ?? $orgHandle;
 
     // Send invitation email
-    $acceptURL = 'https://go2my.link/invite?token=' . urlencode($token);
+    $acceptURL = g2ml_currentSiteURL('main', '/invite?token=' . urlencode($token));
     $subject   = str_replace('{orgName}', $orgName, getSetting(
         'org.invitation_email_subject',
         "You've been invited to join {orgName} on Go2My.Link"
@@ -903,7 +918,7 @@ function acceptInvitation(string $token): array
 
     if ($moveResult === false)
     {
-        return ['success' => false, 'error' => 'Failed to join organisation.'];
+        return ['success' => false, 'error' => g2ml_words('errors.org_join', 'You have not joined the organisation. Please try again. If it keeps happening, contact us.')];
     }
 
     // Update account types in junction table
@@ -1126,7 +1141,7 @@ function addOrgDomain(string $orgHandle, string $domain, string $type = 'primary
 
     if ($insertResult === false)
     {
-        return ['success' => false, 'error' => 'Failed to add domain.'];
+        return ['success' => false, 'error' => g2ml_words('errors.domain_add', 'The domain was not added. Please try again. If it keeps happening, contact us.')];
     }
 
     $currentUser = getCurrentUser();
@@ -1460,7 +1475,7 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
 
     if ($insertResult === false)
     {
-        return ['success' => false, 'error' => 'Failed to add short domain.'];
+        return ['success' => false, 'error' => g2ml_words('errors.short_domain_add', 'The short domain was not added. Please try again. If it keeps happening, contact us.')];
     }
 
     $currentUser = getCurrentUser();
@@ -1654,7 +1669,7 @@ function removeOrgShortDomain(int $shortDomainUID, string $orgHandle): array
 
     if ($result === false || $result === 0)
     {
-        return ['success' => false, 'error' => 'Failed to remove short domain.'];
+        return ['success' => false, 'error' => g2ml_words('errors.short_domain_remove', 'The short domain was not removed. Please try again. If it keeps happening, contact us.')];
     }
 
     $currentUser = getCurrentUser();
@@ -1878,7 +1893,7 @@ function setShortDomainLinksPage(int $shortDomainUID, string $orgHandle, ?int $l
 
     if ($updateResult === false)
     {
-        return ['success' => false, 'error' => 'Failed to update the LinksPage designation.'];
+        return ['success' => false, 'error' => g2ml_words('errors.short_domain_linkspage', 'The LinksPage choice for this domain was not saved. Please try again. If it keeps happening, contact us.')];
     }
 
     $currentUser = getCurrentUser();

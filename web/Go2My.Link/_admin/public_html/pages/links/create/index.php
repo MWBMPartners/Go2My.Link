@@ -63,9 +63,13 @@ if ($categories === false)
 // ============================================================================
 
 $formError   = '';
-$formSuccess = false;
-$resultURL   = '';
-$resultCode  = '';
+// The same problem shown under the field it belongs to (#293).
+$destinationError = '';
+$aliasError       = '';
+// Filled after the redirect that follows a link being made (#293).
+$formSuccess = isset($GLOBALS['_g2ml_saved']['url']);
+$resultURL   = (string) ($GLOBALS['_g2ml_saved']['url'] ?? '');
+$resultCode  = (string) ($GLOBALS['_g2ml_saved']['code'] ?? '');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
@@ -154,10 +158,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $formSuccess = true;
                 $resultURL   = $result['shortURL'] ?? '';
                 $resultCode  = $result['shortCode'] ?? '';
+                $GLOBALS['_g2ml_after_save'] = ['url' => $resultURL, 'code' => $resultCode];
             }
             else
             {
-                $formError = $result['error'] ?? 'Failed to create link.';
+                $formError = $result['error'] ?? g2ml_words('errors.link_create', 'Your link was not created. Please try again. If it keeps happening, contact us.');
+
+                if (($result['field'] ?? '') === 'custom_code')
+                {
+                    $aliasError = $formError;
+                }
+                elseif (in_array($result['errorCode'] ?? '', ['invalid_url', 'own_domain', 'blocked_destination'], true) || $destinationURL === '')
+                {
+                    $destinationError = $formError;
+                }
             }
         }
         else
@@ -238,6 +252,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                 }
                             echo formField([
                                 'id'          => 'destination-url',
+                                'error'       => $destinationError,
                                 'name'        => 'destination_url',
                                 'label'       => 'Destination URL',
                                 'type'        => 'url',
@@ -274,6 +289,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                 }
                             echo formField([
                                 'id'          => 'custom-code',
+                                'error'       => $aliasError,
                                 'name'        => 'custom_code',
                                 'label'       => 'Custom alias (optional)',
                                 'type'        => 'text',
@@ -314,6 +330,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                             ]);
                             ?>
 
+                            <?php
+                            // Shown only when there is something to choose.
+                            // Nothing on the site creates categories yet; some
+                            // arrive with the old data (#293).
+                            if (!empty($categories)) { ?>
                             <!-- Category Dropdown -->
                             <div class="mb-3">
                                 <label for="category-id" class="form-label">Category (Optional)</label>
@@ -327,6 +348,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                     <?php } ?>
                                 </select>
                             </div>
+                            <?php } ?>
 
                             <!-- Date Range -->
                             <div class="row">

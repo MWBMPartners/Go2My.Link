@@ -48,6 +48,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The addresses of our own sites on the copy that is running (#294).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
+
 // ============================================================================
 // 🚨 Execute Full Breach Response
 // ============================================================================
@@ -319,7 +322,7 @@ function g2ml_sendMassResetEmails(string $reason): array
             }
 
             // Build the reset URL
-            $resetURL = 'https://go2my.link/reset-password?token=' . urlencode($token);
+            $resetURL = g2ml_currentSiteURL('main', '/reset-password?token=' . urlencode($token));
 
             // Determine the display name to greet the user with in the email
             if ($user['firstName'])

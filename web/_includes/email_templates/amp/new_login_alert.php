@@ -43,7 +43,8 @@ if (!isset($loginAt))
     $loginAt = date('j M Y, H:i T');
 }
 $siteName    = $siteName ?? 'Go2My.Link';
-$siteURL     = $siteURL ?? 'https://go2my.link';
+$siteURL      = $siteURL ?? 'https://go2my.link';
+$dashboardURL = $dashboardURL ?? 'https://admin.go2my.link';
 if (!isset($currentYear))
 {
     $currentYear = date('Y');
@@ -125,7 +126,7 @@ $preheader   = $preheader ?? '';
                     <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); ?>" class="cta-btn cta-btn-danger">
                         Change Password
                     </a>
-                    <a href="https://admin.go2my.link/profile/sessions" class="cta-btn cta-btn-secondary">
+                    <a href="<?php echo htmlspecialchars($dashboardURL, ENT_QUOTES, 'UTF-8'); ?>/profile/sessions" class="cta-btn cta-btn-secondary">
                         Review Sessions
                     </a>
                 </div>

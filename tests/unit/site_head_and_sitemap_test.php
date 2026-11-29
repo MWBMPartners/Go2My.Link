@@ -84,6 +84,7 @@ function _g2mlSiteHeadTestNoindexPages(): array
 {
     return array(
         'login', 'register', 'forgot-password', 'reset-password', 'verify-email',
+        'resend-verification',
         'invite', 'logout', 'info', 'errors/400', 'errors/403', 'errors/404', 'errors/500',
     );
 }

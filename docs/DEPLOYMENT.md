@@ -540,9 +540,14 @@ settings:
   on alpha or beta kept in separate fields or tables; **that is not built yet**,
   and its detail is still to be confirmed (tracked in #158). Do not apply a test
   branch's database change without thinking about what the live code will do with it.
-- Some links, and the page shown after signing in, still name the live addresses
-  (for example `https://admin.go2my.link`), so a test copy can send you to the
-  live site.
+- **Signing in to the dashboard still goes through the live site.** The page
+  shown after signing in, and the dashboard's "please sign in" redirect, name
+  the live addresses. Menus, links between our sites and the links in e-mails
+  use the test copy's own addresses (#294). The sign-in handoff cannot follow
+  until the owner decides how the two test addresses share a sign-in: today a
+  test copy's cookie belongs to one host name only, so pointing the redirects
+  at the test addresses would loop. The error pages on g2my.link and lnks.page,
+  and the holding pages, also still link to the live site.
 - The live sign-in cookie (`G2ML_SESSION`) is set for all of `go2my.link`, so a
   browser also sends it to the test addresses. Each test copy uses its own name
   (`G2ML_SESSION_ALPHA`, `_BETA`, `_RC`) and ignores it, but code running on a
@@ -646,9 +651,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **18** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **53** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **54** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   thirty later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   thirty-one later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -677,12 +682,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `087_captcha_translations.sql`,
    `089_error_page_translations.sql`,
    `090_daily_click_counts_translations.sql`,
-   `091_data_export_write_translations.sql` (see the table below for
+   `091_data_export_write_translations.sql`,
+   `093_unfinished_controls.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 53 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 54 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-28: 18 schema files, 2 stored procedures, 53 seeds,
+> 📝 Counts as at 2026-11-28: 18 schema files, 2 stored procedures, 54 seeds,
 > 28 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -698,6 +704,7 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 > Seed `082`, the words about plans and limits, was added for #209.
 > Seed `084`, the words about the limit on switched-on links, was added for #327.
 > Seed `087`, the CAPTCHA messages, was added for #334.
+> Seed `093`, the confirmation-link limit and the words for #293, was added last.
 > Seed `083`, the plan and role rules for API access, was added for #328.
 > Seed `085`, the Privacy Policy words about attempt records, was added for #332.
 > Seed `086` and migration `049`, the statistics each plan shows, were added for #259.
@@ -808,9 +815,10 @@ key names instead of words:
 | `089_error_page_translations.sql` | 6 strings for #292: the words on the page shown when a request cannot be finished, and on the "temporarily unavailable" page. No table change | Both pages show the English written in the code |
 | `090_daily_click_counts_translations.sql` | 7 strings for #256: four help paragraphs that said or implied clicks from visitors who asked not to be tracked were not counted, the note under the Analytics page totals, and two Privacy Policy lines saying such a click is added to the day's total only (new legal wording, needs the owner's review); it also rewrites the descriptions of `retention.activity_log_purge_days` and `retention.batch_size`. The feature needs `tblDailyClickCounts` (migration `050`) | The help page, the Analytics page note and those two Privacy Policy lines show key names |
 | `091_data_export_write_translations.sql` | 1 string for #311: the message given when a data export file cannot be saved | The Export page shows the key name `export.error_write` instead of the message |
+| `093_unfinished_controls.sql` | The setting `security.verify_resend_max_per_ip_per_hour` (5) and the words for #293: the page and profile button that send a new confirmation link, error messages that say what to do next, messages under form fields, and the analytics notices. No table change | The limit still applies (the code falls back to 5), but the new page and messages show key names |
 
-All thirty-two are safe to run more than once and safe on a database that already has them.
-Twenty-seven are plain `INSERT IGNORE`. `057`, `074` and `080` write their settings with
+All thirty-three are safe to run more than once and safe on a database that already has them.
+Twenty-seven are plain `INSERT IGNORE`. `057`, `074`, `080` and `093` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 

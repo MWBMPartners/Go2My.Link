@@ -383,7 +383,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                             <?php echo htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8'); ?>
                         </a><br>
                         <?php if (function_exists('__')) { echo __('legal.copyright_s6_web_label'); } else { echo 'Website:'; } ?>
-                        <a href="https://go2my.link">
+                        <a href="/">
                             <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
                         </a>
                     </address>

@@ -18,6 +18,10 @@
  * site, so a plain "/about" link works there but gives a "page not found"
  * on the dashboard.
  *
+ * It also holds the one list of our sites' addresses for each copy, so that
+ * the alpha, beta and release-candidate copies link to and e-mail their own
+ * addresses instead of the live ones (#294).
+ *
  * g2ml_mainSiteURLForComponent() decides what a link to one of those pages
  * should look like. It is kept in its own small file, taking the component
  * as a plain argument, so that the unit tests can run it without loading
@@ -65,14 +69,69 @@ unset($g2mlGuardScriptPath);
  * @param  string $component  Component code: 'A', 'B', 'C' or 'Admin'.
  * @return string
  */
-function g2ml_mainSiteURLForComponent(string $path, string $component): string
+function g2ml_mainSiteURLForComponent(string $path, string $component, string $environment = 'production'): string
 {
     if ($component === 'A')
     {
         return $path;
     }
 
-    return 'https://go2my.link' . $path;
+    return g2ml_siteBaseURL('main', $environment) . $path;
+}
+
+/**
+ * PURE — the address of one of our own sites on the copy that is running.
+ *
+ * The live site and the test copies have their own addresses: a test copy puts
+ * its name in front (alpha.go2my.link, alpha.admin.go2my.link,
+ * alpha.lnks.page; see docs/DEPLOYMENT.md). Anything that is not alpha, beta
+ * or rc, local addresses included, gets the live address.
+ *
+ * The short-link domain is deliberately not offered here: a short link is the
+ * same stored link on every copy, so it keeps the address it was made with.
+ *
+ * @param  string $site         'main', 'admin' (the dashboard) or 'linkspage'.
+ * @param  string $environment  'production', 'alpha', 'beta', 'rc' or 'local'.
+ * @return string               No trailing slash.
+ */
+function g2ml_siteBaseURL(string $site, string $environment): string
+{
+    $hosts = [
+        'main'      => 'go2my.link',
+        'admin'     => 'admin.go2my.link',
+        'linkspage' => 'lnks.page',
+    ];
+
+    $host = $hosts[$site] ?? 'go2my.link';
+
+    if (in_array($environment, ['alpha', 'beta', 'rc'], true))
+    {
+        $host = $environment . '.' . $host;
+    }
+
+    return 'https://' . $host;
+}
+
+/**
+ * g2ml_siteBaseURL() for the copy that is running now, with a path added. The
+ * environment comes from page_init.php; without it the live address is used.
+ * Safe for e-mails: the result is always one of our own addresses, whatever
+ * Host header a request carried.
+ *
+ * @param  string $site  'main', 'admin' or 'linkspage'.
+ * @param  string $path  Starting with a slash, or '' for the site itself.
+ * @return string
+ */
+function g2ml_currentSiteURL(string $site, string $path = ''): string
+{
+    $environment = 'production';
+
+    if (defined('G2ML_ENVIRONMENT'))
+    {
+        $environment = (string) constant('G2ML_ENVIRONMENT');
+    }
+
+    return g2ml_siteBaseURL($site, $environment) . $path;
 }
 
 /**
@@ -85,28 +144,19 @@ function g2ml_mainSiteURLForComponent(string $path, string $component): string
  *   production → https://go2my.link
  *   alpha      → https://alpha.go2my.link
  *   beta       → https://beta.go2my.link
+ *   rc         → https://rc.go2my.link
  *   local      → http://<the host being used>, when one is known
  *
- * @param  string      $environment  'production', 'alpha', 'beta' or 'local'.
+ * @param  string      $environment  'production', 'alpha', 'beta', 'rc' or 'local'.
  * @param  string|null $localHost    The host name in use, for 'local'.
  * @return string                    No trailing slash.
  */
 function g2ml_mainSiteBaseURL(string $environment, ?string $localHost = null): string
 {
-    if ($environment === 'alpha')
-    {
-        return 'https://alpha.go2my.link';
-    }
-
-    if ($environment === 'beta')
-    {
-        return 'https://beta.go2my.link';
-    }
-
     if ($environment === 'local' && $localHost !== null && preg_match('/^[a-z0-9.\-]+(:[0-9]+)?$/i', $localHost) === 1)
     {
         return 'http://' . $localHost;
     }
 
-    return 'https://go2my.link';
+    return g2ml_siteBaseURL('main', $environment);
 }

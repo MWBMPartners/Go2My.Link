@@ -64,10 +64,16 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
     return;
 }
 
-$actionSuccess  = '';
+$actionSuccess  = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $actionError    = '';
 $newDnsRecords  = null;
 $newDomainName  = '';
+
+if (isset($GLOBALS['_g2ml_saved']['dnsRecords']))
+{
+    $newDnsRecords = $GLOBALS['_g2ml_saved']['dnsRecords'];
+    $newDomainName = (string) ($GLOBALS['_g2ml_saved']['domainName'] ?? '');
+}
 
 // ============================================================================
 // Handle POST actions
@@ -202,6 +208,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
 }
 
+// The change worked: redirect, so a reload does not send the form again (#293).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = [
+        'message'    => $actionSuccess,
+        'dnsRecords' => $newDnsRecords,
+        'domainName' => $newDomainName,
+    ];
+}
+
 // Load data
 $shortDomains         = getOrgShortDomains($orgHandle);
 $dnsPrefix            = getSetting('org.dns_verify_prefix', '_g2ml-verify');
@@ -243,7 +259,7 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
             Short domains are used in your shortened URLs (e.g., <code>yourdomain.link/abc123</code>).
             A domain only starts routing traffic once its ownership is <strong>verified</strong> below —
             see the full step-by-step guide at
-            <a href="https://go2my.link/help/custom-domains">Help &rarr; Using your own short domain</a>.
+            <a href="<?php echo g2ml_mainSiteURL('/help/custom-domains'); ?>">Help &rarr; Using your own short domain</a>.
         </div>
 
         <?php if ($newDnsRecords !== null) { ?>
@@ -497,8 +513,8 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
                 <p class="text-body-secondary small mb-0">
                     HTTPS (the padlock in the address bar) is currently set up by hand for each
                     domain — see
-                    <a href="https://go2my.link/help/custom-domains#cd-s9">Help &rarr; Using your own short domain</a>,
-                    or <a href="https://go2my.link/contact">get in touch</a> and we will arrange it
+                    <a href="<?php echo g2ml_mainSiteURL('/help/custom-domains#cd-s9'); ?>">Help &rarr; Using your own short domain</a>,
+                    or <a href="<?php echo g2ml_mainSiteURL('/contact'); ?>">get in touch</a> and we will arrange it
                     with you.
                 </p>
             </div>

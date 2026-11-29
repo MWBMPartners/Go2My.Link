@@ -55,7 +55,7 @@ if ($userData === null || $userData === false)
 // Handle profile info update
 // ============================================================================
 
-$infoSuccess = false;
+$infoSuccess = !empty($GLOBALS['_g2ml_saved']['info']);
 $infoError   = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'profile_info')
@@ -73,9 +73,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
         $displayName = trim(g2ml_sanitiseInput($_POST['display_name'] ?? ''));
         $timezone    = trim(g2ml_sanitiseInput($_POST['timezone'] ?? 'UTC'));
 
-        if ($firstName === '' || $lastName === '')
+        // The full list, plus whatever is already stored, so that saving the
+        // form never changes a zone the person did not touch (#293).
+        if (!in_array($timezone, DateTimeZone::listIdentifiers(), true) && $timezone !== (string) $userData['timezone'])
         {
-            $infoError = 'First name and last name are required.';
+            $infoError = g2ml_words('errors.timezone', 'Choose a time zone from the list.');
+        }
+        elseif ($firstName === '' || $lastName === '')
+        {
+            // Shown above the form when either name is left empty.
+            $infoError = g2ml_words('profile.error_name_required', 'First name and last name are required.');
         }
         else
         {
@@ -105,12 +112,85 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                 $userData['timezone']    = $timezone;
 
                 $infoSuccess = true;
+                $GLOBALS['_g2ml_after_save'] = ['info' => true];
 
                 logActivity('update_profile', 'success', 200, ['userUID' => $userUID]);
             }
             else
             {
-                $infoError = 'Failed to update profile. Please try again.';
+                $infoError = g2ml_words('errors.profile_update', 'Your profile changes were not saved. Please try again. If it keeps happening, contact us.');
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Send the address-confirmation e-mail again (#293)
+// ============================================================================
+
+$resendSuccess = !empty($GLOBALS['_g2ml_saved']['verificationSent']);
+$resendError   = '';
+$resendNotice  = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'resend_verification')
+{
+    if (!g2ml_validateCSRFToken($_POST['_csrf_token'] ?? '', 'resend_verification_form'))
+    {
+        $resendError = g2ml_words('resend.error_csrf', 'Your session has expired. Please reload the page and try again.');
+    }
+    else
+    {
+        // 'unavailable' (also used if the limiter is not loaded) refuses.
+        $resendAttempt = 'unavailable';
+
+        if (function_exists('g2ml_formRateLimitTake'))
+        {
+            $resendAttempt = g2ml_formRateLimitTake(
+                'verify_resend',
+                (int) getSetting('security.verify_resend_max_per_ip_per_hour', 5)
+            );
+        }
+
+        if ($resendAttempt === 'limited')
+        {
+            $resendError = g2ml_words('resend.error_rate_limit', 'Too many requests from your network in the last hour. Please try again later.');
+        }
+        elseif ($resendAttempt !== 'allowed')
+        {
+            $resendError = g2ml_words('form.error_unavailable', 'We cannot process this form just now. Please try again later.');
+        }
+        else
+        {
+            $resendResult = g2ml_resendVerification((string) $userData['email']);
+
+            // 'not_needed' also covers an account that is switched off or
+            // suspended, so ask the database before saying it is confirmed.
+            $confirmedRow = null;
+
+            if ($resendResult === 'not_needed')
+            {
+                $confirmedRow = dbSelectOne(
+                    "SELECT `userUID` FROM `tblUsers` WHERE `userUID` = ? AND `emailVerified` = 1 LIMIT 1",
+                    'i',
+                    [$userUID]
+                );
+            }
+
+            if ($resendResult === 'sent')
+            {
+                $resendSuccess = true;
+                $GLOBALS['_g2ml_after_save'] = ['verificationSent' => true];
+            }
+            elseif (is_array($confirmedRow))
+            {
+                // Confirmed since this page was opened, for example from
+                // another tab.
+                $resendNotice              = g2ml_words('resend.already_confirmed', 'Your email address is already confirmed, so no new link is needed.');
+                $userData['emailVerified'] = 1;
+            }
+            else
+            {
+                $resendError = g2ml_words('resend.error_send', 'The e-mail was not sent. Please try again later. If it keeps happening, contact us.');
             }
         }
     }
@@ -120,8 +200,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
 // Handle password change
 // ============================================================================
 
-$pwSuccess = false;
+$pwSuccess = !empty($GLOBALS['_g2ml_saved']['password']);
 $pwError   = '';
+$confirmError = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'change_password')
 {
@@ -139,7 +220,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
 
         if ($newPassword !== $confirmPassword)
         {
-            $pwError = 'New passwords do not match.';
+            $pwError      = g2ml_words('register.error_password_mismatch', 'Passwords do not match.');
+            $confirmError = $pwError;
         }
         else
         {
@@ -148,6 +230,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
             if ($result['success'])
             {
                 $pwSuccess = true;
+                $GLOBALS['_g2ml_after_save'] = ['password' => true];
             }
             else
             {
@@ -167,6 +250,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
             <i class="fas fa-user-cog" aria-hidden="true"></i>
             <?php if (function_exists('__')) { echo __('profile.heading'); } else { echo 'Profile Settings'; } ?>
         </h1>
+
+        <?php if (!(int) $userData['emailVerified'] || $resendSuccess || $resendError !== '' || $resendNotice !== '') { ?>
+        <!-- Kept apart from the details form: sending a link reloads the page,
+             so it comes first, before anything the person may be editing. -->
+        <section class="card shadow-sm mb-4" aria-labelledby="resend-verification-heading">
+            <div class="card-body">
+                <h2 id="resend-verification-heading" class="h5">
+                    <i class="fas fa-envelope" aria-hidden="true"></i>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('resend.profile_heading', 'Confirm your email address')); ?>
+                </h2>
+
+                <?php if ($resendSuccess) { ?>
+                <div class="alert alert-success mb-2" role="status">
+                    <i class="fas fa-check-circle" aria-hidden="true"></i>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('resend.profile_sent', 'We have e-mailed you a new link. It works for 24 hours.')); ?>
+                </div>
+                <?php } ?>
+
+                <?php if ($resendNotice !== '') { ?>
+                <div class="alert alert-info mb-0" role="status">
+                    <i class="fas fa-info-circle" aria-hidden="true"></i>
+                    <?php echo g2ml_sanitiseOutput($resendNotice); ?>
+                </div>
+                <?php } ?>
+
+                <?php if ($resendError !== '') { ?>
+                <div class="alert alert-danger mb-2" role="alert">
+                    <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+                    <?php echo g2ml_sanitiseOutput($resendError); ?>
+                </div>
+                <?php } ?>
+
+                <?php if (!(int) $userData['emailVerified']) { ?>
+                <p class="small mb-2" id="resend-verification-help">
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('resend.profile_help', 'Your email address is not confirmed yet. Sending a new link reloads this page, so save any changes to your details first.')); ?>
+                </p>
+                <form action="/profile" method="POST" id="resend-verification-form">
+                    <?php echo g2ml_csrfField('resend_verification_form'); ?>
+                    <input type="hidden" name="form_type" value="resend_verification">
+                    <button type="submit" class="btn btn-outline-primary btn-sm" aria-describedby="resend-verification-help">
+                        <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('resend.link', 'Send a new link')); ?>
+                    </button>
+                </form>
+                <?php } ?>
+            </div>
+        </section>
+        <?php } ?>
 
         <div class="row g-4">
             <!-- ============================================================== -->
@@ -255,14 +386,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                                 <label for="timezone" class="form-label">Timezone</label>
                                 <select class="form-select" id="timezone" name="timezone">
                                     <?php
-                                    $timezones = ['UTC', 'Europe/London', 'Europe/Paris', 'Europe/Berlin',
-                                                  'America/New_York', 'America/Chicago', 'America/Denver',
-                                                  'America/Los_Angeles', 'Asia/Tokyo', 'Asia/Shanghai',
-                                                  'Australia/Sydney', 'Pacific/Auckland'];
+                                    $timezones      = DateTimeZone::listIdentifiers();
+                                    $storedTimezone = (string) ($userData['timezone'] ?? '');
+
+                                    if ($storedTimezone !== '' && !in_array($storedTimezone, $timezones, true)) {
+                                        array_unshift($timezones, $storedTimezone);
+                                    }
+
                                     foreach ($timezones as $tz) {
                                     ?>
-                                    <option value="<?php echo $tz; ?>" <?php if (($userData['timezone'] === $tz)) { echo 'selected'; } ?>>
-                                        <?php echo $tz; ?>
+                                    <option value="<?php echo g2ml_sanitiseOutput($tz); ?>" <?php if (($storedTimezone === $tz)) { echo 'selected'; } ?>>
+                                        <?php echo g2ml_sanitiseOutput($tz); ?>
                                     </option>
                                     <?php } ?>
                                 </select>
@@ -327,6 +461,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
 
                             echo formField([
                                 'id'           => 'confirm-password',
+                                'error'        => $confirmError,
                                 'name'         => 'confirm_password',
                                 'label'        => 'Confirm New Password',
                                 'type'         => 'password',

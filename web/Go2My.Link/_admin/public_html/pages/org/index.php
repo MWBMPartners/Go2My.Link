@@ -109,6 +109,7 @@ $isAdmin     = canManageOrg($orgHandle);
                     </div>
                 </div>
             </div>
+            <?php if (count($domains) > 0) { ?>
             <div class="col-sm-6 col-lg-3">
                 <div class="card shadow-sm text-center">
                     <div class="card-body">
@@ -118,6 +119,7 @@ $isAdmin     = canManageOrg($orgHandle);
                     </div>
                 </div>
             </div>
+            <?php } ?>
             <div class="col-sm-6 col-lg-3">
                 <div class="card shadow-sm text-center">
                     <div class="card-body">
@@ -196,10 +198,16 @@ $isAdmin     = canManageOrg($orgHandle);
                             <span><i class="fas fa-bolt fa-fw" aria-hidden="true"></i> Short Domains</span>
                             <span class="badge bg-primary rounded-pill"><?php echo number_format(count($shortDomains)); ?></span>
                         </a>
+                        <?php
+                        // The old "Custom Domains" page routes nothing. It is
+                        // offered only while there is an old row to look at or
+                        // remove (#293).
+                        if (count($domains) > 0) { ?>
                         <a href="/org/domains" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
                             <span><i class="fas fa-globe fa-fw" aria-hidden="true"></i> Custom Domains <span class="badge bg-secondary ms-1">Legacy</span></span>
                             <span class="badge bg-primary rounded-pill"><?php echo number_format(count($domains)); ?></span>
                         </a>
+                        <?php } ?>
                         <a href="/api-keys" class="list-group-item list-group-item-action">
                             <i class="fas fa-key fa-fw" aria-hidden="true"></i> API Keys
                         </a>

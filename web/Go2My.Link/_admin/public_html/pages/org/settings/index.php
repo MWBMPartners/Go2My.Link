@@ -61,7 +61,7 @@ $isGlobalAdmin = hasMinimumRole($currentUser['role'], 'GlobalAdmin');
 // Handle basic settings update
 // ============================================================================
 
-$basicSuccess = false;
+$basicSuccess = !empty($GLOBALS['_g2ml_saved']['basic']);
 $basicError   = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'basic_settings')
@@ -103,6 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ba
             if ($result['success'])
             {
                 $basicSuccess = true;
+                $GLOBALS['_g2ml_after_save'] = ['basic' => true];
                 // Refresh org data
                 $org = getOrganisation($orgHandle);
             }
@@ -118,7 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ba
 // Handle admin settings update (GlobalAdmin only)
 // ============================================================================
 
-$adminSuccess = false;
+$adminSuccess = !empty($GLOBALS['_g2ml_saved']['admin']);
 $adminError   = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'admin_settings' && $isGlobalAdmin)
@@ -158,6 +159,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ad
         if ($result['success'])
         {
             $adminSuccess = true;
+            $GLOBALS['_g2ml_after_save'] = ['admin' => true];
             $org = getOrganisation($orgHandle);
         }
         else

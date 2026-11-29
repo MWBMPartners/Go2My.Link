@@ -394,9 +394,9 @@ if ($slug === '')
             <section aria-labelledby="lp-home-start-heading">
                 <h2 class="lp-home-heading" id="lp-home-start-heading"><?php echo g2ml_linkspageEscape($lpStartHeading); ?></h2>
                 <p class="lp-home-message"><?php echo g2ml_linkspageEscape($lpStartText); ?></p>
-                <p><a class="lp-home-cta" href="https://go2my.link/register"><?php echo g2ml_linkspageEscape($lpRegisterLabel); ?></a></p>
-                <p><a class="lp-home-link" href="https://admin.go2my.link/linkspage"><?php echo g2ml_linkspageEscape($lpDashboardLabel); ?></a></p>
-                <p><a class="lp-home-link" href="https://go2my.link/"><?php echo g2ml_linkspageEscape($lpAboutLabel); ?></a></p>
+                <p><a class="lp-home-cta" href="<?php echo g2ml_currentSiteURL('main', '/register'); ?>"><?php echo g2ml_linkspageEscape($lpRegisterLabel); ?></a></p>
+                <p><a class="lp-home-link" href="<?php echo g2ml_currentSiteURL('admin', '/linkspage'); ?>"><?php echo g2ml_linkspageEscape($lpDashboardLabel); ?></a></p>
+                <p><a class="lp-home-link" href="<?php echo g2ml_currentSiteURL('main', '/'); ?>"><?php echo g2ml_linkspageEscape($lpAboutLabel); ?></a></p>
             </section>
         </main>
     </body>

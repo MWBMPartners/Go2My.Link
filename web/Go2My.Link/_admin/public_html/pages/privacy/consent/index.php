@@ -46,7 +46,7 @@ $userUID     = $currentUser['userUID'];
 // Handle consent preference update (POST)
 // ============================================================================
 
-$actionSuccess = '';
+$actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $actionError   = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
@@ -114,6 +114,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             }
         }
     }
+}
+
+// The change worked: redirect, so a reload does not send the form again (#293).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = ['message' => $actionSuccess];
 }
 
 // ============================================================================

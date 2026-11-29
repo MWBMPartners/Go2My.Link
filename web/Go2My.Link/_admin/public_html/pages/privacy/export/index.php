@@ -46,7 +46,7 @@ $userUID     = $currentUser['userUID'];
 // Handle export request (POST)
 // ============================================================================
 
-$actionSuccess = '';
+$actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $actionError   = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
@@ -75,14 +75,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         }
         else
         {
-            if (function_exists('__')) {
-                $errorMsg = __('export.error_generic');
-            } else {
-                $errorMsg = 'Failed to generate export. Please try again later.';
-            }
+            $errorMsg = g2ml_words('errors.data_export', 'Your data export was not made. Please try again later. If it keeps happening, contact us.');
             $actionError = g2ml_sanitiseOutput($result['error'] ?? $errorMsg);
         }
     }
+}
+
+// The change worked: redirect, so a reload does not send the form again (#293).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = ['message' => $actionSuccess];
 }
 
 // ============================================================================

@@ -806,6 +806,7 @@ function createShortURL(string $longURL, array $options = []): array
                 'shortCode' => null,
                 'shortURL'  => null,
                 'error'     => 'Custom alias must be 3 to 50 characters using only letters, numbers, hyphens, and underscores.',
+                'field'     => 'custom_code',
             ];
         }
 
@@ -816,6 +817,7 @@ function createShortURL(string $longURL, array $options = []): array
                 'shortCode' => null,
                 'shortURL'  => null,
                 'error'     => 'That alias is reserved and cannot be used. Please choose another.',
+                'field'     => 'custom_code',
             ];
         }
     }
@@ -1164,6 +1166,7 @@ function createShortURL(string $longURL, array $options = []): array
             'shortCode' => null,
             'shortURL'  => null,
             'error'     => 'That alias is already taken. Please choose another.',
+            'field'     => 'custom_code',
         ];
     }
 

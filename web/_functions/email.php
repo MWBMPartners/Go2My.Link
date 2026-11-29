@@ -51,6 +51,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The addresses of our own sites on the copy that is running (#294).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
+
 // ============================================================================
 // 📧 Send Email
 // ============================================================================
@@ -373,7 +376,8 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
         $data['siteName'] = 'Go2My.Link';
     }
 
-    $data['siteURL'] = 'https://go2my.link';
+    $data['siteURL']      = g2ml_currentSiteURL('main');
+    $data['dashboardURL'] = g2ml_currentSiteURL('admin');
 
     $data['currentYear'] = date('Y');
 
@@ -445,7 +449,8 @@ function g2ml_renderAmpTemplate(string $template, array $data = []): string|fals
         $data['siteName'] = 'Go2My.Link';
     }
 
-    $data['siteURL']     = 'https://go2my.link';
+    $data['siteURL']      = g2ml_currentSiteURL('main');
+    $data['dashboardURL'] = g2ml_currentSiteURL('admin');
     $data['currentYear'] = date('Y');
 
     // Extract data into local scope

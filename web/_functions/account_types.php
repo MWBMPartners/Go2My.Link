@@ -405,7 +405,7 @@ function assignAccountType(
 
     if ($result === false)
     {
-        return ['success' => false, 'error' => 'Failed to assign account type.'];
+        return ['success' => false, 'error' => g2ml_words('errors.account_type_assign', 'The account type was not given. Please try again. If it keeps happening, contact us.')];
     }
 
     // Sync the effective role
@@ -495,7 +495,7 @@ function revokeAccountType(int $userUID, string $accountTypeID, string $orgHandl
 
     if ($result === false)
     {
-        return ['success' => false, 'error' => 'Failed to revoke account type.'];
+        return ['success' => false, 'error' => g2ml_words('errors.account_type_revoke', 'The account type was not removed. Please try again. If it keeps happening, contact us.')];
     }
 
     // Sync the effective role

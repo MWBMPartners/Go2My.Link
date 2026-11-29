@@ -990,6 +990,54 @@ function g2ml_analyticsDashboardResolveRange(?string $rangeParam, ?string $fromP
 }
 
 /**
+ * What the dashboard has to tell the person because it is not showing what
+ * they asked for (#293). Pure. The plan's own limit has its own notice and is
+ * not repeated here.
+ *
+ * @param  string|null $rangeParam  Raw ?range= value, or null when absent.
+ * @param  string|null $fromParam   Raw ?from= value, or null when absent.
+ * @param  string|null $toParam     Raw ?to= value, or null when absent.
+ * @return array<int, string>       Any of:
+ *                                  'dates_unusable'  dates were given but could
+ *                                                    not be used;
+ *                                  'dates_shortened' the span was cut to 366 days;
+ *                                  'preset_unknown'  ?range= is not one on offer.
+ */
+function g2ml_analyticsDashboardRangeProblems(?string $rangeParam, ?string $fromParam, ?string $toParam): array
+{
+    $fromText = trim((string) $fromParam);
+    $toText   = trim((string) $toParam);
+
+    if ($fromText !== '' || $toText !== '')
+    {
+        $from = _g2ml_analyticsDashboardParseDateOnly($fromText);
+        $to   = _g2ml_analyticsDashboardParseDateOnly($toText);
+
+        // The text compare is safe: both are strict YYYY-MM-DD.
+        if ($from === null || $to === null || strcmp($from, $to) > 0)
+        {
+            return ['dates_unusable'];
+        }
+
+        $span = (int) strtotime($to . ' 23:59:59') - (int) strtotime($from . ' 00:00:00');
+
+        if ($span > 366 * 24 * 60 * 60)
+        {
+            return ['dates_shortened'];
+        }
+
+        return [];
+    }
+
+    if ($rangeParam !== null && !in_array($rangeParam, ['7', '30', '90'], true))
+    {
+        return ['preset_unknown'];
+    }
+
+    return [];
+}
+
+/**
  * Choose a sensible clicks-over-time bucket for the dashboard's chosen
  * range span, so a 90-day (or wider, custom) range does not render 90+
  * individual daily points on the line chart. This always returns a member

@@ -95,7 +95,8 @@ function g2ml_formRateLimitKeyIsValid(string $formKey): bool
 {
     // 'org_choice' (#247, D-040): the one-off page where an erased person
     // answers what happens to their organisation.
-    $validFormKeys = ['register', 'contact', 'password_reset', 'login_failure', 'anonymous_link', 'org_choice'];
+    // 'verify_resend' (#293): asking for the address-confirmation e-mail again.
+    $validFormKeys = ['register', 'contact', 'password_reset', 'login_failure', 'anonymous_link', 'org_choice', 'verify_resend'];
 
     return in_array($formKey, $validFormKeys, true);
 }

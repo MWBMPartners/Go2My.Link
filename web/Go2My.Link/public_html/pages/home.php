@@ -281,7 +281,7 @@ $errorMsg = g2ml_flashTake('shorten_error');
                 <p class="text-body-secondary mb-4">
                     <?php if (function_exists('__')) { echo __('home.linkspage_text'); } else { echo 'With Lnks.Page you can put all your links on one page, pick a ready-made design and share a single address. It is included with a free account.'; } ?>
                 </p>
-                <a href="https://lnks.page/" class="btn btn-outline-primary">
+                <a href="<?php echo g2ml_currentSiteURL('linkspage', '/'); ?>" class="btn btn-outline-primary">
                     <i class="fas fa-address-card" aria-hidden="true"></i>
                     <?php if (function_exists('__')) { echo __('home.linkspage_button'); } else { echo 'See what Lnks.Page does'; } ?>
                 </a>

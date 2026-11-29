@@ -176,7 +176,7 @@ if (function_exists('__')) {
                 </h3>
                 <p class="text-body-secondary">
                     <?php if (function_exists('__')) { echo __('help.home.qa_linkspage_a'); } else { echo 'Yes. Sign in, open LinksPage in your dashboard and create a page. Choose its address on lnks.page, add your links and publish it. Visitors cannot see the page until it is published.'; } ?>
-                    <a href="https://lnks.page/"><?php if (function_exists('__')) { echo __('help.home.qa_linkspage_link'); } else { echo 'More about Lnks.Page'; } ?></a>
+                    <a href="<?php echo g2ml_currentSiteURL('linkspage', '/'); ?>"><?php if (function_exists('__')) { echo __('help.home.qa_linkspage_link'); } else { echo 'More about Lnks.Page'; } ?></a>
                 </p>
 
                 <h3 class="h6 fw-bold mt-4 mb-2">

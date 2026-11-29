@@ -125,9 +125,25 @@ if ($resolved['file'] !== null)
     // The page runs FIRST, into a buffer, and the header is printed after
     // it, so a page's own title, description, status code and redirects
     // take effect (#278).
+    $requestMethod  = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
+    $requestAddress = (string) ($_SERVER['REQUEST_URI'] ?? '');
+
+    // What to show after a redirect that followed a successful change (#293).
+    $GLOBALS['_g2ml_saved'] = g2ml_afterSaveTake($requestMethod, $requestAddress);
+
     ob_start();
     require $resolved['file'];
     $pageHtml = ob_get_clean();
+
+    // A change that worked is answered with a redirect to the same address,
+    // so that reloading the result does not send the form again.
+    $afterSaveAddress = g2ml_afterSaveRedirectAddress($requestMethod, $requestAddress);
+
+    if ($afterSaveAddress !== '')
+    {
+        header('Location: ' . $afterSaveAddress, true, 303);
+        exit;
+    }
 
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'header.php';
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'nav.php';

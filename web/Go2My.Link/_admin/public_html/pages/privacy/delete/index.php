@@ -44,7 +44,7 @@ if (function_exists('__')) {
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
-$actionSuccess = '';
+$actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $actionError   = '';
 
 // The link choice shown as selected in the form. Kept after a failed submit
@@ -164,11 +164,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'cancel')
                 }
                 else
                 {
-                    if (function_exists('__')) {
-                        $actionError = __('delete.error_cancel_failed');
-                    } else {
-                        $actionError = 'Failed to cancel the deletion request. Please try again.';
-                    }
+                    $actionError = g2ml_words('errors.deletion_cancel', 'Your deletion request was not cancelled. Please try again now. If it keeps happening, contact us before the date it is due.');
                 }
             }
         }
@@ -289,16 +285,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                 }
                 else
                 {
-                    if (function_exists('__')) {
-                        $errorMsg = __('delete.error_generic');
-                    } else {
-                        $errorMsg = 'Failed to submit deletion request. Please try again later.';
-                    }
+                    $errorMsg = g2ml_words('errors.deletion_submit', 'Your deletion request was not submitted. Please try again later. If it keeps happening, contact us.');
                     $actionError = g2ml_sanitiseOutput($result['error'] ?? $errorMsg);
                 }
             }
         }
     }
+}
+
+// The change worked: redirect, so a reload does not send the form again (#293).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = ['message' => $actionSuccess];
 }
 
 // ============================================================================

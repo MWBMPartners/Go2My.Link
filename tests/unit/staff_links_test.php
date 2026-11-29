@@ -248,7 +248,7 @@ test('staff links: the menu entry is only for a GlobalAdmin (#325)', function ()
     $nav = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_includes/nav.php');
 
     assert_true(
-        preg_match('/hasMinimumRole\([^{]*\'GlobalAdmin\'\)\)\s*\{\s*\?>\s*<li><a class="dropdown-item" href="https:\/\/admin\.go2my\.link\/staff\/links">/', $nav) === 1,
+        preg_match('/hasMinimumRole\([^{]*\'GlobalAdmin\'\)\)\s*\{\s*\?>\s*<li><a class="dropdown-item" href="<\?php echo g2ml_currentSiteURL\(\'admin\', \'\/staff\/links\'\); \?>">/', $nav) === 1,
         'The staff menu entry must sit inside the GlobalAdmin check'
     );
 });

@@ -100,7 +100,7 @@ function g2ml_getComponent(): string
  */
 function g2ml_mainSiteURL(string $path): string
 {
-    return g2ml_mainSiteURLForComponent($path, g2ml_getComponent());
+    return g2ml_mainSiteURLForComponent($path, g2ml_getComponent(), g2ml_getEnvironment());
 }
 
 // ============================================================================

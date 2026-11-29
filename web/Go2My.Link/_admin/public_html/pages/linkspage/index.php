@@ -49,7 +49,7 @@ $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 $orgHandle   = $currentUser['orgHandle'];
 
-$actionSuccess = '';
+$actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $actionError   = '';
 
 // ============================================================================
@@ -129,10 +129,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 break;
 
             default:
-                $actionError = 'Unknown action.';
+                $actionError = g2ml_words('errors.unknown_action', 'That action was not recognised, so nothing was changed. Reload the page and try again.');
                 break;
         }
     }
+}
+
+// The change worked: redirect, so a reload does not send the form again (#293).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = ['message' => $actionSuccess];
 }
 
 // ============================================================================
@@ -248,7 +254,7 @@ $unpublishConfirmAttr = htmlspecialchars('return confirm(' . $unpublishConfirmJs
                     <tbody>
                         <?php foreach ($pages as $pageRow) { ?>
                         <?php
-                        $publicURL = 'https://lnks.page/' . $pageRow['slug'];
+                        $publicURL = g2ml_currentSiteURL('linkspage', '/' . $pageRow['slug']);
 
                         if ((int) $pageRow['isPublished'] === 1)
                         {

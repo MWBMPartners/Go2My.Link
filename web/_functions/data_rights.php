@@ -52,6 +52,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The addresses of our own sites on the copy that is running (#294).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
+
 // ============================================================================
 // 📦 Request Data Export
 // ============================================================================
@@ -303,7 +306,7 @@ function g2ml_requestDataExport(int $userUID): array
             $email = $userData['profile']['email'];
             g2ml_sendEmail($email, 'Your Data Export is Ready', 'data_export_ready', [
                 'displayName' => $userData['profile']['displayName'] ?? $userData['profile']['firstName'],
-                'downloadURL' => 'https://admin.go2my.link/privacy/export?download=' . $requestUID,
+                'downloadURL' => g2ml_currentSiteURL('admin', '/privacy/export?download=' . $requestUID),
                 'expiryHours' => $expiryHours,
             ]);
         }
@@ -930,7 +933,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
                 g2ml_sendEmail($user['email'], 'Data Deletion Request Received', 'data_deletion_requested', [
                     'displayName' => $user['displayName'] ?? $user['firstName'],
                     'graceDays'   => $graceDays,
-                    'cancelURL'   => 'https://admin.go2my.link/privacy/delete?cancel=' . $requestUID,
+                    'cancelURL'   => g2ml_currentSiteURL('admin', '/privacy/delete?cancel=' . $requestUID),
                     'linkChoiceText' => g2ml_linkChoiceSummary($linkChoice),
                 ]);
             }
@@ -1717,6 +1720,7 @@ const G2ML_ERASURE_OWN_SIGNED_OUT_PAGES = [
     '/forgot-password',
     '/reset-password',
     '/verify-email',
+    '/resend-verification',
 ];
 
 /**

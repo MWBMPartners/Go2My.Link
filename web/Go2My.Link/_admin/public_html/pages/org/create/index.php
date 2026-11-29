@@ -35,8 +35,12 @@ if (function_exists('__')) {
 
 $currentUser = getCurrentUser();
 
+// Set after a redirect that followed creating the organisation (#293): the
+// person is in it by now, and is still to be told that it worked.
+$createdHandle = (string) ($GLOBALS['_g2ml_saved']['createdHandle'] ?? '');
+
 // Must be in [default] org
-if ($currentUser['orgHandle'] !== '[default]')
+if ($currentUser['orgHandle'] !== '[default]' && $createdHandle === '')
 {
     echo '<div class="container py-5"><div class="alert alert-warning" role="alert">';
     echo '<i class="fas fa-exclamation-triangle" aria-hidden="true"></i> ';
@@ -45,9 +49,9 @@ if ($currentUser['orgHandle'] !== '[default]')
     return;
 }
 
-$formSuccess = false;
-$formError   = '';
-$newOrgHandle = '';
+$formSuccess  = ($createdHandle !== '');
+$formError    = '';
+$newOrgHandle = $createdHandle;
 
 // ============================================================================
 // Handle form submission
@@ -98,6 +102,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             {
                 $formSuccess  = true;
                 $newOrgHandle = $result['orgHandle'];
+                $GLOBALS['_g2ml_after_save'] = ['createdHandle' => $newOrgHandle];
             }
             else
             {

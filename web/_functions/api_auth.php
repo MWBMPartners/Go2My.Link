@@ -450,7 +450,7 @@ function g2ml_apiGenerateKey(int $userUID, string $orgHandle, string $keyName, a
     {
         return [
             'success' => false,
-            'error'   => 'Failed to create API key.',
+            'error'   => g2ml_words('errors.api_key_create', 'The API key was not created. Please try again. If it keeps happening, contact us.'),
         ];
     }
 

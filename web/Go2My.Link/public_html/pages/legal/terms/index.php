@@ -529,7 +529,7 @@ if (function_exists('getSetting')) {
                         <li class="mb-2">
                             <i class="fas fa-globe text-body-secondary me-2" aria-hidden="true"></i>
                             <strong><?php if (function_exists('__')) { echo __('legal.website_label'); } else { echo 'Website'; } ?>:</strong>
-                            <a href="https://go2my.link">go2my.link</a>
+                            <a href="/">go2my.link</a>
                         </li>
                     </ul>
                 </section>

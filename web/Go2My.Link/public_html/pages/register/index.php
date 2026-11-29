@@ -48,6 +48,7 @@ if (function_exists('__')) {
 // ============================================================================
 
 $formError   = '';
+$confirmError = '';
 $formSuccess = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
@@ -148,6 +149,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 // Check passwords match
                 if ($password !== $confirmPassword)
                 {
+                    $confirmError = g2ml_words('register.error_password_mismatch', 'Passwords do not match.');
+
                     if (function_exists('__')) {
                         $formError = __('register.error_password_mismatch');
                     } else {
@@ -162,17 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     if ($result['success'])
                     {
                         // Send verification email
-                        $verifyURL = 'https://go2my.link/verify-email?token=' . urlencode($result['verifyToken']);
-
-                        g2ml_sendEmail(
-                            $email,
-                            'Verify Your Email — ' . getSetting('site.name', 'Go2My.Link'),
-                            'verify_email',
-                            [
-                                'firstName'       => $firstName,
-                                'verificationURL' => $verifyURL,
-                            ]
-                        );
+                        g2ml_sendVerificationEmail($email, $firstName, $result['verifyToken']);
 
                         $formSuccess = true;
                     }
@@ -377,6 +370,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                 echo formField([
                                     'id'           => 'reg-confirm-password',
                                     'name'         => 'confirm_password',
+                                    'error'        => $confirmError,
                                     'label' => $fieldLabel,
                                     'type'         => 'password',
                                     'placeholder' => $fieldPlaceholder,

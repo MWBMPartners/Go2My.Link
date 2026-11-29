@@ -99,7 +99,7 @@ test('page_init.php defines g2ml_mainSiteURL() and hands the current component t
     $source = _g2mlMainSiteUrlTestRead('web/_includes/page_init.php');
 
     assert_contains('function g2ml_mainSiteURL(string $path): string', $source);
-    assert_contains('return g2ml_mainSiteURLForComponent($path, g2ml_getComponent());', $source);
+    assert_contains('return g2ml_mainSiteURLForComponent($path, g2ml_getComponent(), g2ml_getEnvironment());', $source);
     assert_contains("'main_site_url.php'", $source, 'page_init.php must load web/_functions/main_site_url.php');
 });
 

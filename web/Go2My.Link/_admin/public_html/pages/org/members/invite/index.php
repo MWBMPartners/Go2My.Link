@@ -48,7 +48,7 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
 
 $org = getOrganisation($orgHandle);
 
-$formSuccess = false;
+$formSuccess = !empty($GLOBALS['_g2ml_saved']['sent']);
 $formError   = '';
 
 // ============================================================================
@@ -79,6 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             if ($result['success'])
             {
                 $formSuccess = true;
+                $GLOBALS['_g2ml_after_save'] = ['sent' => true];
             }
             else
             {

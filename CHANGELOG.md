@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔘 Controls that did nothing now work or are gone (2026-11-29)
+
+- ✨ People can ask for a new confirmation e-mail, saving a form no longer re-sends it on reload, and
+  error messages and analytics date notices say what to do next (#293, #294).
+- 🗄️ **On deploy to an existing database:** seed `093_unfinished_controls.sql` (checklist row A48).
+
 ### 📅 Clicks that ask not to be tracked are counted by day (2026-11-29)
 
 - ✨ A click from a visitor who asks not to be tracked is added to that day's total, and nothing else

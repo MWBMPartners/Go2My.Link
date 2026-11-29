@@ -142,13 +142,13 @@ else
 $socialNetworks = G2ML_LINKSPAGE_MANAGE_SOCIAL_NETWORKS;
 
 $pageFormError   = '';
-$pageFormSuccess = false;
+$pageFormSuccess = !empty($GLOBALS['_g2ml_saved']['page']);
 $itemFormError   = '';
-$itemFormSuccess = false;
+$itemFormSuccess = !empty($GLOBALS['_g2ml_saved']['item']);
 // Set by the delete action, so the success line says "deleted" (#284).
-$itemFormSuccessIsDelete = false;
+$itemFormSuccessIsDelete = !empty($GLOBALS['_g2ml_saved']['itemDeleted']);
 $customFormError   = '';
-$customFormSuccess = false;
+$customFormSuccess = !empty($GLOBALS['_g2ml_saved']['custom']);
 
 // ============================================================================
 // Handle POST actions
@@ -431,10 +431,25 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 break;
 
             default:
-                $pageFormError = 'Unknown action.';
+                $pageFormError = g2ml_words('errors.unknown_action', 'That action was not recognised, so nothing was changed. Reload the page and try again.');
                 break;
         }
     }
+}
+
+// A change worked: redirect, so a reload does not send the form again (#293).
+// Moving and showing or hiding a link have no success line, so they are
+// recognised by having no error.
+if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST'
+    && $pageFormError === '' && $itemFormError === '' && $customFormError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = [
+        'done'        => true,
+        'page'        => $pageFormSuccess,
+        'item'        => $itemFormSuccess,
+        'itemDeleted' => $itemFormSuccessIsDelete,
+        'custom'      => $customFormSuccess,
+    ];
 }
 
 // ============================================================================
@@ -637,7 +652,7 @@ if ($pageData !== null)
                     <div class="card-body p-4">
                         <p class="text-body-secondary text-break">
                             Public URL:
-                            <a href="https://lnks.page/<?php echo g2ml_sanitiseOutput($pageData['slug']); ?>" target="_blank" rel="noopener noreferrer">
+                            <a href="<?php echo g2ml_sanitiseOutput(g2ml_currentSiteURL('linkspage', '/' . $pageData['slug'])); ?>" target="_blank" rel="noopener noreferrer">
                                 lnks.page/<?php echo g2ml_sanitiseOutput($pageData['slug']); ?><?php echo newTabNotice(); ?>
                             </a>
                         </p>

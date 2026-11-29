@@ -99,7 +99,9 @@ if ($categories === false)
 // ============================================================================
 
 $formError   = '';
-$formSuccess = false;
+// A refused destination, shown under that field too (#293).
+$destinationError = '';
+$formSuccess = !empty($GLOBALS['_g2ml_saved']['saved']);
 
 if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
 {
@@ -162,6 +164,8 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
             } else {
                 $formError = $destinationCheck['error'];
             }
+
+            $destinationError = $formError;
         }
         else
         {
@@ -177,7 +181,11 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
             } else {
                 $notesVal = null;
             }
-            if ($categoryID !== '') {
+            if (empty($categories)) {
+                // The form had no category field, so it says nothing about the
+                // category: keep the stored one (#293).
+                $categoryIDVal = $linkData['categoryID'];
+            } elseif ($categoryID !== '') {
                 $categoryIDVal = $categoryID;
             } else {
                 $categoryIDVal = null;
@@ -258,6 +266,7 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 if ($limitError === '')
                 {
                     $formSuccess = true;
+                    $GLOBALS['_g2ml_after_save'] = ['saved' => true];
                 }
                 else
                 {
@@ -271,7 +280,7 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
             }
             else
             {
-                $formError = 'Failed to update link. Please try again.';
+                $formError = g2ml_words('errors.link_update', 'Your changes to the link were not saved. Please try again. If it keeps happening, contact us.');
             }
         }
     }
@@ -370,6 +379,7 @@ if (function_exists('getDefaultShortDomain')) {
                             <?php
                             echo formField([
                                 'id'          => 'destination-url',
+                                'error'       => $destinationError,
                                 'name'        => 'destination_url',
                                 'label'       => 'Destination URL',
                                 'type'        => 'url',
@@ -400,6 +410,11 @@ if (function_exists('getDefaultShortDomain')) {
                             ]);
                             ?>
 
+                            <?php
+                            // Shown only when there is something to choose.
+                            // Nothing on the site creates categories yet; some
+                            // arrive with the old data (#293).
+                            if (!empty($categories)) { ?>
                             <!-- Category Dropdown -->
                             <div class="mb-3">
                                 <label for="category-id" class="form-label">Category (Optional)</label>
@@ -413,6 +428,7 @@ if (function_exists('getDefaultShortDomain')) {
                                     <?php } ?>
                                 </select>
                             </div>
+                            <?php } ?>
 
                             <!-- Date Range -->
                             <div class="row">

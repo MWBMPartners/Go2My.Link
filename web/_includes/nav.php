@@ -260,57 +260,57 @@ if (function_exists('getCurrentRoute')) {
                         <li><hr class="dropdown-divider"></li>
 
                         <?php // Dashboard ?>
-                        <li><a class="dropdown-item" href="https://admin.go2my.link/">
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/'); ?>">
                             <i class="fas fa-tachometer-alt fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.dashboard'); } else { echo 'Dashboard'; } ?>
                         </a></li>
 
                         <?php // My Links ?>
-                        <li><a class="dropdown-item" href="https://admin.go2my.link/links">
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/links'); ?>">
                             <i class="fas fa-link fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.my_links'); } else { echo 'My Links'; } ?>
                         </a></li>
 
                         <?php // LinksPage (Component C.2, #48) ?>
-                        <li><a class="dropdown-item" href="https://admin.go2my.link/linkspage">
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/linkspage'); ?>">
                             <i class="fas fa-address-card fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.linkspage'); } else { echo 'LinksPage'; } ?>
                         </a></li>
 
                         <?php // Analytics (#42) ?>
-                        <li><a class="dropdown-item" href="https://admin.go2my.link/analytics">
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/analytics'); ?>">
                             <i class="fas fa-chart-line fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.analytics'); } else { echo 'Analytics'; } ?>
                         </a></li>
 
                         <?php // Organisation ?>
-                        <li><a class="dropdown-item" href="https://admin.go2my.link/org">
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/org'); ?>">
                             <i class="fas fa-building fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.organisation'); } else { echo 'Organisation'; } ?>
                         </a></li>
 
                         <?php // Staff only: find and switch off any short link (#325) ?>
                         <?php if (function_exists('hasMinimumRole') && hasMinimumRole($_SESSION['user_role'] ?? 'User', 'GlobalAdmin')) { ?>
-                        <li><a class="dropdown-item" href="https://admin.go2my.link/staff/links">
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/links'); ?>">
                             <i class="fas fa-shield-alt fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.staff_links'); } else { echo 'Staff: find a link'; } ?>
                         </a></li>
                         <?php } ?>
 
                         <?php // API Keys ?>
-                        <li><a class="dropdown-item" href="https://admin.go2my.link/api-keys">
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/api-keys'); ?>">
                             <i class="fas fa-key fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.api_keys'); } else { echo 'API Keys'; } ?>
                         </a></li>
 
                         <?php // Privacy & Data ?>
-                        <li><a class="dropdown-item" href="https://admin.go2my.link/privacy">
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/privacy'); ?>">
                             <i class="fas fa-shield-halved fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.privacy'); } else { echo 'Privacy & Data'; } ?>
                         </a></li>
 
                         <?php // Profile ?>
-                        <li><a class="dropdown-item" href="https://admin.go2my.link/profile">
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/profile'); ?>">
                             <i class="fas fa-user-cog fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.profile'); } else { echo 'Profile'; } ?>
                         </a></li>

@@ -303,9 +303,11 @@ if ($rawCode !== '')
     // An unrecognised shape, or a code that does not exist in THIS org, is
     // NOT distinguished any further — $shortCode simply stays null and the
     // rest of this page renders its normal org-wide view (see the docblock
-    // above for why this is a silent in-place fallback rather than an HTTP
-    // redirect).
+    // above). A notice says so, in the same words for every reason.
 }
+
+// A code was asked for and is not being shown (#293).
+$linkNotFound = (isset($_GET['code']) && $shortCode === null && ($rawCode !== '' || !is_string($_GET['code'])));
 
 // ============================================================================
 // 📆 Date range — presets (7/30/90, default 30) or a validated custom range
@@ -333,6 +335,9 @@ if (isset($_GET['to']) && is_string($_GET['to']))
 }
 
 $range  = g2ml_analyticsDashboardResolveRange($rawRangeParam, $rawFromParam, $rawToParam);
+
+// What to say where the dates shown are not the dates asked for (#293).
+$rangeProblems = g2ml_analyticsDashboardRangeProblems($rawRangeParam, $rawFromParam, $rawToParam);
 
 // The plan's statistics window (#259): applied here, on the server, so that no
 // address typed by hand can reach older figures.
@@ -473,6 +478,12 @@ if ($chartPayloadJSON === false)
         </p>
         <?php } ?>
 
+        <?php if ($linkNotFound) { ?>
+        <div class="alert alert-warning" role="status" id="analytics-link-not-found">
+            <?php echo g2ml_sanitiseOutput(g2ml_words('analytics.link_not_found', 'That link was not found among your links, so the figures below are for all of them. Choose a link from the list below.')); ?>
+        </div>
+        <?php } ?>
+
         <!-- ============================================================== -->
         <!-- Date Range Selector                                             -->
         <!-- ============================================================== -->
@@ -486,6 +497,24 @@ if ($chartPayloadJSON === false)
                 <p class="small text-body-secondary mb-2" id="analytics-window-note">
                     <?php if (function_exists('__')) { echo g2ml_sanitiseOutput(__('analytics.window_note', ['days' => $windowDays])); } else { echo g2ml_sanitiseOutput('Your plan shows the last ' . $windowDays . ' days of statistics. This limits what you can see; it does not delete older figures.'); } ?>
                 </p>
+                <?php } ?>
+
+                <?php if (in_array('dates_unusable', $rangeProblems, true)) { ?>
+                <div class="alert alert-warning py-2" role="status" id="analytics-dates-unusable">
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('analytics.dates_unusable', 'Those dates could not be used, so the figures below do not use them. Choose both a From and a To date, with From no later than To.')); ?>
+                </div>
+                <?php } ?>
+
+                <?php if (in_array('dates_shortened', $rangeProblems, true)) { ?>
+                <div class="alert alert-warning py-2" role="status" id="analytics-dates-shortened">
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('analytics.dates_shortened', 'One view can cover at most 366 days, so the start date has been moved later.')); ?>
+                </div>
+                <?php } ?>
+
+                <?php if (in_array('preset_unknown', $rangeProblems, true)) { ?>
+                <div class="alert alert-warning py-2" role="status" id="analytics-preset-unknown">
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('analytics.preset_unknown', 'That period is not one on offer, so the figures below are for the default period. Choose one of the periods below.')); ?>
+                </div>
                 <?php } ?>
 
                 <?php if ($range['clamped'] === true) { ?>

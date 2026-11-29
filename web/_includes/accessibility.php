@@ -349,6 +349,10 @@ function formField(array $options): string
     {
         $describedBy[] = $safeId . '-error';
         $sharedAttrs .= ' aria-invalid="true"';
+
+        // Move the keyboard to the problem. Where several fields have errors
+        // the browser focuses the first one on the page (#293).
+        $sharedAttrs .= ' autofocus';
     }
 
     if (!empty($describedBy))

@@ -277,10 +277,11 @@ test('captcha (#334): every page with a box uses the shared check and policy', f
         'Go2My.Link/public_html/pages/home.php',
         'Go2My.Link/public_html/pages/login/index.php',
         'Go2My.Link/public_html/pages/register/index.php',
+        'Go2My.Link/public_html/pages/resend-verification/index.php',
     ), $boxes, 'a new page with a box needs adding here and to the integration tests');
 
     // The home page's box is checked by the address its form posts to.
-    foreach (array('pages/contact/index.php', 'pages/forgot-password/index.php', 'pages/login/index.php', 'pages/register/index.php', 'api/create/index.php') as $handler)
+    foreach (array('pages/contact/index.php', 'pages/forgot-password/index.php', 'pages/login/index.php', 'pages/register/index.php', 'pages/resend-verification/index.php', 'api/create/index.php') as $handler)
     {
         assert_contains('g2ml_captchaCheck($_POST)', _g2mlCaptchaUnit_read('web/Go2My.Link/public_html/' . $handler), $handler);
     }

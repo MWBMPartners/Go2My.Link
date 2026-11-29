@@ -43,5 +43,5 @@ if (function_exists('logoutUser'))
 }
 
 // Redirect to homepage
-header('Location: https://go2my.link/?logged_out=1');
+header('Location: /?logged_out=1');
 exit;

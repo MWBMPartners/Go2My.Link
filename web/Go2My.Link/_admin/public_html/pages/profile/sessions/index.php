@@ -40,7 +40,7 @@ $userUID     = $currentUser['userUID'];
 // Handle session revocation (POST)
 // ============================================================================
 
-$actionSuccess = '';
+$actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $actionError   = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
     if ($csrfFormName === '')
     {
-        $actionError = 'Unknown action.';
+        $actionError = g2ml_words('errors.unknown_action', 'That action was not recognised, so nothing was changed. Reload the page and try again.');
     }
     elseif (!g2ml_validateCSRFToken($csrfToken, $csrfFormName))
     {
@@ -97,7 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             // CSRF form name for this row; reused here unchanged.
             if ($sessionUID <= 0)
             {
-                $actionError = 'Invalid session.';
+                $actionError = g2ml_words('errors.session_unknown', 'That device could not be identified. Reload this page and try again.');
             }
             else
             {
@@ -114,7 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 else
                 {
-                    $actionError = 'Failed to revoke session. It may have already expired.';
+                    $actionError = g2ml_words('errors.session_revoke', 'That device was not signed out. It may already have been signed out: reload this page to check.');
                 }
             }
         }
@@ -147,6 +147,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             }
         }
     }
+}
+
+// The change worked: redirect, so a reload does not send the form again (#293).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = ['message' => $actionSuccess];
 }
 
 // ============================================================================

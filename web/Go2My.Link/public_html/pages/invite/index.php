@@ -124,10 +124,10 @@ if ($error === '')
                     Welcome to the team. You can now access organisation resources and start creating short links.
                 </p>
                 <div class="d-flex justify-content-center gap-2">
-                    <a href="https://admin.go2my.link/org" class="btn btn-primary">
+                    <a href="<?php echo g2ml_currentSiteURL('admin', '/org'); ?>" class="btn btn-primary">
                         <i class="fas fa-building" aria-hidden="true"></i> Go to Organisation
                     </a>
-                    <a href="https://admin.go2my.link/" class="btn btn-outline-secondary">
+                    <a href="<?php echo g2ml_currentSiteURL('admin', '/'); ?>" class="btn btn-outline-secondary">
                         <i class="fas fa-tachometer-alt" aria-hidden="true"></i> Dashboard
                     </a>
                 </div>

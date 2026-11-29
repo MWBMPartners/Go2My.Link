@@ -52,6 +52,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The addresses of our own sites on the copy that is running (#294).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
+
 // ============================================================================
 // 🏗️ Role Hierarchy
 // ============================================================================
@@ -903,6 +906,77 @@ function generateEmailVerificationToken(int $userUID): string|false
 }
 
 /**
+ * E-mail the link that confirms an address.
+ *
+ * @param  string $email      Where to send it
+ * @param  string $firstName  Used in the greeting
+ * @param  string $token      The plaintext token the database holds a hash of
+ * @return bool               True if the mail system accepted the message
+ */
+function g2ml_sendVerificationEmail(string $email, string $firstName, string $token): bool
+{
+    $verifyURL = g2ml_currentSiteURL('main', '/verify-email?token=' . urlencode($token));
+
+    return g2ml_sendEmail(
+        $email,
+        'Verify Your Email — ' . getSetting('site.name', 'Go2My.Link'),
+        'verify_email',
+        [
+            'firstName'       => $firstName,
+            'verificationURL' => $verifyURL,
+        ]
+    );
+}
+
+/**
+ * Send a new confirmation link, if the address belongs to an account that
+ * still needs one (#293). The old link stops working.
+ *
+ * The public page must say the same thing whatever this returns, so that it
+ * does not tell a stranger whether an address has an account. The signed-in
+ * profile page, which is asking about the person's own address, may report it.
+ *
+ * The caller must have applied the 'verify_resend' rate limit.
+ *
+ * @param  string $email  The address
+ * @return string         'sent', 'not_needed' (no account, already confirmed,
+ *                        switched off or suspended) or 'failed'
+ */
+function g2ml_resendVerification(string $email): string
+{
+    $user = dbSelectOne(
+        "SELECT `userUID`, `firstName`, `email` FROM `tblUsers`
+         WHERE `email` = ? AND `emailVerified` = 0 AND `isActive` = 1 AND `isSuspended` = 0
+         LIMIT 1",
+        's',
+        [strtolower(trim($email))]
+    );
+
+    if ($user === false)
+    {
+        return 'failed';
+    }
+
+    if ($user === null)
+    {
+        return 'not_needed';
+    }
+
+    $token = generateEmailVerificationToken((int) $user['userUID']);
+
+    if ($token === false || !g2ml_sendVerificationEmail((string) $user['email'], (string) $user['firstName'], $token))
+    {
+        error_log('[Go2My.Link] ERROR: could not send a new verification e-mail for userUID ' . (int) $user['userUID']);
+
+        return 'failed';
+    }
+
+    logActivity('verify_email_resend', 'success', 200, ['userUID' => (int) $user['userUID']]);
+
+    return 'sent';
+}
+
+/**
  * Verify a user's email address using the submitted token.
  *
  * Hashes the submitted token, looks up the matching user, verifies expiry,
@@ -932,7 +1006,7 @@ function verifyEmail(string $token): array
 
     if ($user === null || $user === false)
     {
-        return ['success' => false, 'error' => 'Invalid or expired verification link.'];
+        return ['success' => false, 'error' => g2ml_words('verify_email.error_invalid', 'Invalid or expired verification link.')];
     }
 
     // Check if already verified
@@ -944,7 +1018,7 @@ function verifyEmail(string $token): array
     // Check expiry
     if ($user['emailVerifyExpiry'] !== null && strtotime($user['emailVerifyExpiry']) < time())
     {
-        return ['success' => false, 'error' => 'This verification link has expired. Please request a new one.'];
+        return ['success' => false, 'error' => g2ml_words('verify_email.error_expired', 'This verification link has expired. Please request a new one.')];
     }
 
     // Mark email as verified and clear the token
@@ -1008,7 +1082,7 @@ function generatePasswordResetToken(string $email): array
         );
 
         // Send the reset email
-        $resetURL = 'https://go2my.link/reset-password?token=' . urlencode($token);
+        $resetURL = g2ml_currentSiteURL('main', '/reset-password?token=' . urlencode($token));
 
         g2ml_sendEmail(
             $user['email'],

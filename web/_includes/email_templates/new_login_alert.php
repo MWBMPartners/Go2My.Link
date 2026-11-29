@@ -41,7 +41,8 @@ if (!isset($loginAt))
     $loginAt = date('j M Y, H:i T');
 }
 $siteName    = $siteName ?? 'Go2My.Link';
-$siteURL     = $siteURL ?? 'https://go2my.link';
+$siteURL      = $siteURL ?? 'https://go2my.link';
+$dashboardURL = $dashboardURL ?? 'https://admin.go2my.link';
 if (!isset($currentYear))
 {
     $currentYear = date('Y');
@@ -148,7 +149,7 @@ $preheader   = $preheader ?? '';
                                     </td>
                                     <td style="width:10px;">&nbsp;</td>
                                     <td style="background-color:#6c757d; border-radius:6px;">
-                                        <a href="https://admin.go2my.link/profile/sessions"
+                                        <a href="<?php echo htmlspecialchars($dashboardURL, ENT_QUOTES, 'UTF-8'); ?>/profile/sessions"
                                            style="display:inline-block; padding:12px 24px; color:#ffffff; text-decoration:none; font-size:14px; font-weight:600;">
                                             Review Sessions
                                         </a>

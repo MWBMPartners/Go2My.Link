@@ -339,6 +339,8 @@ Resolution order: User > Organisation > System > Default
 
 🚦 Three System settings added by #212 hold the per-IP-per-hour ceiling for each rate-limited public form: `security.register_max_per_ip_per_hour` (seeded `10` — offices and schools share one address), `security.contact_max_per_ip_per_hour` and `security.password_reset_max_per_ip_per_hour` (both seeded `5`). Setting any of them to `0` switches that form's limit off. See `web/_sql/seeds/057_form_rate_limit_settings.sql`.
 
+📨 #293 added `security.verify_resend_max_per_ip_per_hour` (seeded `5`, `0` means no limit) for asking for a new email-confirmation link. See `web/_sql/seeds/093_unfinished_controls.sql`.
+
 ## 🧩 Feature Registry for LinksPage (LP-01, #216)
 
 ### 📋 Two kinds of feature

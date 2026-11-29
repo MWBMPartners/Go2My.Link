@@ -340,7 +340,7 @@ test('access refused: with __() present, each piece of text asks for its own see
     }
 });
 
-test('access refused: the response status is set to 403 for both kinds of person', function (): void
+test('access refused: no organisation yet is a 200 empty state; a refused member gets 403 (#294)', function (): void
 {
     $noOrganisation = _g2mlOrgAccessTestChild('[default]', 'unused', false);
     $hasOrganisation = _g2mlOrgAccessTestChild('acme', 'unused', false);
@@ -348,7 +348,7 @@ test('access refused: the response status is set to 403 for both kinds of person
     assert_true($noOrganisation !== null, 'The child process did not return a result');
     assert_true($hasOrganisation !== null, 'The child process did not return a result');
 
-    assert_same(403, $noOrganisation['status']);
+    assert_same(200, $noOrganisation['status']);
     assert_same(403, $hasOrganisation['status']);
     assert_contains('You are not in an organisation yet', (string) $noOrganisation['html']);
 });

@@ -40,7 +40,7 @@ $userUID     = $currentUser['userUID'];
 // Handle delete action (POST)
 // ============================================================================
 
-$deleteMessage = '';
+$deleteMessage = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $deleteError   = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete')
@@ -86,6 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 'shortCode' => $deleteCode,
             ]);
             $deleteMessage = 'Link deactivated successfully.';
+            $GLOBALS['_g2ml_after_save'] = ['message' => $deleteMessage];
         }
         else
         {

@@ -73,8 +73,9 @@ test('lnks.page home page no longer says "coming soon" and links to sign-up and 
 
     assert_true(stripos($source, 'coming soon') === false, 'The lnks.page home page still says "coming soon"');
     assert_true(strpos($source, 'linkspage.coming_soon') === false, 'The old coming-soon key is still used');
-    assert_contains('href="https://go2my.link/register"', $source);
-    assert_contains('href="https://admin.go2my.link/linkspage"', $source);
+    // Built from the running copy, so test copies link to themselves (#294).
+    assert_contains("g2ml_currentSiteURL('main', '/register')", $source);
+    assert_contains("g2ml_currentSiteURL('admin', '/linkspage')", $source);
     assert_contains('<link rel="canonical" href="https://lnks.page/">', $source);
 });
 
@@ -101,7 +102,7 @@ test('go2my.link links to lnks.page from the home page, features, help and the f
 
     foreach ($files as $file)
     {
-        assert_contains('href="https://lnks.page/"', _g2mlAnnouncementTestRead($file), $file . ' does not link to lnks.page');
+        assert_contains("g2ml_currentSiteURL('linkspage', '/')", _g2mlAnnouncementTestRead($file), $file . ' does not link to lnks.page');
     }
 });
 

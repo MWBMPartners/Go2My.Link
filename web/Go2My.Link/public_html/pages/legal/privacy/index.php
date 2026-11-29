@@ -1076,7 +1076,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                         </p>
                         <p class="mb-0">
                             <i class="fas fa-globe me-2" aria-hidden="true"></i>
-                            <a href="https://go2my.link/contact">go2my.link/contact</a>
+                            <a href="/contact">go2my.link/contact</a>
                         </p>
                     </div>
                 </div>

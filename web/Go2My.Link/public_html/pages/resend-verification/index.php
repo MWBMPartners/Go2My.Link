@@ -1,0 +1,221 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 📨 Go2My.Link — Send the Address-Confirmation Link Again (Component A)
+ * ============================================================================
+ *
+ * The confirmation link lasts 24 hours. This page sends a new one.
+ *
+ * After a request that is accepted, the page says the same thing whether the
+ * address has an account waiting to be confirmed, a confirmed account, or no
+ * account at all, and whether or not the e-mail could be sent. It therefore
+ * does not tell a stranger which addresses have accounts. Requests are limited
+ * per connection (tblFormAttempts, setting
+ * security.verify_resend_max_per_ip_per_hour) and ask for the CAPTCHA where
+ * one is set up.
+ *
+ * @package    Go2My.Link
+ * @subpackage ComponentA
+ * @since      #293
+ * ============================================================================
+ */
+
+// Kept out of search results (#282).
+$pageRobots = 'noindex, nofollow';
+
+$pageTitle = g2ml_words('resend.title', 'Send a New Confirmation Link');
+$pageDesc  = g2ml_words('resend.description', 'Get a new link to confirm your email address.');
+
+// ============================================================================
+// Process form submission
+// ============================================================================
+
+$formError   = '';
+$formSuccess = false;
+$emailError  = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST')
+{
+    // Validate CSRF token
+    $csrfToken = $_POST['_csrf_token'] ?? '';
+
+    if (!g2ml_validateCSRFToken($csrfToken, 'resend_verification_page_form'))
+    {
+        $formError = g2ml_words('resend.error_csrf', 'Your session has expired. Please reload the page and try again.');
+    }
+    else
+    {
+        // Refused unless the CAPTCHA passed or no keys are set; also refused
+        // if captcha.php did not load.
+        $captchaOutcome = 'unavailable';
+
+        if (function_exists('g2ml_captchaCheck'))
+        {
+            $captchaOutcome = g2ml_captchaCheck($_POST);
+        }
+
+        if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
+        {
+            if ($captchaOutcome === 'unavailable') {
+                $formError = g2ml_words('captcha.error_unavailable', 'We could not check the CAPTCHA just now. Please try again in a few minutes.');
+            } else {
+                $formError = g2ml_words('captcha.error_failed', 'CAPTCHA verification failed. Please try again.');
+            }
+        }
+        else
+        {
+            // 'unavailable' (also used if the limiter is not loaded) refuses.
+            $resendAttempt = 'unavailable';
+
+            if (function_exists('g2ml_formRateLimitTake'))
+            {
+                $resendAttempt = g2ml_formRateLimitTake(
+                    'verify_resend',
+                    (int) getSetting('security.verify_resend_max_per_ip_per_hour', 5)
+                );
+            }
+
+            if ($resendAttempt === 'unavailable')
+            {
+                $formError = g2ml_words('form.error_unavailable', 'We cannot process this form just now. Please try again later.');
+            }
+            elseif ($resendAttempt === 'limited')
+            {
+                $formError = g2ml_words('resend.error_rate_limit', 'Too many requests from your network in the last hour. Please try again later.');
+            }
+            else
+            {
+                $email = trim(g2ml_postedText('email'));
+
+                if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false)
+                {
+                    $emailError = g2ml_words('errors.field_email', 'Enter an email address, for example name@example.com.');
+                    $formError  = $emailError;
+                }
+                else
+                {
+                    // The result is deliberately not looked at: see the top of
+                    // this file.
+                    g2ml_resendVerification($email);
+                    $formSuccess = true;
+                }
+            }
+        }
+    }
+}
+
+// CAPTCHA box, and the security policy that lets the browser load it
+$captchaWidget = ['type' => 'none', 'siteKey' => ''];
+
+if (function_exists('g2ml_captchaPrepareWidget'))
+{
+    $captchaWidget = g2ml_captchaPrepareWidget();
+}
+
+$captchaType = $captchaWidget['type'];
+$captchaKey  = $captchaWidget['siteKey'];
+?>
+
+<section class="page-header text-center" aria-labelledby="resend-heading">
+    <div class="container">
+        <h1 id="resend-heading" class="display-4 fw-bold">
+            <?php echo g2ml_sanitiseOutput(g2ml_words('resend.heading', 'Confirm Your Email')); ?>
+        </h1>
+        <p class="lead text-body-secondary">
+            <?php echo g2ml_sanitiseOutput(g2ml_words('resend.subtitle', 'Enter the email address you registered with.')); ?>
+        </p>
+    </div>
+</section>
+
+<section class="py-5" aria-labelledby="resend-form-heading">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-5 col-md-7">
+                <div class="card shadow-sm">
+                    <div class="card-body p-4">
+                        <h2 id="resend-form-heading" class="h5 mb-3">
+                            <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                            <?php echo g2ml_sanitiseOutput(g2ml_words('resend.title', 'Send a New Confirmation Link')); ?>
+                        </h2>
+
+                        <?php if ($formSuccess) { ?>
+                        <div class="alert alert-success" role="status">
+                            <i class="fas fa-check-circle" aria-hidden="true"></i>
+                            <?php echo g2ml_sanitiseOutput(g2ml_words('resend.success', 'If an account with that address is waiting to be confirmed, we have sent it a new link. Please check your inbox and spam folder. If nothing arrives, try again later or contact us.')); ?>
+                        </div>
+                        <div class="d-flex flex-wrap justify-content-center gap-2">
+                            <a href="/login" class="btn btn-primary">
+                                <i class="fas fa-sign-in-alt" aria-hidden="true"></i>
+                                <?php echo g2ml_sanitiseOutput(g2ml_words('verify_email.go_to_login', 'Log In')); ?>
+                            </a>
+                            <a href="/contact" class="btn btn-outline-secondary">
+                                <?php echo g2ml_sanitiseOutput(g2ml_words('resend.contact', 'Contact Us')); ?>
+                            </a>
+                        </div>
+                        <?php } else { ?>
+
+                            <?php if ($formError !== '') { ?>
+                            <div class="alert alert-danger" role="alert">
+                                <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+                                <?php echo g2ml_sanitiseOutput($formError); ?>
+                            </div>
+                            <?php } ?>
+
+                            <form action="/resend-verification" method="POST" id="resend-verification-form" novalidate>
+                                <?php echo g2ml_csrfField('resend_verification_page_form'); ?>
+
+                                <?php
+                                echo formField([
+                                    'id'           => 'resend-email',
+                                    'name'         => 'email',
+                                    'label'        => g2ml_words('resend.label_email', 'Email Address'),
+                                    'type'         => 'email',
+                                    'required'     => true,
+                                    'autocomplete' => 'email',
+                                    'value'        => g2ml_postedText('email'),
+                                    'error'        => $emailError,
+                                ]);
+                                ?>
+
+                                <?php if ($captchaType === 'turnstile') { ?>
+                                <div class="cf-turnstile mb-3"
+                                     data-sitekey="<?php echo g2ml_sanitiseOutput($captchaKey); ?>"
+                                     data-theme="auto">
+                                </div>
+                                <?php } elseif ($captchaType === 'recaptcha') { ?>
+                                <div class="g-recaptcha mb-3"
+                                     data-sitekey="<?php echo g2ml_sanitiseOutput($captchaKey); ?>">
+                                </div>
+                                <?php } ?>
+
+                                <div class="d-grid">
+                                    <button type="submit" class="btn btn-primary btn-lg">
+                                        <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                                        <?php echo g2ml_sanitiseOutput(g2ml_words('resend.submit', 'Send New Link')); ?>
+                                    </button>
+                                </div>
+                            </form>
+                        <?php } ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<?php
+// Load CAPTCHA JS SDK if needed
+if ($captchaType === 'turnstile') {
+?>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<?php } elseif ($captchaType === 'recaptcha') { ?>
+<script src="https://www.google.com/recaptcha/api.js" async defer></script>
+<?php } ?>

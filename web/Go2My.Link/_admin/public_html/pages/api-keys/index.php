@@ -97,6 +97,14 @@ $createdKeyPlaintext = null;
 $createdKeyPrefix    = null;
 $createdKeyName      = null;
 
+// Set after the redirect that follows revoking a key (#293). Creating a key
+// does not redirect: the new key is shown once and is not kept for another
+// request.
+if (!empty($GLOBALS['_g2ml_saved']['revoked']))
+{
+    $actionSuccess = 'API key revoked.';
+}
+
 // ============================================================================
 // 🏷️ Scope catalogue for the "create key" checkboxes
 // ============================================================================
@@ -295,7 +303,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     }
                     else
                     {
-                        $actionError = $created['error'] ?? 'Failed to create API key.';
+                        $actionError = $created['error'] ?? g2ml_words('errors.api_key_create', 'The API key was not created. Please try again. If it keeps happening, contact us.');
                     }
                 }
                 break;
@@ -315,6 +323,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     if ($revoked)
                     {
                         $actionSuccess = 'API key revoked.';
+                        $GLOBALS['_g2ml_after_save'] = ['revoked' => true];
                     }
                     else
                     {

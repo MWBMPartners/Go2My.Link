@@ -48,6 +48,9 @@ $postedValues = [
     'contact_message' => '',
 ];
 
+// Problems tied to one field, shown under that field (#293).
+$fieldErrors = [];
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
     foreach (array_keys($postedValues) as $postedKey)
@@ -112,6 +115,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         }
         elseif ($contactName === '' || $contactEmail === '' || $contactMessage === '')
         {
+            foreach (['contact_name' => $contactName, 'contact_email' => $contactEmail, 'contact_message' => $contactMessage] as $fieldName => $fieldText)
+            {
+                if ($fieldText === '')
+                {
+                    $fieldErrors[$fieldName] = g2ml_words('errors.field_required', 'Please fill in this field.');
+                }
+            }
+
             if (function_exists('__')) {
                 $formError = __('contact.error_required');
             } else {
@@ -120,6 +131,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         }
         elseif (!filter_var($contactEmail, FILTER_VALIDATE_EMAIL))
         {
+            $fieldErrors['contact_email'] = g2ml_words('errors.field_email', 'Enter an email address, for example name@example.com.');
+
             if (function_exists('__')) {
                 $formError = __('contact.error_email');
             } else {
@@ -236,11 +249,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 else
                 {
-                    if (function_exists('__')) {
-                        $formError = __('contact.error_send');
-                    } else {
-                        $formError = 'Failed to send your message. Please try again later.';
-                    }
+                    $formError = g2ml_words('errors.contact_send', 'We could not send your message. It is still in the form below: copy it somewhere safe, then try again later.');
                 }
             }
         }
@@ -325,6 +334,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'required'     => true,
                                     'autocomplete' => 'name',
                                     'value'        => $postedValues['contact_name'],
+                                    'error'        => $fieldErrors['contact_name'] ?? '',
                                 ]);
 
                                     if (function_exists('__')) {
@@ -346,6 +356,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'required'     => true,
                                     'autocomplete' => 'email',
                                     'value'        => $postedValues['contact_email'],
+                                    'error'        => $fieldErrors['contact_email'] ?? '',
                                 ]);
 
                                     if (function_exists('__')) {
@@ -366,6 +377,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'placeholder' => $fieldPlaceholder,
                                     'required'    => false,
                                     'value'       => $postedValues['contact_subject'],
+                                    'error'        => $fieldErrors['contact_subject'] ?? '',
                                 ]);
 
                                     if (function_exists('__')) {
@@ -387,6 +399,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'required'    => true,
                                     'rows'        => 5,
                                     'value'       => $postedValues['contact_message'],
+                                    'error'        => $fieldErrors['contact_message'] ?? '',
                                 ]);
                                 ?>
 

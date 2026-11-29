@@ -57,7 +57,7 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
     return;
 }
 
-$actionSuccess   = '';
+$actionSuccess   = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $actionError     = '';
 $verifyResult    = null;
 
@@ -147,6 +147,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 break;
         }
     }
+}
+
+// The change worked: redirect, so a reload does not send the form again (#293).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = ['message' => $actionSuccess];
 }
 
 // Load data
