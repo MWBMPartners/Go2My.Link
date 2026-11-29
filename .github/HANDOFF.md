@@ -7,13 +7,13 @@
 
 Carry on without stopping until the first version can be installed and launched, with the old data
 moved across. Put every question to the owner as a question. Scope: essentials first (D-001),
-widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-063)
+widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-065)
 and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents.
 
 ## Where the work is
 
 - **Working branch:** `feat/2026-09-21-linkspage-and-sweep` (push finished pieces, D-005). One pull
-  request to `alpha` when everything below is done (D-016). Last code commit: `854bd05` (#178).
+  request to `alpha` when everything below is done (D-016). Last code commit: `12f24cc` (#343).
 - **Done:** see the closed and commented issues and `CHANGELOG.md` → Unreleased.
 - **In flight** (`.claude/worktrees/w<issue>`, branch `wip/launch-<issue>`, nothing committed):
   #253 clean-up on at launch (migration 052, seed 094, row A51) · #338 personal-data list ·

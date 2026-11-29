@@ -79,3 +79,5 @@ tracked on its own issue.
 | [D-061](D-061-cookie-choice-made-real.md) | 2026-11-29 | The cookie choice is made real before launch | In force |
 | [D-062](D-062-retention-periods-configurable.md) | 2026-11-29 | Old error records, dead invitations and consent choices are deleted after periods a global admin can change | In force |
 | [D-063](D-063-email-confirmation-required-to-sign-in.md) | 2026-11-29 | Confirming the e-mail address is required before signing in | In force |
+| [D-064](D-064-clean-up-starts-off-until-moved-data-checked.md) | 2026-11-29 | A new installation starts with the automatic clean-up off until the moved data is checked | In force |
+| [D-065](D-065-activity-records-are-not-anonymised-by-age.md) | 2026-11-29 | Activity records are not anonymised by age: nothing is removed from them after 90 days | In force |
