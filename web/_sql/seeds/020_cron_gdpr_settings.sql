@@ -57,7 +57,7 @@ INSERT INTO `tblSettings` (
  'boolean', 0, 1),
 
 ('cron.dispatch_token', 'System', NULL, NULL, NULL,
- 'Shared-secret token external schedulers present via the X-G2ML-Cron-Token header (preferred) or ?token= (fallback, but visible in Apache access logs). Set with setSetting(\'cron.dispatch_token\', g2ml_generateToken(), \'System\', NULL, true) so it is stored AES-256-GCM encrypted. Unset (NULL) means the endpoint can never authenticate anyone. Minimum accepted length is 32 characters — a shorter stored token fails closed rather than "works".',
+ 'The OLDER, hand-set form of the timed-jobs token. Prefer making the token on the staff page /staff/timed-jobs (#178), which stores only its hash in cron.dispatch_token_hash and clears this one; while that hash is set, this value is ignored. External schedulers present the token via the X-G2ML-Cron-Token header (preferred), a POST field named token, or ?token= (fallback, but visible in Apache access logs). Set by hand with setSetting(\'cron.dispatch_token\', g2ml_generateToken(), \'System\', NULL, true) so it is stored AES-256-GCM encrypted. Unset (NULL) means the endpoint can never authenticate anyone. Minimum accepted length is 32 characters — a shorter stored token fails closed rather than "works".',
  'string', 1, 1),
 
 ('cron.max_runtime_seconds', 'System', NULL, '50', '50',

@@ -54,9 +54,10 @@ unset($g2mlGuardScriptPath);
 
 /**
  * The form (POST) fields that are meant to be lists:
- * "scopes[]" on the API Keys page and "social[...]" on the LinksPage forms.
+ * "scopes[]" on the API Keys page, "social[...]" on the LinksPage forms and
+ * "period[...]" on the staff Timed Jobs page.
  */
-const G2ML_LIST_POST_FIELDS = ['scopes', 'social'];
+const G2ML_LIST_POST_FIELDS = ['scopes', 'social', 'period'];
 
 /**
  * PURE — give every value in one set of request values the expected shape.

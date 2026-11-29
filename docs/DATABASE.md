@@ -89,6 +89,7 @@ Schema files are located in `web/_sql/schema/`.
 | `tblActivityLog` | 📊 Request/redirect logging (InnoDB, structured geo/UA columns; monthly partitioning available but **not enabled**) + CueRCode scan attribution (`scanSource`, `qrCodeExternalID`) |
 | `tblDailyClickCounts` | 🗓️ One number per link per UTC day for clicks with no `tblActivityLog` row (Do Not Track, Global Privacy Control, logging off) and for clicks whose rows the purge deleted. No personal data; never deleted (#256, D-044). See "Daily click counts" below |
 | `tblErrorLog` | 🐛 PHP errors with backtrace |
+| `tblScheduledJobRuns` | ⏰ One row per call that ran the timed jobs (#178): when (UTC), how long, which jobs, what started it (`triggerSource`: `dreamhost`, `github`, `webcron` or `unspecified`), the result (`ok`, `partial`, `error`, `skipped`) and the job reports' counts only, never request numbers. Written by the address `/cron` whatever `analytics.log_activity` says; rows older than 180 days are removed when a run is recorded. Read by the staff page `/staff/timed-jobs`. See `web/_sql/schema/045_scheduled_job_runs.sql` and `web/_functions/timed_jobs.php`. Existing databases: migration `051`. |
 
 #### 📡 API
 

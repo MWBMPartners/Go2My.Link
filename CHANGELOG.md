@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⏰ Staff screen for the timed jobs (2026-11-29)
+
+- ✨ A global administrator chooses how the timed jobs are started, switches them on and off, makes
+  or removes the token and sees recent runs. Turning on real erasure needs an extra confirmation, and
+  test sites can view the page but change nothing (#178, decisions D-008 and D-058).
+- 🗄️ **On deploy to an existing database:** migration `051_scheduled_job_runs.sql` and seed `092`
+  (checklist row A46).
+
 ### 🔘 Controls that did nothing now work or are gone (2026-11-29)
 
 - ✨ People can ask for a new confirmation e-mail, saving a form no longer re-sends it on reload, and

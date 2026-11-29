@@ -1,0 +1,117 @@
+# Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+# All rights reserved.
+#
+# This source code is proprietary and confidential.
+# Unauthorised copying, modification, or distribution is strictly prohibited.
+
+# =============================================================================
+# .github/workflows/timed-jobs.yml — the GitHub scheduled task for timed jobs
+# =============================================================================
+#
+# Account erasure and the clean-up of old records run when something visits
+# https://admin.go2my.link/cron with the secret token (#178). Owner decision
+# D-008: a global administrator chooses what does the visiting, on the staff
+# page https://admin.go2my.link/staff/timed-jobs. This file is the "GitHub
+# scheduled task" choice. The other two (a DreamHost Panel timer, an outside
+# web timer) need nothing in this repository.
+#
+# IT DOES NOTHING unless the repository variable G2ML_TIMED_JOBS_METHOD is
+# exactly "github". With any other value, or none, the job is skipped, so the
+# file can sit here harmlessly while another method is in use. The staff page
+# lists the set-up steps; in short:
+#   1. an environment named "timed-jobs", limited to the main branch, holding
+#      the secret G2ML_CRON_TOKEN (the token made on the staff page);
+#   2. the repository variable G2ML_TIMED_JOBS_METHOD = github.
+#
+# GitHub switches off scheduled workflows in a public repository after 60 days
+# with no repository activity. This task would then stop, and account erasure
+# with it, without anyone being told. Check the staff page lists recent runs;
+# if not, open Actions, choose "Timed jobs" and switch the workflow on again.
+#
+# GitHub runs a schedule only from the default branch (main), and may start it
+# some minutes late. "Run workflow" on the Actions tab starts it at once; the
+# job also refuses any branch other than main, so the token is only ever used
+# from main.
+#
+# THE TOKEN IS NEVER WRITTEN OUT. It reaches curl through standard input as a
+# header (curl's "--header @-"), so it is not on any command line, and the
+# address's answer is saved to a file, of which only the status is printed.
+# GitHub also hides the secret's value if it ever appeared in the log.
+#
+# No actions are used (only the shell and curl on the runner), so there is
+# nothing to pin to a commit. The job gets no repository permissions at all.
+#
+# WHAT IT CANNOT CHECK. Whether the staff page's chosen method is also
+# "github": that is in the site's database, which this job cannot read. The
+# staff page warns when runs arrive from a method other than the chosen one.
+name: Timed jobs
+
+on:
+  schedule:
+    # 17 minutes past every hour, away from the busy start of the hour.
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+# Never two at once; a second one waits rather than being cancelled. The
+# address also refuses to run two at once.
+concurrency:
+  group: timed-jobs
+  cancel-in-progress: false
+
+jobs:
+  call-timed-jobs:
+    name: Call the timed-jobs address
+    if: ${{ vars.G2ML_TIMED_JOBS_METHOD == 'github' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: timed-jobs
+    timeout-minutes: 10
+    steps:
+      - name: Call https://admin.go2my.link/cron
+        shell: bash
+        env:
+          G2ML_CRON_TOKEN: ${{ secrets.G2ML_CRON_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${G2ML_CRON_TOKEN}" ]; then
+            echo "::error::The secret G2ML_CRON_TOKEN is missing or empty. Add it to the timed-jobs environment (see the staff page /staff/timed-jobs)."
+            exit 1
+          fi
+
+          answer_file="${RUNNER_TEMP}/timed-jobs-answer.json"
+
+          # printf is part of the shell, so the token is not on a command line.
+          set +e
+          http_status="$(printf 'X-G2ML-Cron-Token: %s\n' "${G2ML_CRON_TOKEN}" \
+            | curl --silent --show-error --max-time 120 \
+                --retry 2 --retry-delay 30 --retry-all-errors \
+                --header @- \
+                --output "${answer_file}" \
+                --write-out '%{http_code}' \
+                "https://admin.go2my.link/cron?job=all&via=github")"
+          curl_exit=$?
+          set -e
+
+          if [ "${curl_exit}" -ne 0 ]; then
+            echo "::error::The address could not be reached (curl exit ${curl_exit})."
+            exit 1
+          fi
+
+          if [ "${http_status}" = "404" ]; then
+            echo "::error::The address answered 404: timed jobs are switched off, the token is wrong, or the live copy is not marked as live."
+            exit 1
+          fi
+
+          if [ "${http_status}" != "200" ]; then
+            echo "::error::The address answered ${http_status}."
+            exit 1
+          fi
+
+          # Only the overall status is printed, not the full answer: this log
+          # needs no more than that.
+          run_status="$(jq -r '.status // "unknown"' "${answer_file}" 2>/dev/null || echo "unreadable")"
+          run_partial="$(jq -r '.partial // false' "${answer_file}" 2>/dev/null || echo "unknown")"
+          echo "Answer 200: status ${run_status}, stopped early ${run_partial}."
+          rm -f "${answer_file}"

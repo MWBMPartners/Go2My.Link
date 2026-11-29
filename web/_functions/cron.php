@@ -128,21 +128,29 @@ function g2ml_cronVerifyToken(?string $providedToken, ?string $storedToken): boo
 }
 
 /**
- * PURE — read the presented cron token from the request: the
- * X-G2ML-Cron-Token header takes priority, falling back to ?token= for
- * header-less schedulers, else null.
+ * PURE — read the presented cron token from the request, in this order: the
+ * X-G2ML-Cron-Token header (preferred); a "token" field in a POST body, for a
+ * timer that can send a body but not a header (#178); ?token= in the address,
+ * for a timer that can send neither, which leaves the token in the web
+ * server's access log; else null.
  *
  * @param  array $server  The $_SERVER superglobal (or an equivalent test array).
  * @param  array $get     The $_GET superglobal (or an equivalent test array).
- * @return string|null    The presented token, or null when neither is set.
+ * @param  array $post    The $_POST superglobal (or an equivalent test array).
+ * @return string|null    The presented token, or null when none is set.
  */
-function g2ml_cronReadPresentedToken(array $server, array $get): ?string
+function g2ml_cronReadPresentedToken(array $server, array $get, array $post = []): ?string
 {
     if (isset($server['HTTP_X_G2ML_CRON_TOKEN'])
         && is_string($server['HTTP_X_G2ML_CRON_TOKEN'])
         && $server['HTTP_X_G2ML_CRON_TOKEN'] !== '')
     {
         return $server['HTTP_X_G2ML_CRON_TOKEN'];
+    }
+
+    if (isset($post['token']) && is_string($post['token']) && $post['token'] !== '')
+    {
+        return $post['token'];
     }
 
     if (isset($get['token']) && is_string($get['token']) && $get['token'] !== '')
@@ -536,7 +544,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
 
     // ------------------------------------------------------------------------
     // Live mode only from here — I5: refuse to start unless the configured
-    // actor UID references a real tblUsers row.
+    // actor UID references an active tblUsers row.
     // ------------------------------------------------------------------------
     $actorUIDSetting = getSetting('gdpr.deletion_job_actor_uid', null);
 
@@ -551,12 +559,13 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
 
     if ($actorUID > 0)
     {
-        $actorRow = dbSelectOne('SELECT userUID FROM tblUsers WHERE userUID = ?', 'i', [$actorUID]);
+        // Only an active account counts: a switched-off one stops the run (#178).
+        $actorRow = dbSelectOne('SELECT `userUID` FROM `tblUsers` WHERE `userUID` = ? AND `isActive` = 1', 'i', [$actorUID]);
     }
 
     if ($actorUID <= 0 || !is_array($actorRow))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — gdpr.deletion_job_actor_uid is unset or does not reference a real user; refusing to run live.');
+        error_log('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — gdpr.deletion_job_actor_uid is unset or does not name an active account; refusing to run live.');
 
         logActivity('cron_deletion_job_run', 'error', null, [
             'logData' => ['error' => 'actor_not_configured'],

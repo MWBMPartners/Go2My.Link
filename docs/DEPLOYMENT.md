@@ -525,9 +525,13 @@ Alpha, beta and release-candidate share the live database, and so share its
 settings:
 
 - **Never point a timer (scheduled job) at a test copy.** The timed-job switch
-  (`cron.enabled`) and token (`cron.dispatch_token`) are the same in every copy.
-  A test copy answers "not found" to `/cron` and runs none of the automatic
-  clean-ups.
+  (`cron.enabled`) and token (`cron.dispatch_token_hash`, or the older
+  `cron.dispatch_token`) are the same in every copy. A test copy answers "not
+  found" to `/cron` and runs none of the automatic clean-ups. Its staff page
+  `/staff/timed-jobs` can only be looked at: every change there, including
+  making or removing the token, is refused, the controls are hidden or
+  disabled, and the page says so
+  (owner decision D-058, #178).
 - A test copy can still change live data in every other way: whatever a signed-in
   person does there is real.
 - **Test copies send real email** to real people, using the live email settings.
@@ -651,9 +655,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **18** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **54** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **55** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   thirty-one later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   thirty-two later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -683,12 +687,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `089_error_page_translations.sql`,
    `090_daily_click_counts_translations.sql`,
    `091_data_export_write_translations.sql`,
+   `092_timed_jobs_screen.sql`,
    `093_unfinished_controls.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 54 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 55 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-28: 18 schema files, 2 stored procedures, 54 seeds,
+> 📝 Counts as at 2026-11-28: 19 schema files, 2 stored procedures, 55 seeds,
 > 28 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -712,6 +717,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 > choice on account deletion, were added for #247 — see below.
 >
 > Schema `050`, migration `050` and seed `090`, the daily click counts, were added for #256.
+>
+> Seed `092`, schema `045` and migration `051`, the staff Timed Jobs page and the
+> record of runs, were added for #178.
 
 #### 🚨 The collation check — do this first, every time
 
@@ -815,10 +823,11 @@ key names instead of words:
 | `089_error_page_translations.sql` | 6 strings for #292: the words on the page shown when a request cannot be finished, and on the "temporarily unavailable" page. No table change | Both pages show the English written in the code |
 | `090_daily_click_counts_translations.sql` | 7 strings for #256: four help paragraphs that said or implied clicks from visitors who asked not to be tracked were not counted, the note under the Analytics page totals, and two Privacy Policy lines saying such a click is added to the day's total only (new legal wording, needs the owner's review); it also rewrites the descriptions of `retention.activity_log_purge_days` and `retention.batch_size`. The feature needs `tblDailyClickCounts` (migration `050`) | The help page, the Analytics page note and those two Privacy Policy lines show key names |
 | `091_data_export_write_translations.sql` | 1 string for #311: the message given when a data export file cannot be saved | The Export page shows the key name `export.error_write` instead of the message |
+| `092_timed_jobs_screen.sql` | 4 settings and 173 strings for #178: `cron.trigger_method` (which method starts the timed jobs), `cron.dispatch_token_hash` and `cron.dispatch_token_created_at` (the token made on the staff page, stored only as a hash), `cron.stale_warning_hours` (3), and every word of the staff page `/staff/timed-jobs` and its menu entry. Switches nothing on | The staff page shows key names, and the warning period is not shown on it (it falls back to 3 hours) |
 | `093_unfinished_controls.sql` | The setting `security.verify_resend_max_per_ip_per_hour` (5) and the words for #293: the page and profile button that send a new confirmation link, error messages that say what to do next, messages under form fields, and the analytics notices. No table change | The limit still applies (the code falls back to 5), but the new page and messages show key names |
 
-All thirty-three are safe to run more than once and safe on a database that already has them.
-Twenty-seven are plain `INSERT IGNORE`. `057`, `074`, `080` and `093` write their settings with
+All thirty-four are safe to run more than once and safe on a database that already has them.
+Twenty-seven are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 
@@ -1182,6 +1191,27 @@ browser details and keeps the rows, so it never changed a count.
 See owner action **A45** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
+#### ⏰ Migration `051` — the record of timed-job runs (needed on an EXISTING database)
+
+`web/_sql/migrations/051_scheduled_job_runs.sql` creates `tblScheduledJobRuns`,
+the table the timed-jobs address writes a row to on every run and the staff
+page `/staff/timed-jobs` reads (#178). A new database gets it from schema
+`045_scheduled_job_runs.sql` and does not need this file. Apply seed
+`092_timed_jobs_screen.sql` at the same time. Both are safe to run more than
+once. Without `051` the jobs still run when called, but no run is recorded (the
+server error log says so each time) and the staff page says the record cannot
+be read.
+
+**Check it worked:** this must return one row.
+
+```sql
+SELECT `TABLE_NAME`, `TABLE_COLLATION` FROM `information_schema`.`TABLES`
+ WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblScheduledJobRuns';
+```
+
+See owner action **A46** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
+
 ### 🔄 Migration (from MWlink)
 
 > 📋 **See [MIGRATION_PLAN.md](MIGRATION_PLAN.md) for the comprehensive step-by-step migration execution plan**, including pre-migration checklist, DNS cutover, rollback procedures, and post-launch monitoring.
@@ -1328,7 +1358,77 @@ the live address only.
 The endpoint itself still ships switched off (`cron.enabled` and
 `cron.dispatch_token` both default to off/empty in
 `web/_sql/seeds/020_cron_gdpr_settings.sql`), so this fix alone does not turn
-anything on. Choosing and wiring the actual external scheduler is #178.
+anything on.
+
+### 🧭 Setting it up: the staff Timed Jobs page (#178, D-008)
+
+Owner decision [D-008](decisions/D-008-timed-jobs-trigger-configurable.md): a
+global administrator chooses what starts the timed jobs. Everything is done on
+the staff page **`https://admin.go2my.link/staff/timed-jobs`** (in the account
+menu as "Staff: timed jobs", global administrators only):
+
+1. **Choose the method:** a DreamHost Panel timer, a GitHub scheduled task, or
+   an outside web timer (such as cron-job.org). The page opens the exact steps
+   for the one chosen. Set up only one, or the jobs are started twice as often
+   (harmless, because two runs never overlap, but wasteful); the page warns
+   when the newest run came from another method.
+2. **Make the secret token.** It is shown once, on the page that made it. Only
+   its SHA-256 hash is stored (`cron.dispatch_token_hash`), so it cannot be
+   shown again; make a new one if it is lost, which stops the old one at once.
+   A token set by hand the older way (`cron.dispatch_token`) still works until
+   a token is made on the page, which clears it.
+3. **Give the token to the timer**, following the page's steps. The address
+   takes it in the `X-G2ML-Cron-Token` header (preferred), in a POST field
+   named `token`, or as `?token=` in the address (last resort: it then appears
+   in the web server's access log). Each method's address carries
+   `&via=dreamhost`, `&via=github` or `&via=webcron`, which only labels the run.
+4. **Switch timed jobs on**, then the jobs you want. Account erasure starts in
+   report-only mode. Any change that would let accounts really be erased
+   (choosing to really erase, or switching account erasure or timed jobs on
+   while report-only is already off) needs a tick box and an active account
+   recorded as carrying out erasures (`gdpr.deletion_job_actor_uid`), both on
+   the page. While timed jobs and real erasure are both on, making a new token
+   needs the same two things, and changing the recorded account needs the tick
+   box and an active account. A real erasure run also refuses to start when the
+   recorded account is not active. Changes are made on the live copy only: on
+   a test copy, or a copy not marked live, the page can only be looked at
+   (owner decision D-058).
+5. **Check it is running:** the page lists the last runs (from
+   `tblScheduledJobRuns`) and warns when none has been recorded for
+   `cron.stale_warning_hours` hours (3 by default), or when the last one
+   reported a problem.
+
+Switching something on or off, moving between report-only and really erasing,
+and making or removing the token take two steps (choose, then confirm). The
+method, the recorded account and the periods are saved in one step. Every
+change is written to the activity log with the staff member's account, even
+when activity logging is off.
+
+The address answers a run with counts only. It does not send back the numbers
+of the erasure requests a report-only run found; those are in the activity log
+(`data_deletion_due_dryrun`).
+
+**The GitHub scheduled task** is `.github/workflows/timed-jobs.yml`. It runs at
+17 minutes past each hour from the `main` branch only, and does nothing unless
+the repository variable `G2ML_TIMED_JOBS_METHOD` is `github`. The token goes in
+the secret `G2ML_CRON_TOKEN` of an environment named `timed-jobs`, which should
+be limited to the `main` branch. It uses no actions and has no repository
+permissions; the token is passed to curl on standard input and the answer's
+details are not printed.
+
+⚠️ **GitHub can switch the task off.** GitHub switches off scheduled workflows
+in a public repository after 60 days with no repository activity. Account
+erasure could then stop without anyone being told. While this method is in use,
+check at least every few weeks that the staff page lists recent runs (it warns
+when none has been recorded, but only to somebody who opens it). If runs have
+stopped, open **Actions** on GitHub, choose "Timed jobs" and, if GitHub says
+the workflow is switched off, switch it on again.
+
+**Not checked yet:** none of the three methods has been tried against the
+real DreamHost panel, GitHub's scheduler or an outside timer service; the menu
+names in the page's steps are written from their documentation as known, not
+from a fresh look. See owner action **A46** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
 ## 📊 Monitoring
 

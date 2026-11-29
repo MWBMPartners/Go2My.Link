@@ -92,10 +92,15 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
  */
 function logActivity(string $action, ?string $status = null, ?int $statusCode = null, array $context = []): bool
 {
-    // A record of what staff did to somebody's link (#325) is always kept:
-    // neither the logging setting nor a staff member's own tracking preference
-    // may leave "who switched this off" unrecorded.
-    $isStaffAction = in_array($action, ['staff_link_disabled', 'staff_link_unblocked'], true);
+    // A record of what staff did to somebody's link (#325), or to the timed
+    // jobs that erase accounts and clean up old records (#178), is always
+    // kept: neither the logging setting nor a staff member's own tracking
+    // preference may leave "who changed this" unrecorded.
+    $isStaffAction = in_array($action, [
+        'staff_link_disabled', 'staff_link_unblocked',
+        'timed_jobs_switch_changed', 'timed_jobs_token_created', 'timed_jobs_token_removed',
+        'timed_jobs_method_changed', 'timed_jobs_actor_changed', 'timed_jobs_periods_changed',
+    ], true);
 
     // Check if activity logging is enabled
     if (!$isStaffAction && function_exists('getSetting'))

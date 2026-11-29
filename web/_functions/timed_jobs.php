@@ -1,0 +1,1109 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * ⏰ Go2My.Link — Timed jobs: the token, the record of runs, and the staff
+ *    screen's changes (#178, owner decision D-008)
+ * ============================================================================
+ *
+ * The timed jobs (account erasure and the clean-up of old records) run when
+ * something visits the secret address https://admin.go2my.link/cron with the
+ * right token. D-008: a global administrator chooses what does that visiting:
+ * a DreamHost Panel timer, a GitHub scheduled task, or an outside web timer.
+ *
+ * This file holds what the address (web/Go2My.Link/_admin/public_html/cron.php)
+ * and the staff screen (pages/staff/timed-jobs/) both need:
+ *
+ *   - the token check. A token made on the staff screen is stored only as its
+ *     SHA-256 hash (cron.dispatch_token_hash), so a copy of the database does
+ *     not give the token away and the screen can show it only once. A token
+ *     set by hand the older way (cron.dispatch_token, encrypted) still works
+ *     until a token is made on the screen, which clears it;
+ *   - the record of runs (tblScheduledJobRuns): when, started by what, which
+ *     jobs, the result and counts only. It never holds personal details, so a
+ *     run's record can be kept for 180 days and shown on the screen;
+ *   - the changes the screen makes. Each one is written to the activity log
+ *     with the staff member's account, whatever the logging setting or the
+ *     staff member's tracking preference says (see activity_logger.php).
+ *
+ * The functions that change settings must only be called after the caller has
+ * checked that the signed-in person is a GlobalAdmin. None of them checks
+ * that itself.
+ *
+ * Dependencies: cron.php (loaded below), and when called: db_query.php,
+ * settings.php, activity_logger.php, security.php (g2ml_generateToken).
+ *
+ * @package    Go2My.Link
+ * @subpackage Functions
+ * @version    1.0.0
+ * @since      #178
+ *
+ * 📖 References:
+ *     - SHA-256 in PHP:  https://www.php.net/manual/en/function.hash.php
+ *     - hash_equals():   https://www.php.net/manual/en/function.hash-equals.php
+ * ============================================================================
+ */
+
+// ============================================================================
+// 🛡️ Direct Access Guard
+// ============================================================================
+$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
+{
+    header('Location: https://go2my.link');
+    exit;
+}
+unset($g2mlGuardScriptPath);
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'cron.php';
+
+/**
+ * The three things that can start the timed jobs (D-008), in the order the
+ * staff screen lists them. Each is also the value of ?via= that its
+ * instructions put on the address, so a run's record says what started it.
+ */
+const G2ML_TIMED_JOBS_METHODS = ['dreamhost', 'github', 'webcron'];
+
+/**
+ * The request header that carries the token. PHP reads it as
+ * $_SERVER['HTTP_X_G2ML_CRON_TOKEN'] (see g2ml_cronReadPresentedToken()).
+ */
+const G2ML_TIMED_JOBS_TOKEN_HEADER = 'X-G2ML-Cron-Token';
+
+/**
+ * The secret address on the live site. Only the live copy, on its live
+ * address, runs jobs (#158), so every method's instructions use this one.
+ * It is the clean address of web/Go2My.Link/_admin/public_html/cron.php.
+ */
+const G2ML_TIMED_JOBS_ADDRESS = 'https://admin.go2my.link/cron';
+
+/**
+ * How long a run's record is kept, in days.
+ */
+const G2ML_TIMED_JOBS_KEEP_RUN_DAYS = 180;
+
+/**
+ * The period settings shown on the staff screen. Each one is shown only when
+ * its row exists in tblSettings, so a setting added by another piece of work
+ * appears on the screen as soon as its seed has been applied, with no change
+ * here. The two gdpr.org_choice_* settings belong to #247 (D-040, D-047); their
+ * limits match the ones that code applies when it reads them.
+ *
+ * Each entry: the smallest and largest value accepted, the value used when the
+ * setting cannot be read, the unit ('hours' or 'days'), and the English label
+ * and help (translation keys timed_jobs.period_<name>_label and _help, where
+ * <name> is the setting name after its first dot).
+ */
+const G2ML_TIMED_JOBS_PERIODS = [
+    'cron.stale_warning_hours' => [
+        'min' => 1, 'max' => 168, 'default' => 3, 'unit' => 'hours',
+        'labelKey' => 'timed_jobs.period_stale_warning_hours_label',
+        'label'    => 'Warn when no run has been recorded for this many hours',
+        'helpKey'  => 'timed_jobs.period_stale_warning_hours_help',
+        'help'     => 'With an hourly timer, 3 allows for one or two late or missed runs. From 1 to 168 hours.',
+    ],
+    'gdpr.org_choice_wait_days' => [
+        'min' => 1, 'max' => 365, 'default' => 30, 'unit' => 'days',
+        'labelKey' => 'timed_jobs.period_org_choice_wait_days_label',
+        'label'    => 'Days a person has to answer the e-mailed question about their organisation',
+        'helpKey'  => 'timed_jobs.period_org_choice_wait_days_help',
+        'help'     => 'When the only member of an organisation is erased, they are asked by e-mail what should happen to it. With no answer by then, its details are removed. From 1 to 365 days.',
+    ],
+    'gdpr.org_choice_send_retry_days' => [
+        'min' => 1, 'max' => 90, 'default' => 7, 'unit' => 'days',
+        'labelKey' => 'timed_jobs.period_org_choice_send_retry_days_label',
+        'label'    => 'Days to keep trying to send that question when it cannot be e-mailed',
+        'helpKey'  => 'timed_jobs.period_org_choice_send_retry_days_help',
+        'help'     => 'After this the account is erased anyway and the question counts as unanswered. From 1 to 90 days.',
+    ],
+];
+
+// ============================================================================
+// 🗣️ Wording
+// ============================================================================
+
+/**
+ * One piece of the staff screen's wording: the translation when there is one,
+ * otherwise the English given. NOT escaped: escape it where it is printed.
+ *
+ * @param  string                $key
+ * @param  string                $english
+ * @param  array<string, string> $replacements  Values for {name} placeholders.
+ * @return string
+ */
+function g2ml_timedJobsText(string $key, string $english, array $replacements = []): string
+{
+    if (function_exists('__'))
+    {
+        $translated = __($key, $replacements);
+
+        if ($translated !== $key)
+        {
+            return $translated;
+        }
+    }
+
+    foreach ($replacements as $name => $value)
+    {
+        $english = str_replace('{' . $name . '}', $value, $english);
+    }
+
+    return $english;
+}
+
+// ============================================================================
+// 🔑 The token (PURE helpers)
+// ============================================================================
+
+/**
+ * PURE — the form a token is stored in: its SHA-256 hash, 64 lower-case
+ * hexadecimal characters. A token is 64 random hexadecimal characters (256
+ * bits), far too many to guess, so a fast hash is enough here; a slow
+ * password hash is for guessable passwords.
+ *
+ * @param  string $token
+ * @return string
+ */
+function g2ml_timedJobsHashToken(string $token): string
+{
+    return hash('sha256', $token);
+}
+
+/**
+ * PURE — whether the token a caller sent is the right one.
+ *
+ * When a hash has been stored (a token made on the staff screen), only it is
+ * used, and a token set by hand the older way is ignored. A stored hash that
+ * is not 64 hexadecimal characters refuses everyone rather than falling back.
+ * Without a stored hash, the older token is checked by g2ml_cronVerifyToken(),
+ * which refuses a missing one and one shorter than 32 characters.
+ *
+ * @param  string|null $providedToken  What the caller sent.
+ * @param  mixed       $storedHash     getSetting('cron.dispatch_token_hash').
+ * @param  mixed       $legacyToken    getSetting('cron.dispatch_token').
+ * @return bool
+ */
+function g2ml_timedJobsTokenMatches(?string $providedToken, mixed $storedHash, mixed $legacyToken): bool
+{
+    if (is_string($storedHash) && $storedHash !== '')
+    {
+        if (preg_match('/^[0-9a-f]{64}$/', $storedHash) !== 1)
+        {
+            return false;
+        }
+
+        if (!is_string($providedToken) || strlen($providedToken) < 32)
+        {
+            return false;
+        }
+
+        return hash_equals($storedHash, g2ml_timedJobsHashToken($providedToken));
+    }
+
+    if (!is_string($legacyToken))
+    {
+        return false;
+    }
+
+    return g2ml_cronVerifyToken($providedToken, $legacyToken);
+}
+
+/**
+ * PURE — which kind of token is in place.
+ *
+ * @param  mixed $storedHash   getSetting('cron.dispatch_token_hash').
+ * @param  mixed $legacyToken  getSetting('cron.dispatch_token').
+ * @return string              'screen' (made on the staff screen), 'legacy'
+ *                             (set by hand the older way) or 'none'.
+ */
+function g2ml_timedJobsTokenState(mixed $storedHash, mixed $legacyToken): string
+{
+    if (is_string($storedHash) && $storedHash !== '')
+    {
+        return 'screen';
+    }
+
+    if (is_string($legacyToken) && strlen($legacyToken) >= 32)
+    {
+        return 'legacy';
+    }
+
+    return 'none';
+}
+
+/**
+ * PURE — what started a run, from the ?via= value its instructions add to
+ * the address. Anything else, or nothing, is 'unspecified'. This is only a
+ * label for the record: the token is what lets a call in.
+ *
+ * @param  mixed $rawSource  $_GET['via'] or an equivalent test value.
+ * @return string            'dreamhost', 'github', 'webcron' or 'unspecified'.
+ */
+function g2ml_timedJobsNormaliseSource(mixed $rawSource): string
+{
+    if (is_string($rawSource) && in_array($rawSource, G2ML_TIMED_JOBS_METHODS, true))
+    {
+        return $rawSource;
+    }
+
+    return 'unspecified';
+}
+
+// ============================================================================
+// 📋 The record of runs
+// ============================================================================
+
+/**
+ * PURE — the one-word result of a run, from the report g2ml_cronRunJobs()
+ * returns (or a 'skipped' report when another run held the lock).
+ *
+ * 'error' when a job reports an error of its own (for example the account
+ * recorded as carrying out erasures is not set) or failed to erase a request;
+ * 'partial' when a job stopped because its time ran out; otherwise 'ok'.
+ *
+ * @param  array $report
+ * @return string  'ok', 'partial', 'error' or 'skipped'.
+ */
+function g2ml_timedJobsRunResult(array $report): string
+{
+    if (($report['status'] ?? '') === 'skipped')
+    {
+        return 'skipped';
+    }
+
+    $jobs = $report['jobs'] ?? [];
+
+    if (!is_array($jobs))
+    {
+        return 'error';
+    }
+
+    foreach ($jobs as $jobReport)
+    {
+        if (!is_array($jobReport))
+        {
+            continue;
+        }
+
+        if (isset($jobReport['error']))
+        {
+            return 'error';
+        }
+
+        if (isset($jobReport['failed']) && is_int($jobReport['failed']) && $jobReport['failed'] > 0)
+        {
+            return 'error';
+        }
+    }
+
+    if (($report['partial'] ?? false) === true)
+    {
+        return 'partial';
+    }
+
+    return 'ok';
+}
+
+/**
+ * PURE — the part of a job report that is kept in a run's record and sent back
+ * to the caller of the address: numbers, yes/no values and short words only. A list (such as the request numbers a
+ * report-only erasure run would have carried out) is replaced by how many
+ * items it held, so neither ever points at a person. Works on any shape
+ * of report, so jobs added later are recorded without a change here.
+ *
+ * @param  array $report  A job report, or the 'jobs' part of a run report.
+ * @param  int   $depth   How deep the walk is; reports nest only a few levels.
+ * @return array
+ */
+function g2ml_timedJobsRunSummary(array $report, int $depth = 0): array
+{
+    $summary = [];
+
+    foreach ($report as $key => $value)
+    {
+        if (is_array($value))
+        {
+            if (array_is_list($value))
+            {
+                $summary[$key . 'Count'] = count($value);
+            }
+            elseif ($depth < 4)
+            {
+                $summary[$key] = g2ml_timedJobsRunSummary($value, $depth + 1);
+            }
+
+            continue;
+        }
+
+        if (is_int($value) || is_bool($value) || is_float($value) || $value === null)
+        {
+            $summary[$key] = $value;
+            continue;
+        }
+
+        if (is_string($value))
+        {
+            $summary[$key] = mb_substr($value, 0, 40, 'UTF-8');
+        }
+    }
+
+    return $summary;
+}
+
+/**
+ * Write one run's record, then remove records older than
+ * G2ML_TIMED_JOBS_KEEP_RUN_DAYS (at most 500 at a time).
+ *
+ * @param  string $startedAt      'Y-m-d H:i:s', UTC.
+ * @param  string $jobName        'deletion', 'retention' or 'all'.
+ * @param  string $triggerSource  From g2ml_timedJobsNormaliseSource().
+ * @param  string $runResult      From g2ml_timedJobsRunResult().
+ * @param  array  $summary        From g2ml_timedJobsRunSummary().
+ * @param  int    $elapsedMs      How long the run took, in milliseconds.
+ * @return bool                   True when the record was written.
+ */
+function g2ml_timedJobsRecordRun(string $startedAt, string $jobName, string $triggerSource, string $runResult, array $summary, int $elapsedMs): bool
+{
+    $summaryJson = json_encode($summary, JSON_INVALID_UTF8_SUBSTITUTE);
+
+    if ($summaryJson === false)
+    {
+        $summaryJson = null;
+    }
+
+    if ($elapsedMs < 0)
+    {
+        $elapsedMs = 0;
+    }
+
+    $inserted = dbInsert(
+        'INSERT INTO `tblScheduledJobRuns` (`startedAt`, `elapsedMs`, `jobName`, `triggerSource`, `runResult`, `summary`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?)',
+        'sissss',
+        [$startedAt, $elapsedMs, $jobName, $triggerSource, $runResult, $summaryJson]
+    );
+
+    if ($inserted === false)
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_timedJobsRecordRun — the run could not be recorded. Has migration 051 been applied?');
+        return false;
+    }
+
+    $pruned = dbDelete(
+        'DELETE FROM `tblScheduledJobRuns` WHERE `startedAt` < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY) LIMIT 500',
+        'i',
+        [G2ML_TIMED_JOBS_KEEP_RUN_DAYS]
+    );
+
+    if ($pruned === false)
+    {
+        error_log('[Go2My.Link] WARNING: g2ml_timedJobsRecordRun — old run records could not be removed.');
+    }
+
+    return true;
+}
+
+/**
+ * The most recent run records, newest first.
+ *
+ * @param  int $limit  From 1 to 50.
+ * @return array|false Rows of {runUID, startedAt, elapsedMs, jobName,
+ *                     triggerSource, runResult, summary}, or false when the
+ *                     table cannot be read (for example before migration 051).
+ */
+function g2ml_timedJobsRecentRuns(int $limit): array|false
+{
+    $limit = g2ml_cronClampInt($limit, 1, 50, 10);
+
+    return dbSelect(
+        'SELECT `runUID`, `startedAt`, `elapsedMs`, `jobName`, `triggerSource`, `runResult`, `summary` '
+        . 'FROM `tblScheduledJobRuns` ORDER BY `startedAt` DESC, `runUID` DESC LIMIT ?',
+        'i',
+        [$limit]
+    );
+}
+
+/**
+ * PURE — whether the timed jobs look healthy, for the staff screen's warning.
+ *
+ * @param  bool        $jobsOn        cron.enabled is on.
+ * @param  string|null $lastRunAt     The newest record's startedAt (UTC), or null.
+ * @param  string|null $lastResult    The newest record's runResult, or null.
+ * @param  int         $warningHours  cron.stale_warning_hours, already clamped.
+ * @param  int         $now           The current time (Unix seconds).
+ * @return string  'off' (switched off), 'never' (no run recorded), 'stale'
+ *                 (none for $warningHours hours), 'error' (the newest run
+ *                 reported an error) or 'ok'.
+ */
+function g2ml_timedJobsHealth(bool $jobsOn, ?string $lastRunAt, ?string $lastResult, int $warningHours, int $now): string
+{
+    if (!$jobsOn)
+    {
+        return 'off';
+    }
+
+    if ($lastRunAt === null || $lastRunAt === '')
+    {
+        return 'never';
+    }
+
+    $lastRunTime = strtotime($lastRunAt . ' UTC');
+
+    if ($lastRunTime === false || $lastRunTime < $now - ($warningHours * 3600))
+    {
+        return 'stale';
+    }
+
+    if ($lastResult === 'error')
+    {
+        return 'error';
+    }
+
+    return 'ok';
+}
+
+/**
+ * The warning period in hours: cron.stale_warning_hours, kept within its
+ * limits.
+ *
+ * @return int
+ */
+function g2ml_timedJobsWarningHours(): int
+{
+    $definition = G2ML_TIMED_JOBS_PERIODS['cron.stale_warning_hours'];
+
+    return g2ml_cronClampInt(
+        getSetting('cron.stale_warning_hours', $definition['default']),
+        $definition['min'],
+        $definition['max'],
+        $definition['default']
+    );
+}
+
+// ============================================================================
+// ✏️ The staff screen's changes (GlobalAdmin only — the caller checks)
+// ============================================================================
+
+/**
+ * The switches the staff screen can change, by the name its forms send. Each
+ * names its setting and the value it sets. 'token_create' and
+ * 'token_remove' are handled separately, as they are not one setting.
+ *
+ * @return array<string, array{setting: string, value: bool}>
+ */
+function g2ml_timedJobsSwitches(): array
+{
+    return [
+        'jobs_on'          => ['setting' => 'cron.enabled', 'value' => true],
+        'jobs_off'         => ['setting' => 'cron.enabled', 'value' => false],
+        'retention_on'     => ['setting' => 'retention.enforcement_enabled', 'value' => true],
+        'retention_off'    => ['setting' => 'retention.enforcement_enabled', 'value' => false],
+        'deletion_on'      => ['setting' => 'gdpr.deletion_job_enabled', 'value' => true],
+        'deletion_off'     => ['setting' => 'gdpr.deletion_job_enabled', 'value' => false],
+        'deletion_live'    => ['setting' => 'gdpr.deletion_job_dry_run', 'value' => false],
+        'deletion_dry_run' => ['setting' => 'gdpr.deletion_job_dry_run', 'value' => true],
+    ];
+}
+
+/**
+ * Every change name the staff screen's confirmation step knows.
+ *
+ * @return array<int, string>
+ */
+function g2ml_timedJobsChangeNames(): array
+{
+    $names   = array_keys(g2ml_timedJobsSwitches());
+    $names[] = 'token_create';
+    $names[] = 'token_remove';
+
+    return $names;
+}
+
+/**
+ * PURE — whether a change would let accounts really be erased, so the staff
+ * member must tick "I understand" (and, except when changing the account
+ * itself, an active account must be recorded as carrying it out). True for:
+ * choosing to really erase; switching account erasure on while report-only is
+ * already off; switching timed jobs on while account erasure is on and
+ * report-only is off; and, while all three already allow real erasure, making a
+ * new token (timer calls are accepted again) or changing the recorded account.
+ *
+ * @param  string $change           A name from g2ml_timedJobsChangeNames(), or
+ *                                  'actor_change' (the recorded account).
+ * @param  bool   $deletionEnabled  Account erasure is switched on now.
+ * @param  bool   $deletionLive     Report-only is switched off now.
+ * @param  bool   $jobsOn           Timed jobs are switched on now.
+ * @return bool
+ */
+function g2ml_timedJobsAllowsRealErasure(string $change, bool $deletionEnabled, bool $deletionLive, bool $jobsOn): bool
+{
+    if ($change === 'deletion_live')
+    {
+        return true;
+    }
+
+    if ($change === 'deletion_on')
+    {
+        return $deletionLive;
+    }
+
+    if ($change === 'jobs_on')
+    {
+        return ($deletionEnabled && $deletionLive);
+    }
+
+    // A new token or another recorded account can restart real erasure.
+    if ($change === 'token_create' || $change === 'actor_change')
+    {
+        // Only when the three switches already allow real erasure.
+        return ($jobsOn && $deletionEnabled && $deletionLive);
+    }
+
+    return false;
+}
+
+/**
+ * g2ml_timedJobsAllowsRealErasure() for the switches as they are stored now.
+ *
+ * @param  string $change  As for g2ml_timedJobsAllowsRealErasure().
+ * @return bool
+ */
+function g2ml_timedJobsChangeErasesNow(string $change): bool
+{
+    // Each switch is read the way the jobs themselves read it.
+    return g2ml_timedJobsAllowsRealErasure(
+        $change, // The change being asked for.
+        getSetting('gdpr.deletion_job_enabled', false) === true, // Account erasure is on.
+        getSetting('gdpr.deletion_job_dry_run', true) === false, // Report-only is off.
+        getSetting('cron.enabled', false) === true // Timed jobs are on.
+    );
+}
+
+/**
+ * PURE — whether the recorded account may carry out erasures: it must exist and
+ * be active.
+ *
+ * @param  array|null $actor  From g2ml_timedJobsActorAccount().
+ * @return bool
+ */
+function g2ml_timedJobsActorUsable(?array $actor): bool
+{
+    // No account recorded, or the recorded one no longer exists.
+    if ($actor === null)
+    {
+        return false; // Nothing can be recorded as carrying out an erasure.
+    }
+
+    return ($actor['isActive'] === 1); // A switched-off account does not count.
+}
+
+/**
+ * The account recorded as carrying out automatic erasures
+ * (gdpr.deletion_job_actor_uid), when it is a real account.
+ *
+ * @return array{userUID: int, email: string, isActive: int}|null
+ */
+function g2ml_timedJobsActorAccount(): ?array
+{
+    $setting = getSetting('gdpr.deletion_job_actor_uid', null);
+
+    if (!is_numeric($setting) || (int) $setting <= 0)
+    {
+        return null;
+    }
+
+    $row = dbSelectOne(
+        'SELECT `userUID`, `email`, `isActive` FROM `tblUsers` WHERE `userUID` = ?',
+        'i',
+        [(int) $setting]
+    );
+
+    if (!is_array($row))
+    {
+        return null;
+    }
+
+    return [
+        'userUID'  => (int) $row['userUID'],
+        'email'    => (string) $row['email'],
+        'isActive' => (int) $row['isActive'],
+    ];
+}
+
+/**
+ * Why a change that would let real erasure run must be refused, or ''.
+ *
+ * @param  string $change      A name from g2ml_timedJobsChangeNames().
+ * @param  bool   $understood  The staff member ticked "I understand".
+ * @return string              '', 'not_confirmed' or 'actor_missing'.
+ */
+function g2ml_timedJobsErasureRefusal(string $change, bool $understood): string
+{
+    // A change that cannot lead to real erasure needs neither check.
+    if (!g2ml_timedJobsChangeErasesNow($change))
+    {
+        return ''; // Allowed.
+    }
+
+    // The box must be ticked.
+    if (!$understood)
+    {
+        return 'not_confirmed'; // Ask for the tick.
+    }
+
+    // The recorded account must exist and be active.
+    if (!g2ml_timedJobsActorUsable(g2ml_timedJobsActorAccount()))
+    {
+        return 'actor_missing'; // Ask for an account first.
+    }
+
+    return ''; // Both checks passed.
+}
+
+/**
+ * Record a change made on the staff screen. Always kept (see
+ * activity_logger.php). Never given a token or any part of one.
+ *
+ * @param  string $action      One of the timed_jobs_* actions.
+ * @param  int    $staffUID    Who made the change.
+ * @param  array  $details     What changed.
+ * @return bool                Whether the record was written.
+ */
+function g2ml_timedJobsLog(string $action, int $staffUID, array $details): bool
+{
+    return logActivity($action, 'success', null, [
+        'userUID' => $staffUID,
+        'logData' => $details,
+    ]);
+}
+
+/**
+ * Make one of the switch changes, or make or remove the token.
+ *
+ * @param  string $change      A name from g2ml_timedJobsChangeNames().
+ * @param  int    $staffUID    Who is making it.
+ * @param  bool   $understood  The staff member ticked "I understand that this
+ *                             erases accounts for good". Needed when the change
+ *                             would let real erasure run
+ *                             (g2ml_timedJobsAllowsRealErasure()), which also
+ *                             needs an active recorded account.
+ * @return array{success: bool, errorCode: string, token: string|null, logged: bool}
+ *         errorCode: '' on success, otherwise 'invalid', 'no_change',
+ *         'not_confirmed', 'actor_missing', 'save_failed',
+ *         'token_create_failed' or 'token_remove_failed'. token: the new
+ *         token, only from 'token_create', to be shown once and never stored.
+ */
+function g2ml_timedJobsApplyChange(string $change, int $staffUID, bool $understood = false): array
+{
+    $answer = ['success' => false, 'errorCode' => 'invalid', 'token' => null, 'logged' => false];
+
+    if ($change === 'token_create')
+    {
+        return g2ml_timedJobsCreateToken($staffUID, $understood); // The tick is checked there.
+    }
+
+    if ($change === 'token_remove')
+    {
+        return g2ml_timedJobsRemoveToken($staffUID);
+    }
+
+    $switches = g2ml_timedJobsSwitches();
+
+    if (!isset($switches[$change]))
+    {
+        return $answer;
+    }
+
+    $settingID = $switches[$change]['setting'];
+    $newValue  = $switches[$change]['value'];
+
+    // The dry-run setting is read the way the erasure job reads it: only the
+    // exact value false means "really erase" (g2ml_cronDeletionMode()).
+    if ($settingID === 'gdpr.deletion_job_dry_run')
+    {
+        $isLiveNow = (getSetting($settingID, true) === false);
+
+        if ($isLiveNow === !$newValue)
+        {
+            $answer['errorCode'] = 'no_change';
+            return $answer;
+        }
+    }
+    elseif ((getSetting($settingID, false) === true) === $newValue)
+    {
+        $answer['errorCode'] = 'no_change';
+        return $answer;
+    }
+
+    // The tick and an active recorded account, when real erasure would run.
+    $refusal = g2ml_timedJobsErasureRefusal($change, $understood);
+
+    if ($refusal !== '') // Something needed is missing.
+    {
+        $answer['errorCode'] = $refusal; // Say which.
+        return $answer; // Nothing is changed.
+    }
+
+    if (setSetting($settingID, $newValue, 'System') !== true)
+    {
+        $answer['errorCode'] = 'save_failed';
+        return $answer;
+    }
+
+    $answer['success']   = true;
+    $answer['errorCode'] = '';
+    $answer['logged']    = g2ml_timedJobsLog('timed_jobs_switch_changed', $staffUID, [
+        'change'  => $change,
+        'setting' => $settingID,
+        'value'   => $newValue,
+    ]);
+
+    return $answer;
+}
+
+/**
+ * Make a new token, store only its hash, and clear any token set by hand the
+ * older way. The previous token stops working at once.
+ *
+ * The older token is cleared FIRST, and always: if that fails, no new token is
+ * made, so a token set by hand can never come back into use later.
+ *
+ * While timed jobs and real erasure are both on, a new token lets timer calls
+ * erase again, so it needs the tick and an active recorded account.
+ *
+ * @param  int  $staffUID
+ * @param  bool $understood  The staff member ticked "I understand".
+ * @return array{success: bool, errorCode: string, token: string|null, logged: bool}
+ *         errorCode: '', 'not_confirmed', 'actor_missing' or
+ *         'token_create_failed'.
+ */
+function g2ml_timedJobsCreateToken(int $staffUID, bool $understood = false): array
+{
+    $answer   = ['success' => false, 'errorCode' => 'token_create_failed', 'token' => null, 'logged' => false];
+
+    // Checked before anything is cleared, so a refusal changes nothing.
+    $refusal = g2ml_timedJobsErasureRefusal('token_create', $understood);
+
+    if ($refusal !== '') // Something needed is missing.
+    {
+        $answer['errorCode'] = $refusal; // Say which.
+        return $answer; // The old token, if any, stays.
+    }
+
+    $replaced = g2ml_timedJobsTokenState(getSetting('cron.dispatch_token_hash', null), getSetting('cron.dispatch_token', null));
+
+    // setSetting() keeps the older token's row marked as sensitive.
+    if (setSetting('cron.dispatch_token', null, 'System') !== true)
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_timedJobsCreateToken — the older hand-set token could not be cleared, so no new token was made.');
+        return $answer;
+    }
+
+    $token = g2ml_generateToken(32);
+
+    if (setSetting('cron.dispatch_token_hash', g2ml_timedJobsHashToken($token), 'System', null, false) !== true)
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_timedJobsCreateToken — the new token could not be saved.');
+
+        // The older token was in use and is now cleared: that is a change.
+        if ($replaced === 'legacy')
+        {
+            g2ml_timedJobsLog('timed_jobs_token_removed', $staffUID, ['removed' => $replaced]);
+        }
+
+        return $answer;
+    }
+
+    if (setSetting('cron.dispatch_token_created_at', gmdate('Y-m-d H:i:s'), 'System') !== true)
+    {
+        error_log('[Go2My.Link] WARNING: g2ml_timedJobsCreateToken — the token works, but when it was made could not be saved.');
+    }
+
+    $answer['success']   = true;
+    $answer['errorCode'] = '';
+    $answer['token']     = $token;
+    $answer['logged']    = g2ml_timedJobsLog('timed_jobs_token_created', $staffUID, ['replaced' => $replaced]);
+
+    return $answer;
+}
+
+/**
+ * Remove the token, both kinds. Every call to the address is refused until a
+ * new one is made. Success is reported only when both settings were cleared.
+ *
+ * The older hand-set token is cleared first: while a token made on the screen
+ * is still stored the older one is ignored, so a failure part of the way
+ * through never brings an older token back into use.
+ *
+ * @param  int $staffUID
+ * @return array{success: bool, errorCode: string, token: string|null, logged: bool}
+ *         errorCode: '', 'no_change' or 'token_remove_failed'.
+ */
+function g2ml_timedJobsRemoveToken(int $staffUID): array
+{
+    $answer = ['success' => false, 'errorCode' => 'no_change', 'token' => null, 'logged' => false];
+    $state  = g2ml_timedJobsTokenState(getSetting('cron.dispatch_token_hash', null), getSetting('cron.dispatch_token', null));
+
+    if ($state === 'none')
+    {
+        return $answer;
+    }
+
+    if (setSetting('cron.dispatch_token', null, 'System') !== true)
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_timedJobsRemoveToken — the older hand-set token could not be cleared. Nothing was removed.');
+        $answer['errorCode'] = 'token_remove_failed';
+        return $answer;
+    }
+
+    if (setSetting('cron.dispatch_token_hash', null, 'System') !== true)
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_timedJobsRemoveToken — the token made on the staff screen could not be cleared.');
+
+        // The older token was in use and is now cleared: that is a change.
+        if ($state === 'legacy')
+        {
+            g2ml_timedJobsLog('timed_jobs_token_removed', $staffUID, ['removed' => $state]);
+        }
+
+        $answer['errorCode'] = 'token_remove_failed';
+        return $answer;
+    }
+
+    setSetting('cron.dispatch_token_created_at', null, 'System');
+
+    $answer['success']   = true;
+    $answer['errorCode'] = '';
+    $answer['logged']    = g2ml_timedJobsLog('timed_jobs_token_removed', $staffUID, ['removed' => $state]);
+
+    return $answer;
+}
+
+/**
+ * Save which method starts the timed jobs (D-008). This only records the
+ * choice, for the screen's instructions and warnings: the address itself
+ * accepts the right token from any of them.
+ *
+ * @param  string $method    One of G2ML_TIMED_JOBS_METHODS.
+ * @param  int    $staffUID
+ * @return array{success: bool, errorCode: string, logged: bool}
+ */
+function g2ml_timedJobsSetMethod(string $method, int $staffUID): array
+{
+    $answer = ['success' => false, 'errorCode' => 'invalid', 'logged' => false];
+
+    if (!in_array($method, G2ML_TIMED_JOBS_METHODS, true))
+    {
+        return $answer;
+    }
+
+    $current = getSetting('cron.trigger_method', null);
+
+    if ($current === $method)
+    {
+        $answer['errorCode'] = 'no_change';
+        return $answer;
+    }
+
+    if (setSetting('cron.trigger_method', $method, 'System') !== true)
+    {
+        $answer['errorCode'] = 'save_failed';
+        return $answer;
+    }
+
+    $previous = '';
+
+    if (is_string($current))
+    {
+        $previous = $current;
+    }
+
+    $answer['success']   = true;
+    $answer['errorCode'] = '';
+    $answer['logged']    = g2ml_timedJobsLog('timed_jobs_method_changed', $staffUID, ['from' => $previous, 'to' => $method]);
+
+    return $answer;
+}
+
+/**
+ * Set the account recorded as carrying out automatic erasures, by its e-mail
+ * address. It must be an active account. A real erasure run refuses to start
+ * without one (g2ml_cronRunDeletionJob()). While timed jobs and real erasure
+ * are both on, changing it needs the "I understand" tick.
+ *
+ * @param  string $email
+ * @param  int    $staffUID
+ * @param  bool   $understood  The staff member ticked "I understand".
+ * @return array{success: bool, errorCode: string, logged: bool}
+ *         errorCode: 'not_found' (no active account has that address),
+ *         'no_change', 'not_confirmed' or 'save_failed'.
+ */
+function g2ml_timedJobsSetActor(string $email, int $staffUID, bool $understood = false): array
+{
+    $answer = ['success' => false, 'errorCode' => 'not_found', 'logged' => false];
+    $email  = trim($email);
+
+    if ($email === '' || strlen($email) > 255)
+    {
+        return $answer;
+    }
+
+    $row = dbSelectOne(
+        'SELECT `userUID` FROM `tblUsers` WHERE `email` = ? AND `isActive` = 1 LIMIT 1',
+        's',
+        [$email]
+    );
+
+    if (!is_array($row))
+    {
+        return $answer;
+    }
+
+    $userUID = (int) $row['userUID'];
+    $current = getSetting('gdpr.deletion_job_actor_uid', null);
+
+    if (is_numeric($current) && (int) $current === $userUID)
+    {
+        $answer['errorCode'] = 'no_change';
+        return $answer;
+    }
+
+    // The new account was found active above; only the tick is left to check.
+    if (!$understood && g2ml_timedJobsChangeErasesNow('actor_change'))
+    {
+        $answer['errorCode'] = 'not_confirmed'; // Ask for the tick.
+        return $answer; // The old account stays recorded.
+    }
+
+    if (setSetting('gdpr.deletion_job_actor_uid', $userUID, 'System') !== true)
+    {
+        $answer['errorCode'] = 'save_failed';
+        return $answer;
+    }
+
+    $answer['success']   = true;
+    $answer['errorCode'] = '';
+    $answer['logged']    = g2ml_timedJobsLog('timed_jobs_actor_changed', $staffUID, ['actorUID' => $userUID]);
+
+    return $answer;
+}
+
+/**
+ * The period settings to show: those in G2ML_TIMED_JOBS_PERIODS whose row
+ * exists, each with its current value kept within its limits.
+ *
+ * @return array<string, array{min: int, max: int, default: int, unit: string, labelKey: string, label: string, helpKey: string, help: string, value: int}>
+ */
+function g2ml_timedJobsAvailablePeriods(): array
+{
+    $available = [];
+
+    foreach (G2ML_TIMED_JOBS_PERIODS as $settingID => $definition)
+    {
+        $raw = getSetting($settingID, null);
+
+        if ($raw === null)
+        {
+            continue;
+        }
+
+        $definition['value']    = g2ml_cronClampInt($raw, $definition['min'], $definition['max'], $definition['default']);
+        $available[$settingID] = $definition;
+    }
+
+    return $available;
+}
+
+/**
+ * PURE — read one posted period value. Only whole numbers written with digits
+ * alone, within the limits, are accepted.
+ *
+ * @param  mixed $posted
+ * @param  int   $min
+ * @param  int   $max
+ * @return int|null  The value, or null when it is not acceptable.
+ */
+function g2ml_timedJobsParsePeriod(mixed $posted, int $min, int $max): ?int
+{
+    if (!is_string($posted))
+    {
+        return null;
+    }
+
+    $posted = trim($posted);
+
+    if (preg_match('/^[0-9]{1,6}$/', $posted) !== 1)
+    {
+        return null;
+    }
+
+    $value = (int) $posted;
+
+    if ($value < $min || $value > $max)
+    {
+        return null;
+    }
+
+    return $value;
+}
+
+/**
+ * Save the period settings sent from the staff screen. Nothing is saved when
+ * any value is not acceptable.
+ *
+ * @param  array $posted    $_POST['period'] — settingID => text.
+ * @param  int   $staffUID
+ * @return array{success: bool, errorCode: string, field: string, logged: bool}
+ *         errorCode: 'invalid' (field names the setting), 'no_change' or
+ *         'save_failed'.
+ */
+function g2ml_timedJobsSetPeriods(array $posted, int $staffUID): array
+{
+    $answer  = ['success' => false, 'errorCode' => 'no_change', 'field' => '', 'logged' => false];
+    $changes = [];
+
+    foreach (g2ml_timedJobsAvailablePeriods() as $settingID => $definition)
+    {
+        $value = g2ml_timedJobsParsePeriod($posted[$settingID] ?? null, $definition['min'], $definition['max']);
+
+        if ($value === null)
+        {
+            $answer['errorCode'] = 'invalid';
+            $answer['field']     = $settingID;
+            return $answer;
+        }
+
+        if ($value !== $definition['value'])
+        {
+            $changes[$settingID] = $value;
+        }
+    }
+
+    if (count($changes) === 0)
+    {
+        return $answer;
+    }
+
+    foreach ($changes as $settingID => $value)
+    {
+        if (setSetting($settingID, $value, 'System') !== true)
+        {
+            $answer['errorCode'] = 'save_failed';
+            $answer['field']     = $settingID;
+            return $answer;
+        }
+    }
+
+    $answer['success']   = true;
+    $answer['errorCode'] = '';
+    $answer['logged']    = g2ml_timedJobsLog('timed_jobs_periods_changed', $staffUID, ['changes' => $changes]);
+
+    return $answer;
+}

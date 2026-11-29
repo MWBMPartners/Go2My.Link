@@ -297,6 +297,14 @@ if (function_exists('getCurrentRoute')) {
                         </a></li>
                         <?php } ?>
 
+                        <?php // Staff only: whether the timed jobs run, and how they are started (#178) ?>
+                        <?php if (function_exists('hasMinimumRole') && hasMinimumRole($_SESSION['user_role'] ?? 'User', 'GlobalAdmin')) { ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/timed-jobs'); ?>">
+                            <i class="fas fa-clock fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.staff_timed_jobs'); } else { echo 'Staff: timed jobs'; } ?>
+                        </a></li>
+                        <?php } ?>
+
                         <?php // API Keys ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/api-keys'); ?>">
                             <i class="fas fa-key fa-fw" aria-hidden="true"></i>

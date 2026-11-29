@@ -57,6 +57,8 @@
  * Parameters
  * ----------------------------------------------------------------------------
  *   Header X-G2ML-Cron-Token   Preferred token transport.
+ *   POST field token           For a timer that can send a body but not a
+ *                              header (#178). Not written to access logs.
  *   ?token=                    Fallback transport for header-less schedulers.
  *                              NOTE: this form lands in Apache access logs —
  *                              the header is strongly recommended instead.
@@ -65,6 +67,17 @@
  *                              evaluated ONLY after authentication succeeds,
  *                              so an invalid job name can never be used to
  *                              probe for the endpoint's existence.
+ *   ?via=                      Optional label for the run's record: one of
+ *                              'dreamhost' | 'github' | 'webcron' (#178);
+ *                              anything else is recorded as 'unspecified'.
+ *                              It never changes whether a call is let in.
+ *
+ * The token is the one made on the staff screen
+ * (https://admin.go2my.link/staff/timed-jobs), stored only as a hash in
+ * cron.dispatch_token_hash, or else one set by hand the older way in
+ * cron.dispatch_token (see web/_functions/timed_jobs.php). Every run, and every
+ * call turned away because another run was still going, is recorded in
+ * tblScheduledJobRuns for that screen.
  *
  * @package    Go2My.Link
  * @subpackage ComponentA_Admin
@@ -189,10 +202,25 @@ if ($cronEnabled !== true)
     g2ml_cronEmitNotFound();
 }
 
-$providedToken = g2ml_cronReadPresentedToken($_SERVER, $_GET);
+// The token check and the record of runs (#178). Without the file, nobody is
+// let in: the same 404.
+$timedJobsLibrary = G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'timed_jobs.php';
+
+if (!file_exists($timedJobsLibrary))
+{
+    error_log('[Go2My.Link] ERROR: timed jobs refused because _functions/timed_jobs.php is missing. Upload web/_functions in full.');
+    g2ml_cronEmitNotFound();
+}
+
+require_once $timedJobsLibrary;
+
+// A token made on the staff screen is stored only as a hash; one set by hand
+// the older way is still accepted until then (see timed_jobs.php).
+$providedToken = g2ml_cronReadPresentedToken($_SERVER, $_GET, $_POST);
+$storedHash    = getSetting('cron.dispatch_token_hash', null);
 $storedToken   = getSetting('cron.dispatch_token', null);
 
-if (g2ml_cronVerifyToken($providedToken, $storedToken) !== true)
+if (g2ml_timedJobsTokenMatches($providedToken, $storedHash, $storedToken) !== true)
 {
     // The feature IS on but auth failed — log the denial (no token material
     // is ever logged), then the SAME 404.
@@ -234,8 +262,14 @@ if ($jobName === null)
 // a deliberate 200 'skipped' so schedulers do not retry-storm.
 // ============================================================================
 
+// What started this run, for its record only (?via=, set by the instructions
+// on the staff screen for each method; #178).
+$triggerSource = g2ml_timedJobsNormaliseSource($_GET['via'] ?? null);
+
 if (g2ml_cronAcquireLock() !== true)
 {
+    g2ml_timedJobsRecordRun(gmdate('Y-m-d H:i:s'), $jobName, $triggerSource, 'skipped', ['reason' => 'already_running'], 0);
+
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['status' => 'skipped', 'reason' => 'already_running']);
@@ -256,6 +290,23 @@ finally
 {
     g2ml_cronReleaseLock();
 }
+
+// The record the staff screen shows, and the answer to the caller, hold counts
+// only, never the request numbers a report-only erasure run lists (#178). The
+// result is worked out from the full report first. A record that cannot be
+// written is in the server error log; the run itself has happened, so the
+// answer is still 200.
+$runResult      = g2ml_timedJobsRunResult($report);
+$report['jobs'] = g2ml_timedJobsRunSummary($report['jobs']);
+
+g2ml_timedJobsRecordRun(
+    (string) $report['startedAt'],
+    $jobName,
+    $triggerSource,
+    $runResult,
+    $report['jobs'],
+    (int) $report['elapsedMs']
+);
 
 http_response_code(200);
 header('Content-Type: application/json; charset=utf-8');
