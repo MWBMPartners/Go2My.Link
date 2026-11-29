@@ -71,3 +71,7 @@ tracked on its own issue.
 | [D-053](D-053-convert-all-code-before-launch.md) | 2026-11-29 | All existing code is brought up to the stricter code-writing rules before launch | In force |
 | [D-054](D-054-remaining-standards-gaps-before-launch.md) | 2026-11-29 | The remaining standards gaps are all closed before launch | In force |
 | [D-055](D-055-routine-merge-clashes-fixed-and-reported.md) | 2026-11-29 | Routine clashes when combining work are fixed and reported | In force |
+| [D-056](D-056-test-copies-of-four-kinds-of-data.md) | 2026-11-29 | Test sites keep their own copy of settings, plans, wording and LinksPage designs | In force |
+| [D-057](D-057-test-site-sign-in-stays-by-default.md) | 2026-11-29 | Signing in on a test site stays on that site unless a global admin chooses otherwise | In force |
+| [D-058](D-058-timed-jobs-page-refuses-changes-on-test-sites.md) | 2026-11-29 | The timed-jobs page refuses changes on test sites | In force |
+| [D-059](D-059-security-contact-address.md) | 2026-11-29 | The security contact file shows security@go2my.link | In force |
