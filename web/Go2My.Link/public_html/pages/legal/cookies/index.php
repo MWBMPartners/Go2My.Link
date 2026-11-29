@@ -224,7 +224,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                             </thead>
                             <tbody>
                                 <tr>
-                                    <td><code><?php
+                                    <td><code><?php // The consent cookie's name on this copy.
                                         // The name in use: test copies have their own (#158).
                                         if (function_exists('g2ml_getEnvironment'))
                                         {
@@ -240,7 +240,17 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                                     <td><?php if (function_exists('__')) { echo __('legal.cookies_type_http'); } else { echo 'HTTP Cookie'; } ?></td>
                                 </tr>
                                 <tr>
-                                    <td><code>g2ml_consent</code></td>
+                                    <td><code><?php
+                                        // The name in use: test copies have their own (#345).
+                                        if (function_exists('g2ml_currentConsentCookieName'))
+                                        {
+                                            echo htmlspecialchars(g2ml_currentConsentCookieName(), ENT_QUOTES, 'UTF-8'); // This copy's own name.
+                                        }
+                                        else
+                                        {
+                                            echo 'g2ml_consent'; // The live name.
+                                        }
+                                    ?></code></td>
                                     <td><?php if (function_exists('__')) { echo __('legal.cookies_consent_purpose'); } else { echo 'Records your cookie consent preferences so we respect your choices on subsequent visits.'; } ?></td>
                                     <td><?php if (function_exists('__')) { echo __('legal.cookies_consent_duration'); } else { echo '1 year'; } ?></td>
                                     <td><?php if (function_exists('__')) { echo __('legal.cookies_type_http'); } else { echo 'HTTP Cookie'; } ?></td>
@@ -352,10 +362,11 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </p>
 
                     <p class="my-4">
-                        <button type="button" class="btn btn-primary" onclick="if(window.G2MLCookieConsent){window.G2MLCookieConsent.showModal();}">
+                        <?php // A plain link, so it works without JavaScript: the page reloads with the cookie banner open (#345). ?>
+                        <a class="btn btn-primary" href="/legal/cookies?cookie_preferences=1">
                             <i class="fas fa-cog" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('legal.cookies_manage_button'); } else { echo 'Manage Cookie Preferences'; } ?>
-                        </button>
+                        </a>
                     </p>
 
                     <h3 class="h6 fw-bold mt-4 mb-2">

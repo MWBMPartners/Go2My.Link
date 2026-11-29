@@ -95,6 +95,14 @@ test('legal links: every /legal link has a page file, and every #anchor exists o
             $target = substr($target, 0, $hash);
         }
 
+        // A query string ("?name=value") picks nothing on disk (#345).
+        $query = strpos($target, '?');
+
+        if ($query !== false) // There is one.
+        {
+            $target = substr($target, 0, $query); // Keep the path only.
+        }
+
         $pageFile = $pagesFolder . rtrim($target, '/') . '/index.php';
 
         if (!is_file($pageFile))

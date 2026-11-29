@@ -123,8 +123,11 @@ function detectLocale(): string
         }
     }
 
-    // 3. Check cookie
-    if ($locale === null && isset($_COOKIE['g2ml_locale']) && is_string($_COOKIE['g2ml_locale']))
+    // Whether this visitor lets the site remember preferences (#345).
+    $mayRemember = (function_exists('g2ml_isCookieAllowed') && g2ml_isCookieAllowed('functional'));
+
+    // 3. Check cookie (only a remembered choice the visitor allows)
+    if ($locale === null && $mayRemember && isset($_COOKIE['g2ml_locale']) && is_string($_COOKIE['g2ml_locale']))
     {
         $resolved = _g2ml_resolveLocale($_COOKIE['g2ml_locale']);
 
@@ -190,16 +193,35 @@ function g2ml_setLocale(string $locale): void
         $_SESSION['locale'] = $locale;
     }
 
-    // Persist to cookie (30 days)
+    // Persist to a cookie, when the visitor allows it
+    g2ml_sendLocaleCookie($locale);
+}
+
+/**
+ * Remember the language in the g2ml_locale cookie for 30 days. This is an
+ * optional cookie: nothing is sent unless the visitor has allowed it (#345,
+ * D-061). The session still keeps the language for the current visit.
+ *
+ * @param  string $locale  A locale code that has already been checked.
+ * @return void
+ */
+function g2ml_sendLocaleCookie(string $locale): void
+{
+    // Without the permission check nothing optional is set.
+    if (!function_exists('g2ml_isCookieAllowed') || !g2ml_isCookieAllowed('functional'))
+    {
+        return; // Send nothing.
+    }
+
     // 📖 Reference: https://www.php.net/manual/en/function.setcookie.php
     if (!headers_sent())
     {
         setcookie('g2ml_locale', $locale, [
-            'expires'  => time() + (86400 * 30),
-            'path'     => '/',
-            'secure'   => true,
-            'httponly'  => false, // Readable by JS for language switcher
-            'samesite' => 'Lax',
+            'expires'  => time() + (86400 * 30), // 30 days from now.
+            'path'     => '/',                   // Every page of the site.
+            'secure'   => true,                  // HTTPS only.
+            'httponly' => false,                 // Readable by JS for language switcher.
+            'samesite' => 'Lax',                 // Not sent with other sites' background requests.
         ]);
     }
 }

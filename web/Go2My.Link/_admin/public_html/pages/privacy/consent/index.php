@@ -64,12 +64,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     else
     {
         $categories = ['analytics', 'functional', 'marketing'];
+        $choices    = []; // The answers, to put into effect in this browser.
         $updated    = 0;
         $errors     = 0;
 
         foreach ($categories as $category)
         {
             $isEnabled = isset($_POST['consent_' . $category]) && $_POST['consent_' . $category] === '1';
+
+            // Remember this answer for the consent cookie.
+            $choices[$category] = $isEnabled;
 
             if ($isEnabled)
             {
@@ -90,6 +94,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             }
         }
 
+        // The consent cookie and the optional cookies follow the choice (#345).
+        g2ml_applyConsentChoice($choices); // Writes the cookies.
+
         if ($errors === 0)
         {
             if (function_exists('__')) {
@@ -108,9 +115,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         else
         {
             if (function_exists('__')) {
-                $actionError = __('consent.error_partial');
+                $actionError = __('consent.error_history'); // The choice applies; the history is incomplete.
             } else {
-                $actionError = 'Some preferences could not be saved. Please try again.';
+                // The same message in English.
+                $actionError = 'Your choice now applies in this browser, but we could not save all of it to your consent history. Please try again.';
             }
         }
     }
@@ -158,7 +166,8 @@ if (function_exists('g2ml_getConsentHistory')) {
         </h1>
 
         <p class="text-body-secondary mb-4">
-            <?php if (function_exists('__')) { echo __('consent.intro'); } else { echo 'Choose which types of cookies you allow. Essential cookies are required for the site to function and cannot be disabled. Changes take effect immediately.'; } ?>
+            <?php // The choice belongs to the browser, not the account (#345), and the words say so. ?>
+            <?php if (function_exists('__')) { echo __('consent.intro_browser'); } else { echo 'Choose which types of cookies you allow in this browser. Other browsers and devices keep their own choice. Essential cookies are required for the site to function and cannot be disabled. A browser that asks not to be tracked keeps optional cookies off whatever you choose here.'; } ?>
         </p>
 
         <!-- Alerts -->

@@ -12,9 +12,11 @@
  * 🍪 Go2My.Link — Cookie Consent Banner Include
  * ============================================================================
  *
- * Bootstrap fixed-bottom banner with customise modal. Only renders if:
- *   1. compliance.cookie_consent_enabled = true
- *   2. User has NOT given valid consent for the current consent version
+ * Bootstrap fixed-bottom banner with customise modal. Renders if either:
+ *   1. compliance.cookie_consent_enabled = true and this browser has no
+ *      choice for the current consent version, or
+ *   2. the address carries ?cookie_preferences=1 (the "Manage Cookie
+ *      Preferences" link), which needs no JavaScript (#345).
  *
  * Where it is printed: header.php includes this file straight after the
  * skip link, so a keyboard or screen-reader user reaches the banner before
@@ -74,6 +76,15 @@ if (function_exists('getSetting') && function_exists('g2ml_hasValidConsent'))
     }
 }
 
+// "Manage Cookie Preferences" asks for the choices again.
+$reopened = (isset($_GET['cookie_preferences']) && $_GET['cookie_preferences'] === '1');
+
+// A request to see the choices always shows them.
+if ($reopened)
+{
+    $showBanner = true; // Reopened.
+}
+
 if (!$showBanner)
 {
     return; // Don't render anything
@@ -84,15 +95,62 @@ if (function_exists('g2ml_generateCSRFToken')) {
 } else {
     $csrfToken = '';
 }
+
+// The answers already given, used to preset the switches in the dialog.
+$currentChoice = ['analytics' => null, 'functional' => null, 'marketing' => null];
+
+// Read each answer when the consent functions are loaded.
+if (function_exists('g2ml_getConsentStatus'))
+{
+    foreach (array_keys($currentChoice) as $category) // Each optional category.
+    {
+        $currentChoice[$category] = g2ml_getConsentStatus($category); // true, false or no answer.
+    }
+}
+
+// A sentence saying how things stand, shown only when the banner was reopened.
+$statusKey  = ''; // Translation key; empty means no sentence.
+$statusText = ''; // English used when there are no translations.
+
+// A browser that asks not to be tracked keeps optional cookies off.
+if (function_exists('g2ml_shouldTrack') && !g2ml_shouldTrack())
+{
+    $statusKey  = 'cookie.current_signal'; // The "do not track" sentence.
+    // The same sentence in English.
+    $statusText = 'Your browser asks not to be tracked, so optional cookies stay off whatever you choose here.';
+}
+elseif ($reopened && $currentChoice['functional'] === true) // Reopened after accepting.
+{
+    $statusKey  = 'cookie.current_allowed'; // The "allowed" sentence.
+    // The same sentence in English.
+    $statusText = 'At the moment, remembering your language and theme is allowed.';
+}
+elseif ($reopened && $currentChoice['functional'] === false) // Reopened after refusing.
+{
+    $statusKey  = 'cookie.current_refused'; // The "refused" sentence.
+    // The same sentence in English.
+    $statusText = 'At the moment, remembering your language and theme is refused.';
+}
+
+// What a screen reader reads out as the banner's description.
+$describedBy = 'cookie-banner-desc';
+
+// The status sentence is part of the description when it is shown.
+if ($statusKey !== '')
+{
+    $describedBy .= ' cookie-banner-status'; // The sentence's id, added second.
+}
 ?>
 
 <?php // 🍪 Cookie Consent Banner ?>
 <?php // z-index 1040 is above anything Bootstrap pins with fixed-top or sticky-top (1030 and 1020) but below its modal backdrop (1050) and modal (1055). At 1060 the banner sat on top of the preferences dialog, so it could cover part of it. ?>
+<?php // The description includes the status sentence when shown. A reopened banner takes keyboard focus. ?>
 <div id="g2ml-cookie-banner"
      class="fixed-bottom bg-body border-top shadow-lg px-2 px-lg-3 py-2 py-lg-3"
      role="region"
      aria-labelledby="cookie-banner-title"
-     aria-describedby="cookie-banner-desc"
+     aria-describedby="<?php echo $describedBy; ?>"
+     tabindex="-1"<?php if ($reopened) { echo ' autofocus="autofocus"'; } ?>
      style="z-index:1040;">
     <div class="container">
         <?php // A real form, so the two main choices work even without JavaScript (#291). With JavaScript, cookie-consent.js stops the form and sends the same choice in the background instead. The form sits inside .container, not around it, because style.css styles "#g2ml-cookie-banner > .container". ?>
@@ -108,16 +166,23 @@ if (function_exists('g2ml_generateCSRFToken')) {
                         <span id="cookie-banner-desc" class="text-body-secondary"><?php if (function_exists('__')) { echo __('cookie.banner_message'); } else { echo 'We use cookies to improve your experience. Essential cookies are required for the site to function. You can choose which optional cookies to allow.'; } ?></span>
                         <a href="<?php echo g2ml_mainSiteURL('/legal/cookies'); ?>" class="text-decoration-underline"><?php if (function_exists('__')) { echo __('cookie.learn_more'); } else { echo 'Learn more'; } ?><span class="visually-hidden"> <?php if (function_exists('__')) { echo __('cookie.learn_more_suffix'); } else { echo 'about our cookie policy'; } ?></span></a>
                     </p>
+                    <?php // How things stand now; the banner's description points at this sentence. ?>
+                    <?php if ($statusKey !== '') { ?>
+                    <p id="cookie-banner-status" class="small fw-semibold mb-0"><?php if (function_exists('__')) { echo __($statusKey); } else { echo $statusText; } ?></p>
+                    <?php } ?>
                 </div>
                 <div class="col-lg-4">
                     <div class="d-flex flex-wrap gap-2 justify-content-lg-end">
                         <button type="submit" name="consent_choice" value="all" class="btn btn-primary btn-sm flex-fill flex-lg-grow-0" id="g2ml-cookie-accept-all">
                             <?php if (function_exists('__')) { echo __('cookie.accept_all'); } else { echo 'Accept All'; } ?>
                         </button>
-                        <button type="submit" name="consent_choice" value="essential" class="btn btn-outline-secondary btn-sm flex-fill flex-lg-grow-0" id="g2ml-cookie-reject">
+                        <?php // "Essential Only" is styled as prominently as "Accept All". ?>
+                        <button type="submit" name="consent_choice" value="essential" class="btn btn-primary btn-sm flex-fill flex-lg-grow-0" id="g2ml-cookie-reject">
                             <?php if (function_exists('__')) { echo __('cookie.reject_optional'); } else { echo 'Essential Only'; } ?>
                         </button>
+                        <?php // Hidden (with its id for the script) until cookie-consent.js shows it: the dialog it opens needs JavaScript. ?>
                         <button type="button" class="btn btn-outline-secondary btn-sm flex-fill flex-lg-grow-0"
+                                id="g2ml-cookie-customise" hidden="hidden"
                                 data-bs-toggle="modal" data-bs-target="#g2ml-cookie-modal">
                             <?php if (function_exists('__')) { echo __('cookie.customise'); } else { echo 'Customise'; } ?>
                         </button>
@@ -162,8 +227,10 @@ if (function_exists('g2ml_generateCSRFToken')) {
 
                 <?php // Analytics ?>
                 <div class="form-check form-switch mb-3 pb-3 border-bottom">
+                    <?php // The analytics switch starts on only when this browser has accepted it. ?>
                     <input class="form-check-input g2ml-consent-toggle" type="checkbox" id="g2ml-consent-analytics"
-                           data-consent-type="analytics" aria-describedby="analytics-desc">
+                           data-consent-type="analytics" aria-describedby="analytics-desc"
+                           <?php if ($currentChoice['analytics'] === true) { echo 'checked="checked"'; } ?>>
                     <label class="form-check-label fw-semibold" for="g2ml-consent-analytics">
                         <?php if (function_exists('__')) { echo __('cookie.analytics'); } else { echo 'Analytics'; } ?>
                     </label>
@@ -174,8 +241,10 @@ if (function_exists('g2ml_generateCSRFToken')) {
 
                 <?php // Functional ?>
                 <div class="form-check form-switch mb-3 pb-3 border-bottom">
+                    <?php // The functional switch starts on only when this browser has accepted it. ?>
                     <input class="form-check-input g2ml-consent-toggle" type="checkbox" id="g2ml-consent-functional"
-                           data-consent-type="functional" aria-describedby="functional-desc">
+                           data-consent-type="functional" aria-describedby="functional-desc"
+                           <?php if ($currentChoice['functional'] === true) { echo 'checked="checked"'; } ?>>
                     <label class="form-check-label fw-semibold" for="g2ml-consent-functional">
                         <?php if (function_exists('__')) { echo __('cookie.functional'); } else { echo 'Functional'; } ?>
                     </label>
@@ -186,8 +255,10 @@ if (function_exists('g2ml_generateCSRFToken')) {
 
                 <?php // Marketing ?>
                 <div class="form-check form-switch mb-3">
+                    <?php // The marketing switch starts on only when this browser has accepted it. ?>
                     <input class="form-check-input g2ml-consent-toggle" type="checkbox" id="g2ml-consent-marketing"
-                           data-consent-type="marketing" aria-describedby="marketing-desc">
+                           data-consent-type="marketing" aria-describedby="marketing-desc"
+                           <?php if ($currentChoice['marketing'] === true) { echo 'checked="checked"'; } ?>>
                     <label class="form-check-label fw-semibold" for="g2ml-consent-marketing">
                         <?php if (function_exists('__')) { echo __('cookie.marketing'); } else { echo 'Marketing'; } ?>
                     </label>

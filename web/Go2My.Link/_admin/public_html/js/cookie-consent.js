@@ -49,6 +49,14 @@
     var rejectBtn     = document.getElementById('g2ml-cookie-reject');
     var savePrefsBtn  = document.getElementById('g2ml-cookie-save-preferences');
 
+    // The "Customise" dialog needs JavaScript, so its button starts hidden.
+    var customiseBtn  = document.getElementById('g2ml-cookie-customise');
+
+    // Show the button now that the script is running.
+    if (customiseBtn) {
+        customiseBtn.removeAttribute('hidden'); // Reveal the button.
+    }
+
     // ========================================================================
     // Space for the banner
     // ========================================================================
@@ -101,10 +109,17 @@
             .then(function (response) { return response.json(); })
             .then(function (result) {
                 if (result.success) {
+                    // Tell the theme script what it may now store or must remove.
+                    applyStorageAnswer(result.optional_allowed);
+                    // Take the "show the choices" request off the address.
+                    forgetPreferencesRequest();
+                    // The choice is in effect, so the banner can go.
                     hideBanner();
                 } else {
-                    // Server rejected consent — hide banner anyway to avoid stuck UI
-                    hideBanner();
+                    // Refused (an old security token, say): send a real form, so
+                    // the page reloads with a fresh banner instead of hiding it
+                    // as though the choice had been saved (#345).
+                    submitViaForm(data);
                 }
             })
             .catch(function () {
@@ -114,6 +129,44 @@
         } else {
             submitViaForm(data);
         }
+    }
+
+    /**
+     * Pass the server's answer on to the page and the theme script.
+     *
+     * @param {boolean} allowed — whether preferences may now be stored
+     */
+    function applyStorageAnswer(allowed) {
+        // The word the page uses for "may store preferences".
+        var word = 'refused';
+        // Only an exact yes allows storing.
+        if (allowed === true) {
+            word = 'allowed'; // Storing is allowed.
+        }
+        // The theme script reads this mark on the page.
+        document.documentElement.setAttribute('data-g2ml-optional', word);
+        // Not every page loads the theme script.
+        if (typeof G2ML_Theme !== 'undefined') {
+            // Store the current theme, or remove the stored one.
+            G2ML_Theme.applyStorageChoice();
+        }
+    }
+
+    /**
+     * Remove ?cookie_preferences=1 from the address, so that a reload does not
+     * open the choices again.
+     */
+    function forgetPreferencesRequest() {
+        // The address shown in the browser.
+        var address = new URL(window.location.href);
+        // Nothing to do unless the request is there.
+        if (!address.searchParams.has('cookie_preferences')) {
+            return; // Leave the address as it is.
+        }
+        // Take the request off.
+        address.searchParams.delete('cookie_preferences');
+        // Show the shorter address without loading the page again.
+        window.history.replaceState(null, '', address.pathname + address.search + address.hash);
     }
 
     /**

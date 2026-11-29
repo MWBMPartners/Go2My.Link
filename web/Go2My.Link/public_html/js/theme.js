@@ -18,6 +18,10 @@
  *   - localStorage key 'g2ml-theme' (for instant client-side reads)
  *   - Cookie 'g2ml_theme' (for server-side FOUC prevention in header.php)
  *
+ * Both are optional (#345, D-061). They are written only when the page says the
+ * visitor allows it, and removed otherwise. Without them the chosen theme
+ * lasts only as long as the page.
+ *
  * Cycle order: auto → light → dark → auto
  *
  * Dependencies: Font Awesome 6 (for toggle button icons)
@@ -68,9 +72,89 @@ var G2ML_Theme = (function() {
     // Cycle order
     var CYCLE = ['auto', 'light', 'dark'];
 
+    // The theme chosen on this page, kept in memory only. null = none chosen.
+    var pagePreference = null;
+
     // ========================================================================
     // Core Functions
     // ========================================================================
+
+    /**
+     * Whether the visitor lets the site store preferences.
+     *
+     * @return {boolean}
+     */
+    function storageAllowed()
+    {
+        // The page element carries what the server decided.
+        var page = document.documentElement;
+
+        // Anything but an exact "allowed" means no.
+        if (page.getAttribute('data-g2ml-optional') !== 'allowed')
+        {
+            return false; // Nothing may be stored.
+        }
+
+        // The visitor may have refused in another tab since this page loaded.
+        var name  = page.getAttribute('data-g2ml-consent-cookie');
+        var parts = String(document.cookie).split('; '); // Every cookie the page can see.
+
+        // Look at each cookie in turn for the consent cookie.
+        for (var index = 0; index < parts.length; index++)
+        {
+            if (parts[index].indexOf(name + '=') === 0) // This one is the consent cookie.
+            {
+                // ":f0:" in its value means preferences were refused.
+                if (decodeURIComponent(parts[index]).indexOf(':f0:') !== -1)
+                {
+                    return false; // Refused elsewhere.
+                }
+            }
+        }
+
+        // Nothing says no.
+        return true;
+    }
+
+    /**
+     * Delete the stored theme from localStorage and the cookie.
+     */
+    function removeStoredTheme()
+    {
+        try
+        {
+            // Remove the local storage item.
+            localStorage.removeItem(STORAGE_KEY);
+        }
+        catch (e) // Reached when storage is blocked.
+        {
+            // Blocked storage holds nothing to remove.
+        }
+
+        // A date in the past deletes the cookie.
+        document.cookie = COOKIE_NAME + '=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;SameSite=Lax;Secure';
+    }
+
+    /**
+     * Follow a choice just made on this page: save the current theme, or
+     * remove the saved one while keeping it for this page.
+     */
+    function applyStorageChoice()
+    {
+        if (storageAllowed()) // The visitor now allows storing.
+        {
+            // Save only a theme the visitor actually chose.
+            if (pagePreference !== null)
+            {
+                setStoredTheme(pagePreference); // Save it.
+            }
+        }
+        else
+        {
+            // Forget the saved copy; the memory copy stays for this page.
+            removeStoredTheme();
+        }
+    }
 
     /**
      * Get the stored theme preference.
@@ -79,22 +163,38 @@ var G2ML_Theme = (function() {
      */
     function getStoredTheme()
     {
-        try
+        // Read the saved copy only when the visitor allows it.
+        if (storageAllowed())
         {
-            var storedValue = localStorage.getItem(STORAGE_KEY);
-
-            if (storedValue)
+            // Blocked storage throws, so try it.
+            try
             {
-                return storedValue;
-            }
+                // The saved theme, or null.
+                var storedValue = localStorage.getItem(STORAGE_KEY);
 
-            return 'auto';
+                // Something was saved.
+                if (storedValue)
+                {
+                    // Keep a copy in case storing is refused later on this page.
+                    pagePreference = storedValue;
+
+                    return storedValue; // The saved theme wins.
+                }
+            }
+            catch (e) // Reached when storage is blocked.
+            {
+                // localStorage may be blocked (private browsing, etc.)
+            }
         }
-        catch (e)
+
+        // Otherwise use what was chosen on this page, if anything.
+        if (pagePreference !== null)
         {
-            // localStorage may be blocked (private browsing, etc.)
-            return 'auto';
+            return pagePreference; // The choice made on this page.
         }
+
+        // Nothing chosen: follow the system.
+        return 'auto';
     }
 
     /**
@@ -145,6 +245,17 @@ var G2ML_Theme = (function() {
      */
     function setStoredTheme(preference)
     {
+        // Always keep the choice in memory, so it works on this page.
+        pagePreference = preference;
+
+        // Without permission nothing is stored, and old copies are removed.
+        if (!storageAllowed())
+        {
+            removeStoredTheme(); // Delete the saved copy.
+
+            return; // Nothing is saved.
+        }
+
         // localStorage
         try
         {
@@ -264,6 +375,12 @@ var G2ML_Theme = (function() {
      */
     function init()
     {
+        // Without permission, remove anything stored earlier.
+        if (!storageAllowed())
+        {
+            removeStoredTheme(); // Delete old copies.
+        }
+
         // 1. Apply the stored preference
         var preference = getStoredTheme();
         var resolved   = resolveTheme(preference);
@@ -321,7 +438,8 @@ var G2ML_Theme = (function() {
         getSystemTheme: getSystemTheme,
         resolveTheme:   resolveTheme,
         applyTheme:     applyTheme,
-        cycleTheme:     cycleTheme
+        cycleTheme:     cycleTheme, // The existing toggle action.
+        applyStorageChoice: applyStorageChoice // Used by cookie-consent.js.
     };
 
 })();

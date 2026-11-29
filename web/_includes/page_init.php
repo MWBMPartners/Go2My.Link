@@ -659,6 +659,13 @@ if (function_exists('g2ml_cronReportUnknownCopy'))
 
 detectLocale();
 
+// Delete optional cookies the visitor has not allowed (or has since refused),
+// on every site that starts here, redirects included (#345, D-061).
+if (function_exists('g2ml_removeOptionalCookies'))
+{
+    g2ml_removeOptionalCookies(); // Only the ones this request carried.
+}
+
 // ============================================================================
 // 📋 Step 10 (continued): Debug Info Collection
 // ============================================================================

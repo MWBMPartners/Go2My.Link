@@ -163,3 +163,42 @@ function g2ml_sendPrivatePageCacheHeaders(): void
         header($name . ': ' . $value);
     }
 }
+
+/**
+ * The address of one of this site's own scripts, with a version on the end.
+ *
+ * .htaccess lets a browser keep a script for a week. The version is worked out
+ * from the file's contents, so a changed file has a new address and returning
+ * visitors fetch it at once. The service worker leaves any address with a
+ * query string alone, so it cannot serve an older copy either.
+ *
+ * @param  string $path  Address from the web root, for example "/js/theme.js".
+ * @return string        For example "/js/theme.js?v=0a1b2c3d4e5f", or the path
+ *                       unchanged when the file cannot be found.
+ */
+function g2ml_assetURL(string $path): string
+{
+    // The web root of the site that is running.
+    $root = '';
+
+    // The web server (and the test servers) say where it is.
+    if (isset($_SERVER['DOCUMENT_ROOT']))
+    {
+        $root = (string) $_SERVER['DOCUMENT_ROOT']; // As text.
+    }
+
+    // Where the file sits on disk.
+    $file = $root . $path;
+
+    // Without a web root or a file there is nothing to take a version from.
+    if ($root === '' || !is_file($file))
+    {
+        return $path; // The plain address still works.
+    }
+
+    // A short fingerprint of the contents.
+    $version = substr((string) hash_file('sha256', $file), 0, 12);
+
+    // The address the page should ask for.
+    return $path . '?v=' . $version;
+}

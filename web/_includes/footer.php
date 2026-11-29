@@ -151,7 +151,16 @@ if (file_exists(G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'translate_widget.php'))
 <script src="/js/forms.js"
         data-g2ml-working-label="<?php if (function_exists('__')) { echo htmlspecialchars(__('common.working'), ENT_QUOTES, 'UTF-8'); } else { echo 'Working…'; } ?>"
         defer></script>
-<script src="/js/cookie-consent.js" defer></script>
+<?php
+// The cookie banner script's address, with a version that changes when the
+// file does, so returning visitors get the new script.
+$consentScript = '/js/cookie-consent.js';
+if (function_exists('g2ml_assetURL')) // The helper is loaded on real requests.
+{
+    $consentScript = g2ml_assetURL('/js/cookie-consent.js'); // Adds ?v=...
+}
+?>
+<script src="<?php echo htmlspecialchars($consentScript, ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 
 <?php
 // ========================================================================

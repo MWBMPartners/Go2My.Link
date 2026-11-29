@@ -656,9 +656,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **19** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **57** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **58** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   thirty-four later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   thirty-five later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -691,12 +691,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `092_timed_jobs_screen.sql`,
    `093_unfinished_controls.sql`,
    `094_privacy_retention_translations.sql`,
-   `095_breach_key_pause_translations.sql` (see the table below for
+   `095_breach_key_pause_translations.sql`,
+   `096_cookie_choice_translations.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 57 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 58 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-29: 19 schema files, 2 stored procedures, 57 seeds,
+> 📝 Counts as at 2026-11-29: 19 schema files, 2 stored procedures, 58 seeds,
 > 32 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -833,9 +834,10 @@ key names instead of words:
 | `093_unfinished_controls.sql` | The setting `security.verify_resend_max_per_ip_per_hour` (5) and the words for #293: the page and profile button that send a new confirmation link, error messages that say what to do next, messages under form fields, and the analytics notices. No table change | The limit still applies (the code falls back to 5), but the new page and messages show key names |
 | `094_privacy_retention_translations.sql` | 41 strings for #253: the Privacy Policy's retention table and its IP address line, with the numbers filled in from the clean-up's own settings and a different wording when the clean-up or account erasure cannot run, or records are deleted. The wording needs legal review (D-014). No table change | The Privacy Policy shows key names in Section 2.2 and Section 7 |
 | `095_breach_key_pause_translations.sql` | 33 strings for #344: the API's answer to a paused key, the status on the API Keys page, the sentences on the breach response page (including those for a step that failed), and the message for a new password that could not be saved. No table change | The API answers with the English written in the code; the two pages show key names |
+| `096_cookie_choice_translations.sql` | 5 strings for #345: what the cookie banner says about the current choice and about a browser that asks not to be tracked, and the dashboard consent page's wording for a per-browser choice. No table change | The banner and the dashboard consent page show key names instead of those sentences |
 
-All thirty-six are safe to run more than once and safe on a database that already has them.
-Twenty-nine are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093` write their settings with
+All thirty-seven are safe to run more than once and safe on a database that already has them.
+Thirty are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 

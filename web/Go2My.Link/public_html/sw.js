@@ -25,6 +25,8 @@
  *     on their next visit. The offline page is fetched fresh when the worker
  *     installs.
  *   - Anything with a query string, and any other request: not touched.
+ *     theme.js and cookie-consent.js are asked for with a version in the
+ *     query string (g2ml_assetURL()), so they are not listed here (#345).
  *
  * Bump CACHE_NAME when this list changes; activation deletes older caches.
  *
@@ -38,7 +40,7 @@
  * ============================================================================
  */
 
-const CACHE_NAME = 'go2mylink-v2';
+const CACHE_NAME = 'go2mylink-v3'; // The cache's name; a new name retires older caches.
 
 // The offline page (offline.php) prints its own small document without the
 // site header, navigation or cookie banner, so fetching it here issues no
@@ -49,9 +51,7 @@ const OFFLINE_PAGE = '/offline';
 const STATIC_FILES = [
     '/offline',
     '/css/style.css',
-    '/js/theme.js',
     '/js/app.js',
-    '/js/cookie-consent.js',
     '/icons/icon-192x192.png',
     '/icons/icon-512x512.png',
     '/manifest.json'

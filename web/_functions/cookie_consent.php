@@ -58,18 +58,23 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
 // ============================================================================
 
 /**
- * Check the current consent status for a specific cookie category.
+ * The browser's own choice for one cookie category.
  *
- * Checks session cache first, then queries the database for the most recent
- * consent record for the current user or session.
+ * The answer comes from the consent cookie (g2ml_readConsentCookie()), which
+ * belongs to this browser. The database keeps the record of every choice, but
+ * it is not used here: before #345 it was looked up by the session ID, which
+ * changes every 30 minutes and when the browser closes, so the choice was
+ * forgotten and the banner came back.
  *
  * @param  string    $type  Consent type: 'essential', 'analytics', 'functional', 'marketing'
- * @return bool|null        true = consented, false = refused, null = no record
+ * @return bool|null        true = consented, false = refused, null = no choice yet
  */
 function g2ml_getConsentStatus(string $type): ?bool
 {
+    // Only these four categories exist.
     $validTypes = ['essential', 'analytics', 'functional', 'marketing'];
 
+    // An unknown category has no answer.
     if (!in_array($type, $validTypes, true))
     {
         return null;
@@ -81,58 +86,313 @@ function g2ml_getConsentStatus(string $type): ?bool
         return true;
     }
 
-    // Check session cache
-    $cacheKey = '_g2ml_consent_' . $type;
+    // What this browser chose, if it has chosen.
+    $choice = g2ml_readConsentCookie();
 
-    if (isset($_SESSION[$cacheKey]))
+    // No usable consent cookie: no choice has been made.
+    if ($choice === null)
     {
-        return (bool) $_SESSION[$cacheKey];
+        return null; // No answer.
     }
 
-    // Query database for the most recent consent record
-    $db = getDB();
+    // The stored yes or no for this category.
+    return $choice[$type];
+}
 
-    if ($db === null)
+// ============================================================================
+// 🍪 The Consent Cookie (#345, D-061)
+// ============================================================================
+// One small, strictly necessary cookie remembers the choice itself. Its value
+// looks like "1.0:f1:a0:m0": the policy version, then yes (1) or no (0) for
+// functional, analytics and marketing. A visitor who edits it only changes
+// their own choice, so it is not signed.
+
+/**
+ * The consent cookie's name. Test copies use their own name, as the session
+ * cookie does, so the live site's cookie is never mistaken for theirs.
+ *
+ * @param  string $environment  From g2ml_getEnvironment().
+ * @return string
+ */
+function g2ml_consentCookieName(string $environment): string
+{
+    // A test copy (alpha, beta, release candidate).
+    if (function_exists('g2ml_isTestEnvironment') && g2ml_isTestEnvironment($environment))
+    {
+        // Its name ends with the copy's own name.
+        return 'g2ml_consent_' . $environment;
+    }
+
+    // The live site and a local machine.
+    return 'g2ml_consent';
+}
+
+/**
+ * The consent cookie's name for the running request.
+ *
+ * @return string
+ */
+function g2ml_currentConsentCookieName(): string
+{
+    // Without environment detection (a unit test, say) use the plain name.
+    $environment = 'production';
+
+    // Ask which copy is running when that can be known.
+    if (function_exists('g2ml_getEnvironment'))
+    {
+        $environment = g2ml_getEnvironment(); // The running copy's name.
+    }
+
+    // Work the name out from the copy.
+    return g2ml_consentCookieName($environment);
+}
+
+/**
+ * The policy version a choice must have been made under to still count.
+ *
+ * @return string
+ */
+function g2ml_currentConsentVersion(): string
+{
+    // The version used when there are no settings to read.
+    $version = '1.0';
+
+    // The administrator can raise the version to ask everybody again.
+    if (function_exists('getSetting'))
+    {
+        $version = (string) getSetting('compliance.consent_version', '1.0'); // The administrator's version.
+    }
+
+    // Hand the version back as text.
+    return $version;
+}
+
+/**
+ * Turn a choice into the consent cookie's value.
+ *
+ * @param  string $version  Policy version.
+ * @param  array  $choices  'functional', 'analytics', 'marketing' => bool.
+ * @return string           For example "1.0:f1:a0:m0".
+ */
+function g2ml_encodeConsentCookie(string $version, array $choices): string
+{
+    // The value starts with the policy version.
+    $value = $version;
+
+    // Each category has a one-letter mark in a fixed order.
+    foreach (['functional' => 'f', 'analytics' => 'a', 'marketing' => 'm'] as $category => $letter)
+    {
+        // A category counts as refused unless it is exactly true.
+        $mark = '0';
+
+        // An accepted category is marked with 1.
+        if (isset($choices[$category]) && $choices[$category] === true)
+        {
+            $mark = '1'; // Accepted.
+        }
+
+        // Add this category to the value.
+        $value .= ':' . $letter . $mark;
+    }
+
+    // The finished value.
+    return $value;
+}
+
+/**
+ * Read a consent cookie value.
+ *
+ * @param  string     $value    The cookie's value.
+ * @param  string     $version  The policy version in force.
+ * @return array|null           The three answers, or null when the value is not
+ *                              well formed or was made under another version.
+ */
+function g2ml_parseConsentCookie(string $value, string $version): ?array
+{
+    // The only shape accepted; the part in the first brackets is the version.
+    $matched = preg_match('/\A(.*):f([01]):a([01]):m([01])\z/', $value, $parts);
+
+    // Anything else counts as no choice.
+    if ($matched !== 1)
+    {
+        return null; // No usable choice.
+    }
+
+    // A choice made under an older policy no longer counts.
+    if ($parts[1] !== $version)
+    {
+        return null; // The choice is out of date.
+    }
+
+    // Turn the marks back into yes or no.
+    return [
+        'functional' => ($parts[2] === '1'), // Remembering language and theme.
+        'analytics'  => ($parts[3] === '1'), // Usage statistics.
+        'marketing'  => ($parts[4] === '1'), // Advertising.
+    ];
+}
+
+/**
+ * The choice this browser sent with the request, or made during it.
+ *
+ * @return array|null  The three answers, or null when there is no choice.
+ */
+function g2ml_readConsentCookie(): ?array
+{
+    // The cookie's name on this copy.
+    $name = g2ml_currentConsentCookieName();
+
+    // No cookie, or a list sent where text is expected: no choice.
+    if (!isset($_COOKIE[$name]) || !is_string($_COOKIE[$name]))
     {
         return null;
     }
 
-    $userUID   = $_SESSION['user_uid'] ?? null;
-    $sessionID = g2ml_fitCharacters((string) session_id(), 255);
+    // Check the value against the current policy version.
+    return g2ml_parseConsentCookie($_COOKIE[$name], g2ml_currentConsentVersion());
+}
 
-    if ($userUID !== null && (int) $userUID > 0)
+/**
+ * Whether this file's cookies are marked "Secure" (sent over HTTPS only). The
+ * same rule as the sign-in cookie, so a plain-HTTP local copy keeps the choice.
+ *
+ * @return bool
+ */
+function g2ml_consentCookieSecure(): bool
+{
+    // Without environment detection, take the safe answer.
+    if (!function_exists('g2ml_sessionCookieSecure') || !function_exists('g2ml_getEnvironment'))
     {
-        $sql  = "SELECT consentGiven FROM tblConsentRecords
-                 WHERE userUID = ? AND consentType = ?
-                 ORDER BY createdAt DESC LIMIT 1";
-        $stmt = $db->prepare($sql);
-        $stmt->bind_param('is', $userUID, $type);
-    }
-    else
-    {
-        $sql  = "SELECT consentGiven FROM tblConsentRecords
-                 WHERE sessionID = ? AND consentType = ? AND userUID IS NULL
-                 ORDER BY createdAt DESC LIMIT 1";
-        $stmt = $db->prepare($sql);
-        $stmt->bind_param('ss', $sessionID, $type);
+        return true; // HTTPS only.
     }
 
-    $stmt->execute();
-    $result = $stmt->get_result();
-    $row    = $result->fetch_assoc();
-    $stmt->close();
+    // Ask the sign-in cookie's rule.
+    return g2ml_sessionCookieSecure(g2ml_getEnvironment(), $_SERVER);
+}
 
-    if ($row === null)
+/**
+ * Put a choice into effect in this browser: remember it in the consent cookie,
+ * then set or remove the optional cookies to match.
+ *
+ * Saving the audit record is a separate job (g2ml_recordConsent()). The choice
+ * takes effect here even if that record cannot be saved.
+ *
+ * @param  array $choices  'functional', 'analytics', 'marketing' => bool.
+ * @return void
+ */
+function g2ml_applyConsentChoice(array $choices): void
+{
+    // The cookie's name on this copy.
+    $name = g2ml_currentConsentCookieName();
+
+    // The value that records this choice.
+    $value = g2ml_encodeConsentCookie(g2ml_currentConsentVersion(), $choices);
+
+    // The rest of this request must see the new choice.
+    $_COOKIE[$name] = $value;
+
+    // How long the choice is remembered: one year unless the setting says otherwise.
+    $expiryDays = 365;
+
+    // Read the administrator's figure when there are settings.
+    if (function_exists('getSetting'))
     {
-        return null;
+        $expiryDays = (int) getSetting('compliance.consent_expiry_days', 365); // The administrator's figure.
     }
 
-    $status = (bool) $row['consentGiven'];
+    // The cookie belongs to this host only, unless shared below.
+    $domain = '';
 
-    // Cache in session
-    $_SESSION[$cacheKey] = $status;
+    // On the live site go2my.link and its dashboard share the choice, as they share the sign-in.
+    if (function_exists('g2ml_sessionCookieDomain') && function_exists('g2ml_getEnvironment') && defined('G2ML_COMPONENT_DOMAIN'))
+    {
+        $domain = g2ml_sessionCookieDomain(g2ml_getEnvironment(), G2ML_COMPONENT_DOMAIN); // The shared domain, or none.
+    }
 
-    return $status;
+    // A cookie can only be sent before the page itself has gone out.
+    if (!headers_sent())
+    {
+        // Scripts may read it (not HttpOnly): theme.js checks it before storing anything.
+        setcookie($name, $value, [
+            'expires'  => time() + (86400 * $expiryDays), // When the browser forgets it.
+            'path'     => '/',                            // Every page of the site.
+            'domain'   => $domain,                        // Shared with the dashboard on the live site.
+            'secure'   => g2ml_consentCookieSecure(),     // HTTPS only, except on a local copy.
+            'httponly' => false,                          // Readable by the theme script.
+            'samesite' => 'Lax',                          // Not sent with other sites' background requests.
+        ]);
+    }
+
+    // When remembering preferences is now allowed...
+    if (function_exists('g2ml_isCookieAllowed') && g2ml_isCookieAllowed('functional'))
+    {
+        // ...remember the language being shown straight away.
+        if (function_exists('getLocale') && function_exists('g2ml_sendLocaleCookie'))
+        {
+            g2ml_sendLocaleCookie(getLocale()); // Send the language cookie.
+        }
+
+        // Nothing has to be removed.
+        return;
+    }
+
+    // Refused (or the browser asks not to be tracked): remove what was stored.
+    g2ml_removeOptionalCookies(false);
+}
+
+/**
+ * Delete the optional cookies, unless they are allowed.
+ *
+ * The theme item in the browser's local storage cannot be reached from the
+ * server; theme.js removes that one.
+ *
+ * @param  bool $onlyIfSent  true = delete only the cookies this request carried.
+ * @return void
+ */
+function g2ml_removeOptionalCookies(bool $onlyIfSent = true): void
+{
+    // Allowed cookies stay.
+    if (function_exists('g2ml_isCookieAllowed') && g2ml_isCookieAllowed('functional'))
+    {
+        return; // Keep them.
+    }
+
+    // The language and theme cookies are the optional ones. Add later extras here.
+    foreach (['g2ml_locale', 'g2ml_theme'] as $name)
+    {
+        // Do not send a deletion for a cookie the browser does not have.
+        if ($onlyIfSent && !isset($_COOKIE[$name]))
+        {
+            continue; // Skip this one.
+        }
+
+        // A date in the past tells the browser to delete the cookie.
+        if (!headers_sent())
+        {
+            setcookie($name, '', [ // An empty value with a past date.
+                'expires'  => time() - 86400, // Yesterday.
+                'path'     => '/',            // The path it was set with.
+                'secure'   => g2ml_consentCookieSecure(), // Matches how this copy sets cookies.
+                'samesite' => 'Lax',          // As it was set.
+            ]);
+        }
+    }
+}
+
+/**
+ * Take the "show me the cookie choices" request off a return address, so that
+ * the banner does not open again after the visitor has chosen.
+ *
+ * @param  string $path  A same-host path, perhaps with a query string.
+ * @return string
+ */
+function g2ml_withoutCookiePreferencesRequest(string $path): string
+{
+    // Remove the parameter and keep the separator in front of it.
+    $cleaned = (string) preg_replace('/([?&])cookie_preferences=1(&|$)/', '$1', $path);
+
+    // Drop a separator left at the end.
+    return rtrim($cleaned, '?&');
 }
 
 // ============================================================================
@@ -223,9 +483,6 @@ function g2ml_recordConsent(string $type, bool $given, string $method = 'banner'
         $stmt->execute();
         $stmt->close();
 
-        // Update session cache
-        $_SESSION['_g2ml_consent_' . $type] = $given;
-
         // Log the consent action
         if (function_exists('logActivity'))
         {
@@ -288,54 +545,16 @@ function g2ml_getConsentSummary(): array
 // ============================================================================
 
 /**
- * Check whether the user has any valid consent on record AND the consent
- * version matches the current policy version.
+ * Has this browser made a choice under the current policy version?
  *
  * Used to determine whether to show the cookie consent banner.
  *
- * @return bool  true if user has made a consent choice with the current version
+ * @return bool  true if a choice is remembered
  */
 function g2ml_hasValidConsent(): bool
 {
-    $db = getDB();
-
-    if ($db === null)
-    {
-        return false;
-    }
-
-    if (function_exists('getSetting')) {
-        $currentVersion = getSetting('compliance.consent_version', '1.0');
-    } else {
-        $currentVersion = '1.0';
-    }
-
-    $userUID   = $_SESSION['user_uid'] ?? null;
-    $sessionID = g2ml_fitCharacters((string) session_id(), 255);
-
-    if ($userUID !== null && (int) $userUID > 0)
-    {
-        $sql  = "SELECT COUNT(*) AS cnt FROM tblConsentRecords
-                 WHERE userUID = ? AND consentVersion = ?
-                   AND (expiresAt IS NULL OR expiresAt > NOW())";
-        $stmt = $db->prepare($sql);
-        $stmt->bind_param('is', $userUID, $currentVersion);
-    }
-    else
-    {
-        $sql  = "SELECT COUNT(*) AS cnt FROM tblConsentRecords
-                 WHERE sessionID = ? AND userUID IS NULL AND consentVersion = ?
-                   AND (expiresAt IS NULL OR expiresAt > NOW())";
-        $stmt = $db->prepare($sql);
-        $stmt->bind_param('ss', $sessionID, $currentVersion);
-    }
-
-    $stmt->execute();
-    $result = $stmt->get_result();
-    $row    = $result->fetch_assoc();
-    $stmt->close();
-
-    return ($row['cnt'] ?? 0) > 0;
+    // The consent cookie is only returned when it is well formed and current.
+    return g2ml_readConsentCookie() !== null;
 }
 
 // ============================================================================

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🍪 The cookie choice now does what it says (2026-11-29)
+
+- 🐛 Until you choose, and after "Essential Only", the language cookie, theme cookie and stored theme
+  are not set, and existing ones are removed. "Accept All" allows them. Do Not Track and Global
+  Privacy Control keep them off. Language and theme still work while you use the page; the theme then
+  returns to following your device on the next page (#345, decision D-061).
+- 🐛 The banner no longer comes back after about 30 minutes: the choice is kept in the necessary
+  `g2ml_consent` cookie for a year. The database still records each choice. A person who chose before
+  this change is asked once more, as is a signed-in person on a new device.
+- 🐛 "Manage Cookie Preferences" now reopens the banner, with or without JavaScript. "Essential Only"
+  is now as prominent as "Accept All".
+- 🐛 The theme and cookie banner scripts are asked for with a version taken from the file, so returning
+  visitors get new scripts at once. Cookies are "Secure" by the sign-in cookie's rule, so a plain-HTTP
+  local copy keeps the choice. If the consent record cannot be saved, the answer says so
+  (`recorded: false`) and the choice is not sent twice. The dashboard's wording says the choice
+  belongs to this browser.
+- 🗄️ **On deploy to an existing database:** seed `096_cookie_choice_translations.sql`.
+
 ### 🧹 Activity records are no longer anonymised by age; the Privacy Policy says what really happens (2026-11-29)
 
 - 🔄 Activity records (clicks, sign-ups, sign-ins and the rest) are not anonymised by age (D-065):

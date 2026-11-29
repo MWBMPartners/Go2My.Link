@@ -32,7 +32,12 @@
  * fallback form sends csrf_token and the three answers as "1" or "0".
  *
  * Response:
- *   { "success": true } or { "success": false, "error": "..." }
+ *   { "success": true, "recorded": true|false, "consent": {...},
+ *     "optional_allowed": true|false }
+ *   "success" means the choice is now in effect in this browser. "recorded"
+ *   says whether all of it was also saved to the consent history; when it is
+ *   false, sending the choice again would only save duplicates (#345).
+ *   A refused request answers { "success": false, "error": "..." }.
  *   A form-encoded request is sent back to the page it came from, whether it
  *   succeeded or its security token was refused (nothing is recorded then).
  *
@@ -147,6 +152,13 @@ else
     $referer = '/';
 }
 
+// If the visitor opened the choices again with "Manage Cookie Preferences",
+// the page they return to must not open them a second time (#345).
+if (function_exists('g2ml_withoutCookiePreferencesRequest'))
+{
+    $referer = g2ml_withoutCookiePreferencesRequest($referer); // Drop the request from the return address.
+}
+
 // ============================================================================
 // 🔒 CSRF Validation
 // ============================================================================
@@ -204,7 +216,10 @@ if (isset($data['consent_choice']) && is_string($data['consent_choice']))
 }
 
 // Always record essential consent
-g2ml_recordConsent('essential', true, 'banner');
+if (!g2ml_recordConsent('essential', true, 'banner'))
+{
+    $allSuccess = false; // This part of the history was not saved.
+}
 
 foreach ($categories as $category)
 {
@@ -233,6 +248,10 @@ foreach ($categories as $category)
     }
 }
 
+// Put the choice into effect in this browser: the consent cookie remembers it,
+// and the optional cookies are set or removed to match (#345, D-061).
+g2ml_applyConsentChoice($results);
+
 // ============================================================================
 // 📤 Response
 // ============================================================================
@@ -240,13 +259,18 @@ if ($isJSON)
 {
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
-        'success' => $allSuccess,
+        // The choice is in effect: the consent cookie was sent above.
+        'success' => true,
+        // Whether every part of it was also saved to the consent history.
+        'recorded' => $allSuccess,
         'consent' => $results,
+        // Whether the page may now store preferences (false under DNT/GPC).
+        'optional_allowed' => g2ml_isCookieAllowed('functional'),
     ]);
     exit;
 }
 
 // Form POST fallback — redirect back to the previous page (a same-host
 // path, worked out above)
-header('Location: ' . $referer);
+header('Location: ' . $referer, true, 303);
 exit;

@@ -159,12 +159,16 @@ function g2ml_redirectShouldLog(): bool
 // ============================================================================
 
 /**
- * Check whether a specific cookie category is allowed for the current user.
+ * Check whether a specific cookie category is allowed for the current visitor.
  *
  * - Essential cookies are ALWAYS allowed (required for site operation).
- * - Non-essential cookies are blocked if:
- *   a) DNT/GPC is active AND analytics.respect_dnt is enabled, OR
- *   b) Cookie consent system is enabled AND user has not consented to that category.
+ * - Non-essential cookies are refused if:
+ *   a) DNT/GPC is active (see g2ml_shouldTrack()), OR
+ *   b) the visitor refused that category, OR
+ *   c) the visitor has not chosen yet and the cookie banner is switched on
+ *      (privacy by default, #345, D-061; every country is treated alike).
+ * With the banner switched off by an administrator and no choice made,
+ * non-essential cookies are allowed.
  *
  * @param  string $category  Cookie category: 'essential', 'analytics', 'functional', 'marketing'
  * @return bool              True if cookies in this category are permitted
@@ -183,31 +187,27 @@ function g2ml_isCookieAllowed(string $category): bool
         return false;
     }
 
-    // If cookie consent system is available, check consent status
-    if (function_exists('g2ml_getConsentStatus'))
+    // Without the consent functions no choice can be known, so nothing optional is set.
+    if (!function_exists('g2ml_getConsentStatus'))
     {
-        $consent = g2ml_getConsentStatus($category);
-
-        // null = no consent recorded yet; treat as blocked in opt-in jurisdictions
-        if ($consent === null)
-        {
-            // Check jurisdiction model
-            if (function_exists('g2ml_detectJurisdiction') && function_exists('g2ml_isOptInJurisdiction'))
-            {
-                $jurisdiction = g2ml_detectJurisdiction();
-
-                if (g2ml_isOptInJurisdiction($jurisdiction))
-                {
-                    return false; // Opt-in required, no consent yet
-                }
-            }
-
-            return true; // Opt-out jurisdiction, default to allowed
-        }
-
-        return $consent; // Explicit consent decision
+        return false; // Refused.
     }
 
-    // No consent system loaded — allow by default
-    return true;
+    // What the visitor chose for this category, if anything.
+    $consent = g2ml_getConsentStatus($category);
+
+    // A choice has been made: follow it.
+    if ($consent !== null)
+    {
+        return $consent; // The visitor's answer.
+    }
+
+    // No choice yet. Without settings the banner counts as switched on.
+    if (!function_exists('getSetting'))
+    {
+        return false; // Refused.
+    }
+
+    // Allowed only when the administrator has switched the banner off.
+    return !getSetting('compliance.cookie_consent_enabled', true);
 }

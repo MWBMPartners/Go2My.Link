@@ -155,7 +155,26 @@ if (!empty($_SERVER['DOCUMENT_ROOT'])) {
 //
 // 📖 Reference: https://getbootstrap.com/docs/5.3/customize/color-modes/
 // ============================================================================
-$themePref    = $_COOKIE['g2ml_theme'] ?? 'auto';
+// Whether this visitor lets the site remember preferences (#345, D-061).
+$optionalStorage = 'refused';
+if (function_exists('g2ml_isCookieAllowed') && g2ml_isCookieAllowed('functional')) // Ask the one permission check.
+{
+    $optionalStorage = 'allowed'; // Preferences may be stored.
+}
+
+// The consent cookie's name, which theme.js checks before storing anything.
+$consentCookieName = 'g2ml_consent';
+if (function_exists('g2ml_currentConsentCookieName')) // The consent functions are loaded.
+{
+    $consentCookieName = g2ml_currentConsentCookieName(); // Test copies have their own name.
+}
+
+// Without an allowed, saved choice the theme follows the system.
+$themePref = 'auto';
+if ($optionalStorage === 'allowed' && isset($_COOKIE['g2ml_theme'])) // Allowed, and one was saved.
+{
+    $themePref = $_COOKIE['g2ml_theme']; // Checked against the list below.
+}
 $validThemes  = ['auto', 'light', 'dark'];
 
 if (!in_array($themePref, $validThemes, true))
@@ -170,10 +189,13 @@ if (($themePref === 'auto')) {
 }
 ?>
 <!DOCTYPE html>
+<?php // The two data-g2ml marks tell theme.js whether it may store, and which cookie records a refusal. ?>
 <html lang="<?php echo htmlspecialchars($locale, ENT_QUOTES, 'UTF-8'); ?>"
       dir="<?php echo $textDir; ?>"
       data-bs-theme="<?php echo $initialTheme; ?>"
-      data-g2ml-theme-pref="<?php echo $themePref; ?>">
+      data-g2ml-theme-pref="<?php echo $themePref; ?>"
+      data-g2ml-optional="<?php echo $optionalStorage; ?>"
+      data-g2ml-consent-cookie="<?php echo htmlspecialchars($consentCookieName, ENT_QUOTES, 'UTF-8'); ?>">
 <head>
 <?php
 // Notes about the page head are PHP comments on purpose: a PHP comment never
@@ -271,8 +293,9 @@ if (($themePref === 'auto')) {
     <?php
     }
 
-    // The next script runs before first paint. It reads the saved theme from
-    // localStorage and sets data-bs-theme straight away, so the page does not
+    // The next script runs before first paint. When the visitor allows saved
+    // preferences (#345) it reads the saved theme from localStorage (and
+    // otherwise removes it) and sets data-bs-theme straight away, so the page does not
     // flash the wrong colours before theme.js (loaded deferred, below) takes
     // over. Reference: https://getbootstrap.com/docs/5.3/customize/color-modes/
     ?>
@@ -282,7 +305,15 @@ if (($themePref === 'auto')) {
             var t = null;
             try
             {
-                t = localStorage.getItem('g2ml-theme');
+                // The server marked the page with whether preferences may be stored.
+                if (document.documentElement.getAttribute('data-g2ml-optional') === 'allowed')
+                {
+                    t = localStorage.getItem('g2ml-theme'); // The saved theme.
+                }
+                else
+                {
+                    localStorage.removeItem('g2ml-theme'); // Not allowed: delete it.
+                }
             }
             catch (e)
             {
@@ -306,7 +337,16 @@ if (($themePref === 'auto')) {
         })();
     </script>
 
-    <script src="/js/theme.js" defer></script>
+    <?php
+    // The theme script's address. Its version changes when the file does, so a
+    // browser holding last week's copy fetches the new one.
+    $themeScript = '/js/theme.js';
+    if (function_exists('g2ml_assetURL')) // The helper is loaded on real requests.
+    {
+        $themeScript = g2ml_assetURL('/js/theme.js'); // Adds ?v=...
+    }
+    ?>
+    <script src="<?php echo htmlspecialchars($themeScript, ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 
 <?php // Registers the service worker (offline page and cached static files): https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/register ?>
     <script>
@@ -334,7 +374,8 @@ echo skipToContent();
 // and before the navigation, so a keyboard or screen-reader user reaches it
 // first instead of after the whole page and the footer (#287). It still
 // appears at the bottom of the screen because it is positioned fixed-bottom.
-// The file prints nothing when consent has already been given.
+// The file prints nothing once a choice has been made, unless the visitor
+// asks to see the choices again.
 if (defined('G2ML_INCLUDES') && file_exists(G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'cookie_banner.php'))
 {
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'cookie_banner.php';

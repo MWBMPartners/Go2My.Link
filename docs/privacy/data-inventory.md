@@ -101,15 +101,16 @@ The services are public, so any region can be served. Whether each law actually 
 | Name | What it holds and why | Lasts | Set when | Basis (review) |
 | --- | --- | --- | --- | --- |
 | `G2ML_SESSION` (test copies add the copy's name) | Session ID. Live go2my.link cookie covers `.go2my.link` | Until the browser closes | Page requests on all sites, **including g2my.link redirects** and lnks.page | Strictly necessary; doubtful for redirects |
-| `g2ml_locale` | Language | 30 days | Set by the server whenever the language is worked out, without being asked | Functional; check exemption |
-| `g2ml_theme` | Light or dark | 365 days | By the theme script | Functional |
-| `g2ml-theme` (local storage) | Same | Until cleared | By the theme script | Functional |
+| `g2ml_locale` | Language | 30 days | Only after optional cookies are accepted; removed otherwise (#345) | Functional |
+| `g2ml_theme` | Light or dark | 365 days | By the theme script, only after acceptance | Functional |
+| `g2ml-theme` (local storage) | Same | Until removed | By the theme script, only after acceptance | Functional |
+| `g2ml_consent` (test copies add the copy's name) | The cookie choice and policy version. Live cookie covers `.go2my.link` | 1 year (setting) | When a choice is made | Strictly necessary (review) |
 | `g2ml_agegate` | Signed "confirmed" flag, no birth date | 24 hours | After confirming on an age-gated LinksPage | Strictly necessary |
 | Service worker cache | The site's own static files and offline page | Until replaced | Registered by the shared page header (main and admin sites) | Functional |
 
 The server-side session holds the sign-in details (e-mail, name, role, organisation), security tokens and consent cache. How long the host keeps session files is set outside this code. All are in **+Cookies**.
 
-**Consent is recorded but controls nothing.** `g2ml_isCookieAllowed()` has no caller, so accepting or rejecting changes no cookie or logging.
+**The choice controls the optional items** (#345, [D-061](../decisions/D-061-cookie-choice-made-real.md)): nothing optional before a choice or with DNT/GPC. Click logging still does not depend on it. The service worker cache is not covered by the choice.
 
 ## 5. E-mail and files
 
@@ -165,7 +166,7 @@ Compared with the English text built into `pages/legal/privacy/index.php` and `p
 | --- | --- | --- |
 | 1 | Account erased after 30 days (§7) | At default settings nobody is erased |
 | 2 | Detailed click logs kept 90 days then aggregated; audit logs purged after 90 days (§7) | Retention off; purge off. Even when on, only IP and browser string are blanked |
-| 3 | With DNT/GPC, collection limited to what is strictly necessary; only essential cookies (§2.6, §12) | Language and theme cookies still set; consent, error, API and session records still keep IPs. Security records (such as failed sign-ins) are kept for these visitors, with the IP address, and neither page says so |
+| 3 | With DNT/GPC, collection limited to what is strictly necessary; only essential cookies (§2.6, §12) | Optional cookies are not set (#345), but consent, error, API and session records still keep IPs. Security records (such as failed sign-ins) are kept for these visitors, with the IP address, and neither page says so |
 | 4 | Expired links soft-deleted, removed after 30 days; anonymous links follow a retention policy (§7) | Neither exists |
 | 5 | Session data deleted at log-out or expiry (§7) | Log-out only switches the row off; clean-up deletes it later |
 | 6 | IP may be truncated or anonymised; screen resolution collected (§2.2) | Full IP stored; no screen resolution collected |
@@ -183,12 +184,12 @@ Compared with the English text built into `pages/legal/privacy/index.php` and `p
 
 | No. | The page says | The code does |
 | --- | --- | --- |
-| 16 | `g2ml_consent` and `g2ml_csrf` cookies exist | Neither does; consent is in the database, tied to account or session |
-| 17 | Consent remembered 1 year | For visitors it is tied to the session ID, which changes every 30 minutes and ends with the browser, so the banner should return. **Not browser-tested** |
+| 16 | `g2ml_consent` and `g2ml_csrf` cookies exist | `g2ml_consent` now exists (#345); `g2ml_csrf` does not |
+| 17 | Consent remembered 1 year | Now true: kept in `g2ml_consent` (#345). **Not browser-tested** |
 | 18 | `g2ml_locale` lasts 1 year | 30 days |
 | 19 | All cookies are first-party; none third-party | CAPTCHA providers, when on, may set their own; not checked |
-| 20 | "Manage Cookie Preferences" button | Calls `window.G2MLCookieConsent`, which no file defines: the button does nothing |
-| 21 | With DNT/GPC no non-essential cookies | They are still set |
+| 20 | "Manage Cookie Preferences" button | Fixed (#345): a link that reopens the banner |
+| 21 | With DNT/GPC no non-essential cookies | Now true for the language and theme items (#345) |
 | 22 | Age-gate cookie and offline cache not listed | Both exist |
 
 Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in the lnks.page page renderer.
