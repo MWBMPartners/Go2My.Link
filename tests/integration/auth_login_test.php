@@ -31,7 +31,9 @@
  * The test:
  *   1. seeds the [default] organisation and a throwaway user with a known
  *      Argon2id password hash (via the real g2ml_hashPassword());
- *   2. calls the real loginUser() with the matching plaintext password;
+ *   2. calls the real loginUser() with the matching plaintext password, in a
+ *      new PHP process with an active session (#311), and checks the session
+ *      gets a new ID and the old one is deleted;
  *   3. asserts login SUCCEEDS (proving the avatarPath SELECT prepares and
  *      executes cleanly — before the fix this would have failed here with
  *      'Invalid email or password.' even though the credentials are correct);
@@ -142,6 +144,96 @@ function g2ml_authlogin_test_insert_user(mysqli $db, string $username, string $e
     mysqli_stmt_close($statement);
 
     return $userUID;
+}
+
+/**
+ * Call the real loginUser() in a new PHP process that has an active session,
+ * and report what happened to that session.
+ *
+ * @param  string $email
+ * @param  string $password
+ * @return array  result, session, warnings, idBefore, idAfter, oldFileBefore,
+ *                oldFileAfter, newFileAfter
+ */
+function g2ml_authlogin_test_login_in_session(string $email, string $password): array
+{
+    $sessionDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_authlogin_' . bin2hex(random_bytes(6));
+    mkdir($sessionDir, 0700);
+
+    $script = '<?php' . "\n" . 'declare(strict_types=1);' . "\n"
+        . '$warnings = array();' . "\n"
+        . 'set_error_handler(function (int $number, string $message) use (&$warnings): bool'
+        . ' { if ((error_reporting() & $number) !== 0) { $warnings[] = $message; } return true; });' . "\n";
+
+    foreach (array('DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASS', 'DB_CHARSET') as $name)
+    {
+        $script .= 'define(' . var_export($name, true) . ', ' . var_export(constant($name), true) . ');' . "\n";
+    }
+
+    $script .= 'define(\'G2ML_COPY_CHANNEL\', \'live\');' . "\n"
+        . 'date_default_timezone_set(\'UTC\');' . "\n";
+
+    foreach (array('db_connect', 'db_query', 'security', 'settings', 'activity_logger', 'session', 'auth') as $file)
+    {
+        $path    = dirname(__DIR__, 2) . '/web/_functions/' . $file . '.php';
+        $script .= 'require_once ' . var_export($path, true) . ';' . "\n";
+    }
+
+    $script .= '$dir = ' . var_export($sessionDir, true) . ';' . "\n"
+        . 'ini_set(\'session.use_strict_mode\', \'1\');' . "\n"
+        . 'session_save_path($dir);' . "\n"
+        . 'session_start();' . "\n"
+        . '$idBefore = (string) session_id();' . "\n"
+        // Save the pre-sign-in session to disk, then open it again.
+        . '$_SESSION[\'planted\'] = 1;' . "\n"
+        . 'session_write_close();' . "\n"
+        . 'session_start();' . "\n"
+        . '$oldFileBefore = is_file($dir . \'/sess_\' . $idBefore);' . "\n"
+        . '$result = loginUser(' . var_export($email, true) . ', ' . var_export($password, true) . ');' . "\n"
+        . '$idAfter = (string) session_id();' . "\n"
+        . '$session = $_SESSION;' . "\n"
+        . 'session_write_close();' . "\n"
+        . 'clearstatcache();' . "\n"
+        . 'echo "\nG2ML_LOGIN:" . json_encode(array(\'result\' => $result, \'session\' => $session,'
+        . ' \'warnings\' => $warnings, \'idBefore\' => $idBefore, \'idAfter\' => $idAfter,'
+        . ' \'oldFileBefore\' => $oldFileBefore,'
+        . ' \'oldFileAfter\' => is_file($dir . \'/sess_\' . $idBefore),'
+        . ' \'newFileAfter\' => is_file($dir . \'/sess_\' . $idAfter)));' . "\n";
+
+    $scriptFile = $sessionDir . DIRECTORY_SEPARATOR . 'login.php';
+    file_put_contents($scriptFile, $script);
+
+    $output   = array();
+    $exitCode = -1;
+
+    try
+    {
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scriptFile) . ' 2>&1', $output, $exitCode);
+    }
+    finally
+    {
+        foreach (glob($sessionDir . DIRECTORY_SEPARATOR . '*') as $file)
+        {
+            unlink($file);
+        }
+
+        rmdir($sessionDir);
+    }
+
+    foreach ($output as $line)
+    {
+        if (str_starts_with($line, 'G2ML_LOGIN:'))
+        {
+            $decoded = json_decode(substr($line, strlen('G2ML_LOGIN:')), true);
+
+            if (is_array($decoded))
+            {
+                return $decoded;
+            }
+        }
+    }
+
+    throw new RuntimeException('The sign-in process (exit ' . $exitCode . ') gave no answer: ' . implode("\n", $output));
 }
 
 // ----------------------------------------------------------------------------
@@ -264,19 +356,27 @@ test('loginUser: succeeds against the real schema and populates the session avat
 
     $userUID = g2ml_authlogin_test_insert_user($db, $username, $email, $passwordHash);
 
-    // Reset session state before each login attempt so prior test runs cannot
-    // leak stale keys into this assertion.
-    $_SESSION = array();
+    // The runner has already printed output, so it cannot start a session. A
+    // fresh PHP process signs in with a real one, as a web request does (#311).
+    $login = g2ml_authlogin_test_login_in_session($email, $plainPassword);
 
-    $result = loginUser($email, $plainPassword);
+    assert_same(array(), $login['warnings'], 'Signing in raises no PHP warning (without a session, session_regenerate_id() warns)');
 
-    assert_same(true, $result['success'], 'A correct password against the real tblUsers row must log in successfully (this fails pre-fix because the avatarPath SELECT breaks at PREPARE)');
-    assert_same('', $result['error'], 'A successful login carries no error message');
+    // ---- Session fixation protection. ----
+    assert_true($login['idBefore'] !== '', 'Setup: there is a session before sign-in');
+    assert_true($login['idAfter'] !== '', 'There is a session after sign-in');
+    assert_true($login['idBefore'] !== $login['idAfter'], 'Sign-in gives the session a new ID');
+    assert_true($login['oldFileBefore'], 'Setup: the old session was saved on the server');
+    assert_false($login['oldFileAfter'], 'The old session is deleted, so its ID is no use to anyone');
+    assert_true($login['newFileAfter'], 'The signed-in session is saved under the new ID');
 
-    assert_same($userUID, ($_SESSION['user_uid'] ?? null), '$_SESSION[user_uid] is bound to the authoritative userUID');
-    assert_same($email, ($_SESSION['user_email'] ?? null), '$_SESSION[user_email] matches the logged-in account');
-    assert_true(array_key_exists('user_avatar', $_SESSION), '$_SESSION[user_avatar] is populated from avatarPath without a SQL error');
-    assert_same('', $_SESSION['user_avatar'], 'A user with no stored avatarPath yields an empty string, not a fatal SELECT failure');
+    assert_same(true, $login['result']['success'], 'A correct password against the real tblUsers row must log in successfully (this fails pre-fix because the avatarPath SELECT breaks at PREPARE)');
+    assert_same('', $login['result']['error'], 'A successful login carries no error message');
+
+    assert_same($userUID, ($login['session']['user_uid'] ?? null), '$_SESSION[user_uid] is bound to the authoritative userUID');
+    assert_same($email, ($login['session']['user_email'] ?? null), '$_SESSION[user_email] matches the logged-in account');
+    assert_true(array_key_exists('user_avatar', $login['session']), '$_SESSION[user_avatar] is populated from avatarPath without a SQL error');
+    assert_same('', $login['session']['user_avatar'], 'A user with no stored avatarPath yields an empty string, not a fatal SELECT failure');
 
     // Cleanup so the suite is repeatable (session rows first — FK to user).
     g2ml_authlogin_test_exec($db, "DELETE FROM `tblUserSessions` WHERE `userUID` = " . (int) $userUID);

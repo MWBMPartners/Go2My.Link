@@ -893,3 +893,145 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     g2ml_dataexport_test_cleanup($db, $userUID);
     g2ml_dataexport_test_cleanup($db, $otherUserUID);
 });
+
+// ============================================================================
+// #311 — an export file that was not saved must never be called ready
+// ============================================================================
+
+/**
+ * Count one person's rows in a table that has a userUID column.
+ *
+ * @param  mysqli $db
+ * @param  string $sql      A fixed query with one userUID placeholder.
+ * @param  int    $userUID
+ * @return int
+ */
+function g2ml_dataexport_test_count(mysqli $db, string $sql, int $userUID): int
+{
+    $statement = mysqli_prepare($db, $sql);
+    mysqli_stmt_bind_param($statement, 'i', $userUID);
+    mysqli_stmt_execute($statement);
+    $row = mysqli_stmt_get_result($statement)->fetch_row();
+    mysqli_stmt_close($statement);
+
+    return (int) $row[0];
+}
+
+/**
+ * Assert a failed export left nothing behind that says it is ready.
+ *
+ * @param  mysqli $db
+ * @param  int    $userUID
+ * @param  array  $result   What g2ml_requestDataExport() returned.
+ * @return void
+ */
+function g2ml_dataexport_test_assert_not_ready(mysqli $db, int $userUID, array $result): void
+{
+    assert_false($result['success'], 'An export whose file was not saved must not report success');
+    assert_true(
+        str_contains((string) $result['error'], 'export.error_write')
+        || str_contains((string) $result['error'], 'could not be saved'),
+        'The person is told the file could not be saved, got: ' . $result['error']
+    );
+    assert_same(0, g2ml_dataexport_test_count($db, 'SELECT COUNT(*) FROM `tblDataDeletionRequests` WHERE `userUID` = ?', $userUID), 'No export request row is stored, so nothing says "ready" and a retry is not blocked');
+    assert_same(0, g2ml_dataexport_test_count($db, "SELECT COUNT(*) FROM `tblActivityLog` WHERE `userUID` = ? AND `logAction` = 'data_export_requested' AND `logStatus` = 'success'", $userUID), 'No success is recorded in the activity log');
+}
+
+test('g2ml_requestDataExport (#311): a full disk gives an error, leaves no file or row, and a retry works', function () use ($db): void
+{
+    // /dev/full is a Linux device on which every write fails with "no space
+    // left on device", so this is a real failed write, even when run as root.
+    assert_true(file_exists('/dev/full'), 'This test needs /dev/full (the Linux test containers have it)');
+
+    $marker    = 'dataexport311a_' . substr(hash('sha256', (string) microtime(true)), 0, 12);
+    $userUID   = g2ml_dataexport_test_insert_user($db, '[default]', $marker);
+    $exportDir = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports';
+
+    if (!is_dir($exportDir))
+    {
+        mkdir($exportDir, 0750, true);
+    }
+
+    // The file name holds the time, so cover the next few seconds.
+    $links = array();
+    $now   = time();
+
+    for ($offset = 0; $offset <= 15; $offset++)
+    {
+        $link = $exportDir . DIRECTORY_SEPARATOR . 'export_' . $userUID . '_' . date('Ymd_His', $now + $offset) . '.json';
+        symlink('/dev/full', $link);
+        $links[] = $link;
+    }
+
+    try
+    {
+        $result = g2ml_requestDataExport($userUID);
+
+        g2ml_dataexport_test_assert_not_ready($db, $userUID, $result);
+
+        $left = 0;
+
+        foreach ($links as $link)
+        {
+            clearstatcache();
+
+            if (is_link($link))
+            {
+                $left++;
+            }
+        }
+
+        assert_same(count($links) - 1, $left, 'The one file that could not be written is removed');
+    }
+    finally
+    {
+        foreach ($links as $link)
+        {
+            if (is_link($link))
+            {
+                unlink($link);
+            }
+        }
+    }
+
+    $retry = g2ml_requestDataExport($userUID);
+
+    assert_true($retry['success'], 'Once there is room again, the same person can retry');
+
+    g2ml_dataexport_test_cleanup($db, $userUID);
+});
+
+test('g2ml_requestDataExport (#311): an unusable exports folder gives an error and no request row', function () use ($db): void
+{
+    $marker    = 'dataexport311b_' . substr(hash('sha256', (string) microtime(true)), 0, 12);
+    $userUID   = g2ml_dataexport_test_insert_user($db, '[default]', $marker);
+    $exportDir = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports';
+    $aside     = $exportDir . '_aside_' . $marker;
+    $hadFolder = is_dir($exportDir);
+
+    if ($hadFolder)
+    {
+        rename($exportDir, $aside);
+    }
+
+    // A plain file where the folder should be: it cannot be made or written into.
+    file_put_contents($exportDir, 'in the way');
+
+    try
+    {
+        $result = g2ml_requestDataExport($userUID);
+
+        g2ml_dataexport_test_assert_not_ready($db, $userUID, $result);
+    }
+    finally
+    {
+        unlink($exportDir);
+
+        if ($hadFolder)
+        {
+            rename($aside, $exportDir);
+        }
+
+        g2ml_dataexport_test_cleanup($db, $userUID);
+    }
+});

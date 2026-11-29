@@ -240,7 +240,8 @@ function g2ml_requestDataExport(int $userUID): array
 
         if (!is_dir($exportDir))
         {
-            mkdir($exportDir, 0750, true);
+            // A failure here shows up as a failed write below.
+            @mkdir($exportDir, 0750, true);
         }
 
         $filename = 'export_' . $userUID . '_' . date('Ymd_His') . '.json';
@@ -254,7 +255,17 @@ function g2ml_requestDataExport(int $userUID): array
             'data'           => $userData,
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
 
-        file_put_contents($filepath, $jsonContent);
+        // No request row, e-mail or "ready" message unless the whole file was
+        // saved (#311). With no row stored, the person can simply try again.
+        if (!g2ml_writeExportFile($filepath, $jsonContent))
+        {
+            if (function_exists('__'))
+            {
+                return ['success' => false, 'error' => __('export.error_write')];
+            }
+
+            return ['success' => false, 'error' => 'Your export file could not be saved, so it is not ready. Please try again. If this keeps happening, please contact us.'];
+        }
 
         // Calculate expiry
         if (function_exists('getSetting'))
@@ -312,6 +323,45 @@ function g2ml_requestDataExport(int $userUID): array
         error_log('[Go2My.Link] ERROR: g2ml_requestDataExport failed: ' . $e->getMessage());
         return ['success' => false, 'error' => 'Export failed. Please try again later.'];
     }
+}
+
+/**
+ * Save the export file, and say whether ALL of it was saved (#311).
+ *
+ * A write can fail outright (no permission, no folder) or stop part way (disk
+ * full). Either way the partly written file is removed: it holds personal data
+ * and no request row would point at it, so the clean-up job would never find
+ * it.
+ *
+ * @param  string       $filepath  Where to save the file.
+ * @param  string|false $content   The file's text; false if it could not be built.
+ * @return bool                    True only when every byte was written.
+ */
+function g2ml_writeExportFile(string $filepath, string|false $content): bool
+{
+    if ($content === false)
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_writeExportFile — the export could not be turned into JSON: ' . json_last_error_msg());
+        return false;
+    }
+
+    // @ keeps PHP's own warning (which names the full path) off the page; the
+    // failure is logged just below.
+    $bytesWritten = @file_put_contents($filepath, $content);
+
+    if ($bytesWritten === strlen($content))
+    {
+        return true;
+    }
+
+    error_log('[Go2My.Link] ERROR: g2ml_writeExportFile — the export file could not be written in full: ' . basename($filepath));
+
+    if (is_file($filepath) || is_link($filepath))
+    {
+        @unlink($filepath);
+    }
+
+    return false;
 }
 
 // ============================================================================

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📤 A data export that cannot be saved now says so (2026-11-29)
+
+- 🐛 If a person's data export file cannot be saved in full, they are told so and no half-written
+  file is offered for download (#311).
+- 🗄️ **On deploy to an existing database:** apply seed `091_data_export_write_translations.sql`
+  (checklist row A49).
+
 ### 🧯 Faults show a proper page (2026-11-28)
 
 - 🐛 A fault now shows a branded error page instead of a blank or half-built one; when the database

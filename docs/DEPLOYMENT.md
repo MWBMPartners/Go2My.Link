@@ -646,7 +646,7 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **17** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **51** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **52** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
    twenty-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
@@ -675,12 +675,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `085_visitor_limit_translations.sql`,
    `086_statistics_window_translations.sql`,
    `087_captcha_translations.sql`,
-   `089_error_page_translations.sql` (see the table below for
+   `089_error_page_translations.sql`,
+   `091_data_export_write_translations.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 51 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 52 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-28: 17 schema files, 2 stored procedures, 51 seeds,
+> 📝 Counts as at 2026-11-28: 17 schema files, 2 stored procedures, 52 seeds,
 > 28 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -802,9 +803,10 @@ key names instead of words:
 | `086_statistics_window_translations.sql` | 16 strings for #259: the notes on the Analytics page, the labels of the click figures on the dashboard and links, the pricing, help, marketing and data download sentences about the 30-day statistics window and country figures | Those pages show key names |
 | `087_captcha_translations.sql` | 3 strings for #334: the CAPTCHA messages for no answer, a wrong answer, and a check that could not be made | The forms that use the CAPTCHA show key names instead of these messages |
 | `089_error_page_translations.sql` | 6 strings for #292: the words on the page shown when a request cannot be finished, and on the "temporarily unavailable" page. No table change | Both pages show the English written in the code |
+| `091_data_export_write_translations.sql` | 1 string for #311: the message given when a data export file cannot be saved | The Export page shows the key name `export.error_write` instead of the message |
 
-All thirty are safe to run more than once and safe on a database that already has them.
-Twenty-six are plain `INSERT IGNORE`. `057`, `074` and `080` write their settings with
+All thirty-one are safe to run more than once and safe on a database that already has them.
+Twenty-seven are plain `INSERT IGNORE`. `057`, `074` and `080` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `081` also rewrites the descriptions of two settings and leaves their values alone.
 
