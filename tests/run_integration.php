@@ -151,6 +151,39 @@ function g2ml_test_db_is_mariadb(mysqli $connection): bool
     return str_contains(mysqli_get_server_info($connection), 'MariaDB');
 }
 
+// So that no test which loads a whole page can set the page-visit clean-up off
+// by chance, that route is closed for the run (#253); a test that wants it sets
+// the number itself. The value found here is put back when the run ends.
+$g2mlDivisorResult = mysqli_query($db, "SELECT `settingValue` FROM `tblSettings` WHERE `settingID` = 'retention.probabilistic_divisor' AND `settingScope` = 'System'");
+
+// Without the settings table nothing is changed and the tests report why.
+if ($g2mlDivisorResult !== false)
+{
+    // The one row, if there is one.
+    $g2mlDivisorRow = mysqli_fetch_assoc($g2mlDivisorResult);
+
+    // Only a row that exists is changed and put back.
+    if (is_array($g2mlDivisorRow))
+    {
+        // A shutdown function also runs when a test ends the run with a fatal error:
+        // https://www.php.net/manual/en/function.register-shutdown-function.php
+        register_shutdown_function(function () use ($db, $g2mlDivisorRow): void
+        {
+            // Prepared statement: the saved value goes back.
+            $statement = mysqli_prepare($db, "UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = 'retention.probabilistic_divisor' AND `settingScope` = 'System'");
+            // The saved value, as text.
+            mysqli_stmt_bind_param($statement, 's', $g2mlDivisorRow['settingValue']);
+            // Write it.
+            mysqli_stmt_execute($statement);
+            // Release the statement.
+            mysqli_stmt_close($statement);
+        });
+
+        // Close the page-visit route for the run.
+        mysqli_query($db, "UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingID` = 'retention.probabilistic_divisor' AND `settingScope` = 'System'");
+    }
+}
+
 // Print which engine and version this run used, so a saved result says what
 // it was run against.
 echo 'Database server: ' . mysqli_get_server_info($db) . PHP_EOL;
@@ -165,7 +198,6 @@ $testFiles            = glob($pattern);
 if ($testFiles === false || count($testFiles) === 0)
 {
     echo 'No integration tests found in ' . $integrationDirectory . PHP_EOL;
-    mysqli_close($db);
     exit(0);
 }
 
@@ -185,8 +217,6 @@ if (function_exists('g2ml_register_integration_tests'))
 // Run and gate.
 // ----------------------------------------------------------------------------
 $failureCount = g2ml_test_run_all();
-
-mysqli_close($db);
 
 if ($failureCount > 0)
 {

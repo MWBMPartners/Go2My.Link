@@ -656,9 +656,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **19** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **56** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **57** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   thirty-three later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   thirty-four later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -690,13 +690,14 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `091_data_export_write_translations.sql`,
    `092_timed_jobs_screen.sql`,
    `093_unfinished_controls.sql`,
+   `094_privacy_retention_translations.sql`,
    `095_breach_key_pause_translations.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 56 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 57 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-28: 19 schema files, 2 stored procedures, 56 seeds,
-> 31 migrations. Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-11-29: 19 schema files, 2 stored procedures, 57 seeds,
+> 32 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -712,6 +713,8 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 > Seed `084`, the words about the limit on switched-on links, was added for #327.
 > Seed `087`, the CAPTCHA messages, was added for #334.
 > Seed `093`, the confirmation-link limit and the words for #293, was added for #293.
+> Seed `094`, the Privacy Policy's retention wording, and migration `052`, which
+> switches the clean-up on at launch, were added for #253.
 > Seed `095`, the words about paused API keys, was added last, for #344.
 > Seed `083`, the plan and role rules for API access, was added for #328.
 > Seed `085`, the Privacy Policy words about attempt records, was added for #332.
@@ -826,12 +829,13 @@ key names instead of words:
 | `089_error_page_translations.sql` | 6 strings for #292: the words on the page shown when a request cannot be finished, and on the "temporarily unavailable" page. No table change | Both pages show the English written in the code |
 | `090_daily_click_counts_translations.sql` | 7 strings for #256: four help paragraphs that said or implied clicks from visitors who asked not to be tracked were not counted, the note under the Analytics page totals, and two Privacy Policy lines saying such a click is added to the day's total only (new legal wording, needs the owner's review); it also rewrites the descriptions of `retention.activity_log_purge_days` and `retention.batch_size`. The feature needs `tblDailyClickCounts` (migration `050`) | The help page, the Analytics page note and those two Privacy Policy lines show key names |
 | `091_data_export_write_translations.sql` | 1 string for #311: the message given when a data export file cannot be saved | The Export page shows the key name `export.error_write` instead of the message |
-| `092_timed_jobs_screen.sql` | 4 settings and 173 strings for #178: `cron.trigger_method` (which method starts the timed jobs), `cron.dispatch_token_hash` and `cron.dispatch_token_created_at` (the token made on the staff page, stored only as a hash), `cron.stale_warning_hours` (3), and every word of the staff page `/staff/timed-jobs` and its menu entry. Switches nothing on | The staff page shows key names, and the warning period is not shown on it (it falls back to 3 hours) |
+| `092_timed_jobs_screen.sql` | 4 settings and 177 strings for #178: `cron.trigger_method` (which method starts the timed jobs), `cron.dispatch_token_hash` and `cron.dispatch_token_created_at` (the token made on the staff page, stored only as a hash), `cron.stale_warning_hours` (3), and every word of the staff page `/staff/timed-jobs` and its menu entry. Switches nothing on | The staff page shows key names, and the warning period is not shown on it (it falls back to 3 hours) |
 | `093_unfinished_controls.sql` | The setting `security.verify_resend_max_per_ip_per_hour` (5) and the words for #293: the page and profile button that send a new confirmation link, error messages that say what to do next, messages under form fields, and the analytics notices. No table change | The limit still applies (the code falls back to 5), but the new page and messages show key names |
+| `094_privacy_retention_translations.sql` | 41 strings for #253: the Privacy Policy's retention table and its IP address line, with the numbers filled in from the clean-up's own settings and a different wording when the clean-up or account erasure cannot run, or records are deleted. The wording needs legal review (D-014). No table change | The Privacy Policy shows key names in Section 2.2 and Section 7 |
 | `095_breach_key_pause_translations.sql` | 33 strings for #344: the API's answer to a paused key, the status on the API Keys page, the sentences on the breach response page (including those for a step that failed), and the message for a new password that could not be saved. No table change | The API answers with the English written in the code; the two pages show key names |
 
-All thirty-five are safe to run more than once and safe on a database that already has them.
-Twenty-eight are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093` write their settings with
+All thirty-six are safe to run more than once and safe on a database that already has them.
+Twenty-nine are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 
@@ -1188,11 +1192,71 @@ transaction it locks the day's rows, adds that day's clicks per link to
 deletes nothing. A row can therefore live up to one day longer than the setting
 says (owner decision D-050). It runs only from the scheduled endpoint, never
 from the page-load fallback, because one day can take longer than a visitor
-should wait. The 90-day
-clean-up (`retention.activity_log_anonymise_days`) only blanks IP addresses and
+should wait. The age
+clean-up (`retention.activity_log_anonymise_days`, `0` and so off unless set) only blanks IP addresses and
 browser details and keeps the rows, so it never changed a count.
 
 See owner action **A45** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
+
+#### 🧹 Migration `052` — switch the clean-up on (a launch step, #253)
+
+A new installation starts with the automatic clean-up **off** (D-064), and
+activity records (clicks, sign-ups, sign-ins and the rest) are **not anonymised
+by age** (D-065): nothing is removed from them after 90 days or any other time.
+Their IP address and browser details are kept with no time limit. Erasing an
+account still removes them, as before.
+
+`web/_sql/migrations/052_retention_on_at_launch.sql` is run on **new and
+existing** databases alike, **only after the owner has confirmed the old data
+moved correctly**, on purpose, at launch, never as part of a routine import. It:
+
+1. changes `retention.activity_log_anonymise_days` to `0` (never) where it still
+   holds the old default (value `90`, recorded default `90`). A different number
+   somebody chose is kept. A `90` chosen after the file has run is kept too;
+2. switches the clean-up on (`retention.enforcement_enabled` to `1`). The live
+   copy then removes expired data download files and old sign-in sessions. No
+   timer is needed: about 1 page visit in 500 on the live copy runs a short
+   clean-up.
+
+The live site and the test sites share one database
+([D-029](decisions/D-029-test-sites-shared-database.md)). If somebody has set
+either activity-record period above `0`, switching on removes or deletes
+information that **cannot be brought back**. The switch on the staff Timed Jobs
+page also switches the clean-up on: it asks for a tick when a period is above
+`0`, but it does **not** change an old `90` to `0`, so on an existing database
+run this file first. On an existing database where the clean-up is already on,
+the old `90` stays in force until this file is run.
+
+An administrator can still set a number of days (in `tblSettings`; there is no
+field for it on the staff page).
+
+Safe to run more than once; a second run changes nothing. If somebody has
+switched the clean-up off in between, running it again switches it back on.
+
+**Words in a database that already imported seed `092`.** Seeds never overwrite a
+translation with `INSERT IGNORE`, so such a database keeps the old words about
+the clean-up and about switching erasure off, and lacks the new ones. **Fix:**
+run `092_timed_jobs_screen.sql` again. It adds the 4 new strings and replaces 4
+old ones only where they still read as first seeded (edited words are kept).
+Run `020_cron_gdpr_settings.sql` again too if you want the settings'
+descriptions up to date (values are kept). Apply seed
+`094_privacy_retention_translations.sql` at the same time. If an earlier draft of
+`094` was ever imported (it was never released), delete its
+`legal.privacy_retention_%` rows first.
+
+**The Privacy Policy** words itself from the settings, not from which copy of the
+site shows it, because all copies share one database. So the live copy must be
+marked as live (`.g2ml-channel`), or the page says jobs run that do not.
+
+**Check it worked:** the file ends by showing three rows. On a database where
+nobody chose other numbers they read
+`retention.activity_log_anonymise_days` `0`,
+`retention.activity_log_purge_days` `0` and
+`retention.enforcement_enabled` `1`. Then open `/legal/privacy` and read
+Sections 2.2 and 7.
+
+See owner action **A51** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
 #### ⏰ Migration `051` — the record of timed-job runs (needed on an EXISTING database)
@@ -1359,10 +1423,13 @@ because test copies share the live database
 ([D-029](decisions/D-029-test-sites-shared-database.md)). Point the scheduler at
 the live address only.
 
-The endpoint itself still ships switched off (`cron.enabled` and
+The endpoint itself ships switched off (`cron.enabled` and
 `cron.dispatch_token` both default to off/empty in
-`web/_sql/seeds/020_cron_gdpr_settings.sql`), so this fix alone does not turn
-anything on.
+`web/_sql/seeds/020_cron_gdpr_settings.sql`), and so do account erasure and the
+clean-up of old records. Once the clean-up has been switched on at launch
+(migration `052`), the live copy also runs it now and then on ordinary page
+visits, even with no timer. Deleting whole old records (switched off, `0` days)
+would still need the timer.
 
 ### 🧭 Setting it up: the staff Timed Jobs page (#178, D-008)
 

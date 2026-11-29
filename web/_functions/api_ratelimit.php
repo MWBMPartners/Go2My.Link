@@ -52,6 +52,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// How retention settings are limited, shared with the Privacy Policy (#253).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'retention_numbers.php';
+
 // Removes secrets in web addresses from everything logged here (#323)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
@@ -508,7 +511,8 @@ function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMetho
     // Only the live copy prunes: test copies share its database (#158).
     if (g2ml_cleanupAllowed() && mt_rand(1, 100) === 1)
     {
-        $retentionDays = (int) getSetting('api.request_log_retention_days', 30);
+        // The same limits as the Privacy Policy (#253).
+        $retentionDays = g2ml_retentionApiLogDays(getSetting('api.request_log_retention_days', 30));
 
         if ($retentionDays > 0)
         {

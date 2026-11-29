@@ -52,6 +52,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// How retention settings are limited, shared with the Privacy Policy (#253).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'retention_numbers.php';
+
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 
@@ -273,10 +276,12 @@ function g2ml_requestDataExport(int $userUID): array
         // Calculate expiry
         if (function_exists('getSetting'))
         {
-            $expiryHours = (int) getSetting('compliance.data_export_expiry_hours', 48);
+            // The same limits as the clean-up and the Privacy Policy (#253).
+            $expiryHours = g2ml_retentionExportHours(getSetting('compliance.data_export_expiry_hours', 48));
         }
         else
         {
+            // The seeded default.
             $expiryHours = 48;
         }
 
@@ -906,9 +911,16 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
         return ['success' => false, 'error' => 'A deletion request is already pending'];
     }
 
-    if (function_exists('getSetting')) {
-        $graceDays = (int) getSetting('compliance.data_deletion_grace_days', 30);
-    } else {
+    // getSetting() lives in settings.php.
+    if (function_exists('getSetting'))
+    {
+        // The same limits as the job and the Privacy Policy (#253).
+        $graceDays = g2ml_retentionGraceDays(getSetting('compliance.data_deletion_grace_days', 30));
+    }
+    // Without settings.
+    else
+    {
+        // The published default.
         $graceDays = 30;
     }
 

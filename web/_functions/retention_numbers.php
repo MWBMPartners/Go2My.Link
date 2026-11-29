@@ -1,0 +1,114 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * Go2My.Link — How retention settings are limited (#253)
+ * ============================================================================
+ *
+ * The code that acts on these settings and the Privacy Policy that states them
+ * must read them the same way, so the limits are written here only.
+ *
+ * @package    Go2My.Link
+ * @subpackage Functions
+ * @since      #253
+ * ============================================================================
+ */
+
+// The path of the file the web server was asked for; empty when there is none.
+$g2mlGuardScriptPath = '';
+
+// isset() checks the entry exists before it is read.
+if (isset($_SERVER['SCRIPT_FILENAME']))
+{
+    // Keep it as text.
+    $g2mlGuardScriptPath = (string) $_SERVER['SCRIPT_FILENAME'];
+}
+
+// Somebody opening this file directly is sent to the home page. Real, resolved
+// paths are compared (#198): https://www.php.net/manual/en/function.realpath.php
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
+{
+    // Redirect to the main site.
+    header('Location: https://go2my.link');
+    // Stop here.
+    exit;
+}
+
+// The guard variable is no longer needed.
+unset($g2mlGuardScriptPath);
+
+/**
+ * Days API request records are kept (api.request_log_retention_days).
+ *
+ * @param  mixed $value  The stored setting.
+ * @return int           0 to 3650; 0 means not deleted; 30 when not a number.
+ */
+function g2ml_retentionApiLogDays(mixed $value): int
+{
+    // is_numeric(): https://www.php.net/manual/en/function.is-numeric.php
+    if (!is_numeric($value))
+    {
+        // The seeded default.
+        return 30;
+    }
+
+    // max() and min() keep the number inside the limits:
+    // https://www.php.net/manual/en/function.max.php
+    return max(0, min(3650, (int) $value));
+}
+
+/**
+ * Hours a data export can be downloaded (compliance.data_export_expiry_hours).
+ *
+ * @param  mixed $value  The stored setting.
+ * @return int           1 to 8760; 48 when not a number.
+ */
+function g2ml_retentionExportHours(mixed $value): int
+{
+    // Anything that is not a number is not used.
+    if (!is_numeric($value))
+    {
+        // The seeded default.
+        return 48;
+    }
+
+    // At least one hour and at most a year.
+    return max(1, min(8760, (int) $value));
+}
+
+/**
+ * Days a person has to cancel an erasure request
+ * (compliance.data_deletion_grace_days).
+ *
+ * @param  mixed $value  The stored setting.
+ * @return int           1 to 365; 30 when not a number or outside those limits.
+ */
+function g2ml_retentionGraceDays(mixed $value): int
+{
+    // Anything that is not a number is not used.
+    if (!is_numeric($value))
+    {
+        // The published default.
+        return 30;
+    }
+
+    // Whole days only.
+    $days = (int) $value;
+
+    // Never so short that nobody can cancel, and never absurdly long.
+    if ($days < 1 || $days > 365)
+    {
+        // The published default.
+        return 30;
+    }
+
+    // Inside the limits.
+    return $days;
+}

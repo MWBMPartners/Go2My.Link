@@ -21,7 +21,7 @@
  *   - every counting function adds the daily numbers, and the plan's window
  *     still leaves older days out;
  *   - the purge keeps a day's click counts before it deletes the day's rows,
- *     and the 90-day clean-up changes no count;
+ *     and the age clean-up changes no count;
  *   - REAL REDIRECTS through g2my.link's own entry point, served by PHP's
  *     built-in web server from a temporary copy of the site (the method of
  *     dead_link_pages_test.php): with Do Not Track, with Global Privacy

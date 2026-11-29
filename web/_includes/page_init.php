@@ -630,9 +630,10 @@ loadSettingsCache();
 // ============================================================================
 // Mirrors the existing 1% session-cleanup idiom above, but MUST run AFTER
 // loadSettingsCache() (unlike that hook, which needs no settings at all) —
-// this hook's very first checks read retention.* settings. Unless
-// retention.enforcement_enabled is explicitly on, it only clears old form
-// attempt records (#212), on 1 request in 500 by default; see cron.php for
+// this hook's very first checks read retention.* settings. It acts on 1
+// request in 500 by default. Unless retention.enforcement_enabled is on (seeded
+// off; migration 052 switches it on, #253), only old form attempt records are
+// cleared (#212) and promised erasure follow-ups finished (#247); see cron.php for
 // the full gate chain. NEVER runs the #163 deletion job — that executor is
 // endpoint-only by design (web/Go2My.Link/_admin/public_html/cron.php).
 // ============================================================================

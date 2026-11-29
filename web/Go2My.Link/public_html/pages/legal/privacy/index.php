@@ -57,6 +57,12 @@ if (function_exists('getSetting')) {
 }
 // getSetting() returns this boolean setting as true/false, never the text '1' (#284).
 $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hide_review_placeholders', false) === true;
+
+// The retention numbers and wording come from the same settings the clean-up
+// job reads (#253). THE WORDING NEEDS THE OWNER'S LEGAL REVIEW (D-014).
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'legal_facts.php';
+// Read those settings once for the whole page.
+$retentionFacts = g2ml_privacyRetentionFacts();
 ?>
 
 <!-- ====================================================================== -->
@@ -265,7 +271,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     <?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_desc'); } else { echo 'When you interact with the Service, we automatically collect:'; } ?>
                 </p>
                 <ul>
-                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_ip'); } else { echo 'IP address (may be truncated or anonymised for analytics)'; } ?></li>
+                    <li><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_ip_collected', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_ua'); } else { echo 'Browser type and user agent string'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_time'); } else { echo 'Date and time of access (timestamps)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_referrer'); } else { echo 'Referring URL (the page that linked you to us)'; } ?></li>
@@ -582,6 +588,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     <?php if (function_exists('__')) { echo __('legal.privacy_s7_intro'); } else { echo 'We retain your personal data only for as long as necessary to fulfil the purposes for which it was collected, or as required by law. The specific retention periods are:'; } ?>
                 </p>
 
+                <?php // ⚖️ New for #253: the retention wording below needs the owner's legal review. ?>
                 <div class="table-responsive">
                     <table class="table table-bordered table-striped">
                         <thead class="table-dark">
@@ -594,24 +601,39 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                         <tbody>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_account'); } else { echo 'Account data'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_account_period'); } else { echo 'Duration of account + 30 days'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_account_notes_erasure'); } else { echo 'After you ask us to close your account there is a 30-day grace period in which you can cancel. We then erase your account. Your name, email address, username, password, sign-in sessions, API keys, any notes our staff wrote about you, and the internet (IP) addresses and browser details recorded about you are removed. Records of what was done with your account, such as sign-ins and changes, are kept only with everything that identifies you removed. We keep a record that you accepted or refused cookies (which kind, when, and under which version of our notice), without your IP address or browser details, so that we can show we asked you properly. We also keep the record of your request to be erased. If you are the only member of an organisation, you choose whether its name, description, notes, web addresses and custom domains are removed or kept. If you were not asked when you made your request, we e-mail you a one-off link to choose when your account is erased, and if you do not answer in the time given in that e-mail, they are removed. Its links are kept, with any QR codes connected to them; only the links you chose to keep working stay on, for the time you chose, and all its other links are switched off. Its custom domains stay while any of its links still works; after that, a custom domain is kept only as a blocked entry, so it shows "not found" and nobody else can claim it. What happens to your short links is described in the next row.'; } ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_account_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_account_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_urls'); } else { echo 'Short URLs &amp; metadata'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_urls_period'); } else { echo 'Configurable (default: indefinite while account active)'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_urls_notes'); } else { echo 'You may set expiration dates on individual short URLs. Expired URLs are soft-deleted and permanently removed after 30 days. Anonymous (non-account) URLs follow the system-configured retention policy.'; } ?>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_urls_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_urls', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?>
                                     <?php if (function_exists('__')) { echo __('legal.privacy_s7_urls_erasure_addresses'); } else { echo 'When your account is erased your links are switched off, unless you chose to keep them working for 30 days, 90 days, 1 year or for ever. Every link is disconnected from your account and its title and notes are removed. Its short code and the address it points to are kept, including for a link that is switched off. Links belonging to an organisation with other active members stay with that organisation.'; } ?></td>
                             </tr>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_clicks'); } else { echo 'Click/analytics data'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_clicks_period'); } else { echo 'Configurable (default: 90 days detailed, aggregated thereafter)'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_clicks_notes'); } else { echo 'Detailed click logs (including IP and user agent) are retained for 90 days, after which they are aggregated into anonymised statistics. Aggregate data is retained indefinitely.'; } ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_clicks_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_clicks_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_activity'); } else { echo 'Activity/audit logs'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_activity_period'); } else { echo '90 days'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_activity_notes'); } else { echo 'System audit logs are automatically purged after 90 days. Security-critical logs may be retained longer if required for ongoing investigations.'; } ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_activity_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_activity_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <tr>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_counts_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_counts_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_counts', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <tr>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_exports_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_exports_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_exports_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <tr>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_other_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_other_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_other_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_forms'); } else { echo 'Form attempt records'; } ?></td>
@@ -621,14 +643,14 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_session'); } else { echo 'Session data'; } ?></td>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_session_period'); } else { echo 'Duration of session'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_session_notes'); } else { echo 'Session data is deleted when you log out or when the session expires (whichever comes first).'; } ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_session_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s7_deletion'); } else { echo 'You may request deletion of your data at any time (see Section 8). We will honour deletion requests within 30 days, subject to any legal obligations that require us to retain certain data.'; } ?>
+                    <?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_deletion', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?>
                 </p>
             </div>
         </div>

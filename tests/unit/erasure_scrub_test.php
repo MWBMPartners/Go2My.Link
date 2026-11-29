@@ -348,11 +348,13 @@ test('seed 080 (#247): holds exactly the new keys, safe to run twice, matching t
 
     $privacy = g2ml_erasureUnitTest_read('web/Go2My.Link/public_html/pages/legal/privacy/index.php');
 
-    foreach (['legal.privacy_s7_account_notes_erasure', 'legal.privacy_s7_urls_erasure_addresses'] as $key)
-    {
-        assert_contains("__('" . $key . "')", $privacy);
-        assert_contains("echo '" . $inSource($key) . "';", $privacy, 'The Privacy Policy\'s English differs from the seed for ' . $key);
-    }
+    // Since #253 the account row is filled from the settings (its wording is
+    // compared with this seed in legal_facts_test.php).
+    assert_contains("g2ml_privacyRetentionText('legal.privacy_retention_account_notes'", $privacy);
+
+    $key = 'legal.privacy_s7_urls_erasure_addresses';
+    assert_contains("__('" . $key . "')", $privacy);
+    assert_contains("echo '" . $inSource($key) . "';", $privacy, 'The Privacy Policy\'s English differs from the seed for ' . $key);
 
     assert_false(strpos($privacy, "__('legal.privacy_s7_account_notes_links')") !== false, 'The old, untrue sentence is no longer used');
     assert_false(strpos($privacy, "__('legal.privacy_s7_urls_erasure')") !== false, 'The old short-links sentence is no longer used');

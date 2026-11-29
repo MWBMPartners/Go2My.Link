@@ -9,7 +9,9 @@
 -- ============================================================================
 -- Every setting below defaults OFF/safe. A fresh install with this seed
 -- applied changes NOTHING until an operator explicitly flips settings, in the
--- order documented in the design runbook (.github/HANDOFF.md / issue #178):
+-- order documented in the design runbook (.github/HANDOFF.md / issue #178).
+-- The clean-up of old records is switched on at launch, on purpose, with
+-- web/_sql/migrations/052_retention_on_at_launch.sql (#253, D-064):
 --
 --   1. cron.enabled = '0' and cron.dispatch_token = NULL — the dispatch
 --      endpoint (web/Go2My.Link/_admin/public_html/cron.php) answers a
@@ -21,7 +23,10 @@
 --      false — the ONLY value that unlocks live/irreversible processing).
 --   3. retention.enforcement_enabled = '0' — the #167 master gate for every
 --      retention sweep, on BOTH the endpoint and the probabilistic
---      page_init.php fallback path.
+--      page_init.php fallback path. Switched on by migration 052 only after
+--      the owner has confirmed the old data moved correctly (D-064).
+--      retention.activity_log_anonymise_days is 0 (never, D-065) and
+--      retention.activity_log_purge_days is 0 (never).
 --
 -- gdpr.deletion_job_actor_uid is seeded NULL deliberately: a live deletion
 -- run refuses to start at all while it is unset (see cron.php's
@@ -81,11 +86,11 @@ INSERT INTO `tblSettings` (
  'integer', 0, 1),
 
 ('retention.enforcement_enabled', 'System', NULL, '0', '0',
- 'Master gate for ALL #167 retention sweeps (activity-log anonymisation/purge, expired export cleanup, session cleanup), on both the dispatch endpoint and the probabilistic page_init.php fallback. OFF by default.',
+ 'Master gate for ALL #167 retention sweeps (activity-log anonymisation/purge, expired export cleanup, session cleanup), on both the dispatch endpoint and the probabilistic page_init.php fallback. OFF on a new install (2026-11-29, D-064): what the clean-up removes cannot be brought back, so it is switched on at launch (migration 052) only after the owner has confirmed the old data moved correctly.',
  'boolean', 0, 1),
 
-('retention.activity_log_anonymise_days', 'System', NULL, '90', '90',
- 'Age (days) after which tblActivityLog.ipAddress is set to 0.0.0.0 and requestUserAgent to NULL, matching the published "90 days detailed, then aggregated" promise. Rows themselves are KEPT so aggregate analytics survive. 0 disables this sweep.',
+('retention.activity_log_anonymise_days', 'System', NULL, '0', '0',
+ 'Age (days) after which tblActivityLog.ipAddress is set to 0.0.0.0 and requestUserAgent to NULL. 0, the default, means never: activity records are not anonymised by age (D-065). Rows themselves are kept. The Privacy Policy reads this setting.',
  'integer', 0, 1),
 
 ('retention.activity_log_purge_days', 'System', NULL, '0', '0',

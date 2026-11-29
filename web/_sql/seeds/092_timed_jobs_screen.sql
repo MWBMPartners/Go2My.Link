@@ -20,8 +20,9 @@
 --
 -- NOTHING IS SWITCHED ON HERE. The switches themselves (cron.enabled,
 -- gdpr.deletion_job_enabled, gdpr.deletion_job_dry_run,
--- retention.enforcement_enabled) are in seed 020 and stay off; switching the
--- clean-up on at launch is a separate decision (#253).
+-- retention.enforcement_enabled) are in seed 020 and are seeded off; switching
+-- the clean-up on is a launch step (#253, D-064: migration 052). This file
+-- leaves them all as they are.
 --
 -- THE SETTINGS
 --   cron.trigger_method            Which method was chosen: dreamhost, github
@@ -41,7 +42,8 @@
 --                                  recorded for this many hours (default 3).
 --
 -- The settings use ON DUPLICATE KEY UPDATE on the description only, so a value
--- already chosen is kept. The words use INSERT IGNORE.
+-- already chosen is kept. The words use INSERT IGNORE, followed at the end by
+-- four guarded UPDATEs that bring older wording up to date (#253).
 --
 -- The words for the two period settings of #247 (timed_jobs.period_org_choice_*)
 -- are here too. The page shows those two periods only once their settings
@@ -112,7 +114,7 @@ VALUES
 ('en-GB', 'timed_jobs.confirm_deletion_live_waiting_text', 'Nothing is erased yet, because timed jobs, account erasure or both are switched off. Once both are on, every erasure request that has waited its {days}-day waiting period is carried out: the person''s details are removed for good. This cannot be undone.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_deletion_off_button', 'Yes, switch account erasure off', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_deletion_off_heading', 'Switch account erasure off?', 'Staff — timed jobs', 1),
-('en-GB', 'timed_jobs.confirm_deletion_off_text', 'Erasure requests that fall due will wait. The privacy policy promises erasure within 30 days, so do not leave it off for long.', 'Staff — timed jobs', 1),
+('en-GB', 'timed_jobs.confirm_deletion_off_text', 'Erasure requests that fall due will wait, and the Privacy Policy says meanwhile that accounts are not being erased automatically. The law limits how long a request may wait, so do not leave it off for long.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_deletion_on_button', 'Yes, switch account erasure on', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_deletion_on_heading', 'Switch account erasure on?', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_deletion_on_live_text', 'Report-only is switched off, so account erasure will really erase. From the next timer call while timed jobs are on, every erasure request that has waited its {days}-day waiting period is carried out: the person''s details are removed for good. This cannot be undone.', 'Staff — timed jobs', 1),
@@ -127,10 +129,13 @@ VALUES
 ('en-GB', 'timed_jobs.confirm_now', 'Now: timed jobs: {jobs}. Account erasure: {erasure}. Erasure mode: {mode}.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_retention_off_button', 'Yes, switch the clean-up off', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_retention_off_heading', 'Switch the clean-up of old records off?', 'Staff — timed jobs', 1),
-('en-GB', 'timed_jobs.confirm_retention_off_text', 'Old records are kept until it is switched on again, so the privacy policy''s promises about how long they are kept are not met meanwhile. Form attempt records are still removed after a day.', 'Staff — timed jobs', 1),
+('en-GB', 'timed_jobs.confirm_retention_off_text', 'Expired data download files are no longer removed by it, and any number of days set for removing details from activity records, or for deleting them, is not applied until it is switched on again. Form attempt records are still removed after a day.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_retention_on_button', 'Yes, switch the clean-up on', 'Staff — timed jobs', 1),
+('en-GB', 'timed_jobs.confirm_retention_on_check', 'I understand that this removes information from activity records for good, and that any data moved from the old system has been checked.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_retention_on_heading', 'Switch the clean-up of old records on?', 'Staff — timed jobs', 1),
-('en-GB', 'timed_jobs.confirm_retention_on_text', 'Visitor addresses and browser details in the activity log are blanked once they are older than the period the privacy policy states, and expired data downloads and old sign-in sessions are removed. It runs on each timer call and now and then on an ordinary page visit. Blanked details cannot be brought back.', 'Staff — timed jobs', 1),
+('en-GB', 'timed_jobs.confirm_retention_on_keeps_text', 'As the periods are set now, nothing is removed from activity records because of their age: records of clicks, sign-ups, sign-ins and the rest keep their IP address and browser details.', 'Staff — timed jobs', 1),
+('en-GB', 'timed_jobs.confirm_retention_on_removes_text', 'As the periods are set now, it also takes information out of activity records, and this cannot be undone. Days before IP addresses and browser details are removed: {ip_days}. Days before whole records are deleted: {purge_days}. 0 means never.', 'Staff — timed jobs', 1),
+('en-GB', 'timed_jobs.confirm_retention_on_text', 'On a new installation, switch this on only after the data moved from the old system has been checked (the launch checklist says how). It removes expired data download files and old sign-in sessions, and runs on each timer call and now and then on an ordinary page visit.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_token_create_button', 'Yes, make a new token', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_token_create_heading', 'Make a new secret token?', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.confirm_token_create_live_text', 'Timed jobs and account erasure are on and really erase. A timer that is given the new token will really erase accounts: every erasure request that has waited its {days}-day waiting period is carried out, and this cannot be undone.', 'Staff — timed jobs', 1),
@@ -149,6 +154,7 @@ VALUES
 ('en-GB', 'timed_jobs.dreamhost_why_file', 'Why a file: the token then never appears in the panel''s list of cron jobs, or to other programs on the server while the job runs.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.error_actor_missing', 'First set an active account as the one recorded as carrying out erasures, further down this page.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.error_actor_not_found', 'No active account has that e-mail address.', 'Staff — timed jobs', 1),
+('en-GB', 'timed_jobs.error_cleanup_not_confirmed', 'Nothing changed. Tick the box to confirm that you understand information will be removed from activity records for good.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.error_invalid', 'That change is not known.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.error_no_change', 'Nothing changed: it was already set that way.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.error_not_confirmed', 'Tick the box to confirm that you understand accounts will be erased for good.', 'Staff — timed jobs', 1),
@@ -238,7 +244,7 @@ VALUES
 ('en-GB', 'timed_jobs.switch_jobs_heading', 'Timed jobs (the secret address)', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.switch_jobs_help', 'The main switch. While it is off, every call to the address is answered "not found" and no job runs from a timer.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.switch_retention_heading', 'Clean-up of old records', 'Staff — timed jobs', 1),
-('en-GB', 'timed_jobs.switch_retention_help', 'Blanks visitor addresses and browser details in the activity log once they are older than the privacy policy allows, and removes expired data downloads and old sign-in sessions. Form attempt records are removed after a day whatever this says.', 'Staff — timed jobs', 1),
+('en-GB', 'timed_jobs.switch_retention_help', 'Removes expired data downloads and old sign-in sessions. Activity records are not changed because of their age unless a number of days has been set for that; none is set to start with. Form attempt records are removed after a day whatever this says.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.switches_heading', 'Switches', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.switches_intro', 'Everything starts switched off. Each switch asks you to confirm it first. The account below is saved at once.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.title', 'Timed Jobs', 'Staff — timed jobs', 1),
@@ -258,3 +264,38 @@ VALUES
 ('en-GB', 'timed_jobs.webcron_step4', 'In the job''s advanced or header settings, add a header. Its name is below; its value is your token.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.webcron_step5', 'Switch on its e-mails about failed runs, if it has them, and save.', 'Staff — timed jobs', 1),
 ('en-GB', 'timed_jobs.webcron_step6', 'Within the hour, reload this page. The newest run should say "Started by: Outside web timer".', 'Staff — timed jobs', 1);
+
+-- -----------------------------------------------------------------------------
+-- A database that imported this file before #253 keeps the old words, because
+-- INSERT IGNORE never changes a row. Running the file again replaces each of
+-- these four, but only where it still reads exactly as first seeded, so words
+-- somebody has edited are kept. A second run changes nothing.
+-- -----------------------------------------------------------------------------
+
+-- New words for timed_jobs.confirm_retention_off_text.
+UPDATE `tblTranslations`
+   SET `translationValue` = 'Expired data download files are no longer removed by it, and any number of days set for removing details from activity records, or for deleting them, is not applied until it is switched on again. Form attempt records are still removed after a day.'
+ WHERE `localeCode` = 'en-GB'
+   AND `translationKey` = 'timed_jobs.confirm_retention_off_text'
+   AND `translationValue` = 'Old records are kept until it is switched on again, so the privacy policy''s promises about how long they are kept are not met meanwhile. Form attempt records are still removed after a day.';
+
+-- New words for timed_jobs.confirm_retention_on_text.
+UPDATE `tblTranslations`
+   SET `translationValue` = 'On a new installation, switch this on only after the data moved from the old system has been checked (the launch checklist says how). It removes expired data download files and old sign-in sessions, and runs on each timer call and now and then on an ordinary page visit.'
+ WHERE `localeCode` = 'en-GB'
+   AND `translationKey` = 'timed_jobs.confirm_retention_on_text'
+   AND `translationValue` = 'Visitor addresses and browser details in the activity log are blanked once they are older than the period the privacy policy states, and expired data downloads and old sign-in sessions are removed. It runs on each timer call and now and then on an ordinary page visit. Blanked details cannot be brought back.';
+
+-- New words for timed_jobs.switch_retention_help.
+UPDATE `tblTranslations`
+   SET `translationValue` = 'Removes expired data downloads and old sign-in sessions. Activity records are not changed because of their age unless a number of days has been set for that; none is set to start with. Form attempt records are removed after a day whatever this says.'
+ WHERE `localeCode` = 'en-GB'
+   AND `translationKey` = 'timed_jobs.switch_retention_help'
+   AND `translationValue` = 'Blanks visitor addresses and browser details in the activity log once they are older than the privacy policy allows, and removes expired data downloads and old sign-in sessions. Form attempt records are removed after a day whatever this says.';
+
+-- New words for timed_jobs.confirm_deletion_off_text.
+UPDATE `tblTranslations`
+   SET `translationValue` = 'Erasure requests that fall due will wait, and the Privacy Policy says meanwhile that accounts are not being erased automatically. The law limits how long a request may wait, so do not leave it off for long.'
+ WHERE `localeCode` = 'en-GB'
+   AND `translationKey` = 'timed_jobs.confirm_deletion_off_text'
+   AND `translationValue` = 'Erasure requests that fall due will wait. The privacy policy promises erasure within 30 days, so do not leave it off for long.';

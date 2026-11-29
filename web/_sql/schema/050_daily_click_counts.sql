@@ -29,8 +29,8 @@
 -- per link to purgedClicks here, in the same transaction
 -- (web/_functions/cron.php, g2ml_retentionPurgeActivityLog()). So counts are
 -- kept for ever (#243 decision 7) even when the detailed rows are not. The
--- 90-day clean-up only blanks IP addresses and keeps the rows, so it never
--- changed a count.
+-- age clean-up (off unless a number of days is set, D-065) only blanks IP
+-- addresses and keeps the rows, so it never changed a count.
 --
 -- HOW A COUNT IS WORKED OUT
 -- --------------------------

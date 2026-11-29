@@ -309,9 +309,15 @@ if (function_exists('g2ml_getUserDataRequests')) {
     $allRequests = [];
 }
 $pendingDeletion   = null;
+// How retention settings are limited, shared with the job and the Privacy Policy (#253).
+require_once dirname(__DIR__, 6) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'retention_numbers.php';
+
+// getSetting() lives in settings.php.
 if (function_exists('getSetting')) {
-    $graceDaysSetting = (int) getSetting('compliance.data_deletion_grace_days', 30);
+    // The days a person has to cancel.
+    $graceDaysSetting = g2ml_retentionGraceDays(getSetting('compliance.data_deletion_grace_days', 30));
 } else {
+    // The published default.
     $graceDaysSetting = 30;
 }
 

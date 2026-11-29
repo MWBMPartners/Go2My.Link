@@ -38,7 +38,7 @@ Complete **all** items before beginning the migration:
 ### 📁 Application Files
 
 - [ ] All 19 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `050`) are current and tested
-- [ ] All 56 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
+- [ ] All 57 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
 - [ ] `auth_creds.php` populated with production database credentials
@@ -194,11 +194,12 @@ Step C52:  web/_sql/seeds/090_daily_click_counts_translations.sql
 Step C53:  web/_sql/seeds/091_data_export_write_translations.sql
 Step C54:  web/_sql/seeds/092_timed_jobs_screen.sql
 Step C55:  web/_sql/seeds/093_unfinished_controls.sql
-Step C56:  web/_sql/seeds/095_breach_key_pause_translations.sql
+Step C56:  web/_sql/seeds/094_privacy_retention_translations.sql
+Step C57:  web/_sql/seeds/095_breach_key_pause_translations.sql
 ```
 
-⚠️ **All 56 must be loaded, in filename order.** The numbers have gaps (there
-is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088` or `094`); that is expected. Many
+⚠️ **All 57 must be loaded, in filename order.** The numbers have gaps (there
+is no `024`–`028`, `030`–`056`, `060`–`063`, `078` or `088`); that is expected. Many
 features read settings these seeds define, and the later ones hold the words
 the pages show, so most pages without their seed show key names instead of
 text.
@@ -306,7 +307,7 @@ that row is simply listed again.
   worked does not work here: left behind (for any reason except having no
   code or no destination, which never worked), left off g2my.link, or (D-028)
   a link with no organisation has no owner; or history rows look cleaned by
-  the 90-day clean-up while its switch is off, or copied history rows are
+  the age clean-up while its switch is off, or copied history rows are
   gone (Phase E). Exit code 3. Decide each one, or accept them as they are
   (below).
 - **PASS** (or **PASS (accepted)**) — nothing is left to decide.
@@ -429,6 +430,15 @@ Step D18: web/_sql/migrations/018_deprecate_org_domains.sql        (Part 1 only 
 Step D19: web/_sql/migrations/019_settings_scope_dedupe.sql        🚨 MANDATORY on an older database — see below
 ```
 
+Later catch-up files are described in
+[DEPLOYMENT.md](DEPLOYMENT.md). One of them is a **launch step** rather than a
+repair, for new and existing databases alike:
+`052_retention_on_at_launch.sql` switches the clean-up of old records on and
+changes the old 90-day anonymise period to 0, so that activity records are not
+anonymised by age (D-065). A new install starts with the clean-up off (D-064).
+Run it only after the owner has confirmed the old data moved correctly (#253;
+checklist row A51).
+
 🚨 **On a database made from older files, `016` and `019` are MANDATORY:**
 
 - **`016_linkspage_custom_html.sql`** — without it, `tblSubscriptionTiers.hasCustomHTML`
@@ -474,11 +484,11 @@ say the same):
 
 | Who | On which rows | Exactly what |
 | --- | --- | --- |
-| The 90-day clean-up (`web/_functions/cron.php`) | Rows dated older than `retention.activity_log_anonymise_days` (0 = never) | IP address set to `0.0.0.0`; browser details (`requestUserAgent`) emptied |
+| The age clean-up (`web/_functions/cron.php`), only if a period is set | Rows dated older than `retention.activity_log_anonymise_days` (0, the default, = never: D-065) | IP address set to `0.0.0.0`; browser details (`requestUserAgent`) emptied |
 | Erasing a moved person (owner decision **D-038**, built in #247: `g2ml_eraseMovedHistory()` and `g2ml_eraseActivityLog()` in `web/_functions/data_rights.php`) | That person's rows: those whose old username belongs to an account the move brought that is now erased (`isActive = 0`). Erasure removes `userUID` from most rows, so the old username, through the import record, is how the row is traced | `logData.logUser` and `logData.custAPIKey` set to exactly the text `[erased]` when they were not empty (an empty one stays empty); IP address `0.0.0.0`; browser details emptied. On rows that are **not clicks** (`logAction` other than `redirect`), also the referring page, request path and destination emptied; a click keeps them |
 | The same erasure, its search for the person's email address | **Any** row | The address replaced with `[erased]` inside `logData`, the request path and the referring page. Accepted when the new value contains `[erased]`, the old value held the old email address of an erased moved account (plain, or with `@` written `%40`), and the two are identical once that address and `[erased]` are taken out, ignoring capitals. #247's exact word-boundary rules cannot be repeated in SQL, so this is the closest check; a value mentioning two erased people, or an address the person changed to after the move, shows as a difference |
 
-**When the 90-day clean-up is switched off.** Its master switch is
+**When the age clean-up is switched off.** Its master switch is
 `retention.enforcement_enabled` (off as seeded). A row blanked the way the
 clean-up blanks it, on a row old enough, cannot be told apart from one
 blanked while the switch was on earlier, so when the switch is off now such

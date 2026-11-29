@@ -1,0 +1,444 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🧪 Unit tests — the Privacy Policy's retention wording (#253)
+ * ============================================================================
+ *
+ * Every choice of wording, the numbers put into it, and checks on the source
+ * text: the seed holds the same English as the code, the page uses the new
+ * keys, and a new install has the clean-up switched off.
+ *
+ * WHAT THESE CANNOT DO: read settings or show the page. That is done in
+ * tests/integration/retention_launch_test.php.
+ *
+ * @package    Go2My.Link
+ * @subpackage Tests
+ * @since      #253
+ * ============================================================================
+ */
+
+// Types are checked strictly.
+declare(strict_types=1);
+
+// The functions under test.
+require_once dirname(__DIR__, 2) . '/web/_functions/legal_facts.php';
+
+/**
+ * Read a file given relative to the repository root.
+ */
+function g2mlLegalUnit_read(string $relativePath): string
+{
+    // The full path of the file.
+    $path = dirname(__DIR__, 2) . '/' . $relativePath;
+
+    // A missing file is a failure, not an empty text.
+    assert_true(is_file($path), 'File not found: ' . $relativePath);
+
+    // The whole file.
+    return (string) file_get_contents($path);
+}
+
+/**
+ * The facts as they are at launch, with any of them replaced.
+ */
+function g2mlLegalUnit_facts(array $changes = []): array
+{
+    // array_merge() lets the later list win.
+    return array_merge([
+        'enforcementOn' => true,
+        'timerOn'       => true,
+        'pageLoadOn'    => true,
+        'erasureOn'     => true,
+        'ipDays'        => 90,
+        'purgeDays'     => 0,
+        'graceDays'     => 30,
+        'exportHours'   => 48,
+        'apiDays'       => 30,
+        'geoOn'         => false,
+    ], $changes);
+}
+
+/**
+ * The key chosen for a base name (without the shared start) and some changes.
+ */
+function g2mlLegalUnit_key(string $base, array $changes = []): string
+{
+    // The start every new key shares.
+    $start = 'legal.privacy_retention_';
+
+    // The chosen key with that start taken off again.
+    return substr(g2ml_privacyRetentionKey($start . $base, g2mlLegalUnit_facts($changes)), strlen($start));
+}
+
+test('retention wording (#253): the numbers come from the facts', function (): void
+{
+    // Unusual numbers, so a typed-in one would be noticed.
+    $facts = g2mlLegalUnit_facts(['ipDays' => 7, 'purgeDays' => 400, 'graceDays' => 14, 'exportHours' => 12, 'apiDays' => 5]);
+
+    // The result must equal what is expected.
+    assert_same(
+        ['ip_days' => 7, 'purge_days' => 400, 'grace_days' => 14, 'export_hours' => 12, 'api_days' => 5],
+        g2ml_privacyRetentionReplacements($facts)
+    );
+    // Deletion switched on shows its own number of days.
+    assert_same('About 400 days', g2ml_privacyRetentionText('legal.privacy_retention_activity_period', $facts));
+    // This text must be present.
+    assert_contains('Duration of account + at least 14 days', g2ml_privacyRetentionText('legal.privacy_retention_account_period', $facts));
+});
+
+test('retention wording (#253): the click rows say enforced, switched off, kept or deleted', function (): void
+{
+    // Take each value in turn.
+    foreach (['clicks_period', 'clicks_notes'] as $base)
+    {
+        // The result must equal what is expected.
+        assert_same($base, g2mlLegalUnit_key($base));
+        // The result must equal what is expected.
+        assert_same($base . '_pending', g2mlLegalUnit_key($base, ['enforcementOn' => false]));
+        // No period: kept with no time limit, whether or not the job runs.
+        assert_same($base . '_kept', g2mlLegalUnit_key($base, ['enforcementOn' => false, 'ipDays' => 0]));
+        // No period, but whole records are deleted.
+        assert_same($base . '_purged', g2mlLegalUnit_key($base, ['ipDays' => 0, 'purgeDays' => 200]));
+        // Switched on, but neither a timer nor a page visit may start it.
+        assert_same($base . '_pending', g2mlLegalUnit_key($base, ['timerOn' => false, 'pageLoadOn' => false]));
+        // Either one of the two is enough.
+        assert_same($base, g2mlLegalUnit_key($base, ['timerOn' => false]));
+        // The result must equal what is expected.
+        assert_same($base, g2mlLegalUnit_key($base, ['pageLoadOn' => false]));
+        // The result must equal what is expected.
+        assert_same($base . '_kept', g2mlLegalUnit_key($base, ['ipDays' => 0]));
+    }
+});
+
+test('retention wording (#253): the activity log rows say deleted only when the delete step really runs', function (): void
+{
+    // Take each value in turn.
+    foreach (['activity_period', 'activity_notes'] as $base)
+    {
+        // The result must equal what is expected.
+        assert_same($base . '_kept', g2mlLegalUnit_key($base));
+        // The result must equal what is expected.
+        assert_same($base . '_purged', g2mlLegalUnit_key($base, ['purgeDays' => 365]));
+        // The same number of days as for IP addresses is allowed.
+        assert_same($base . '_purged', g2mlLegalUnit_key($base, ['purgeDays' => 90]));
+        // Shorter: the job skips the step.
+        assert_same($base . '_kept', g2mlLegalUnit_key($base, ['purgeDays' => 89]));
+        // The result must equal what is expected.
+        assert_false(str_ends_with(g2mlLegalUnit_key($base, ['purgeDays' => 365, 'enforcementOn' => false]), '_purged'));
+        // Page visits never run the delete step (#256).
+        assert_same($base . '_kept', g2mlLegalUnit_key($base, ['purgeDays' => 365, 'timerOn' => false]));
+    }
+
+    // Nothing removed by age: the note says IP address and browser details stay.
+    foreach ([['ipDays' => 0], ['enforcementOn' => false]] as $changes)
+    {
+        // The "everything kept" note.
+        assert_same('activity_notes_kept_all', g2mlLegalUnit_key('activity_notes', $changes));
+    }
+});
+
+test('retention wording (#253): the IP address line, export files and other records', function (): void
+{
+    // Removed by age, without and with the location sentence.
+    assert_same('ip_collected_nogeo', g2mlLegalUnit_key('ip_collected'));
+    // With it.
+    assert_same('ip_collected', g2mlLegalUnit_key('ip_collected', ['geoOn' => true]));
+    // A period is set but the job is off.
+    assert_same('ip_collected_pending_nogeo', g2mlLegalUnit_key('ip_collected', ['enforcementOn' => false]));
+    // With the location sentence.
+    assert_same('ip_collected_pending', g2mlLegalUnit_key('ip_collected', ['enforcementOn' => false, 'geoOn' => true]));
+    // No period.
+    assert_same('ip_collected_kept_nogeo', g2mlLegalUnit_key('ip_collected', ['ipDays' => 0]));
+    // With the location sentence.
+    assert_same('ip_collected_kept', g2mlLegalUnit_key('ip_collected', ['ipDays' => 0, 'geoOn' => true]));
+    // No period, whole records deleted.
+    assert_same('ip_collected_purged_nogeo', g2mlLegalUnit_key('ip_collected', ['ipDays' => 0, 'purgeDays' => 200]));
+    // With the location sentence.
+    assert_same('ip_collected_purged', g2mlLegalUnit_key('ip_collected', ['ipDays' => 0, 'purgeDays' => 200, 'geoOn' => true]));
+    // The result must equal what is expected.
+    assert_same('exports_notes', g2mlLegalUnit_key('exports_notes'));
+    // Export files are deleted even when the IP period is 0.
+    assert_same('exports_notes', g2mlLegalUnit_key('exports_notes', ['ipDays' => 0]));
+    // The result must equal what is expected.
+    assert_same('exports_notes_pending', g2mlLegalUnit_key('exports_notes', ['enforcementOn' => false]));
+    // The result must equal what is expected.
+    assert_same('other_notes', g2mlLegalUnit_key('other_notes'));
+    // The result must equal what is expected.
+    assert_same('other_notes_api_kept', g2mlLegalUnit_key('other_notes', ['apiDays' => 0]));
+    // The result must equal what is expected.
+    assert_same('urls', g2mlLegalUnit_key('urls', ['enforcementOn' => false]));
+});
+
+test('retention wording (#253): only true, 1 and "1" switch the location sentence on', function (): void
+{
+    // Take each value in turn.
+    foreach ([true, 1, '1'] as $on)
+    {
+        // This must be so.
+        assert_true(g2ml_privacyRetentionSwitchIsOn($on));
+    }
+
+    // Take each value in turn.
+    foreach ([false, 0, '0', null, 'true', 2] as $off)
+    {
+        // This must not be so.
+        assert_false(g2ml_privacyRetentionSwitchIsOn($off));
+    }
+});
+
+test('retention wording (#253): every choice has a text, and no {name} place is left unfilled', function (): void
+{
+    // Set $texts for the checks below.
+    $texts = g2ml_privacyRetentionTexts();
+    // Every base name the page asks for.
+    $page = g2mlLegalUnit_read('web/Go2My.Link/public_html/pages/legal/privacy/index.php');
+    // Collect every match from the text.
+    preg_match_all("/g2ml_privacyRetentionText\\('([a-z0-9_.]+)'/", $page, $found);
+    // This must be so.
+    assert_true(count($found[1]) >= 18);
+    // Set $used for the checks below.
+    $used = [];
+
+    // Every combination of the switches and the edge values.
+    foreach ([true, false] as $enforcement)
+    {
+        // Take each value in turn.
+        foreach ([true, false] as $timer)
+        {
+            // Take each value in turn.
+            foreach ([0, 90] as $ipDays)
+            {
+                // Take each value in turn.
+                foreach ([0, 365] as $other)
+                {
+                    // Take each value in turn.
+                    foreach ([true, false] as $geo)
+                    {
+                        // Set $facts for the checks below.
+                        $facts = g2mlLegalUnit_facts(['enforcementOn' => $enforcement, 'timerOn' => $timer, 'pageLoadOn' => false, 'erasureOn' => $timer, 'ipDays' => $ipDays, 'purgeDays' => $other, 'apiDays' => $other, 'geoOn' => $geo]);
+
+                        // Take each value in turn.
+                        foreach ($found[1] as $base)
+                        {
+                            // Set $key for the checks below.
+                            $key = g2ml_privacyRetentionKey($base, $facts);
+                            // Every chosen key has a text.
+                            assert_true(isset($texts[$key]), 'No text for ' . $key);
+                            // Remember that this text can be shown.
+                            $used[$key] = true;
+                            // No {name} place may be left in the text.
+                            assert_same(0, preg_match('/\{[a-z_]+\}/', g2ml_privacyRetentionText($base, $facts)), $key);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Every text for "nothing is removed" says there is no time limit.
+    foreach (['ip_collected_kept', 'ip_collected_pending', 'clicks_notes_kept', 'clicks_notes_pending', 'activity_notes_kept_all'] as $name)
+    {
+        // The plain statement.
+        assert_contains('with no time limit', $texts['legal.privacy_retention_' . $name]);
+        // About both kinds of detail.
+        assert_contains('IP address', $texts['legal.privacy_retention_' . $name]);
+        // The second kind.
+        assert_contains('browser details', $texts['legal.privacy_retention_' . $name]);
+    }
+
+    // No text is written that nothing can show.
+    assert_same([], array_values(array_diff(array_keys($texts), array_keys($used))));
+});
+
+test('retention wording (#253): seed 094 holds exactly the texts in the code', function (): void
+{
+    // Set $seed for the checks below.
+    $seed = g2mlLegalUnit_read('web/_sql/seeds/094_privacy_retention_translations.sql');
+    // Collect every match from the text.
+    preg_match_all("/\\('en-GB', '([a-z0-9_.]+)', '((?:[^']|'')*)',/", $seed, $matches, PREG_SET_ORDER);
+    // Set $rows for the checks below.
+    $rows = [];
+
+    // Take each value in turn.
+    foreach ($matches as $match)
+    {
+        // Keep this row.
+        $rows[$match[1]] = str_replace("''", "'", $match[2]);
+    }
+
+    // The result must equal what is expected.
+    assert_same(g2ml_privacyRetentionTexts(), $rows);
+    // This text must be present.
+    assert_contains('INSERT IGNORE INTO `tblTranslations`', $seed);
+});
+
+test('retention wording (#253): both account texts keep every statement of the #247 text about what is removed', function (): void
+{
+    // Set $seed for the checks below.
+    $seed = g2mlLegalUnit_read('web/_sql/seeds/080_erasure_complete_translations.sql');
+    // The older row must be found exactly once.
+    assert_same(1, preg_match("/\\('en-GB', 'legal\\.privacy_s7_account_notes_erasure', '((?:[^']|'')*)',/", $seed, $match));
+    // The older English.
+    $old = str_replace("''", "'", $match[1]);
+    // Everything from the list of removed details onwards.
+    $tail = substr($old, (int) strpos($old, 'Your name, email address'));
+
+    // Both wordings.
+    foreach (['legal.privacy_retention_account_notes', 'legal.privacy_retention_account_notes_waiting'] as $key)
+    {
+        // The text must end with the same statements.
+        assert_true(str_ends_with(g2ml_privacyRetentionTexts()[$key], $tail), $key);
+    }
+});
+
+test('retention wording (#253): erasure is promised only when the job really erases', function (): void
+{
+    // The three texts about erasure.
+    foreach (['account_period', 'account_notes', 'deletion'] as $base)
+    {
+        // Really erasing.
+        assert_same($base, g2mlLegalUnit_key($base));
+        // Not really erasing.
+        assert_same($base . '_waiting', g2mlLegalUnit_key($base, ['erasureOn' => false]));
+        // Whatever the wording, no promise to finish within the grace period.
+        assert_false(str_contains(g2ml_privacyRetentionTexts()['legal.privacy_retention_' . $base], 'within {grace_days}'));
+    }
+
+    // The waiting texts say nobody is being erased.
+    assert_contains('not being erased automatically', g2ml_privacyRetentionTexts()['legal.privacy_retention_account_notes_waiting']);
+    // The same for requests.
+    assert_contains('not being carried out automatically', g2ml_privacyRetentionTexts()['legal.privacy_retention_deletion_waiting']);
+});
+
+test('retention wording (#253): what can run needs a token and every erasure setting', function (): void
+{
+    // Everything in place.
+    assert_same(['timerOn' => true, 'pageLoadOn' => true, 'erasureOn' => true], g2ml_privacyRetentionAbilities(true, true, 500, 'live', true));
+    // No token: no timer, so no erasure; page visits still clean up.
+    assert_same(['timerOn' => false, 'pageLoadOn' => true, 'erasureOn' => false], g2ml_privacyRetentionAbilities(true, false, 500, 'live', true));
+    // Timed jobs off.
+    assert_false(g2ml_privacyRetentionAbilities(false, true, 500, 'live', true)['timerOn']);
+    // Page visits closed.
+    assert_false(g2ml_privacyRetentionAbilities(true, true, 0, 'live', true)['pageLoadOn']);
+
+    // Erasure off, and practice mode, erase nobody.
+    foreach (['disabled', 'dry-run'] as $mode)
+    {
+        // No erasure.
+        assert_false(g2ml_privacyRetentionAbilities(true, true, 500, $mode, true)['erasureOn']);
+    }
+
+    // No usable account recorded.
+    assert_false(g2ml_privacyRetentionAbilities(true, true, 500, 'live', false)['erasureOn']);
+});
+
+test('retention numbers (#253): the waiting period is limited in one place', function (): void
+{
+    // Value => days.
+    foreach ([['30', 30], [14, 14], [365, 365], [0, 30], [-1, 30], [366, 30], ['x', 30], [null, 30]] as $case)
+    {
+        // The shared function.
+        assert_same($case[1], g2ml_retentionGraceDays($case[0]));
+        // The job reads it the same way.
+        assert_same($case[1], g2ml_cronEffectiveGraceDays($case[0]));
+    }
+
+    // The request, the Delete Account page and the policy use it.
+    foreach (['web/_functions/data_rights.php', 'web/Go2My.Link/_admin/public_html/pages/privacy/delete/index.php', 'web/_functions/legal_facts.php'] as $file)
+    {
+        // Each calls the shared function.
+        assert_contains('g2ml_retentionGraceDays(', g2mlLegalUnit_read($file));
+    }
+});
+
+test('retention wording (#253): a token counts only when a call could match it', function (): void
+{
+    // A hash made on the staff screen.
+    assert_true(g2ml_privacyRetentionTokenUsable(str_repeat('a', 64), null));
+    // An older token of 32 characters.
+    assert_true(g2ml_privacyRetentionTokenUsable(null, str_repeat('b', 32)));
+    // Nothing stored.
+    assert_false(g2ml_privacyRetentionTokenUsable(null, null));
+    // Too short.
+    assert_false(g2ml_privacyRetentionTokenUsable(null, 'short'));
+    // A damaged hash refuses everyone, even with an older token present.
+    assert_false(g2ml_privacyRetentionTokenUsable('damaged', str_repeat('b', 32)));
+});
+
+test('retention numbers (#253): API record days and export hours are limited in one place', function (): void
+{
+    // Value => days.
+    foreach ([['30', 30], [0, 0], [-5, 0], [99999, 3650], ['x', 30], [null, 30]] as $case)
+    {
+        // The limited number.
+        assert_same($case[1], g2ml_retentionApiLogDays($case[0]));
+    }
+
+    // Value => hours.
+    foreach ([['48', 48], [0, 1], [-5, 1], [99999, 8760], ['x', 48], [null, 48]] as $case)
+    {
+        // The limited number.
+        assert_same($case[1], g2ml_retentionExportHours($case[0]));
+    }
+
+    // The acting code and the page use the shared functions.
+    assert_contains("g2ml_retentionApiLogDays(getSetting('api.request_log_retention_days'", g2mlLegalUnit_read('web/_functions/api_ratelimit.php'));
+
+    // The two places that act on the export hours.
+    foreach (['web/_functions/data_rights.php', 'web/_functions/cron.php'] as $file)
+    {
+        // Each calls the shared function.
+        assert_contains("g2ml_retentionExportHours(getSetting('compliance.data_export_expiry_hours'", g2mlLegalUnit_read($file));
+    }
+
+    // The page's reader does too.
+    $facts = g2mlLegalUnit_read('web/_functions/legal_facts.php');
+    // Days.
+    assert_contains('g2ml_retentionApiLogDays(', $facts);
+    // Hours.
+    assert_contains('g2ml_retentionExportHours(', $facts);
+});
+
+test('retention wording (#253): the page no longer uses the old typed-in sentences', function (): void
+{
+    // Set $page for the checks below.
+    $page = g2mlLegalUnit_read('web/Go2My.Link/public_html/pages/legal/privacy/index.php');
+    // This text must be present.
+    assert_contains("'legal.privacy_retention_clicks_notes'", $page);
+
+    // Set $old for the checks below.
+    $old = ['s2_usage_ip', 's7_account_period', 's7_account_notes_erasure', 's7_urls_period', 's7_urls_notes', 's7_clicks_period', 's7_clicks_notes', 's7_activity_period', 's7_activity_notes', 's7_deletion'];
+
+    // Take each value in turn.
+    foreach ($old as $name)
+    {
+        // This must not be so.
+        assert_false(str_contains($page, "'legal.privacy_" . $name . "'"), 'The old key is still used: ' . $name);
+    }
+});
+
+test('retention (#253): a new install has the clean-up off, nothing anonymised by age or deleted', function (): void
+{
+    // Set $seed for the checks below.
+    $seed = g2mlLegalUnit_read('web/_sql/seeds/020_cron_gdpr_settings.sql');
+    // This text must be present.
+    assert_contains("('retention.enforcement_enabled', 'System', NULL, '0', '0',", $seed);
+    // This text must be present.
+    assert_contains("('retention.activity_log_anonymise_days', 'System', NULL, '0', '0',", $seed);
+    // This text must be present.
+    assert_contains("('retention.activity_log_purge_days', 'System', NULL, '0', '0',", $seed);
+    // The other switches are still off.
+    assert_contains("('cron.enabled', 'System', NULL, '0', '0',", $seed);
+    // This text must be present.
+    assert_contains("('gdpr.deletion_job_enabled', 'System', NULL, '0', '0',", $seed);
+    // Re-applying the seed never changes a value already chosen.
+    assert_contains("ON DUPLICATE KEY UPDATE\n    `settingDescription` = VALUES(`settingDescription`);", $seed);
+});

@@ -14,10 +14,11 @@
 --
 -- ALL OF IT, COPIED EXACTLY (owner decision D-018). Every row comes across.
 -- Nothing is removed or changed on the way: old secret keys (custAPIKey), IP
--- addresses and browser details are copied exactly as they are. (The 90-day
--- clean-up, once switched on, applies to these rows as it does to any row:
--- it blanks the IP address and browser details of rows older than its
--- limit. It does not look inside logData, which holds the old key.)
+-- addresses and browser details are copied exactly as they are. (They are not
+-- removed because of their age, D-065. Only if somebody sets
+-- retention.activity_log_anonymise_days above 0 and the clean-up is on does it
+-- blank the IP address and browser details of rows older than that. It does
+-- not look inside logData, which holds the old key.)
 --
 -- WHERE EACH OLD VALUE GOES
 --   logAction            → logAction
@@ -89,7 +90,7 @@
 
 -- The verification script (web/_sql/verify_old_data_move.sql) compares every
 -- copied row with its old row, allowing for the deliberate clean-ups after
--- the move (the 90-day clean-up, and erasure under D-038).
+-- the move (the age clean-up, and erasure under D-038).
 --
 -- @package    Go2My.Link
 -- @subpackage Migrations

@@ -30,8 +30,10 @@
  * accounts really be erased also needs a tick box and an active recorded
  * account. Every change is written to the
  * activity log with the staff member's account. The defaults are not changed
- * here: everything stays off until somebody switches it on (#253 is the
- * separate decision about switching the clean-up on at launch).
+ * here: everything stays off until somebody switches it on. On a new
+ * installation the clean-up is switched on only after the moved data has been
+ * checked (D-064), and switching on one that would remove information from
+ * activity records needs a tick box too.
  *
  * The test copies share the live database (D-029), so on any copy that is not
  * the live one the page can only be looked at (D-058): every POST is refused
@@ -184,6 +186,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             elseif ($result['errorCode'] === 'not_confirmed')
             {
                 $actionError = g2ml_timedJobsText('timed_jobs.error_not_confirmed', 'Tick the box to confirm that you understand accounts will be erased for good.');
+            }
+            elseif ($result['errorCode'] === 'cleanup_not_confirmed')
+            {
+                // The clean-up's own tick box was not ticked (#253).
+                $actionError = g2ml_timedJobsText('timed_jobs.error_cleanup_not_confirmed', 'Nothing changed. Tick the box to confirm that you understand information will be removed from activity records for good.');
             }
             elseif ($result['errorCode'] === 'actor_missing')
             {
@@ -420,13 +427,13 @@ $confirmTexts = [
     ],
     'retention_on' => [
         g2ml_timedJobsText('timed_jobs.confirm_retention_on_heading', 'Switch the clean-up of old records on?'),
-        g2ml_timedJobsText('timed_jobs.confirm_retention_on_text', 'Visitor addresses and browser details in the activity log are blanked once they are older than the period the privacy policy states, and expired data downloads and old sign-in sessions are removed. It runs on each timer call and now and then on an ordinary page visit. Blanked details cannot be brought back.'),
+        g2ml_timedJobsText('timed_jobs.confirm_retention_on_text', 'On a new installation, switch this on only after the data moved from the old system has been checked (the launch checklist says how). It removes expired data download files and old sign-in sessions, and runs on each timer call and now and then on an ordinary page visit.'),
         g2ml_timedJobsText('timed_jobs.confirm_retention_on_button', 'Yes, switch the clean-up on'),
         'btn-primary',
     ],
     'retention_off' => [
         g2ml_timedJobsText('timed_jobs.confirm_retention_off_heading', 'Switch the clean-up of old records off?'),
-        g2ml_timedJobsText('timed_jobs.confirm_retention_off_text', 'Old records are kept until it is switched on again, so the privacy policy\'s promises about how long they are kept are not met meanwhile. Form attempt records are still removed after a day.'),
+        g2ml_timedJobsText('timed_jobs.confirm_retention_off_text', 'Expired data download files are no longer removed by it, and any number of days set for removing details from activity records, or for deleting them, is not applied until it is switched on again. Form attempt records are still removed after a day.'),
         g2ml_timedJobsText('timed_jobs.confirm_retention_off_button', 'Yes, switch the clean-up off'),
         'btn-danger',
     ],
@@ -438,7 +445,7 @@ $confirmTexts = [
     ],
     'deletion_off' => [
         g2ml_timedJobsText('timed_jobs.confirm_deletion_off_heading', 'Switch account erasure off?'),
-        g2ml_timedJobsText('timed_jobs.confirm_deletion_off_text', 'Erasure requests that fall due will wait. The privacy policy promises erasure within 30 days, so do not leave it off for long.'),
+        g2ml_timedJobsText('timed_jobs.confirm_deletion_off_text', 'Erasure requests that fall due will wait, and the Privacy Policy says meanwhile that accounts are not being erased automatically. The law limits how long a request may wait, so do not leave it off for long.'),
         g2ml_timedJobsText('timed_jobs.confirm_deletion_off_button', 'Yes, switch account erasure off'),
         'btn-danger',
     ],
@@ -497,6 +504,33 @@ if ($confirmErases)
     if ($confirmChange === 'deletion_on')
     {
         $confirmTexts[$confirmChange][1] = g2ml_timedJobsText('timed_jobs.confirm_deletion_on_live_text', 'Report-only is switched off, so account erasure will really erase. From the next timer call while timed jobs are on, every erasure request that has waited its {days}-day waiting period is carried out: the person\'s details are removed for good. This cannot be undone.', ['days' => (string) $graceDays]);
+    }
+}
+
+// Whether switching the clean-up on would take information out of activity
+// records, which needs its own tick (checked again when the form arrives).
+$confirmRemoves = ($confirmChange === 'retention_on' && g2ml_timedJobsCleanUpRemoves());
+
+// What the clean-up would do to activity records, shown only when confirming it.
+$cleanUpEffect = '';
+
+// Only the confirmation of switching it on says this.
+if ($confirmChange === 'retention_on')
+{
+    // Nothing is removed by age (the default, D-065).
+    $cleanUpEffect = g2ml_timedJobsText('timed_jobs.confirm_retention_on_keeps_text', 'As the periods are set now, nothing is removed from activity records because of their age: records of clicks, sign-ups, sign-ins and the rest keep their IP address and browser details.');
+
+    // A period is set, so something is removed.
+    if ($confirmRemoves)
+    {
+        // The warning, with both numbers.
+        $cleanUpEffect = g2ml_timedJobsText('timed_jobs.confirm_retention_on_removes_text', 'As the periods are set now, it also takes information out of activity records, and this cannot be undone. Days before IP addresses and browser details are removed: {ip_days}. Days before whole records are deleted: {purge_days}. 0 means never.', [
+            'ip_days'    => (string) g2ml_cronClampInt(getSetting('retention.activity_log_anonymise_days', 0), 0, 3650, 0),
+            'purge_days' => (string) g2ml_cronClampInt(getSetting('retention.activity_log_purge_days', 0), 0, 3650, 0),
+        ]);
+
+        // A red button, as for other changes that cannot be undone.
+        $confirmTexts['retention_on'][3] = 'btn-danger';
     }
 }
 
@@ -579,6 +613,9 @@ $cancelLink  = '/staff/timed-jobs';
                 <p class="fw-semibold"><?php echo g2ml_sanitiseOutput($confirmNow); ?></p>
                 <?php } ?>
                 <p><?php echo g2ml_sanitiseOutput($confirmTexts[$confirmChange][1]); ?></p>
+                <?php if ($cleanUpEffect !== '') { // What switching the clean-up on does to activity records. ?>
+                <div class="alert alert-warning" role="note" id="timed-jobs-cleanup-warning"><?php echo g2ml_sanitiseOutput($cleanUpEffect); // Chosen above. ?></div>
+                <?php } // End of the clean-up warning. ?>
                 <?php if ($confirmErases && $confirmChange === 'token_create') { // A new token restarts real erasure. ?>
                 <div class="alert alert-danger" role="alert"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_token_create_live_text', 'Timed jobs and account erasure are on and really erase. A timer that is given the new token will really erase accounts: every erasure request that has waited its {days}-day waiting period is carried out, and this cannot be undone.', ['days' => (string) $graceDays])); // The warning. ?></div>
                 <?php } // End of the new-token warning. ?>
@@ -598,6 +635,12 @@ $cancelLink  = '/staff/timed-jobs';
                         <label class="form-check-label" for="timed-jobs-understood"><?php echo g2ml_sanitiseOutput($understoodLabel); // Fits the current switches. ?></label>
                     </div>
                     <?php } ?>
+                    <?php if ($confirmRemoves) { // The clean-up would remove information. ?>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" name="understood" value="1" id="timed-jobs-cleanup-understood" aria-describedby="timed-jobs-cleanup-warning" required="required">
+                        <label class="form-check-label" for="timed-jobs-cleanup-understood"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_retention_on_check', 'I understand that this removes information from activity records for good, and that any data moved from the old system has been checked.')); // The tick's words. ?></label>
+                    </div>
+                    <?php } // End of the clean-up tick box. ?>
                     <div class="d-flex flex-wrap gap-2">
                         <button type="submit" class="btn <?php echo $confirmTexts[$confirmChange][3]; ?>"><?php echo g2ml_sanitiseOutput($confirmTexts[$confirmChange][2]); ?></button>
                         <a class="btn btn-outline-secondary" href="<?php echo g2ml_sanitiseOutput($cancelLink); ?>"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.cancel', 'Cancel')); ?></a>
@@ -843,7 +886,7 @@ $cancelLink  = '/staff/timed-jobs';
                     [
                         'id'      => 'retention',
                         'heading' => g2ml_timedJobsText('timed_jobs.switch_retention_heading', 'Clean-up of old records'),
-                        'help'    => g2ml_timedJobsText('timed_jobs.switch_retention_help', 'Blanks visitor addresses and browser details in the activity log once they are older than the privacy policy allows, and removes expired data downloads and old sign-in sessions. Form attempt records are removed after a day whatever this says.'),
+                        'help'    => g2ml_timedJobsText('timed_jobs.switch_retention_help', 'Removes expired data downloads and old sign-in sessions. Activity records are not changed because of their age unless a number of days has been set for that; none is set to start with. Form attempt records are removed after a day whatever this says.'),
                         'on'      => $retentionOn,
                     ],
                     [

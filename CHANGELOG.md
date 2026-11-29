@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧹 Activity records are no longer anonymised by age; the Privacy Policy says what really happens (2026-11-29)
+
+- 🔄 Activity records (clicks, sign-ups, sign-ins and the rest) are not anonymised by age (D-065):
+  `retention.activity_log_anonymise_days` now defaults to `0` (never). Their IP address and
+  browser details are kept with no time limit. An administrator can still set a number. Account
+  erasure is unchanged.
+- 🔄 A new installation still starts with the automatic clean-up off (D-064). Migration `052` is
+  the launch step that switches it on, and turns an old default of `90` into `0` (#253).
+- 🔒 On the staff Timed Jobs page, switching the clean-up on warns to check moved data first and,
+  when it would remove or delete anything from activity records, needs a tick box.
+- 🐛 The Privacy Policy's retention numbers and wording come from the settings the jobs use, and say
+  when account erasure or the clean-up is not running. Test copies word it the same as the live one.
+  **The wording needs legal review.**
+- 🐛 The Delete Account page and request read the waiting period with the same limits as the job.
+- 🗄️ **On deploy:** existing databases need seed `094_privacy_retention_translations.sql`, and seed
+  `092_timed_jobs_screen.sql` run again for the new staff wording; migration
+  `052_retention_on_at_launch.sql` is run on purpose at launch (checklist row A51).
+
 ### ⏸️ The breach response now pauses API keys (2026-11-29)
 
 - 🔐 While an account must set a new password, its API keys are refused with `401` and a message

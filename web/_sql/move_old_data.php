@@ -51,7 +51,7 @@
  *                        owner; sections 2 and 3) and accepts them as they
  *                        are.
  *   --accept-history-decisions  the owner has read the history questions
- *                        (rows that look cleaned by the 90-day clean-up while
+ *                        (rows that look cleaned by the age clean-up while
  *                        it is switched off, copied rows that are gone;
  *                        section 4) and accepts them as they are.
  *                        The verification says PASS (accepted) only when

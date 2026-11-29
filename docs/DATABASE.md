@@ -237,6 +237,22 @@ Schema files are located in `web/_sql/schema/`.
 > - **Not reached:** the server's PHP error log file, backups, search-engine
 >   and browser copies, email already sent.
 >
+> **A new install starts with the clean-up off (#253, D-064), and activity
+> records are not anonymised by age (D-065).** Seed `020` sets
+> `retention.enforcement_enabled`, `retention.activity_log_anonymise_days` and
+> `retention.activity_log_purge_days` to `0`. So `tblActivityLog.ipAddress`,
+> `requestUserAgent` and everything else in a row are kept with no time limit;
+> account erasure is unchanged. Migration `052`, run at launch after the owner
+> has confirmed the old data moved correctly, switches the clean-up on and turns
+> an old default of `90` into `0`. A number above `0` set by an administrator
+> still anonymises (`ipAddress` and `requestUserAgent` only) or deletes rows.
+> The IP addresses in `tblUsers.lastLoginIP`, `tblConsentRecords` and
+> `tblErrorLog` have no time limit; `tblUserSessions` rows go once expired and
+> `tblAPIRequestLog` rows after `api.request_log_retention_days`. The Privacy
+> Policy reads the same settings (`web/_functions/legal_facts.php`), the same on
+> every copy of the site: a timer counts only with a token, and erasure only in
+> real mode with an active recorded account. Its wording needs legal review.
+>
 > The activity-log clean-up sweep (`g2ml_retentionAnonymiseActivityLog()`,
 > `web/_functions/cron.php`) now treats a row that still has a browser string
 > even when its IP is already `0.0.0.0`.
@@ -553,7 +569,7 @@ download, the API totals and `click_count`, the dashboard and link counts and
 the data download include it. The breakdowns, the human/bot split and the
 distinct-IP figure do not: nothing else is known about these clicks.
 
-**Counts are never lost.** The 90-day clean-up only blanks IP addresses and
+**Counts are never lost.** The age clean-up (off unless a number of days is set, D-065) only blanks IP addresses and
 browser details and keeps the rows. The purge (`retention.activity_log_purge_days`,
 `0` and so off at launch) works one whole UTC day at a time and, in one
 transaction, locks the day's rows, adds that day's clicks per link to

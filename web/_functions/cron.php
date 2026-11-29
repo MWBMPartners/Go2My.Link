@@ -29,9 +29,10 @@
  * work must never ride an anonymous visitor's request. Every entry function
  * re-checks its own gate setting and returns a no-op report when its feature
  * is off (the one exception: the retention job always clears form attempt
- * records, #212). Requiring this file has ZERO effect until an operator
- * flips the relevant settings (see web/_sql/seeds/020_cron_gdpr_settings.sql
- * — every one of them seeds OFF/safe).
+ * records, #212). Requiring this file does nothing by itself; what runs
+ * depends on the settings (web/_sql/seeds/020_cron_gdpr_settings.sql). The
+ * timer, account erasure and the clean-up of old records are all seeded off;
+ * migration 052 switches the clean-up on at launch (#253, D-064).
  *
  * Concurrency across both callers is a single MySQL advisory lock
  * (GET_LOCK/RELEASE_LOCK, timeout 0 — never blocks, always short-circuits to
@@ -76,6 +77,8 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 unset($g2mlGuardScriptPath);
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
+// How retention settings are limited, shared with the Privacy Policy (#253).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'retention_numbers.php';
 
 // ============================================================================
 // 🔑 Auth / Parsing Helpers (PURE unless noted)
@@ -282,24 +285,8 @@ function g2ml_cronReleaseLock(): void
  */
 function g2ml_cronEffectiveGraceDays(mixed $settingValue): int
 {
-    if (!is_numeric($settingValue))
-    {
-        return 30;
-    }
-
-    $graceDays = (int) $settingValue;
-
-    if ($graceDays < 1)
-    {
-        return 30;
-    }
-
-    if ($graceDays > 365)
-    {
-        return 30;
-    }
-
-    return $graceDays;
+    // The limits are written once, in retention_numbers.php (#253).
+    return g2ml_retentionGraceDays($settingValue);
 }
 
 /**
@@ -726,7 +713,8 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         ];
     }
 
-    $anonymiseDays = g2ml_cronClampInt(getSetting('retention.activity_log_anonymise_days', 90), 0, 3650, 90);
+    // 0 means never, which is the default: nothing is removed by age (D-065).
+    $anonymiseDays = g2ml_cronClampInt(getSetting('retention.activity_log_anonymise_days', 0), 0, 3650, 0);
     $purgeDays     = g2ml_cronClampInt(getSetting('retention.activity_log_purge_days', 0), 0, 3650, 0);
 
     $anonymiseReport = g2ml_retentionAnonymiseActivityLog($anonymiseDays, $batchSize, $deadline);
@@ -873,15 +861,17 @@ function g2ml_retentionPurgeFormAttempts(int $batchSize, float $deadline): array
  * Anonymise (NOT delete) tblActivityLog rows older than $olderThanDays:
  * ipAddress → '0.0.0.0' (the same sentinel g2ml_anonymiseUserData() already
  * uses) and requestUserAgent → NULL. Rows themselves are kept so the
- * aggregate columns (countryCode, deviceType, browserName, …) survive for
- * analytics, matching the published "90 days detailed, then aggregated"
- * promise.
+ * other columns (countryCode, deviceType, browserName, …) survive for
+ * analytics. The Privacy Policy says so (legal_facts.php, #253).
  *
  * A row is treated when it still has EITHER an IP address OR a browser
  * string. Checking the IP address alone (as this sweep used to, #247) skipped
  * every row that already carried '0.0.0.0' but still held a browser string:
  * rows erased by older code, and rows logged with no usable address. Those
  * browser strings were then kept for ever.
+ *
+ * OFF by default (D-065): activity records are not anonymised by age unless an
+ * administrator sets retention.activity_log_anonymise_days above 0.
  *
  * Idempotent by construction: once both are cleared the row no longer
  * matches, so re-running converges to zero affected rows. Uses the existing
@@ -1273,7 +1263,8 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
     // ------------------------------------------------------------------------
     $orphansSwept = 0;
 
-    $expiryHours = g2ml_cronClampInt(getSetting('compliance.data_export_expiry_hours', 48), 1, 8760, 48);
+    // The same limits as the Privacy Policy and the export itself (#253).
+    $expiryHours = g2ml_retentionExportHours(getSetting('compliance.data_export_expiry_hours', 48));
     $expirySeconds = $expiryHours * 3600;
 
     if ($realExportsDir !== false && is_dir($realExportsDir))

@@ -990,3 +990,68 @@ test('timed jobs workflow: scheduled, acts only when chosen, from main, with no 
     assert_true(preg_match('/echo[^\n]*\$\{?G2ML_CRON_TOKEN\}?"?\s*$/m', $yaml) !== 1, 'The token is never echoed');
     assert_false(str_contains($yaml, 'cat "${answer_file}"'), 'The full answer is not printed');
 });
+
+test('timed jobs page: switching the clean-up on warns, and needs the tick when it would remove anything (#253)', function (): void
+{
+    // The form being sent, without the tick.
+    $post = ['action' => 'change', 'change' => 'retention_on'];
+    // Its own form token.
+    $options = ['csrfName' => 'timed_jobs_change_retention_on'];
+
+    // The default periods remove nothing: a warning about moved data, no tick.
+    $plain = _g2mlTimedJobsTestPage('GlobalAdmin', 'GET', ['confirm' => 'retention_on']);
+    // The page ran.
+    assert_true($plain !== null, 'The page must run');
+    // The D-064 warning.
+    assert_contains('On a new installation, switch this on only after the data moved from the old system has been checked', $plain['html']);
+    // What happens to activity records.
+    assert_contains('nothing is removed from activity records because of their age', $plain['html']);
+    // No tick box.
+    assert_false(str_contains($plain['html'], 'id="timed-jobs-cleanup-understood"'));
+
+    // With nothing to remove, it switches on without a tick.
+    $saved = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], $post, [], $options);
+    // The page ran.
+    assert_true($saved !== null, 'The page must run');
+    // Switched on.
+    assert_same(['retention.enforcement_enabled'], _g2mlTimedJobsTestWrittenSettings($saved));
+
+    // Either period above 0 needs the tick.
+    foreach (['retention.activity_log_anonymise_days', 'retention.activity_log_purge_days'] as $period)
+    {
+        // Only this period is set.
+        $settings = [$period => 30];
+
+        // The confirmation.
+        $confirm = _g2mlTimedJobsTestPage('GlobalAdmin', 'GET', ['confirm' => 'retention_on'], [], $settings);
+        // The page ran.
+        assert_true($confirm !== null, 'The page must run');
+        // The warning.
+        assert_contains('this cannot be undone', $confirm['html'], $period);
+        // The tick box.
+        assert_contains('id="timed-jobs-cleanup-understood"', $confirm['html'], $period);
+
+        // Sent without the tick: refused on the server.
+        $unticked = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], $post, $settings, $options);
+        // The page ran.
+        assert_true($unticked !== null, 'The page must run');
+        // Nothing saved.
+        assert_same([], _g2mlTimedJobsTestWrittenSettings($unticked), $period);
+        // Says why.
+        assert_contains('Nothing changed. Tick the box', $unticked['html'], $period);
+
+        // Sent with the tick.
+        $ticked = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], $post + ['understood' => '1'], $settings, $options);
+        // The page ran.
+        assert_true($ticked !== null, 'The page must run');
+        // Switched on.
+        assert_same(['retention.enforcement_enabled'], _g2mlTimedJobsTestWrittenSettings($ticked), $period);
+    }
+
+    // Switching it off never needs the tick.
+    $off = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], ['action' => 'change', 'change' => 'retention_off'], ['retention.enforcement_enabled' => true, 'retention.activity_log_anonymise_days' => 30], ['csrfName' => 'timed_jobs_change_retention_off']);
+    // The page ran.
+    assert_true($off !== null, 'The page must run');
+    // Switched off.
+    assert_same(['retention.enforcement_enabled'], _g2mlTimedJobsTestWrittenSettings($off));
+});

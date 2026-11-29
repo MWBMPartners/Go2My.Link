@@ -668,6 +668,25 @@ function g2ml_timedJobsErasureRefusal(string $change, bool $understood): string
 }
 
 /**
+ * Say whether the clean-up, once on, would remove or delete anything from
+ * activity records: either period is above 0 (#253, D-065). Read as the job
+ * reads them (g2ml_cronRunRetentionJob()).
+ *
+ * @return bool
+ */
+function g2ml_timedJobsCleanUpRemoves(): bool
+{
+    // Days before IP addresses and browser details are removed; 0 means never.
+    $anonymiseDays = g2ml_cronClampInt(getSetting('retention.activity_log_anonymise_days', 0), 0, 3650, 0);
+
+    // Days before whole records are deleted; 0 means never.
+    $purgeDays = g2ml_cronClampInt(getSetting('retention.activity_log_purge_days', 0), 0, 3650, 0);
+
+    // Either one is enough.
+    return ($anonymiseDays > 0 || $purgeDays > 0);
+}
+
+/**
  * Record a change made on the staff screen. Always kept (see
  * activity_logger.php). Never given a token or any part of one.
  *
@@ -693,10 +712,13 @@ function g2ml_timedJobsLog(string $action, int $staffUID, array $details): bool
  *                             erases accounts for good". Needed when the change
  *                             would let real erasure run
  *                             (g2ml_timedJobsAllowsRealErasure()), which also
- *                             needs an active recorded account.
+ *                             needs an active recorded account. Also needed to
+ *                             switch on a clean-up that would remove
+ *                             information from activity records.
  * @return array{success: bool, errorCode: string, token: string|null, logged: bool}
  *         errorCode: '' on success, otherwise 'invalid', 'no_change',
- *         'not_confirmed', 'actor_missing', 'save_failed',
+ *         'not_confirmed', 'cleanup_not_confirmed', 'actor_missing',
+ *         'save_failed',
  *         'token_create_failed' or 'token_remove_failed'. token: the new
  *         token, only from 'token_create', to be shown once and never stored.
  */
@@ -749,6 +771,17 @@ function g2ml_timedJobsApplyChange(string $change, int $staffUID, bool $understo
     {
         $answer['errorCode'] = $refusal; // Say which.
         return $answer; // Nothing is changed.
+    }
+
+    // Switching on a clean-up that would take information out of activity
+    // records needs the tick, checked here on the server (#253).
+    if ($change === 'retention_on' && !$understood && g2ml_timedJobsCleanUpRemoves())
+    {
+        // Say which tick is missing.
+        $answer['errorCode'] = 'cleanup_not_confirmed';
+
+        // Nothing is changed.
+        return $answer;
     }
 
     if (setSetting($settingID, $newValue, 'System') !== true)

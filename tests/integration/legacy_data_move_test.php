@@ -1181,7 +1181,11 @@ test('#317 review 3: the history check allows the deliberate clean-ups only on t
         assert_false($result['verify']['ok'], 'Only the exact form erasure uses is allowed');
         g2ml_ldm_exec("UPDATE `tblActivityLog` SET `logData` = JSON_SET(`logData`, '$.logUser', '[erased]') WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 4");
 
-        // Row 1001 (dated 2025, older than 90 days) cleaned by the 90-day
+        // A period of 90 days, as an administrator may set (the default is 0,
+        // never: D-065).
+        g2ml_ldm_exec("UPDATE `tblSettings` SET `settingValue` = '90' WHERE `settingID` = 'retention.activity_log_anonymise_days' AND `settingScope` = 'System'");
+
+        // Row 1001 (dated 2025, older than 90 days) cleaned by the age
         // clean-up. With the clean-up's switch off (as seeded) it may still
         // have run before, so a person decides; with it on, it is expected.
         g2ml_ldm_exec("UPDATE `tblActivityLog` SET `ipAddress` = '0.0.0.0', `requestUserAgent` = NULL WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 1001");

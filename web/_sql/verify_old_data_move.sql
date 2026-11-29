@@ -27,7 +27,7 @@
 --   4. The activity history: every copied row compared with its old row,
 --      value by value (owner decision D-018: all of it, copied exactly). The
 --      deliberate clean-ups after the move are allowed for, only on the rows
---      they apply to, and counted: the 90-day clean-up (rows older than its
+--      they apply to, and counted: the age clean-up (rows older than its
 --      limit), erasing a moved person (that person's rows; D-038, #247), and
 --      erasure's replacing of an erased person's email address on any row.
 --      Section 4 says exactly what each may change.
@@ -40,7 +40,7 @@
 --                             destination, or left off g2my.link), or a link
 --                             with no organisation has no owner (owner
 --                             decision D-028 rules that out), or history
---                             rows look cleaned by the 90-day clean-up while
+--                             rows look cleaned by the age clean-up while
 --                             its switch is off, or copied history rows are
 --                             gone (section 4). The program
 --                             then exits with 3. The two kinds are accepted
@@ -504,7 +504,7 @@ FROM (
 -- (docs/MIGRATION_PLAN.md, Phase E, has the same list):
 --   a. A stand-in listed in logData.legacyReplaced counts as the old empty
 --      value (see migration 007).
---   b. The 90-day clean-up (web/_functions/cron.php): IP address '0.0.0.0'
+--   b. The age clean-up (web/_functions/cron.php): IP address '0.0.0.0'
 --      and browser details emptied, on rows dated older than
 --      retention.activity_log_anonymise_days (0 = never). If the clean-up's
 --      master switch retention.enforcement_enabled is off now, it may still
@@ -539,7 +539,7 @@ FROM (
 SET @g2ml_verify_clean_days = LEAST(3650, CAST(COALESCE(
     (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_anonymise_days' AND `settingScope` = 'System'),
     (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_anonymise_days' AND `settingScope` = 'Default'),
-    '90') AS UNSIGNED));
+    '0') AS UNSIGNED));
 SET @g2ml_verify_purge_days = LEAST(3650, CAST(COALESCE(
     (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_purge_days' AND `settingScope` = 'System'),
     (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_purge_days' AND `settingScope` = 'Default'),
@@ -589,7 +589,7 @@ FROM (
                 -- brought and that is now erased (switched off)
                 CASE WHEN `u`.`userUID` IS NOT NULL AND `u`.`isActive` = 0 THEN 1 ELSE 0 END AS `erased`,
                 CASE WHEN IFNULL(`o`.`logAction`, '') = 'redirect' THEN 1 ELSE 0 END AS `isClick`,
-                -- older than the 90-day clean-up's limit
+                -- older than the age clean-up's limit
                 CASE WHEN @g2ml_verify_clean_days > 0 AND `n`.`createdAt` < NOW() - INTERVAL @g2ml_verify_clean_days DAY THEN 1 ELSE 0 END AS `pastCleanUp`,
                 -- older than the clean-up's purge limit
                 CASE WHEN @g2ml_verify_purge_days > 0 AND `n`.`createdAt` < NOW() - INTERVAL @g2ml_verify_purge_days DAY THEN 1 ELSE 0 END AS `pastPurge`,
@@ -876,7 +876,7 @@ FROM (
                 -- brought and that is now erased (switched off)
                 CASE WHEN `u`.`userUID` IS NOT NULL AND `u`.`isActive` = 0 THEN 1 ELSE 0 END AS `erased`,
                 CASE WHEN IFNULL(`o`.`logAction`, '') = 'redirect' THEN 1 ELSE 0 END AS `isClick`,
-                -- older than the 90-day clean-up's limit
+                -- older than the age clean-up's limit
                 CASE WHEN @g2ml_verify_clean_days > 0 AND `n`.`createdAt` < NOW() - INTERVAL @g2ml_verify_clean_days DAY THEN 1 ELSE 0 END AS `pastCleanUp`,
                 -- older than the clean-up's purge limit
                 CASE WHEN @g2ml_verify_purge_days > 0 AND `n`.`createdAt` < NOW() - INTERVAL @g2ml_verify_purge_days DAY THEN 1 ELSE 0 END AS `pastPurge`,
