@@ -291,3 +291,4 @@ WCAG 2.1 AA compliance is a foundational requirement from Phase 2 onwards:
 - 🗄️ [DATABASE.md](DATABASE.md) — Database schema and migration details
 - 📡 [API.md](API.md) — API endpoint reference
 - 🚢 [DEPLOYMENT.md](DEPLOYMENT.md) — Deployment and hosting guide
+- 🔐 [privacy/data-inventory.md](privacy/data-inventory.md) — Personal-data inventory and breach handling

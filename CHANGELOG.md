@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🗂️ A written list of the personal data kept (2026-11-29)
+
+- 📝 `docs/privacy/data-inventory.md` lists each kind of personal data, where it is kept, what deletes
+  it, where the published notices disagree with the code, and the questions for the legal review
+  (#338).
+
 ### ⏰ Staff screen for the timed jobs (2026-11-29)
 
 - ✨ A global administrator chooses how the timed jobs are started, switches them on and off, makes

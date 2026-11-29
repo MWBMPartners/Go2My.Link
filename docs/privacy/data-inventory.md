@@ -1,0 +1,252 @@
+# 🔐 Personal-data inventory
+
+**Issue:** #338 ([D-054](../decisions/D-054-remaining-standards-gaps-before-launch.md)).
+**Standard:** `.llm-rules/standards/B05-privacy.md`.
+**Written:** 2026-11-29, from the code at commit `d733d00`.
+
+This lists the personal data the code keeps or sends. It is **not legal advice**.
+
+- Every "proposed basis" is a suggestion that **needs the owner's legal review** ([D-014](../decisions/D-014-legal-review-before-launch.md)).
+- It comes from reading the code and seed files. Nothing was run against a live server, database or browser.
+- "Default" means the value the seed files set. A live database may differ.
+- Update this file in the same change as anything that alters what is collected, sent, kept or erased.
+
+## 1. Read this first: what deletes data at the default settings
+
+| Clean-up | Default | Effect |
+| --- | --- | --- |
+| Account erasure job | **Off**: `cron.enabled` = 0, `gdpr.deletion_job_enabled` = 0, `gdpr.deletion_job_dry_run` = 1 | **No account is ever erased.** Only this job erases; no screen does it. Going live also needs `gdpr.deletion_job_actor_uid` |
+| Retention job | **Off**: `retention.enforcement_enabled` = 0 | No IP addresses blanked; **expired export files stay on disk** |
+| Activity-log purge | **Off**: `retention.activity_log_purge_days` = 0 | Activity rows are kept for ever |
+| Sessions | On (1 in 100 page requests, live copy only) | Deleted once expired, or 30 days after being switched off |
+| API request log | On (1 in 100 API calls, live copy only) | Deleted after 30 days |
+| Form-attempt hashes | On | Deleted after 1 day, when a form is next used or a clean-up runs |
+| Usage events (no personal detail) | Logging off; 90-day pruning exists | |
+
+- No code or workflow in this repository **calls** the timed-job address (`admin.go2my.link/cron`). The choice of caller ([D-008](../decisions/D-008-timed-jobs-trigger-configurable.md)) is not built.
+- A smaller clean-up also runs by chance on page requests (about 1 in 500). With enforcement on it blanks and deletes exports but never purges. It never erases accounts.
+- Only a copy marked `live` runs clean-ups.
+
+## 2. Regions and laws
+
+| Short name | Laws |
+| --- | --- |
+| **All** | UK GDPR, Data Protection Act 2018, EU GDPR, and (if their conditions are met) California CCPA/CPRA, Brazil LGPD, Canada PIPEDA, Australia Privacy Act and other local laws. Where they differ, meet the strictest (B5 point 1) |
+| **+Cookies** | All, plus UK PECR and EU ePrivacy rules for anything stored on or read from the visitor's device |
+| **+Children** | All, plus US COPPA and children's design codes, if children are likely to use the service |
+
+The services are public, so any region can be served. Whether each law actually applies is a lawyer's question.
+
+## 3. Data kept in the database
+
+"Basis" is a **proposal only; needs legal review**. C = contract, LI = legitimate interests, LO = legal obligation, Con = consent. "Erasure" means account erasure (section 7).
+
+### 3.1 Accounts and sign-in
+
+| What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
+| --- | --- | --- | --- | --- | --- | --- |
+| Name, display name, e-mail, made-up username, time zone, language, role: running the account | C | `tblUsers` (`firstName`, `lastName`, `displayName`, `email`, `username`, `timezone`, `locale`, `role`, `avatarPath`, `passwordChangedAt`) | Host; the person's organisation (members list shows name, e-mail, last sign-in); staff link screen shows owner name and e-mail | Until erasure. Nothing else deletes it, including unused or unconfirmed accounts | Replaced with placeholders; row stays | All |
+| Password (Argon2id, or bcrypt if unavailable), e-mail-confirm and reset tokens (hashed) | C | `tblUsers.passwordHash`, `emailVerifyToken`, `passwordResetToken` and expiry columns | Host | Until replaced or used | Cleared | All |
+| Last sign-in time and **full IP**, failed-attempt count, lock time: security | LI | `tblUsers.lastLoginAt`, `lastLoginIP`, `failedLoginAttempts`, `lockedUntil` | Host | **Nothing deletes it**; overwritten at next sign-in | Cleared | All |
+| Sessions: hashed token, **full IP**, browser string, device summary, times: sign-in security, new-sign-in alerts | C / LI | `tblUserSessions` | Host; the person (IP shown part-hidden; full in their export) | 24 hours by default; deleted by session clean-up | Rows deleted | All |
+| Staff notes and suspension reason | LI | `tblUsers.userNotes`, `suspendedReason` | Staff, host. Moved accounts carry old notes | Until erasure | Cleared | All |
+| Account types and who granted them | C / LI | `tblUserAccountTypes` (`userUID`, `grantedByUserUID`) | Host | Nothing | **Not touched**; still points at the emptied account | All |
+| Social sign-in, passkeys, two-step codes | None yet | `tblUserSocialLogins`, `tblUserPassKeys`, `tblUsers.twoFactor*` | I found no code that writes them | Not applicable | Deleted or cleared | All |
+
+### 3.2 Organisations and teams
+
+| What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
+| --- | --- | --- | --- | --- | --- | --- |
+| Organisation name, description, web addresses, logo path, notes (personal when it is one person's) | C | `tblOrganisations`, `tblOrgShortDomains`, `tblOrgDomains` (old) | Host; members; domain names to DNS | Until removed | Only for a sole member: removed or kept as chosen ([D-031](../decisions/D-031-sole-member-organisation-choice.md), [D-040](../decisions/D-040-org-choice-asked-later.md)). Blocked domain row remains | All |
+| Invitations: invitee's **e-mail** (may not be a user), role, inviter, hashed token | LI | `tblOrgInvitations` | Host; organisation admins; invitee by e-mail | **Nothing deletes old, expired or cancelled rows**; the database removes them only with their organisation or inviter | Rows to the erased person's e-mail deleted; ones they sent stay | All |
+| Plan overrides: who made them | LI | `tblOrgFeatureOverrides.createdByUserUID` | Host | Nothing | Not touched | All |
+| Payments and subscriptions | Not built | `tblSubscriptions`, `tblPayments` | I found no code that writes them | Not applicable | Not handled | All |
+
+### 3.3 Links, LinksPages and published content
+
+| What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
+| --- | --- | --- | --- | --- | --- | --- |
+| Short links: destination (may contain personal data), title, notes, dates, creator, API key used, click count, last click | C | `tblShortURLs` | Anyone with the link or its information page; team; staff | **No code deletes a link**, expired or not | Own links: switched off or kept for the chosen period; creator, title, notes removed; **destination kept** ([D-030](../decisions/D-030-erased-link-addresses-kept.md)). Team links stay ([D-022](../decisions/D-022-team-links-stay-with-team.md)) | All |
+| Staff blocks: which staff member and their free-text reason | LI | `tblShortURLs.staffDisabledByUserUID`, `staffDisableReason` | Staff, host | Nothing | Not touched | All |
+| LinksPage: title, bio, avatar address, social links, link items, custom HTML/CSS; may reveal sensitive things (including adult content) | C; **sensitive categories need legal review** | `tblLinksPages`, `tblLinksPageItems` | **The public** once published | Until the owner deletes it | Pages deleted (items go with them) | +Children |
+| Daily click totals: organisation, code, date, count | LI | `tblDailyClickCounts` | Link owners | Kept for ever. No visitor detail | Not touched | All |
+
+### 3.4 Logs about visitors and users
+
+| What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Activity log**: clicks, LinksPage views, sign-ins, changes, e-mails sent. Full IP, browser string and parsed browser/system/device, referring page, request path, host, account, organisation, destination, QR scan, free-form data (**often e-mail addresses**). Statistics and security | LI; Con may be required for click statistics | `tblActivityLog` | Host. Link owners see totals, referrers, countries, browsers and a count of distinct IPs (screen, CSV, API), not raw rows | With enforcement on, after 90 days **only** `ipAddress` and `requestUserAgent` are blanked. Referrer, parsed browser, place, account and e-mails in `logData` stay. Rows go only by the purge (off) | Identity fields removed (clicks made while signed in keep country, place, browser and system names and referrer for the link owner), e-mail replaced with `[erased]`, staff and membership audit rows keep the account number; moved old rows cleaned ([D-038](../decisions/D-038-erasure-cleans-moved-history.md)) | All |
+| Country, region, city of a click (local MaxMind file; no IP sent out) | LI / Con | `countryCode`, `regionCode`, `cityName` | Country shown to owners on paid plans | **Off** (`analytics.geolocation_enabled` = 0). The bundled lookup is a country file. As activity log | Kept on click rows; cleared on the person's other rows | All |
+| Campaign tags and ad click IDs (`utm_*`, `gclid`, `fbclid`, `msclkid`) | Con likely | `logData.trackingParams` (not redacted) | Link owners if reported | **Off** by default. As activity log | As activity log | +Cookies |
+| **Error log**: message, trace, request address, selected headers, full IP, account | LI | `tblErrorLog` | Host | **Nothing deletes it** | Own rows stripped; e-mail mentions replaced | All |
+| **API request log**: address called, IP, browser string, request body (secret-named fields removed), key | C / LI | `tblAPIRequestLog` | Host | 30 days | IP and browser blanked; body blanked only for keys deleted as the person's own | All |
+| API keys: hash, prefix, name, permissions, last use | C | `tblAPIKeys` | Host; owner | Until removed | Own deleted; organisation's switched off and renamed | All |
+| Form attempts: keyed hash of IP, form, time (sign-up, contact, reset, failed sign-in, home-page link) | LI | `tblFormAttempts` | Host | About 1 day | Not linked to an account | All |
+
+**Do Not Track and Global Privacy Control.** With either signal (`analytics.respect_dnt` = 1), most activity rows are not written and clicks go to the daily total. Sessions, error log, API log, consent records and form hashes are still written. See section 8, point 3.
+
+**Masking.** Secrets in web addresses and text are redacted before logging. **E-mail addresses are not.** Registration, sign-in and e-mail entries put them in `logData`, and registration failures write them to the server's error log (B5 point 9).
+
+### 3.5 Consent, rights requests and moved data
+
+| What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
+| --- | --- | --- | --- | --- | --- | --- |
+| Consent choices: account or session ID, category, yes/no, **full IP**, browser, guessed region (from browser language), version, expiry: proof of consent | LO | `tblConsentRecords` | Host; person (history and export, without IP) | **Nothing deletes it**, signed-in or not | IP, browser, session ID removed; rows stay. Anonymous rows are never matched | +Cookies |
+| Rights requests: account, type, reason, choices, staff notes, export file path | LO | `tblDataDeletionRequests` | Host; staff | **Nothing deletes rows** | Reason cleared; row stays; `adminNotes` not cleared | All |
+| Old-service import: accounts, organisations, links, activity history copied exactly ([D-018](../decisions/D-018-old-history-copied-exactly.md)), including old IPs, usernames and old keys | As the target table; **lawful re-use needs review** | New tables, plus `tblLegacyImportMap` (hashed old username) and `tblLegacyImportSkipped` | Host | As target tables. The retention clean-up applies once on | Cleaned in the new tables only | All |
+| **Old database** `mwtools_mwlink`, which the migration notes say holds **plain-text passwords** | Needs review | Outside the new schema | Host; the owner's local export ([D-010](../decisions/D-010-old-data-export.md)) | **No code deletes it.** [D-015](../decisions/D-015-old-database-password.md) retires it after the move | Not touched | All |
+
+## 4. Cookies and browser storage
+
+| Name | What it holds and why | Lasts | Set when | Basis (review) |
+| --- | --- | --- | --- | --- |
+| `G2ML_SESSION` (test copies add the copy's name) | Session ID. Live go2my.link cookie covers `.go2my.link` | Until the browser closes | Page requests on all sites, **including g2my.link redirects** and lnks.page | Strictly necessary; doubtful for redirects |
+| `g2ml_locale` | Language | 30 days | Set by the server whenever the language is worked out, without being asked | Functional; check exemption |
+| `g2ml_theme` | Light or dark | 365 days | By the theme script | Functional |
+| `g2ml-theme` (local storage) | Same | Until cleared | By the theme script | Functional |
+| `g2ml_agegate` | Signed "confirmed" flag, no birth date | 24 hours | After confirming on an age-gated LinksPage | Strictly necessary |
+| Service worker cache | The site's own static files and offline page | Until replaced | Registered by the shared page header (main and admin sites) | Functional |
+
+The server-side session holds the sign-in details (e-mail, name, role, organisation), security tokens and consent cache. How long the host keeps session files is set outside this code. All are in **+Cookies**.
+
+**Consent is recorded but controls nothing.** `g2ml_isCookieAllowed()` has no caller, so accepting or rejecting changes no cookie or logging.
+
+## 5. E-mail and files
+
+| Item | Contents | Where it goes | Kept, and what deletes it | On erasure |
+| --- | --- | --- | --- | --- |
+| Service e-mails (confirm, reset, password changed, new sign-in with **IP and device**, invitation, export ready, deletion, organisation question, breach) | Name, address, links; basis C / LI / LO | PHP `mail()` through the host, then the recipient's provider | Mail logs and mailboxes: outside the code | Not reachable |
+| Contact form | Name, e-mail, subject, message; basis LI / C | E-mailed to `contact.email_recipient` (default `support@go2my.link`). **Not stored in the database** | **Nothing in code deletes the mailbox copy** | Not reachable |
+| Data export (JSON): profile, links, consents, sessions with IPs, LinksPages | Basis LO | `web/_uploads/exports/`, outside web roots; download needs sign-in | Link expires after 48 hours; **file deleted only if retention is on**, or at erasure | Deleted |
+| Analytics CSV and API results | Totals, referrers, countries | Downloaded by the user; not saved on the server | User's copy | Not reachable |
+| Breach tool log | Admin account, **IP**, reason, counts | `web/_logs/breach_response.log` and server error log | **Nothing** | Not touched |
+| Server PHP error log and web access logs | IPs, addresses (can include one-off tokens and `?token=`), some e-mails | Host | Host settings: **not checked** | Not touched |
+| Backups | Everything | I found no backup code; `web/_backups/` is only a folder | **Unknown** | Unknown |
+
+**What the export leaves out:** activity and error logs, API keys and request log, organisation and invitations, username, language, last sign-in IP, request history. A person without an account has no self-service route.
+
+**Correction:** the profile page changes name, display name, time zone and password, **not e-mail address**.
+
+## 6. Outside services
+
+| Service | When contacted | What it receives | Default | Needs |
+| --- | --- | --- | --- | --- |
+| Hosting company (DreamHost, per the Privacy Policy and docs) | Always | Everything: web, database, files, e-mail | In use | Processing agreement; transfer safeguard |
+| jsDelivr (Bootstrap) and cdnjs/Cloudflare (Font Awesome) | Browser loads main and admin pages; g2my.link error and waiting pages | Visitor IP, browser, referring site | **On** | Review; own copies already exist as fallback |
+| Cloudflare Turnstile or Google reCAPTCHA | Browser: home, sign-in, sign-up, forgot password, resend confirmation, contact. Server checks the answer | Whatever the provider script reads and any cookies it sets; server sends token and **visitor IP** | **Off** until keys are entered | Notice, agreement, cookie review |
+| Google Translate widget | Page tag added on main and admin pages when the language is not `en-GB` | Would receive IP and page text | The site security policies do not allow its address, so the browser should block it. **Not browser-tested** | Remove it or decide and disclose |
+| Remote images on LinksPages (avatar, icons: any `https` address) | Visitor opens the page | Visitor IP and browser, to whoever the page owner chose | **On** | Disclose, or copy images locally (#243 item 11) |
+| `cdn.redoc.ly` | Public API documentation page may load an image (allowed by its policy) | Visitor IP, browser | Possible | Confirm in a browser |
+| Gravatar | Would receive a hash of the e-mail | None | **Off** (`avatar.gravatar_enabled` not seeded) | Review before use |
+| DNS servers | Checking destinations and custom domains | Domain names; no visitor IP | On | Low risk |
+| Destination websites | Server checks a link is reachable (`redirect.validate_destination`); visitor's browser is then redirected | Server request; the browser itself on redirect | Server check **off** (System value 0); redirect always | Low / inherent |
+| MaxMind | Deployment downloads the country file | Licence key only | Only if the key is set | None for visitors |
+| CueRCode | It calls this API; I found no code calling it | QR record numbers stored here | **Off** | Review before enabling |
+| `cdn.ampproject.org` | AMP e-mail opened in a supporting mail program | Reader's IP | **Off** (`email.amp_enabled` = 0) | Review before enabling |
+| Timed-job caller (host timer, GitHub task or web timer) | Not built | Would hold the secret token; reply gives counts and request numbers | Off | Choose; send token in the header |
+| GitHub (code and deployment) | Deployment | Program files; no visitor data found | On | None found |
+
+Test copies share the live database ([D-029](../decisions/D-029-test-sites-shared-database.md)), so anyone using a test site's code can reach live personal data. Separate test tables ([D-056](../decisions/D-056-test-copies-of-four-kinds-of-data.md)) cover settings, plans, wording and designs, not personal data.
+
+## 7. What account erasure does
+
+1. The person asks, picks what happens to their links ([D-017](../decisions/D-017-erased-account-links.md), [D-021](../decisions/D-021-kept-links-one-choice.md)) and can cancel for 30 days.
+2. The timed job then erases, **only if switched on** (section 1).
+3. It acts as listed in section 3. Sole-member organisations may be asked by e-mail ([D-040](../decisions/D-040-org-choice-asked-later.md), [D-047](../decisions/D-047-undeliverable-question-retry-then-erase.md)); the address is not stored for that.
+4. Not reached: sent and received e-mails, server and host logs, backups, the breach log file, server session files (the database session is deleted), the old database, `tblUserAccountTypes`, staff and override "who did it" numbers, kept link destinations.
+
+## 8. Privacy and cookie pages against the code
+
+Compared with the English text built into `pages/legal/privacy/index.php` and `pages/legal/cookies/index.php`. Wording stored in the translation table can replace it and was not compared line by line.
+
+### Privacy Policy
+
+| No. | The page says | The code does |
+| --- | --- | --- |
+| 1 | Account erased after 30 days (§7) | At default settings nobody is erased |
+| 2 | Detailed click logs kept 90 days then aggregated; audit logs purged after 90 days (§7) | Retention off; purge off. Even when on, only IP and browser string are blanked |
+| 3 | With DNT/GPC, collection limited to what is strictly necessary; only essential cookies (§2.6, §12) | Language and theme cookies still set; consent, error, API and session records still keep IPs. Separately, failed sign-ins, lockouts and reset requests are **not** logged for these visitors (a code fault, section 9) |
+| 4 | Expired links soft-deleted, removed after 30 days; anonymous links follow a retention policy (§7) | Neither exists |
+| 5 | Session data deleted at log-out or expiry (§7) | Log-out only switches the row off; clean-up deletes it later |
+| 6 | IP may be truncated or anonymised; screen resolution collected (§2.2) | Full IP stored; no screen resolution collected |
+| 7 | Only service provider is DreamHost (§5.1) | Also the content delivery networks, remote LinksPage images, and CAPTCHA when on |
+| 8 | Passwords use bcrypt (§10.1) | Argon2id where available |
+| 9 | All state-changing API requests use CSRF tokens (§10.1) | The public API uses API keys; the timed-job address uses a token |
+| 10 | Cookies are `PHPSESSID`, `g2ml_theme`, `g2ml_csrf`, `g2ml-theme` (§11) | No `PHPSESSID` or `g2ml_csrf`; `G2ML_SESSION`, `g2ml_locale`, `g2ml_agegate` missing |
+| 11 | Consent covers analytics and non-essential cookies (§4) | Click logging does not wait for consent |
+| 12 | Download, modify or delete in the privacy dashboard (§8.4) | Export is partial; e-mail cannot be changed; deletion needs the job |
+| 13 | Standard Contractual Clauses and extra measures; regular reviews; incident procedures (§6, §10.2) | Cannot be shown from code; section 10 is all that exists |
+| 14 | Under-13s and under-16s protected (§9) | Sign-up asks no age |
+| 15 | Not listed | Sign-in IP, error log, API request log, consent IPs, sign-in alert IP, contact messages, old imported data, legal retention for each |
+
+### Cookie Policy
+
+| No. | The page says | The code does |
+| --- | --- | --- |
+| 16 | `g2ml_consent` and `g2ml_csrf` cookies exist | Neither does; consent is in the database, tied to account or session |
+| 17 | Consent remembered 1 year | For visitors it is tied to the session ID, which changes every 30 minutes and ends with the browser, so the banner should return. **Not browser-tested** |
+| 18 | `g2ml_locale` lasts 1 year | 30 days |
+| 19 | All cookies are first-party; none third-party | CAPTCHA providers, when on, may set their own; not checked |
+| 20 | "Manage Cookie Preferences" button | Calls `window.G2MLCookieConsent`, which no file defines: the button does nothing |
+| 21 | With DNT/GPC no non-essential cookies | They are still set |
+| 22 | Age-gate cookie and offline cache not listed | Both exist |
+
+Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in the lnks.page page renderer.
+
+## 9. Gaps to fix (engineering)
+
+1. Clean-ups and erasure are off, with nothing built to start them (section 1).
+2. No retention clean-up for: error log, consent records, rights requests, invitations, links, breach log (#346).
+3. The "always log" list for Do Not Track visitors names `login_failed`, `account_locked` and `password_reset_requested`, but the code logs `login` (with a status) and `password_reset_request`. Those security events are therefore dropped (#343); lockout and rate limits do not depend on them and still work. `analytics.log_activity` = 0, or `compliance.always_assume_dnt` = 1, drops every security event for everyone (#348).
+4. E-mail addresses go into logs unmasked (#347).
+5. Consent choices have no effect; banner memory looks broken; preferences button is dead (#345).
+6. Export, correction and erasure are incomplete (sections 5 and 7).
+7. I found no log of staff reading personal data (B5 point 8).
+
+## 10. Personal-data breaches (B5 point 13)
+
+### Detect
+
+| What the code records | Limit |
+| --- | --- |
+| Failed sign-ins for **known** addresses and lockouts (`tblActivityLog`) | Dropped for DNT visitors (gap 3). Unknown addresses are never recorded; a rejected security token only by the consent API; a rate limit only on sign-up (#348). No screen to review the log |
+| Errors, including a refused CAPTCHA key (`tblErrorLog`, server log) | Nobody is notified |
+| API failed-sign-in back-off (`tblAPIRequestLog`) | 30 days; no alert |
+| New-sign-in e-mail to the user | Only a new IP |
+| Reports: GitHub private reporting or the contact page (`.github/SECURITY.md`) | `security.txt` ([D-059](../decisions/D-059-security-contact-address.md)) not found |
+
+**There is no automatic alert to anyone.**
+
+### Contain
+
+The global-admin **breach response** page: cancels every password, signs everyone out, e-mails active users a reset link (default life 1 hour), and optionally re-encrypts sensitive settings with a new salt (the admin must then update the credentials file by hand). It does **not** revoke API keys, and existing keys keep working despite the forced password reset (#344). It also does not change the timed-job token, database or hosting passwords, remove outside access or take the site offline. Those are manual. Evidence to copy early: the logs above, before any clean-up removes it.
+
+### Report (manual; nothing in code does it) — proposed, needs legal review
+
+1. Record when the breach became known, what and who is affected.
+2. The owner decides within hours whether it is a risk to people.
+3. If required, tell the UK ICO (and the relevant EU authority) **within 72 hours**.
+4. Tell affected people without undue delay if the risk to them is high. The tool's password e-mail may not contain what the law requires.
+5. Check other regions' deadlines, and tell the host and any other provider involved.
+6. Keep a record of every breach, reported or not.
+
+No named contact, deputy, breach register or notice wording exists yet.
+
+## 11. Questions only the owner or a lawyer can answer
+
+1. Is each proposed basis right? In particular click logging and statistics about people who are not our users, and does it need consent?
+2. How long should each kind of data be kept, including those with no limit today?
+3. When will erasure and retention be switched on, and who starts the timed jobs on day one?
+4. Which regions and laws apply? Is an EU representative needed? Is MWBM Partners Ltd registered with the ICO?
+5. Controller or processor for visitor data collected on behalf of link owners and organisations? What agreement do they get?
+6. Are processing agreements in place with each provider, and which transfer safeguard covers the United States? Where is the data really held, backups included?
+7. Is there a data protection officer? What registered address goes in the notices?
+8. Is an impact assessment (DPIA) needed for tracking, LinksPages that may reveal sensitive matters, adult content or location?
+9. May children use the service? What minimum age, and how is it shown?
+10. May old accounts and click history be reused, and when is the old database destroyed?
+11. Are kept destinations ([D-030](../decisions/D-030-erased-link-addresses-kept.md)), kept consent rows and kept audit account numbers lawful after erasure?
+12. Does a Free user's export with 30-day counts meet access rights ([D-048](../decisions/D-048-export-click-counts-30-days-on-free.md))?
+13. Do the language and theme cookies, and a session cookie on redirects, need consent?
+14. How are requests from people without accounts handled within one month?
+15. How long are support mailboxes, host logs and backups kept?
+16. Who decides and sends breach reports, and who stands in?

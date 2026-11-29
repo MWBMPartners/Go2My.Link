@@ -180,7 +180,7 @@ Go2My.Link/
 ├── 🤖 .claude/                  ← Claude AI context (project brief, plans, memory)
 ├── 🤖 .OpenAI/                  ← Codex context (generated copy of .claude/ — see AGENTS.md)
 ├── ⚙️ .github/workflows/        ← CI/CD (PHP lint, release, SFTP deploy)
-├── 📚 docs/                     ← ARCHITECTURE, DATABASE, API, DEPLOYMENT
+├── 📚 docs/                     ← ARCHITECTURE, DATABASE, API, DEPLOYMENT, privacy/data-inventory.md
 ├── 🌐 web/
 │   ├── ⚙️ _functions/           ← Shared PHP functions (32 files)
 │   ├── 📦 _includes/            ← Shared templates + email templates
