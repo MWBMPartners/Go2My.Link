@@ -235,6 +235,12 @@ test('statistics window (#259): every seed 086 text is used, matches the code, u
     $problems = [];
     $others   = '';
 
+    // Texts a later seed replaced with a new key, so the pages no longer use
+    // them. Each is still checked for the other rules below.
+    $replaced = [
+        'help.analytics.s4_window' => 'help.analytics.s4_window_v2, seed 090 (#256): such visits are now counted',
+    ];
+
     foreach (glob(dirname(__DIR__, 2) . '/web/_sql/seeds/*.sql') as $path)
     {
         if (strpos(basename($path), '086_') !== 0)
@@ -248,18 +254,28 @@ test('statistics window (#259): every seed 086 text is used, matches the code, u
         $key     = $match[1];
         $english = str_replace("''", "'", $match[2]);
 
-        if (!str_contains($source, "__('" . $key . "'"))
+        if (isset($replaced[$key]))
         {
-            $problems[] = $key . ' is not used';
-        }
-
-        // The pages build sentences with a number or date in them, so the code
-        // holds the words on each side of the placeholder.
-        foreach (preg_split('/\{[a-z]+\}/', $english) as $part)
-        {
-            if (trim($part) !== '' && !str_contains(str_replace("\\'", "'", $source), trim($part)))
+            if (str_contains($source, "__('" . $key . "'"))
             {
-                $problems[] = $key . ' has different English in the code';
+                $problems[] = $key . ' was replaced by ' . $replaced[$key] . ', but is still used';
+            }
+        }
+        else
+        {
+            if (!str_contains($source, "__('" . $key . "'"))
+            {
+                $problems[] = $key . ' is not used';
+            }
+
+            // The pages build sentences with a number or date in them, so the
+            // code holds the words on each side of the placeholder.
+            foreach (preg_split('/\{[a-z]+\}/', $english) as $part)
+            {
+                if (trim($part) !== '' && !str_contains(str_replace("\\'", "'", $source), trim($part)))
+                {
+                    $problems[] = $key . ' has different English in the code';
+                }
             }
         }
 

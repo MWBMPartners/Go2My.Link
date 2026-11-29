@@ -643,12 +643,12 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 
 1. 🗄️ Create the MySQL database: `mwtools_Go2MyLink`
 2. 🚨 **Check its collation before importing anything** — see below
-3. 📋 Import all **17** schema files from `web/_sql/schema/`, in filename order
+3. 📋 Import all **18** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **52** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **53** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   twenty-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   thirty later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -676,12 +676,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `086_statistics_window_translations.sql`,
    `087_captcha_translations.sql`,
    `089_error_page_translations.sql`,
+   `090_daily_click_counts_translations.sql`,
    `091_data_export_write_translations.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 52 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 53 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-28: 17 schema files, 2 stored procedures, 52 seeds,
+> 📝 Counts as at 2026-11-28: 18 schema files, 2 stored procedures, 53 seeds,
 > 28 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -702,6 +703,8 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 > Seed `086` and migration `049`, the statistics each plan shows, were added for #259.
 > Seed `080` and migration `047`, the erasure wording and the organisation
 > choice on account deletion, were added for #247 — see below.
+>
+> Schema `050`, migration `050` and seed `090`, the daily click counts, were added for #256.
 
 #### 🚨 The collation check — do this first, every time
 
@@ -803,12 +806,13 @@ key names instead of words:
 | `086_statistics_window_translations.sql` | 16 strings for #259: the notes on the Analytics page, the labels of the click figures on the dashboard and links, the pricing, help, marketing and data download sentences about the 30-day statistics window and country figures | Those pages show key names |
 | `087_captcha_translations.sql` | 3 strings for #334: the CAPTCHA messages for no answer, a wrong answer, and a check that could not be made | The forms that use the CAPTCHA show key names instead of these messages |
 | `089_error_page_translations.sql` | 6 strings for #292: the words on the page shown when a request cannot be finished, and on the "temporarily unavailable" page. No table change | Both pages show the English written in the code |
+| `090_daily_click_counts_translations.sql` | 7 strings for #256: four help paragraphs that said or implied clicks from visitors who asked not to be tracked were not counted, the note under the Analytics page totals, and two Privacy Policy lines saying such a click is added to the day's total only (new legal wording, needs the owner's review); it also rewrites the descriptions of `retention.activity_log_purge_days` and `retention.batch_size`. The feature needs `tblDailyClickCounts` (migration `050`) | The help page, the Analytics page note and those two Privacy Policy lines show key names |
 | `091_data_export_write_translations.sql` | 1 string for #311: the message given when a data export file cannot be saved | The Export page shows the key name `export.error_write` instead of the message |
 
-All thirty-one are safe to run more than once and safe on a database that already has them.
+All thirty-two are safe to run more than once and safe on a database that already has them.
 Twenty-seven are plain `INSERT IGNORE`. `057`, `074` and `080` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
-`081` also rewrites the descriptions of two settings and leaves their values alone.
+`081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 
 **Also re-import `004_linkspage_templates.sql` on an existing database (#287), after the new code is
 uploaded.** Unlike the files above, it is not INSERT IGNORE: it refreshes the five system LinksPage
@@ -1120,6 +1124,54 @@ SELECT `f`.`featureSlug`, `tf`.`tierID`, `tf`.`valueInt`, `tf`.`isUnlimited`, `t
 ```
 
 See owner action **A44** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
+
+#### 🗓️ Migration `050` — daily click counts (needed on an EXISTING database)
+
+`web/_sql/migrations/050_daily_click_counts.sql` creates `tblDailyClickCounts`
+(#256, owner decision D-044). When a visitor asks not to be tracked (Do Not
+Track or Global Privacy Control), or activity logging is off, the redirect now
+adds 1 to that link's count for the day instead of writing a detailed row, and
+stores nothing else about the visit. Every count over a period (the Analytics
+page, the CSV download, the API, the dashboard and link click counts, the data
+download) adds these daily numbers in. Run it when you upload the code, and
+apply seed `090_daily_click_counts_translations.sql` at the same time. It only
+creates the table if it is missing, so it is safe to run more than once. A new
+database made from the schema already has the table.
+
+**Until it has run:** the redirect still works (the failure is written to the
+error log), but those clicks are not dated and the counts over a period leave
+them out; and the activity-log purge, if it is ever switched on, stops at the
+first day that holds clicks instead of deleting it. Clicks from such visitors
+before the migration were never dated, so they stay only in each link's
+all-time counter.
+
+**Check it worked:** `SHOW TABLES LIKE 'tblDailyClickCounts';` returns one
+row. Then follow one of your own short links with Do Not Track switched on in
+the browser, and run:
+
+```sql
+SELECT `statDate`, `orgHandle`, `shortCode`, `unloggedClicks`, `purgedClicks`
+  FROM `tblDailyClickCounts`
+ ORDER BY `updatedAt` DESC
+ LIMIT 5;
+```
+
+Today's row for that link should have gone up by one.
+
+**The activity-log purge keeps the counts (#256).** If
+`retention.activity_log_purge_days` is ever set above `0` (it is `0` at launch,
+#243 decision 31), the purge now works one whole UTC day at a time: in one
+transaction it locks the day's rows, adds that day's clicks per link to
+`purgedClicks` and then deletes the day's rows. If it cannot keep the counts it
+deletes nothing. A row can therefore live up to one day longer than the setting
+says (owner decision D-050). It runs only from the scheduled endpoint, never
+from the page-load fallback, because one day can take longer than a visitor
+should wait. The 90-day
+clean-up (`retention.activity_log_anonymise_days`) only blanks IP addresses and
+browser details and keeps the rows, so it never changed a count.
+
+See owner action **A45** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
 ### 🔄 Migration (from MWlink)

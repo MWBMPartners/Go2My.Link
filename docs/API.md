@@ -270,10 +270,18 @@ Everything is still stored. If the plan cannot be read, the window is 30 days.
 - `click_count` on `GET /urls`, `GET /urls/{code}` and `PUT /urls/{code}` counts
   clicks inside the window, and `click_count_since` says from when. With no
   limit, `click_count` is the link's all-time counter and `click_count_since` is
-  `null`. A windowed count comes from the click records. These leave out
-  visitors who asked not to be tracked while that setting is on, and hold
-  nothing for any time when activity logging (`analytics.log_activity`) was
-  switched off, although the all-time counter still went up.
+  `null`. A windowed count adds the detailed click records to the daily
+  totals kept for clicks that left no detailed record (#256, decision D-044):
+  visitors who asked not to be tracked (Do Not Track or Global Privacy
+  Control), times when activity logging (`analytics.log_activity`) was off,
+  and records the clean-up later deleted. A daily total has no time of day,
+  so it counts from the day `click_count_since` falls on. Visits made before
+  migration `050` was run by visitors who asked not to be tracked were never
+  dated, so they are only in the all-time counter.
+- The totals in both routes include `total_only_clicks`, the part of
+  `total_clicks` that came from those daily totals. They are not in
+  `unique_ips`, `bot_clicks`, `human_clicks`, `unknown_clicks` or any
+  breakdown, because nothing else is known about those visits.
 - `dimension=countryCode` is answered only on a plan with country figures (on
   the seeded plans: Basic, Premium and Enterprise, not Free), or for a global
   administrator's key. Otherwise, including when the plan cannot be read, the

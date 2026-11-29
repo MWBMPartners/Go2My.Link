@@ -1377,7 +1377,8 @@ components:
           type: integer
           description: |
             Clicks inside the plan's statistics window, counted from
-            `click_count_since`; the all-time counter when that is null.
+            `click_count_since`, including clicks from visitors who asked not
+            to be tracked; the all-time counter when that is null.
           example: 128
         click_count_since:
           type: ["string", "null"]
@@ -1445,7 +1446,8 @@ components:
           type: integer
           description: |
             Clicks inside the plan's statistics window, counted from
-            `click_count_since`; the all-time counter when that is null.
+            `click_count_since`, including clicks from visitors who asked not
+            to be tracked; the all-time counter when that is null.
           example: 128
         click_count_since:
           type: ["string", "null"]
@@ -1737,12 +1739,19 @@ components:
         `/analytics/{code}`) a single short code. `unique_ips` is a
         distinct-IP approximation, not a deduplicated-visitor count — no
         visitor/device fingerprinting exists in this schema.
+        `total_clicks` includes `total_only_clicks`: clicks counted in that
+        day's total with no other details. They are not in `unique_ips`,
+        `bot_clicks`, `human_clicks` or `unknown_clicks`, or in any
+        breakdown. A day's total has no time of day, so these are counted
+        for every whole UTC day from the day `from` falls on to the day `to`
+        falls on.
       required:
         - total_clicks
         - unique_ips
         - bot_clicks
         - human_clicks
         - unknown_clicks
+        - total_only_clicks
       properties:
         total_clicks:
           type: integer
@@ -1762,6 +1771,15 @@ components:
           type: integer
           description: Clicks whose user agent could not be classified as bot or human.
           example: 4
+        total_only_clicks:
+          type: integer
+          description: |
+            Clicks counted in the day's total only, with nothing else about
+            the visitor: the visitor asked not to be tracked (Do Not Track or
+            Global Privacy Control), detailed records were switched off, or
+            the clean-up later deleted the detailed record. Included in
+            `total_clicks`.
+          example: 0
     AnalyticsPeriod:
       type: object
       description: |

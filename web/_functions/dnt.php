@@ -118,6 +118,42 @@ function g2ml_shouldTrack(): bool
     return true;
 }
 
+/**
+ * Should the short-link redirect write a detailed record of this visit (a
+ * row in tblActivityLog, with the IP address, browser and so on)?
+ *
+ * No when activity logging (analytics.log_activity) is off, or when
+ * g2ml_shouldTrack() says this visitor is not to be tracked: Do Not Track or
+ * Global Privacy Control with analytics.respect_dnt on, or
+ * compliance.always_assume_dnt on.
+ *
+ * This is the same test logActivity() applies, so the redirect and the
+ * logger always agree. Before #256 the redirect looked only at the DNT
+ * header, so a visitor sending Global Privacy Control still had their IP
+ * address looked up for a location, although nothing was then logged.
+ *
+ * When this says no, the redirect still counts the click, in that day's
+ * total only (web/_functions/analytics.php,
+ * g2ml_analyticsCountUnloggedClick(); #243 decision 30, D-044), and looks
+ * nothing up about the visitor.
+ *
+ * @return bool  True when a detailed record may be written.
+ */
+function g2ml_redirectShouldLog(): bool
+{
+    if (function_exists('getSetting'))
+    {
+        $loggingEnabled = getSetting('analytics.log_activity', true);
+
+        if ($loggingEnabled === false)
+        {
+            return false;
+        }
+    }
+
+    return g2ml_shouldTrack();
+}
+
 // ============================================================================
 // 🍪 Cookie Category Permission Check
 // ============================================================================

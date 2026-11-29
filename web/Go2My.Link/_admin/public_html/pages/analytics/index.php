@@ -652,6 +652,20 @@ if ($chartPayloadJSON === false)
             </div>
         </div>
 
+        <?php if ($totals['totalOnlyClicks'] > 0) { ?>
+        <?php
+            // Clicks counted in the day's total only (#256, D-044): part of
+            // Total Clicks, but not of the human, bot or visitor figures, so
+            // the percentages above do not add up to 100 without them.
+            if (function_exists('__')) {
+                $totalOnlyNote = __('analytics.total_only_note', ['count' => number_format($totals['totalOnlyClicks'])]);
+            } else {
+                $totalOnlyNote = number_format($totals['totalOnlyClicks']) . ' of these clicks are counted in the daily totals only, with no other details, because the visitor asked not to be tracked or detailed records were not kept. They are not in the human, bot or visitor figures, or in the breakdowns below.';
+            }
+        ?>
+        <p class="text-body-secondary small mb-4"><?php echo g2ml_sanitiseOutput($totalOnlyNote); ?></p>
+        <?php } ?>
+
         <!-- ============================================================== -->
         <!-- Clicks Over Time                                                -->
         <!-- ============================================================== -->

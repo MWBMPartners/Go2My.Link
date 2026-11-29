@@ -176,19 +176,35 @@ require_once $componentFunctionsDir
 // ============================================================================
 // 🔒 Step 5: Determine Logging Behaviour
 // ============================================================================
-// Respect the Do Not Track (DNT) header when the analytics.respect_dnt
-// setting is enabled. Click counts are still updated (aggregate, not PII).
+// No detailed record (and no lookup of the visitor's IP address) when
+// activity logging is off, or the visitor asked not to be tracked: Do Not
+// Track or Global Privacy Control while analytics.respect_dnt is on, or
+// compliance.always_assume_dnt is on. g2ml_redirectShouldLog() applies the
+// same test as logActivity(). Until #256 this looked only at the DNT header,
+// so a Global Privacy Control visitor still had their location looked up.
 //
+// A click is still counted when nothing is logged: in the link's all-time
+// counter and in that day's total, with nothing else about the visitor
+// (Step 9 below; #243 decision 30, D-044).
+//
+// 📖 Reference: web/_functions/dnt.php — g2ml_redirectShouldLog()
 // 📖 Reference: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/DNT
 // ============================================================================
 
-$shouldLog = getSetting('analytics.log_activity', true);
-$respectDNT = getSetting('analytics.respect_dnt', true);
-$isDNT = (isset($_SERVER['HTTP_DNT']) && $_SERVER['HTTP_DNT'] === '1');
-
-if ($respectDNT && $isDNT)
+if (function_exists('g2ml_redirectShouldLog'))
 {
-    $shouldLog = false;
+    $shouldLog = g2ml_redirectShouldLog();
+}
+else
+{
+    $shouldLog = getSetting('analytics.log_activity', true);
+    $respectDNT = getSetting('analytics.respect_dnt', true);
+    $isDNT = (isset($_SERVER['HTTP_DNT']) && $_SERVER['HTTP_DNT'] === '1');
+
+    if ($respectDNT && $isDNT)
+    {
+        $shouldLog = false;
+    }
 }
 
 // ============================================================================
@@ -423,6 +439,9 @@ if ($status === 'success' && $destination !== null && $destination !== '')
     // 📊 Log the successful redirect
     $redirectCode = (int) getSetting('redirect.default_code', 302);
 
+    // True only once a detailed row for this click has been written.
+    $clickWasLogged = false;
+
     if ($shouldLog)
     {
         // ====================================================================
@@ -517,7 +536,7 @@ if ($status === 'success' && $destination !== null && $destination !== '')
             $geoCityName    = $geoResult['cityName'];
         }
 
-        logActivity('redirect', 'success', $redirectCode, [
+        $clickWasLogged = logActivity('redirect', 'success', $redirectCode, [
             'orgHandle'        => $orgHandle,
             'shortCode'        => $shortCode,
             'destinationURL'   => $destination,
@@ -528,6 +547,23 @@ if ($status === 'success' && $destination !== null && $destination !== '')
             'regionCode'       => $geoRegionCode,
             'cityName'         => $geoCityName,
         ]);
+    }
+
+    // ========================================================================
+    // 🗓️ The day's total for a click that left no detailed row (#256, D-044)
+    // ========================================================================
+    // The visitor asked not to be tracked, logging is off, or the row could
+    // not be written. One is added to this link's count for today (UTC) and
+    // nothing else is stored: no IP address, location, browser, device or
+    // referring page, and nothing is looked up (#243 decision 30). Without
+    // this, counts over a period (the plan's statistics window) would miss
+    // the click. One indexed statement; a failure is logged inside the
+    // function and never stops the redirect.
+    // 📖 Reference: web/_functions/analytics.php — g2ml_analyticsCountUnloggedClick()
+    // ========================================================================
+    if ($clickWasLogged !== true && function_exists('g2ml_analyticsCountUnloggedClick'))
+    {
+        g2ml_analyticsCountUnloggedClick($orgHandle, $shortCode);
     }
 
     // 📈 Update click count and last click timestamp (fire-and-forget)

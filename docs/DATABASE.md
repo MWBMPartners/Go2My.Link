@@ -87,6 +87,7 @@ Schema files are located in `web/_sql/schema/`.
 | Table | Purpose |
 | --- | --- |
 | `tblActivityLog` | 📊 Request/redirect logging (InnoDB, structured geo/UA columns; monthly partitioning available but **not enabled**) + CueRCode scan attribution (`scanSource`, `qrCodeExternalID`) |
+| `tblDailyClickCounts` | 🗓️ One number per link per UTC day for clicks with no `tblActivityLog` row (Do Not Track, Global Privacy Control, logging off) and for clicks whose rows the purge deleted. No personal data; never deleted (#256, D-044). See "Daily click counts" below |
 | `tblErrorLog` | 🐛 PHP errors with backtrace |
 
 #### 📡 API
@@ -376,7 +377,7 @@ The registry feature `analytics.retention_days` says how many days of statistics
 - Applied to the Analytics page, the CSV download, both API analytics routes, `click_count` in the API's link replies, the click figures on the dashboard home, My Links and the edit page, and the click counts in a person's own data export (D-048, still to be confirmed by the legal review). The staff screen is not limited.
 - Country figures (D-046) are left off the Analytics page, and the CSV download and the API answer `403`, unless the plan includes them.
 - If the plan cannot be read, 30 days are shown and country figures are hidden, and the error log says so (D-045). This is the opposite of the limits on creating things.
-- Windowed counts come from `tblActivityLog`, so they leave out Do Not Track visits and any time when `analytics.log_activity` was off.
+- Windowed counts add `tblActivityLog` rows to `tblDailyClickCounts` (#256, see "Daily click counts" below), so they include Do Not Track and Global Privacy Control visits and times when `analytics.log_activity` was off. Such visits made before migration `050` were never dated and are only in the all-time counter.
 - A new page or route that shows statistics must apply it itself: the query functions do not.
 
 New features deliberately do **not** get a new column. Adding a column for every feature means a schema change and a deploy each time; the registry means the owner moves a feature between plans by changing **one row**, with no code change:
@@ -511,6 +512,62 @@ when they switch off a blocked link, so it stays off. Erasure also applies a
 Every block and removal is written to `tblActivityLog` (`staff_link_disabled`,
 `staff_link_unblocked`), even when activity logging is switched off. Existing
 databases: `web/_sql/migrations/046_staff_link_switch.sql`, after `044`.
+
+## 🗓️ Daily Click Counts (#256)
+
+Owner decision D-044 and #243 decisions 7 and 30. Schema
+`web/_sql/schema/050_daily_click_counts.sql`; existing databases:
+`web/_sql/migrations/050_daily_click_counts.sql`.
+
+**What is stored.** `tblDailyClickCounts` holds one row per link per UTC day:
+`orgHandle`, `shortCode`, `statDate`, and two numbers.
+
+- `unloggedClicks`: clicks that wrote no `tblActivityLog` row. The redirect
+  (`web/G2My.Link/public_html/index.php`) adds 1 with one statement on the
+  primary key when the visitor asked not to be tracked (Do Not Track or Global
+  Privacy Control while `analytics.respect_dnt` is on, or
+  `compliance.always_assume_dnt` on), when `analytics.log_activity` is off, or
+  when writing the log row failed. The decision is
+  `g2ml_redirectShouldLog()` in `web/_functions/dnt.php`, the same test
+  `logActivity()` makes; the write is `g2ml_analyticsCountUnloggedClick()` in
+  `web/_functions/analytics.php`. A failure is written to the error log and the
+  visitor is still sent on.
+- `purgedClicks`: clicks whose `tblActivityLog` rows the purge later deleted.
+
+**What is not stored.** No IP address, location, browser, device, referring
+page, time of day or account, and for such a visit the IP address is not looked
+up. Before #256 a visitor sending only Global Privacy Control still had their
+location looked up, because the redirect checked only the Do Not Track header.
+
+**How counts use it.** A count over a period is the `tblActivityLog` rows
+(`logAction` `redirect`, `logStatus` `success`) plus `unloggedClicks` and
+`purgedClicks` for each whole UTC day from the day the period starts to the day
+it ends. No click is in both. `g2ml_analyticsTotals()` (which also reports the
+added part as `totalOnlyClicks`), `g2ml_analyticsClicksOverTime()`,
+`g2ml_analyticsTopLinks()`, `g2ml_analyticsLinkClicksSince()` and
+`g2ml_analyticsUserClicksSince()` all add it, so the Analytics page, the CSV
+download, the API totals and `click_count`, the dashboard and link counts and
+the data download include it. The breakdowns, the human/bot split and the
+distinct-IP figure do not: nothing else is known about these clicks.
+
+**Counts are never lost.** The 90-day clean-up only blanks IP addresses and
+browser details and keeps the rows. The purge (`retention.activity_log_purge_days`,
+`0` and so off at launch) works one whole UTC day at a time and, in one
+transaction, locks the day's rows, adds that day's clicks per link to
+`purgedClicks` and then deletes them; if it cannot keep the counts it deletes
+nothing (`g2ml_retentionPurgeActivityLogDay()` in `web/_functions/cron.php`). A
+row can stay up to one day longer than the setting (D-050). Only the scheduled
+endpoint purges, under the job's advisory lock; the page-load fallback never
+does. Each count reads the log and the daily table in one statement, so it
+sees a purged day either before or after the purge, never half way. Nothing
+deletes from `tblDailyClickCounts`, account erasure included: it holds no
+personal data.
+
+**Not done here (left on #256).** Daily counts by country, device, referrer,
+browser and operating system; counting bots separately in the daily numbers;
+and a job that rolls the existing history into daily rows. None is needed for
+the counts to be right, because the detailed rows are kept and the purge keeps
+the counts before it deletes anything.
 
 ## 🚀 Migration Strategy
 

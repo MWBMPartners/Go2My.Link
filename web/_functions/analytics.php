@@ -37,6 +37,31 @@
  * click, and is excluded from every aggregate in this file.
  *
  * ----------------------------------------------------------------------------
+ * Clicks counted in the day's total only (#256, D-044)
+ * ----------------------------------------------------------------------------
+ * Some clicks write no tblActivityLog row: a visitor who asked not to be
+ * tracked (Do Not Track or Global Privacy Control), any click while
+ * analytics.log_activity is off, and a click whose log row could not be
+ * written. The redirect counts each of these in tblDailyClickCounts instead:
+ * one number per link per UTC day, with nothing else about the visitor
+ * (g2ml_analyticsCountUnloggedClick() below; #243 decision 30). The purge
+ * sweep also moves a day's click count there before it deletes that day's
+ * log rows (web/_functions/cron.php), so counts are kept for ever (#243
+ * decision 7).
+ *
+ * So a click COUNT over a period is the log rows PLUS those daily numbers,
+ * and every counting function below adds both: g2ml_analyticsTotals(),
+ * g2ml_analyticsClicksOverTime(), g2ml_analyticsTopLinks(),
+ * g2ml_analyticsLinkClicksSince() and g2ml_analyticsUserClicksSince(). A
+ * daily number has no time of day, so a period takes the whole of each UTC
+ * day from the day "from" falls on to the day "to" falls on. Every plan's
+ * statistics window starts at midnight, so this never reaches before it.
+ * The breakdowns (browser, device, referrer, country, scan source) and the
+ * distinct-IP figure come from the log only: these clicks have no such
+ * details. If the daily table cannot be read (for example migration 050 has
+ * not been run), the error log says so and the log rows alone are counted.
+ *
+ * ----------------------------------------------------------------------------
  * Geographic breakdown (#43)
  * ----------------------------------------------------------------------------
  * countryCode is a whitelisted breakdown dimension (see
@@ -232,11 +257,12 @@ function _g2ml_analyticsClampLimit(int $limit, int $default, int $max): int
 function _g2ml_analyticsClickWhere(string $orgHandle, ?string $shortCode, string $from, string $to, ?int $createdByUserUID = null): array
 {
     $conditions = [
-        "logAction = 'redirect'",
-        "logStatus = 'success'",
-        'orgHandle = ?',
-        'createdAt >= ?',
-        'createdAt <= ?',
+        "`logAction` = 'redirect'",
+        "`logStatus` = 'success'",
+        // Every name is backticked: this text goes into newer statements (#256).
+        '`orgHandle` = ?',
+        '`createdAt` >= ?',
+        '`createdAt` <= ?',
     ];
 
     $types  = 'sss';
@@ -244,7 +270,7 @@ function _g2ml_analyticsClickWhere(string $orgHandle, ?string $shortCode, string
 
     if ($shortCode !== null && $shortCode !== '')
     {
-        $conditions[] = 'shortCode = ?';
+        $conditions[] = '`shortCode` = ?';
         $types        = $types . 's';
         $params[]     = $shortCode;
     }
@@ -259,7 +285,7 @@ function _g2ml_analyticsClickWhere(string $orgHandle, ?string $shortCode, string
     // real org, which keeps the existing org-wide behaviour unchanged.
     if ($createdByUserUID !== null && $createdByUserUID > 0)
     {
-        $conditions[] = 'shortCode IN (SELECT shortCode FROM tblShortURLs WHERE orgHandle = ? AND createdByUserUID = ?)';
+        $conditions[] = '`shortCode` IN (SELECT `shortCode` FROM `tblShortURLs` WHERE `orgHandle` = ? AND `createdByUserUID` = ?)';
         $types        = $types . 'si';
         $params[]     = $orgHandle;
         $params[]     = $createdByUserUID;
@@ -270,6 +296,125 @@ function _g2ml_analyticsClickWhere(string $orgHandle, ?string $shortCode, string
         'types'  => $types,
         'params' => $params,
     ];
+}
+
+/**
+ * The same scope as _g2ml_analyticsClickWhere(), for tblDailyClickCounts
+ * (#256). A daily row has a date and no time, so the range takes every UTC
+ * day from the day $from falls on to the day $to falls on.
+ *
+ * @param  string      $orgHandle         The organisation to scope to (trusted source only).
+ * @param  string|null $shortCode         A specific short code within that org, or null for org-wide.
+ * @param  string      $from              Inclusive range start, 'Y-m-d H:i:s'.
+ * @param  string      $to                Inclusive range end, 'Y-m-d H:i:s'.
+ * @param  int|null    $createdByUserUID  As for _g2ml_analyticsClickWhere().
+ * @return array{where: string, types: string, params: array<int, mixed>}
+ */
+function _g2ml_analyticsDailyWhere(string $orgHandle, ?string $shortCode, string $from, string $to, ?int $createdByUserUID = null): array
+{
+    $conditions = [
+        '`orgHandle` = ?',
+        '`statDate` >= DATE(?)',
+        '`statDate` <= DATE(?)',
+    ];
+
+    $types  = 'sss';
+    $params = [$orgHandle, $from, $to];
+
+    if ($shortCode !== null && $shortCode !== '')
+    {
+        $conditions[] = '`shortCode` = ?';
+        $types        = $types . 's';
+        $params[]     = $shortCode;
+    }
+
+    // #165: the same per-user scope as the log queries (see above).
+    if ($createdByUserUID !== null && $createdByUserUID > 0)
+    {
+        $conditions[] = '`shortCode` IN (SELECT `shortCode` FROM `tblShortURLs` WHERE `orgHandle` = ? AND `createdByUserUID` = ?)';
+        $types        = $types . 'si';
+        $params[]     = $orgHandle;
+        $params[]     = $createdByUserUID;
+    }
+
+    return [
+        'where'  => implode(' AND ', $conditions),
+        'types'  => $types,
+        'params' => $params,
+    ];
+}
+
+/**
+ * Write one line to the error log when the daily counts cannot be read, so a
+ * count that has quietly fallen back to the log rows alone is visible.
+ *
+ * @param  string $where  Which function was reading.
+ * @return void
+ */
+function _g2ml_analyticsDailyReadFailed(string $where): void
+{
+    error_log('[Go2My.Link] ERROR: ' . $where . ' could not read tblDailyClickCounts, so clicks from visitors who asked not to be tracked were left out of this count. Has migration 050 been run?');
+}
+
+// ============================================================================
+// ➕ g2ml_analyticsCountUnloggedClick() — the redirect's daily count (#256)
+// ============================================================================
+
+/**
+ * Add 1 to today's (UTC) count for a link, for a click that wrote no
+ * activity-log row. Called by the redirect (web/G2My.Link/public_html/index.php)
+ * when the visitor asked not to be tracked, when activity logging is off, or
+ * when the log row could not be written.
+ *
+ * WHAT IS STORED: the organisation, the short code, the date and a number.
+ * Nothing about the visitor: no IP address, location, browser, device,
+ * referring page or time of day, and no lookup is made (#243 decision 30,
+ * D-044).
+ *
+ * ONE STATEMENT, ON THE PRIMARY KEY, SO THE REDIRECT STAYS FAST. A popular
+ * link updates the same row all day; InnoDB holds that row's lock only for
+ * this one statement.
+ *
+ * NEVER STOPS A REDIRECT. Every failure (no database, no table, a value too
+ * long) is written to the error log and answered false. Nothing is thrown.
+ *
+ * @param  string|null $orgHandle  The organisation that owns the link.
+ * @param  string|null $shortCode  The short code that was followed.
+ * @return bool                    True when the count was added.
+ */
+function g2ml_analyticsCountUnloggedClick(?string $orgHandle, ?string $shortCode): bool
+{
+    if ($orgHandle === null || $orgHandle === '' || $shortCode === null || $shortCode === '')
+    {
+        return false;
+    }
+
+    try
+    {
+        $affected = dbUpdate(
+            'INSERT INTO `tblDailyClickCounts` (`orgHandle`, `shortCode`, `statDate`, `unloggedClicks`) '
+            . 'VALUES (?, ?, UTC_DATE(), 1) '
+            . 'ON DUPLICATE KEY UPDATE `unloggedClicks` = `unloggedClicks` + 1',
+            'ss',
+            [$orgHandle, $shortCode]
+        );
+    }
+    catch (\Throwable $countError)
+    {
+        error_log('[Go2My.Link] ERROR: the daily click count could not be added (' . get_class($countError) . ').');
+
+        return false;
+    }
+
+    // -1 is what a failed statement reports when errors are not thrown.
+    if ($affected === false || $affected < 0)
+    {
+        error_log('[Go2My.Link] ERROR: the daily click count could not be added; the visitor was still sent on.');
+
+        return false;
+    }
+
+    return true;
 }
 
 // ============================================================================
@@ -290,17 +435,42 @@ function g2ml_analyticsClicksOverTime(string $orgHandle, ?string $shortCode, str
 {
     $bucketFormat = _g2ml_analyticsBucketFormat($bucket);
     $whereClause  = _g2ml_analyticsClickWhere($orgHandle, $shortCode, $from, $to, $createdByUserUID);
+    $dailyWhere   = _g2ml_analyticsDailyWhere($orgHandle, $shortCode, $from, $to, $createdByUserUID);
 
-    $sql = 'SELECT DATE_FORMAT(createdAt, ?) AS bucketLabel, COUNT(*) AS clicks '
-        . 'FROM tblActivityLog '
+    $logSql = 'SELECT DATE_FORMAT(`createdAt`, ?) AS `bucketLabel`, COUNT(*) AS `clicks` '
+        . 'FROM `tblActivityLog` '
         . 'WHERE ' . $whereClause['where'] . ' '
-        . 'GROUP BY bucketLabel '
-        . 'ORDER BY bucketLabel ASC';
+        . 'GROUP BY `bucketLabel`';
 
-    $types  = 's' . $whereClause['types'];
-    $params = array_merge([$bucketFormat], $whereClause['params']);
+    // The detailed rows and the day's totals (#256) in ONE statement, so a
+    // purge that moves a day from one to the other is seen before or after,
+    // never half way.
+    $rows = dbSelect(
+        'SELECT `combined`.`bucketLabel`, SUM(`combined`.`clicks`) AS `clicks` FROM ('
+        . $logSql
+        . ' UNION ALL '
+        . 'SELECT DATE_FORMAT(`statDate`, ?) AS `bucketLabel`, SUM(`unloggedClicks` + `purgedClicks`) AS `clicks` '
+        . 'FROM `tblDailyClickCounts` '
+        . 'WHERE ' . $dailyWhere['where'] . ' '
+        . 'GROUP BY `bucketLabel`'
+        . ') AS `combined` '
+        . 'GROUP BY `combined`.`bucketLabel` '
+        . 'ORDER BY `combined`.`bucketLabel` ASC',
+        's' . $whereClause['types'] . 's' . $dailyWhere['types'],
+        array_merge([$bucketFormat], $whereClause['params'], [$bucketFormat], $dailyWhere['params'])
+    );
 
-    $rows = dbSelect($sql, $types, $params);
+    if ($rows === false)
+    {
+        // Most likely the daily table is missing: the log rows alone.
+        _g2ml_analyticsDailyReadFailed('g2ml_analyticsClicksOverTime');
+
+        $rows = dbSelect(
+            $logSql . ' ORDER BY `bucketLabel` ASC',
+            's' . $whereClause['types'],
+            array_merge([$bucketFormat], $whereClause['params'])
+        );
+    }
 
     if ($rows === false)
     {
@@ -311,6 +481,11 @@ function g2ml_analyticsClicksOverTime(string $orgHandle, ?string $shortCode, str
 
     foreach ($rows as $row)
     {
+        if ((int) $row['clicks'] <= 0)
+        {
+            continue;
+        }
+
         $series[] = [
             'bucket' => (string) $row['bucketLabel'],
             'clicks' => (int) $row['clicks'],
@@ -333,44 +508,73 @@ function g2ml_analyticsClicksOverTime(string $orgHandle, ?string $shortCode, str
  * deduplicated-visitor metric (no visitor/device fingerprinting exists in
  * this schema), and is named accordingly in the return shape.
  *
+ * totalClicks includes totalOnlyClicks (#256): clicks counted in the day's
+ * total only, with no other details (the visitor asked not to be tracked,
+ * logging was off, or the purge later deleted the click's log row). They are
+ * not in botClicks, humanClicks, unknownClicks or uniqueIPs, because nothing
+ * is known about who made them.
+ *
  * @param  string      $orgHandle  The organisation to scope to.
  * @param  string|null $shortCode  A specific short code within that org, or null for org-wide.
  * @param  string      $from       Inclusive range start, 'Y-m-d H:i:s'.
  * @param  string      $to         Inclusive range end, 'Y-m-d H:i:s'.
- * @return array{totalClicks: int, uniqueIPs: int, botClicks: int, humanClicks: int, unknownClicks: int}
+ * @return array{totalClicks: int, uniqueIPs: int, botClicks: int, humanClicks: int, unknownClicks: int, totalOnlyClicks: int}
  */
 function g2ml_analyticsTotals(string $orgHandle, ?string $shortCode, string $from, string $to, ?int $createdByUserUID = null): array
 {
     $whereClause = _g2ml_analyticsClickWhere($orgHandle, $shortCode, $from, $to, $createdByUserUID);
+    $dailyWhere  = _g2ml_analyticsDailyWhere($orgHandle, $shortCode, $from, $to, $createdByUserUID);
 
-    $sql = 'SELECT '
-        . 'COUNT(*) AS totalClicks, '
-        . 'COUNT(DISTINCT ipAddress) AS uniqueIPs, '
-        . 'SUM(CASE WHEN isBot = 1 THEN 1 ELSE 0 END) AS botClicks, '
-        . 'SUM(CASE WHEN isBot = 0 THEN 1 ELSE 0 END) AS humanClicks, '
-        . 'SUM(CASE WHEN isBot IS NULL THEN 1 ELSE 0 END) AS unknownClicks '
-        . 'FROM tblActivityLog '
-        . 'WHERE ' . $whereClause['where'];
+    $logColumns = 'COUNT(*) AS `loggedClicks`, '
+        . 'COUNT(DISTINCT `ipAddress`) AS `uniqueIPs`, '
+        . 'SUM(CASE WHEN `isBot` = 1 THEN 1 ELSE 0 END) AS `botClicks`, '
+        . 'SUM(CASE WHEN `isBot` = 0 THEN 1 ELSE 0 END) AS `humanClicks`, '
+        . 'SUM(CASE WHEN `isBot` IS NULL THEN 1 ELSE 0 END) AS `unknownClicks`';
 
-    $row = dbSelectOne($sql, $whereClause['types'], $whereClause['params']);
+    // The detailed rows and the day's totals (#256) in ONE statement, so a
+    // purge that moves a day from one to the other is seen before or after,
+    // never half way. The daily part is the first placeholder group because
+    // it comes first in the text.
+    $row = dbSelectOne(
+        'SELECT (SELECT COALESCE(SUM(`unloggedClicks` + `purgedClicks`), 0) FROM `tblDailyClickCounts` WHERE ' . $dailyWhere['where'] . ') AS `totalOnlyClicks`, '
+        . $logColumns . ' '
+        . 'FROM `tblActivityLog` '
+        . 'WHERE ' . $whereClause['where'],
+        $dailyWhere['types'] . $whereClause['types'],
+        array_merge($dailyWhere['params'], $whereClause['params'])
+    );
+
+    if ($row === false)
+    {
+        // Most likely the daily table is missing: the log rows alone.
+        _g2ml_analyticsDailyReadFailed('g2ml_analyticsTotals');
+
+        $row = dbSelectOne(
+            'SELECT 0 AS `totalOnlyClicks`, ' . $logColumns . ' FROM `tblActivityLog` WHERE ' . $whereClause['where'],
+            $whereClause['types'],
+            $whereClause['params']
+        );
+    }
 
     if ($row === null || $row === false)
     {
         return [
-            'totalClicks'   => 0,
-            'uniqueIPs'     => 0,
-            'botClicks'     => 0,
-            'humanClicks'   => 0,
-            'unknownClicks' => 0,
+            'totalClicks'     => 0,
+            'uniqueIPs'       => 0,
+            'botClicks'       => 0,
+            'humanClicks'     => 0,
+            'unknownClicks'   => 0,
+            'totalOnlyClicks' => 0,
         ];
     }
 
     return [
-        'totalClicks'   => (int) $row['totalClicks'],
-        'uniqueIPs'     => (int) $row['uniqueIPs'],
-        'botClicks'     => (int) $row['botClicks'],
-        'humanClicks'   => (int) $row['humanClicks'],
-        'unknownClicks' => (int) $row['unknownClicks'],
+        'totalClicks'     => (int) $row['loggedClicks'] + (int) $row['totalOnlyClicks'],
+        'uniqueIPs'       => (int) $row['uniqueIPs'],
+        'botClicks'       => (int) $row['botClicks'],
+        'humanClicks'     => (int) $row['humanClicks'],
+        'unknownClicks'   => (int) $row['unknownClicks'],
+        'totalOnlyClicks' => (int) $row['totalOnlyClicks'],
     ];
 }
 
@@ -404,26 +608,54 @@ function g2ml_analyticsTopLinks(string $orgHandle, string $from, string $to, int
 
     if ($createdByUserUID !== null && $createdByUserUID > 0)
     {
-        $userScopeSql = 'AND shortCode IN (SELECT shortCode FROM tblShortURLs WHERE orgHandle = ? AND createdByUserUID = ?) ';
+        $userScopeSql = 'AND `shortCode` IN (SELECT `shortCode` FROM `tblShortURLs` WHERE `orgHandle` = ? AND `createdByUserUID` = ?) ';
         $types        = $types . 'si';
         $params[]     = $orgHandle;
         $params[]     = $createdByUserUID;
     }
 
-    $sql = 'SELECT shortCode, COUNT(*) AS clicks '
-        . 'FROM tblActivityLog '
-        . "WHERE logAction = 'redirect' AND logStatus = 'success' "
-        . 'AND orgHandle = ? AND createdAt >= ? AND createdAt <= ? '
-        . 'AND shortCode IS NOT NULL '
+    $logSql = 'SELECT `shortCode`, COUNT(*) AS `clicks` '
+        . 'FROM `tblActivityLog` '
+        . "WHERE `logAction` = 'redirect' AND `logStatus` = 'success' "
+        . 'AND `orgHandle` = ? AND `createdAt` >= ? AND `createdAt` <= ? '
+        . 'AND `shortCode` IS NOT NULL '
         . $userScopeSql
-        . 'GROUP BY shortCode '
-        . 'ORDER BY clicks DESC '
+        . 'GROUP BY `shortCode`';
+
+    // The ranking adds the clicks counted in the day's total only (#256), so
+    // a link most of whose visitors asked not to be tracked is still ranked
+    // by all its clicks. Both halves are grouped by short code, then added.
+    $dailyWhere = _g2ml_analyticsDailyWhere($orgHandle, null, $from, $to, $createdByUserUID);
+
+    $combinedSql = 'SELECT `combined`.`shortCode`, SUM(`combined`.`clicks`) AS `clicks` FROM ('
+        . $logSql
+        . ' UNION ALL '
+        . 'SELECT `shortCode`, SUM(`unloggedClicks` + `purgedClicks`) AS `clicks` '
+        . 'FROM `tblDailyClickCounts` '
+        . 'WHERE ' . $dailyWhere['where'] . ' '
+        . 'GROUP BY `shortCode`'
+        . ') AS `combined` '
+        . 'GROUP BY `combined`.`shortCode` '
+        . 'ORDER BY `clicks` DESC '
         . 'LIMIT ?';
 
-    $types    = $types . 'i';
-    $params[] = $clampedLimit;
+    $rows = dbSelect(
+        $combinedSql,
+        $types . $dailyWhere['types'] . 'i',
+        array_merge($params, $dailyWhere['params'], [$clampedLimit])
+    );
 
-    $rows = dbSelect($sql, $types, $params);
+    if ($rows === false)
+    {
+        // Most likely the daily table is missing: rank by the log alone.
+        _g2ml_analyticsDailyReadFailed('g2ml_analyticsTopLinks');
+
+        $rows = dbSelect(
+            $logSql . ' ORDER BY `clicks` DESC LIMIT ?',
+            $types . 'i',
+            array_merge($params, [$clampedLimit])
+        );
+    }
 
     if ($rows === false)
     {
@@ -1024,20 +1256,87 @@ function g2ml_analyticsDashboardApplyWindow(array $range, ?int $windowDays, int 
 }
 
 /**
- * Clicks on each of some links since a moment, counted from the activity log.
+ * Clicks on each of some links since a moment: the activity log's rows plus
+ * the clicks counted in the day's total only (#256, D-044), so visitors who
+ * asked not to be tracked, and times when logging was off, are included.
  * Used where a plan with a window may not be shown a link's all-time counter.
- * Visits that were not logged (Do Not Track, or logging switched off) are not
- * counted.
+ * The daily numbers are taken from the day $since falls on; every window
+ * starts at midnight, so that is exact for a window.
  *
  * The caller must already have checked that the person may see these links.
  *
  * @param  array<int, int> $urlUIDs
  * @param  string          $since    'Y-m-d H:i:s'
  * @return array<int, int>|null      urlUID => clicks; a link with none is
- *                                   absent. Null when a query fails: a page
- *                                   then shows 0, never the all-time counter.
+ *                                   absent. Null when the log query fails: a
+ *                                   page then shows 0, never the all-time
+ *                                   counter. If only the daily numbers cannot
+ *                                   be read, the log counts are returned and
+ *                                   the error log says so.
  */
 function g2ml_analyticsLinkClicksSince(array $urlUIDs, string $since): ?array
+{
+    $counts = [];
+
+    // In batches, so a person with very many links cannot exceed the number of
+    // values one statement may hold. Each batch reads the detailed rows and
+    // the day's totals in ONE statement, so a purge that moves a day from one
+    // to the other is seen before or after, never half way.
+    foreach (array_chunk(array_values($urlUIDs), 1000) as $batch)
+    {
+        $placeholders = implode(', ', array_fill(0, count($batch), '?'));
+        $idTypes      = str_repeat('i', count($batch));
+
+        $rows = dbSelect(
+            'SELECT `combined`.`urlUID`, SUM(`combined`.`clicks`) AS `clicks` FROM ('
+            . 'SELECT `s`.`urlUID`, COUNT(*) AS `clicks` '
+            . 'FROM `tblShortURLs` AS `s` '
+            . 'INNER JOIN `tblActivityLog` AS `a` ON `a`.`shortCode` = `s`.`shortCode` AND `a`.`orgHandle` = `s`.`orgHandle` '
+            . "WHERE `a`.`logAction` = 'redirect' AND `a`.`logStatus` = 'success' AND `a`.`createdAt` >= ? "
+            . 'AND `s`.`urlUID` IN (' . $placeholders . ') '
+            . 'GROUP BY `s`.`urlUID` '
+            . 'UNION ALL '
+            . 'SELECT `s`.`urlUID`, SUM(`d`.`unloggedClicks` + `d`.`purgedClicks`) AS `clicks` '
+            . 'FROM `tblShortURLs` AS `s` '
+            . 'INNER JOIN `tblDailyClickCounts` AS `d` ON `d`.`shortCode` = `s`.`shortCode` AND `d`.`orgHandle` = `s`.`orgHandle` '
+            . 'WHERE `d`.`statDate` >= DATE(?) '
+            . 'AND `s`.`urlUID` IN (' . $placeholders . ') '
+            . 'GROUP BY `s`.`urlUID`'
+            . ') AS `combined` '
+            . 'GROUP BY `combined`.`urlUID`',
+            's' . $idTypes . 's' . $idTypes,
+            array_merge([$since], $batch, [$since], $batch)
+        );
+
+        if (!is_array($rows))
+        {
+            // Most likely the daily table is missing: the log rows alone.
+            _g2ml_analyticsDailyReadFailed('g2ml_analyticsLinkClicksSince');
+
+            return _g2ml_analyticsLinkLogClicksSince($urlUIDs, $since);
+        }
+
+        foreach ($rows as $row)
+        {
+            if ((int) $row['clicks'] > 0)
+            {
+                $counts[(int) $row['urlUID']] = (int) $row['clicks'];
+            }
+        }
+    }
+
+    return $counts;
+}
+
+/**
+ * The activity-log rows alone, for g2ml_analyticsLinkClicksSince() when the
+ * daily table cannot be read.
+ *
+ * @param  array<int, int> $urlUIDs
+ * @param  string          $since    'Y-m-d H:i:s'
+ * @return array<int, int>|null      urlUID => clicks, or null when a query fails.
+ */
+function _g2ml_analyticsLinkLogClicksSince(array $urlUIDs, string $since): ?array
 {
     $counts = [];
 
@@ -1075,22 +1374,40 @@ function g2ml_analyticsLinkClicksSince(array $urlUIDs, string $since): ?array
 }
 
 /**
- * Clicks since a moment on all the links one person created.
+ * Clicks since a moment on all the links one person created: the activity
+ * log's rows plus the clicks counted in the day's total only (#256), as for
+ * g2ml_analyticsLinkClicksSince().
  *
  * @param  int    $userUID
  * @param  string $since    'Y-m-d H:i:s'
- * @return int              0 when the query fails.
+ * @return int              0 when the log query fails.
  */
 function g2ml_analyticsUserClicksSince(int $userUID, string $since): int
 {
-    $row = dbSelectOne(
-        'SELECT COUNT(*) AS `clicks` '
+    $logPart = 'SELECT COUNT(*) '
         . 'FROM `tblShortURLs` AS `s` '
         . 'INNER JOIN `tblActivityLog` AS `a` ON `a`.`shortCode` = `s`.`shortCode` AND `a`.`orgHandle` = `s`.`orgHandle` '
-        . "WHERE `s`.`createdByUserUID` = ? AND `a`.`logAction` = 'redirect' AND `a`.`logStatus` = 'success' AND `a`.`createdAt` >= ?",
-        'is',
-        [$userUID, $since]
+        . "WHERE `s`.`createdByUserUID` = ? AND `a`.`logAction` = 'redirect' AND `a`.`logStatus` = 'success' AND `a`.`createdAt` >= ?";
+
+    // Both parts in ONE statement, as for g2ml_analyticsLinkClicksSince().
+    $row = dbSelectOne(
+        'SELECT (' . $logPart . ') + ('
+        . 'SELECT COALESCE(SUM(`d`.`unloggedClicks` + `d`.`purgedClicks`), 0) '
+        . 'FROM `tblShortURLs` AS `s` '
+        . 'INNER JOIN `tblDailyClickCounts` AS `d` ON `d`.`shortCode` = `s`.`shortCode` AND `d`.`orgHandle` = `s`.`orgHandle` '
+        . 'WHERE `s`.`createdByUserUID` = ? AND `d`.`statDate` >= DATE(?)'
+        . ') AS `clicks`',
+        'isis',
+        [$userUID, $since, $userUID, $since]
     );
+
+    if ($row === false)
+    {
+        // Most likely the daily table is missing: the log rows alone.
+        _g2ml_analyticsDailyReadFailed('g2ml_analyticsUserClicksSince');
+
+        $row = dbSelectOne('SELECT (' . $logPart . ') AS `clicks`', 'is', [$userUID, $since]);
+    }
 
     if (!is_array($row))
     {

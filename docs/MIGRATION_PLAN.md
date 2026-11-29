@@ -37,10 +37,10 @@ Complete **all** items before beginning the migration:
 
 ### 📁 Application Files
 
-- [ ] All 17 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`) are current and tested
-- [ ] All 52 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
+- [ ] All 18 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `050`) are current and tested
+- [ ] All 53 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
-- [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045`) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
+- [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
 - [ ] `auth_creds.php` populated with production database credentials
 - [ ] `ENCRYPTION_SALT` generated: `php -r "echo bin2hex(random_bytes(32));"`
 - [ ] CAPTCHA keys configured (Turnstile or reCAPTCHA): both the site key and the secret key, then each form tried in a real browser (#334)
@@ -115,6 +115,7 @@ Step A14: web/_sql/schema/034_legal_compliance.sql
 Step A15: web/_sql/schema/035_translations.sql
 Step A16: web/_sql/schema/036_pricing_engine.sql
 Step A17: web/_sql/schema/044_form_attempts.sql
+Step A18: web/_sql/schema/050_daily_click_counts.sql
 ```
 
 ⚠️ **A7 (`015_account_types.sql`) is not optional** — its absence was
@@ -188,11 +189,12 @@ Step C48:  web/_sql/seeds/085_visitor_limit_translations.sql
 Step C49:  web/_sql/seeds/086_statistics_window_translations.sql
 Step C50:  web/_sql/seeds/087_captcha_translations.sql
 Step C51:  web/_sql/seeds/089_error_page_translations.sql
-Step C52:  web/_sql/seeds/091_data_export_write_translations.sql
+Step C52:  web/_sql/seeds/090_daily_click_counts_translations.sql
+Step C53:  web/_sql/seeds/091_data_export_write_translations.sql
 ```
 
-⚠️ **All 52 must be loaded, in filename order.** The numbers have gaps (there
-is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088` or `090`); that is expected. Many
+⚠️ **All 53 must be loaded, in filename order.** The numbers have gaps (there
+is no `024`–`028`, `030`–`056`, `060`–`063`, `078` or `088`); that is expected. Many
 features read settings these seeds define, and the later ones hold the words
 the pages show, so most pages without their seed show key names instead of
 text.

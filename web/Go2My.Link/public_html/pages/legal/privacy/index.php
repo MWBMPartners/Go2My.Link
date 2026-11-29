@@ -959,6 +959,8 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_dnt_no_analytics'); } else { echo 'Disable non-essential analytics collection'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_dnt_no_tracking'); } else { echo 'Do not record detailed click metadata beyond what is necessary for the redirect service'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_dnt_essential'); } else { echo 'Continue to use only essential cookies required for the Service to function'; } ?></li>
+                    <?php // ⚖️ New for #256 (D-044); the wording needs the owner's legal review. ?>
+                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_dnt_daily_total'); } else { echo 'Still count your click on a short link, by adding one to that link\'s total for the day. Nothing else about the visit is stored with it: not your IP address, your location, your browser or device, or the page you came from, and we do not look up where your IP address is'; } ?></li>
                 </ul>
 
                 <h3 class="h5 mt-4 mb-2">
@@ -970,6 +972,8 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <ul>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_gpc_optout'); } else { echo 'A valid opt-out of the sale or sharing of personal information (CCPA)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_gpc_object'); } else { echo 'An objection to processing for targeted advertising purposes'; } ?></li>
+                    <?php // ⚖️ New for #256 (D-044); the wording needs the owner's legal review. ?>
+                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_gpc_daily_total'); } else { echo 'A request not to be tracked, handled in the same way as Do Not Track above: a click on a short link is only added to that link\'s total for the day'; } ?></li>
                 </ul>
 
                 <h3 class="h5 mt-4 mb-2">

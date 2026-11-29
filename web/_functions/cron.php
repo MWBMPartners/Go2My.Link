@@ -22,7 +22,8 @@
  *   (b) a probabilistic fallback hook called once per request from
  *       _includes/page_init.php (mirrors the existing 1-in-100 session/API
  *       log idioms — see session.php::cleanExpiredSessions() and
- *       api_ratelimit.php's own probabilistic prune) that runs RETENTION ONLY.
+ *       api_ratelimit.php's own probabilistic prune) that runs RETENTION ONLY,
+ *       and never the activity-log purge (#256), which is endpoint-only.
  *
  * The #163 deletion executor is deliberately endpoint-only — irreversible
  * work must never ride an anonymous visitor's request. Every entry function
@@ -680,12 +681,19 @@ function g2ml_cronFindDueDeletionRequests(int $graceDays, int $batchLimit): arra
  * no harm in this being called from BOTH the endpoint and the probabilistic
  * page_init.php hook.
  *
- * @param  int $timeBudgetSeconds  Overall soft time budget for this call.
- * @param  int $batchSize          LIMIT per UPDATE/DELETE chunk (already
- *                                 clamped by the caller).
+ * The activity-log PURGE runs only when $includePurge is true, which only the
+ * scheduled endpoint passes. The page-load fallback passes false (#256): the
+ * purge works a whole day at a time inside one transaction, and one day can
+ * take far longer than the fallback's two seconds, which would hold up a
+ * visitor's page or redirect.
+ *
+ * @param  int  $timeBudgetSeconds  Overall soft time budget for this call.
+ * @param  int  $batchSize          LIMIT per UPDATE/DELETE chunk (already
+ *                                  clamped by the caller).
+ * @param  bool $includePurge       False skips the purge (page-load fallback).
  * @return array                   {enabled, partial, anonymise, purge, exports, sessions, forms, erasure}
  */
-function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize): array
+function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $includePurge = true): array
 {
     $deadline = microtime(true) + $timeBudgetSeconds;
 
@@ -719,6 +727,11 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize): array
     if ($purgeDays <= 0)
     {
         $purgeReport = ['skipped' => 'disabled'];
+    }
+    elseif ($includePurge !== true)
+    {
+        // Left for the scheduled job (see above).
+        $purgeReport = ['skipped' => 'scheduled_job_only'];
     }
     elseif ($purgeDays < $anonymiseDays)
     {
@@ -918,18 +931,49 @@ function g2ml_retentionAnonymiseActivityLog(int $olderThanDays, int $batchSize, 
 }
 
 /**
- * Permanently DELETE tblActivityLog rows older than $olderThanDays.
+ * Permanently DELETE tblActivityLog rows older than $olderThanDays, one whole
+ * UTC day at a time, keeping that day's click counts first (#256).
  *
- * Defaults to OFF (retention.activity_log_purge_days = '0') — see the
- * design's owner sign-off item on the anonymise-vs-purge policy mismatch.
- * The caller (g2ml_cronRunRetentionJob()) already refuses to invoke this
- * unless the purge window is >= the anonymise window, so a row reaching this
- * DELETE has already been anonymised for at least that many days.
+ * Defaults to OFF (retention.activity_log_purge_days = '0'; #243 decision 31
+ * keeps it off at launch). The caller (g2ml_cronRunRetentionJob()) already
+ * refuses to invoke this unless the purge window is >= the anonymise window,
+ * so a row reaching this DELETE has already been anonymised for at least that
+ * many days.
+ *
+ * COUNTS ARE NEVER LOST (#243 decision 7, D-044). For each day, oldest first,
+ * inside ONE transaction:
+ *   1. the day's clicks (rows with logAction 'redirect' and logStatus
+ *      'success') are counted per link and ADDED to purgedClicks in
+ *      tblDailyClickCounts;
+ *   2. the day's rows are deleted.
+ * Either both happen or neither does. If step 1 fails (for example the table
+ * is missing because migration 050 has not been run), nothing is deleted and
+ * the sweep stops. Step 1 starts with a locking read (SELECT ... FOR UPDATE)
+ * of the day's rows, so until the transaction ends nobody can add a row to
+ * that day or change one; the count and the deletion therefore cover exactly
+ * the same rows. Only those rows (up to the highest log number the locking
+ * read saw) are deleted. The Analytics page and every other count add
+ * purgedClicks back in (web/_functions/analytics.php); they read the log and
+ * the daily table in one statement, so they see the day either before or
+ * after this transaction, never half way.
+ *
+ * Two purges never run at once: the scheduled endpoint holds the job's
+ * advisory lock (g2ml_cronAcquireLock()) while it runs, and the page-load
+ * fallback never purges.
+ *
+ * WHOLE DAYS. A day is purged once all of it is more than $olderThanDays days
+ * old, so a row may live up to one day longer than before #256. A day is the
+ * unit because the kept counts are per day.
+ *
+ * $batchSize is no longer used to split a day: a day is deleted in one
+ * statement, so that its count and its deletion stay in one transaction. The
+ * time budget is checked before each day.
  *
  * @param  int   $olderThanDays  Age threshold in days. 0 disables this sweep.
- * @param  int   $batchSize      LIMIT per DELETE chunk.
+ * @param  int   $batchSize      Kept for the callers; see above.
  * @param  float $deadline       microtime(true) value to stop looping by.
- * @return array                 {swept, batches, partial} or {skipped: 'disabled'}
+ * @return array                 {swept, batches, partial, days, countsKept}
+ *                               or {skipped: 'disabled'}. batches = days done.
  */
 function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, float $deadline): array
 {
@@ -939,7 +983,8 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
     }
 
     $totalSwept = 0;
-    $batches    = 0;
+    $days       = 0;
+    $countsKept = 0;
     $partial    = false;
 
     while (true)
@@ -950,30 +995,185 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
             break;
         }
 
-        $affected = dbDelete(
-            "DELETE FROM tblActivityLog
-              WHERE createdAt < DATE_SUB(NOW(), INTERVAL ? DAY)
-              LIMIT ?",
-            'ii',
-            [$olderThanDays, $batchSize]
+        // The oldest day that is now wholly past the purge age.
+        $oldest = dbSelectOne(
+            'SELECT DATE(MIN(`createdAt`)) AS `purgeDay` FROM `tblActivityLog` '
+            . 'WHERE `createdAt` < DATE_SUB(UTC_DATE(), INTERVAL ? DAY)',
+            'i',
+            [$olderThanDays]
         );
 
-        if ($affected === false)
+        if ($oldest === false)
         {
-            error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLog — DELETE failed.');
+            error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLog — could not find the oldest day.');
             break;
         }
 
-        $totalSwept = $totalSwept + $affected;
-        $batches    = $batches + 1;
+        if ($oldest === null || $oldest['purgeDay'] === null)
+        {
+            break;
+        }
 
-        if ($affected < $batchSize)
+        $dayReport = g2ml_retentionPurgeActivityLogDay((string) $oldest['purgeDay']);
+
+        if ($dayReport === null)
+        {
+            break;
+        }
+
+        $totalSwept = $totalSwept + $dayReport['deleted'];
+        $countsKept = $countsKept + $dayReport['clicks'];
+        $days       = $days + 1;
+
+        // A day that deleted nothing would be found again: stop instead of
+        // going round until the time budget runs out.
+        if ($dayReport['deleted'] <= 0)
         {
             break;
         }
     }
 
-    return ['swept' => $totalSwept, 'batches' => $batches, 'partial' => $partial];
+    return [
+        'swept'      => $totalSwept,
+        'batches'    => $days,
+        'partial'    => $partial,
+        'days'       => $days,
+        'countsKept' => $countsKept,
+    ];
+}
+
+/**
+ * Purge ONE UTC day of tblActivityLog rows, keeping its click counts first,
+ * in one transaction. See g2ml_retentionPurgeActivityLog().
+ *
+ * @param  string $day  'Y-m-d'
+ * @return array{deleted: int, clicks: int}|null  Null when nothing was
+ *                                                deleted because a step failed.
+ */
+function g2ml_retentionPurgeActivityLogDay(string $day): ?array
+{
+    $parsedDay = DateTimeImmutable::createFromFormat('!Y-m-d', $day, new DateTimeZone('UTC'));
+
+    if ($parsedDay === false || $parsedDay->format('Y-m-d') !== $day)
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — not a day: ' . $day);
+
+        return null;
+    }
+
+    $dayStart = $parsedDay->format('Y-m-d 00:00:00');
+    $dayEnd   = $parsedDay->modify('+1 day')->format('Y-m-d 00:00:00');
+
+    if (dbBeginTransaction() !== true)
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not start a transaction, so nothing was deleted.');
+
+        return null;
+    }
+
+    try
+    {
+        // Lock the day's rows (and the gap the day covers in the createdAt
+        // index) until the transaction ends, and find the highest row number
+        // this pass will deal with.
+        $lockedRows = dbSelect(
+            // MAX() takes the same locks and sends one row back, however busy the day was.
+            'SELECT MAX(`logUID`) AS `maxLogUID` FROM `tblActivityLog` WHERE `createdAt` >= ? AND `createdAt` < ? FOR UPDATE',
+            'ss',
+            [$dayStart, $dayEnd]
+        );
+
+        // An empty day still returns one row, holding NULL.
+        if (!is_array($lockedRows) || count($lockedRows) === 0 || $lockedRows[0]['maxLogUID'] === null)
+        {
+            dbRollback();
+
+            if ($lockedRows === false)
+            {
+                error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not read the day ' . $day . '.');
+            }
+
+            return null;
+        }
+
+        // The highest row number locked above.
+        $maxLogUID = (int) $lockedRows[0]['maxLogUID'];
+
+        $groups = dbSelect(
+            'SELECT `orgHandle`, `shortCode`, COUNT(*) AS `clicks` FROM `tblActivityLog` '
+            . "WHERE `logAction` = 'redirect' AND `logStatus` = 'success' "
+            . 'AND `orgHandle` IS NOT NULL AND `shortCode` IS NOT NULL '
+            . 'AND `createdAt` >= ? AND `createdAt` < ? AND `logUID` <= ? '
+            . 'GROUP BY `orgHandle`, `shortCode`',
+            'ssi',
+            [$dayStart, $dayEnd, $maxLogUID]
+        );
+
+        if ($groups === false)
+        {
+            dbRollback();
+            error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not count the clicks of ' . $day . ', so nothing was deleted.');
+
+            return null;
+        }
+
+        $clicksKept = 0;
+
+        foreach ($groups as $group)
+        {
+            $clicks = (int) $group['clicks'];
+
+            $kept = dbUpdate(
+                'INSERT INTO `tblDailyClickCounts` (`orgHandle`, `shortCode`, `statDate`, `purgedClicks`) '
+                . 'VALUES (?, ?, ?, ?) '
+                . 'ON DUPLICATE KEY UPDATE `purgedClicks` = `purgedClicks` + ?',
+                'sssii',
+                [(string) $group['orgHandle'], (string) $group['shortCode'], $day, $clicks, $clicks]
+            );
+
+            // -1 is what a failed statement reports when errors are not thrown.
+            if ($kept === false || $kept < 0)
+            {
+                dbRollback();
+                error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not keep the click counts of ' . $day . ' (has migration 050 been run?), so nothing was deleted.');
+
+                return null;
+            }
+
+            $clicksKept = $clicksKept + $clicks;
+        }
+
+        $deleted = dbDelete(
+            'DELETE FROM `tblActivityLog` WHERE `createdAt` >= ? AND `createdAt` < ? AND `logUID` <= ?',
+            'ssi',
+            [$dayStart, $dayEnd, $maxLogUID]
+        );
+
+        if ($deleted === false || $deleted < 0)
+        {
+            dbRollback();
+            error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — DELETE failed for ' . $day . '; its counts were not kept either.');
+
+            return null;
+        }
+
+        if (dbCommit() !== true)
+        {
+            dbRollback();
+            error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not commit ' . $day . '.');
+
+            return null;
+        }
+
+        return ['deleted' => $deleted, 'clicks' => $clicksKept];
+    }
+    catch (\Throwable $purgeError)
+    {
+        dbRollback();
+        error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — ' . get_class($purgeError) . ' for ' . $day . '; nothing was deleted.');
+
+        return null;
+    }
 }
 
 /**
@@ -1244,8 +1444,10 @@ function g2ml_cronReportUnknownCopy(string $environment, string $channel): void
  *      follow-ups (#247, g2ml_retentionErasureFollowUps()) and return.
  *   5. Try to acquire the advisory lock — if another run already holds it,
  *      skip quietly rather than compete or queue.
- *   6. Run the retention job with the fallback time budget, then release the
- *      lock in a finally block.
+ *   6. Run the retention job with the fallback time budget, WITHOUT the
+ *      activity-log purge (#256: one day of it can take far longer than the
+ *      budget; only the scheduled endpoint purges), then release the lock in
+ *      a finally block.
  *
  * @param  string|null $environment  Normally left out, to use the current one.
  * @param  string|null $channel      Normally left out, to use the running
@@ -1318,7 +1520,8 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
         $timeBudget = g2ml_cronClampInt(getSetting('retention.fallback_time_budget_seconds', 2), 1, 30, 2);
         $batchSize  = g2ml_cronClampInt(getSetting('retention.batch_size', 500), 50, 2000, 500);
 
-        g2ml_cronRunRetentionJob($timeBudget, $batchSize);
+        // Never the purge from here: it is left to the scheduled job (#256).
+        g2ml_cronRunRetentionJob($timeBudget, $batchSize, false);
     }
     finally
     {

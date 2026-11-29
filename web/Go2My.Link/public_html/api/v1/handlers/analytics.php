@@ -326,11 +326,14 @@ function _g2ml_apiAnalyticsValidateLimit(?string $raw, int $default, int $max): 
 function _g2ml_apiAnalyticsFormatTotals(array $totals): array
 {
     return [
-        'total_clicks'   => $totals['totalClicks'],
-        'unique_ips'     => $totals['uniqueIPs'],
-        'bot_clicks'     => $totals['botClicks'],
-        'human_clicks'   => $totals['humanClicks'],
-        'unknown_clicks' => $totals['unknownClicks'],
+        'total_clicks'      => $totals['totalClicks'],
+        'unique_ips'        => $totals['uniqueIPs'],
+        'bot_clicks'        => $totals['botClicks'],
+        'human_clicks'      => $totals['humanClicks'],
+        'unknown_clicks'    => $totals['unknownClicks'],
+        // Counted in the day's total only, with no other details (#256):
+        // part of total_clicks, not of unique_ips or the three figures above.
+        'total_only_clicks' => $totals['totalOnlyClicks'],
     ];
 }
 

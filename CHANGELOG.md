@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📅 Clicks that ask not to be tracked are counted by day (2026-11-29)
+
+- ✨ A click from a visitor who asks not to be tracked is added to that day's total, and nothing else
+  about it is kept. The optional clean-up of old click records now keeps daily totals before deleting
+  (#256, decisions D-044 and D-050).
+- 🗄️ **On deploy to an existing database:** migration `050_daily_click_counts.sql` and seed `090`
+  (checklist row A45).
+
 ### 📤 A data export that cannot be saved now says so (2026-11-29)
 
 - 🐛 If a person's data export file cannot be saved in full, they are told so and no half-written

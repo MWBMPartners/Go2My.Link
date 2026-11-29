@@ -124,7 +124,7 @@ if (function_exists('__')) {
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s2_intro'); } else { echo 'When a click is counted, we store the following about that one visit:'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s2_intro_v2'); } else { echo 'When a click is recorded in detail, we store the following about that one visit. A click from a visitor who asked not to be tracked is only added to that day\'s total for the link (see section 3):'; } ?>
                     </p>
 
                     <ul>
@@ -172,11 +172,11 @@ if (function_exists('__')) {
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s3_p1'); } else { echo 'Some browsers send a "Do Not Track" signal, or the newer "Global Privacy Control" signal, to say the visitor does not want to be tracked. When this feature is switched on for the site (it is switched on by default), a click from a visitor sending either signal is not recorded at all — the link still works and the visitor is still sent to your destination, it simply is not added to your figures.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s3_p1_v2'); } else { echo 'Some browsers send a "Do Not Track" signal, or the newer "Global Privacy Control" signal, to say the visitor does not want to be tracked. When this feature is switched on for the site (it is switched on by default), a click from a visitor sending either signal is counted, but only as one more click on that link for that day. Nothing else about the visitor is kept: not their IP address, location, browser, device or the page they came from, and their location is not looked up. So these clicks are in your click counts and in the chart of clicks over time, but not in the human and bot figures, the visitor figure or the breakdowns. The link works the same either way.'; } ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s3_p2'); } else { echo 'Declining analytics cookies in the cookie banner is a different thing, and it is worth being clear about the difference: a cookie banner controls what is stored in a visitor\'s own browser, not whether a click is written to your statistics on our server. This service does not currently set any analytics cookies at all — so, right now, declining them has no effect on your click count either way. Whether a click is counted is controlled entirely by the Do Not Track / Global Privacy Control setting described above.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s3_p2_v2'); } else { echo 'Declining analytics cookies in the cookie banner is a different thing, and it is worth being clear about the difference: a cookie banner controls what is stored in a visitor\'s own browser, not what is written to your statistics on our server. This service does not currently set any analytics cookies at all, so, right now, declining them makes no difference to your figures. Whether a click is recorded in detail, or only added to the day\'s total, is decided by the Do Not Track / Global Privacy Control setting described above. Either way the click is counted.'; } ?>
                     </p>
                 </section>
 
@@ -193,7 +193,7 @@ if (function_exists('__')) {
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s4_window'); } else { echo 'How far back you can look depends on your plan. The Free plan, which includes accounts without an organisation, shows the last 30 days, counted from midnight UTC. This covers the Analytics page, CSV downloads, the click counts on your dashboard and links, and the click counts in your data download. Those counts leave out visits that were not recorded, either because the visitor asked not to be tracked or because the site operator had recording switched off. Asking for older dates shortens the range, and the Analytics page says so. If your plan cannot be checked, the last 30 days are shown. The limit only changes what you can see: it does not delete anything. Paid plans are coming and cannot be bought yet.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s4_window_v2'); } else { echo 'How far back you can look depends on your plan. The Free plan, which includes accounts without an organisation, shows the last 30 days, counted from midnight UTC. This covers the Analytics page, CSV downloads, the click counts on your dashboard and links, and the click counts in your data download. Those counts include clicks from visitors who asked not to be tracked, and clicks made while the site operator had detailed records switched off, which are kept as a total for each day. Before this was added, such clicks had no date, so they appear only in a link\'s all-time count. Asking for older dates shortens the range, and the Analytics page says so. If your plan cannot be checked, the last 30 days are shown. The limit only changes what you can see: it does not delete anything. Paid plans are coming and cannot be bought yet.'; } ?>
                     </p>
 
                     <p>
