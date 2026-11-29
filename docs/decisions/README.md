@@ -64,3 +64,6 @@ tracked on its own issue.
 | [D-046](D-046-hide-countries-on-free-before-launch.md) | 2026-11-28 | Country figures are hidden from Free accounts before launch | In force |
 | [D-047](D-047-undeliverable-question-retry-then-erase.md) | 2026-11-28 | If the organisation question cannot be e-mailed, retry, then erase anyway | In force |
 | [D-048](D-048-export-click-counts-30-days-on-free.md) | 2026-11-28 | A Free person's data download shows 30-day click counts | In force |
+| [D-049](D-049-separate-test-tables-before-launch.md) | 2026-11-29 | Separate test copies of chosen data are built before launch | In force |
+| [D-050](D-050-purge-may-keep-a-row-one-day-longer.md) | 2026-11-29 | The optional purge may keep a record up to one day longer | In force |
+| [D-051](D-051-adopt-llm-standing-rules.md) | 2026-11-29 | The owner's LLM Standing Rules are adopted for this project now | In force |
