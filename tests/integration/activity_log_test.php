@@ -480,3 +480,76 @@ test('logActivity: (#330) logData holding bytes that are not valid UTF-8 still w
     mysqli_stmt_execute($cleanup);
     mysqli_stmt_close($cleanup);
 });
+
+// ----------------------------------------------------------------------------
+// (g) #343 — a visitor who asks not to be tracked still leaves security
+//     records, holding no more than they need; ordinary activity leaves none.
+// ----------------------------------------------------------------------------
+test('logActivity: (#343) security records survive Do Not Track and Global Privacy Control, cut down', function () use ($db): void
+{
+    $_SERVER['REMOTE_ADDR']     = '198.51.100.83'; // A documentation address.
+    $_SERVER['HTTP_HOST']       = 'go2my.link'; // The main site.
+    $_SERVER['REQUEST_URI']     = '/login?utm_source=news'; // With a campaign tag.
+    $_SERVER['REQUEST_METHOD']  = 'POST'; // A form.
+    $_SERVER['HTTP_REFERER']    = 'https://example.com/from'; // Must not be kept.
+    $_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0'; // Must not be kept.
+
+    $kept = [ // The security events named in the issue, as the code records them.
+        ['login', 'wrong_password'],
+        ['login', 'account_locked'],
+        ['login', 'locked_out'],
+        ['login', 'suspended'],
+        ['login', 'force_password_reset'],
+        ['password_reset_request', 'success'],
+    ];
+
+    foreach (['HTTP_DNT', 'HTTP_SEC_GPC'] as $header) // Each signal on its own.
+    {
+        unset($_SERVER['HTTP_DNT'], $_SERVER['HTTP_SEC_GPC']); // Start clean.
+        $_SERVER[$header] = '1'; // Ask not to be tracked.
+
+        foreach (array_merge($kept, [['login', 'success'], ['logout', 'success']]) as $index => $event) // Kept and dropped.
+        {
+            $marker = 'itdnt_' . substr(hash('sha256', $header . $index . microtime(true)), 0, 12); // Finds this row.
+
+            logActivity($event[0], $event[1], 401, [ // As the real calls do, with extras added.
+                'shortCode'      => $marker,
+                'destinationURL' => 'https://example.com/secret',
+                'countryCode'    => 'GB',
+                'logData'        => ['email' => 'person@example.com', 'attempts' => 2],
+            ]);
+
+            $expected = 0; // Ordinary activity.
+
+            if ($index < count($kept)) // One of the security events.
+            {
+                $expected = 1; // Must be written.
+            }
+
+            assert_same($expected, g2ml_activitylog_test_count($db, $marker), $header . ' ' . $event[0] . ' / ' . $event[1]);
+
+            if ($expected === 0) // Nothing to inspect.
+            {
+                continue; // Next event.
+            }
+
+            $result = mysqli_query($db, "SELECT * FROM `tblActivityLog` WHERE `shortCode` = '" . $marker . "'"); // Marker is hex.
+            $row    = mysqli_fetch_assoc($result); // The whole row.
+            mysqli_free_result($result); // Done reading.
+
+            foreach (['requestReferer', 'requestUserAgent', 'browserName', 'browserVersion', 'osName', 'osVersion', 'deviceType', 'isBot', 'destinationURL', 'countryCode'] as $column) // Not needed.
+            {
+                assert_same(null, $row[$column], $column . ' must be empty');
+            }
+
+            assert_same('/login', $row['requestPath'], 'No query part');
+            assert_same('198.51.100.83', $row['ipAddress'], 'The address is kept');
+            assert_json_same(['attempts' => 2], $row['logData'], 'No e-mail address');
+
+            mysqli_query($db, "DELETE FROM `tblActivityLog` WHERE `shortCode` = '" . $marker . "'"); // Tidy up.
+        }
+    }
+
+    unset($_SERVER['HTTP_DNT'], $_SERVER['HTTP_SEC_GPC'], $_SERVER['HTTP_REFERER']); // Leave no trace for later tests.
+    unset($_SERVER['REMOTE_ADDR'], $_SERVER['HTTP_HOST'], $_SERVER['REQUEST_URI'], $_SERVER['REQUEST_METHOD'], $_SERVER['HTTP_USER_AGENT']); // Nor the rest of the made-up request.
+});

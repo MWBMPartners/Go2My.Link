@@ -83,7 +83,7 @@ The services are public, so any region can be served. Whether each law actually 
 | API keys: hash, prefix, name, permissions, last use | C | `tblAPIKeys` | Host; owner | Until removed | Own deleted; organisation's switched off and renamed | All |
 | Form attempts: keyed hash of IP, form, time (sign-up, contact, reset, failed sign-in, home-page link) | LI | `tblFormAttempts` | Host | About 1 day | Not linked to an account | All |
 
-**Do Not Track and Global Privacy Control.** With either signal (`analytics.respect_dnt` = 1), most activity rows are not written and clicks go to the daily total. Sessions, error log, API log, consent records and form hashes are still written. See section 8, point 3.
+**Do Not Track and Global Privacy Control.** With either signal (`analytics.respect_dnt` = 1), most activity rows are not written and clicks go to the daily total. Security and staff records are still written (the list is `g2ml_activitySecurityRecords()` in `web/_functions/activity_logger.php`), with the IP address but without referring page, browser details, location or query string (#343). Sessions, error log, API log, consent records and form hashes are still written. See section 8, point 3.
 
 **Masking.** Secrets in web addresses and text are redacted before logging. **E-mail addresses are not.** Registration, sign-in and e-mail entries put them in `logData`, and registration failures write them to the server's error log (B5 point 9).
 
@@ -165,7 +165,7 @@ Compared with the English text built into `pages/legal/privacy/index.php` and `p
 | --- | --- | --- |
 | 1 | Account erased after 30 days (§7) | At default settings nobody is erased |
 | 2 | Detailed click logs kept 90 days then aggregated; audit logs purged after 90 days (§7) | Retention off; purge off. Even when on, only IP and browser string are blanked |
-| 3 | With DNT/GPC, collection limited to what is strictly necessary; only essential cookies (§2.6, §12) | Language and theme cookies still set; consent, error, API and session records still keep IPs. Separately, failed sign-ins, lockouts and reset requests are **not** logged for these visitors (a code fault, section 9) |
+| 3 | With DNT/GPC, collection limited to what is strictly necessary; only essential cookies (§2.6, §12) | Language and theme cookies still set; consent, error, API and session records still keep IPs. Security records (such as failed sign-ins) are kept for these visitors, with the IP address, and neither page says so |
 | 4 | Expired links soft-deleted, removed after 30 days; anonymous links follow a retention policy (§7) | Neither exists |
 | 5 | Session data deleted at log-out or expiry (§7) | Log-out only switches the row off; clean-up deletes it later |
 | 6 | IP may be truncated or anonymised; screen resolution collected (§2.2) | Full IP stored; no screen resolution collected |
@@ -197,7 +197,7 @@ Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in th
 
 1. Clean-ups and erasure are off, with nothing built to start them (section 1).
 2. No retention clean-up for: error log, consent records, rights requests, invitations, links, breach log (#346).
-3. The "always log" list for Do Not Track visitors names `login_failed`, `account_locked` and `password_reset_requested`, but the code logs `login` (with a status) and `password_reset_request`. Those security events are therefore dropped (#343); lockout and rate limits do not depend on them and still work. `analytics.log_activity` = 0, or `compliance.always_assume_dnt` = 1, drops every security event for everyone (#348).
+3. `analytics.log_activity` = 0 drops every security record for everyone; only staff link and timed-job records are still written (#348).
 4. E-mail addresses go into logs unmasked (#347).
 5. Consent choices have no effect; banner memory looks broken; preferences button is dead (#345).
 6. Export, correction and erasure are incomplete (sections 5 and 7).
@@ -209,7 +209,7 @@ Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in th
 
 | What the code records | Limit |
 | --- | --- |
-| Failed sign-ins for **known** addresses and lockouts (`tblActivityLog`) | Dropped for DNT visitors (gap 3). Unknown addresses are never recorded; a rejected security token only by the consent API; a rate limit only on sign-up (#348). No screen to review the log |
+| Failed sign-ins for **known** addresses and lockouts (`tblActivityLog`) | Kept for DNT visitors, with fewer details (#343). Unknown addresses are never recorded; a rejected security token only by the consent API; a rate limit only on sign-up (#348). No screen to review the log |
 | Errors, including a refused CAPTCHA key (`tblErrorLog`, server log) | Nobody is notified |
 | API failed-sign-in back-off (`tblAPIRequestLog`) | 30 days; no alert |
 | New-sign-in e-mail to the user | Only a new IP |

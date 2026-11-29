@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🛡️ Security records are kept for visitors who ask not to be tracked (2026-11-29)
+
+- 🐛 With Do Not Track or Global Privacy Control, failed sign-ins, lockouts, blocked sign-ins and
+  password reset requests were not recorded, because the "always keep" list used names the code does
+  not record. The list now uses the real names, and also covers password changes, refused access,
+  erasure, data download and changes to people's access (#343).
+- 🔒 This includes staff actions: a staff member sending these signals leaves a shorter record too.
+- 🔒 A record kept for such a visitor no longer holds the referring page, browser details, location
+  or the query part of the page address. Sign-in and reset records also leave out the e-mail address.
+
 ### 🔐 A security contact file on every site (2026-11-29)
 
 - ✨ Each site and its test copies answer `/.well-known/security.txt` (RFC 9116) with

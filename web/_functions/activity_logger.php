@@ -58,6 +58,134 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
 
 // ============================================================================
+// 🛡️ Which records are kept whatever the visitor's tracking preference
+// ============================================================================
+
+/**
+ * Staff actions: a record of what staff did to somebody's link (#325), or to
+ * the timed jobs that erase accounts and clean up old records (#178). These
+ * are kept even when activity logging is switched off.
+ *
+ * @return array<int, string>  Action names, exactly as the code records them.
+ */
+function g2ml_activityStaffActions(): array
+{
+    return [ // Every name here must be one the code really records (tested).
+        'staff_link_disabled',       // Staff blocked a link.
+        'staff_link_unblocked',      // Staff removed a block.
+        'timed_jobs_switch_changed', // Staff switched a timed job on or off.
+        'timed_jobs_token_created',  // Staff made the timed-job token.
+        'timed_jobs_token_removed',  // Staff removed the timed-job token.
+        'timed_jobs_method_changed', // Staff changed how the jobs are started.
+        'timed_jobs_actor_changed',  // Staff changed the account erasures are recorded under.
+        'timed_jobs_periods_changed', // Staff changed how long things are kept.
+    ];
+}
+
+/**
+ * Security records kept for a visitor who asks not to be tracked (#343).
+ *
+ * Each entry is an action name, then either null (keep it whatever its
+ * status) or the list of statuses to keep. Successful sign-ins and sign-outs
+ * are left out: the session table already records them, and they do not show
+ * an attack. Every name and status must match a real logActivity() call
+ * (tests/unit/activity_security_records_test.php checks this).
+ *
+ * @return array<string, array<int, string>|null>
+ */
+function g2ml_activitySecurityRecords(): array
+{
+    return [ // Action name => statuses to keep (null means all).
+        // Sign-in: only the refused and failed attempts.
+        'login' => ['wrong_password', 'account_locked', 'locked_out', 'suspended', 'force_password_reset'],
+        'auth'                      => null, // A signed-in person was refused a page.
+        'csrf_failure'              => null, // A form's security token was refused.
+        'rate_limited'              => null, // Too many sign-ups from one network.
+        'cron_dispatch_denied'      => null, // Wrong token on the timed-job address.
+        'change_password'           => null, // A password change, or a wrong current password.
+        'password_reset_request'    => null, // Somebody asked to reset a password.
+        'password_reset'            => null, // A password was reset.
+        'consent_recorded'          => null, // Proof of a consent choice.
+        'data_export_downloaded'    => null, // A copy of a person's data left the service.
+        'data_deletion_requested'   => null, // Erasure was asked for.
+        'data_deletion_failed'      => null, // Wrong password on the erasure form.
+        'data_deletion_cancelled'   => null, // Erasure was called off.
+        'data_deletion_executed'    => null, // Erasure ran, or failed.
+        'cron_deletion_job_run'     => null, // The erasure job ran, or refused to.
+        'org_choice_undelivered'    => null, // An erasure question could not be sent.
+        'breach_response'           => null, // Staff ran the breach response.
+        'assign_account_type'       => null, // Somebody was given more access.
+        'revoke_account_type'       => null, // Somebody lost access.
+        'invite_org_member'         => null, // Somebody was invited into an organisation.
+        'cancel_org_invitation'     => null, // An invitation was withdrawn.
+        'change_org_member_role'    => null, // A member's access was changed.
+        'remove_org_member'         => null, // A member was removed.
+    ];
+}
+
+/**
+ * Is this one of the security records above?
+ *
+ * @param  string      $action   Action name.
+ * @param  string|null $status   Outcome status.
+ * @param  array       $context  The context given to logActivity().
+ * @return bool                  True when it must be kept.
+ */
+function g2ml_activityIsSecurityRecord(string $action, ?string $status, array $context): bool
+{
+    $records = g2ml_activitySecurityRecords(); // The list of what is kept.
+
+    if (!array_key_exists($action, $records)) // Not a security action at all.
+    {
+        return false; // May be dropped.
+    }
+
+    // Every new account is given the basic account type with nobody granting
+    // it (userUID 0). That is part of signing up, not a change somebody made.
+    if ($action === 'assign_account_type' && empty($context['userUID']))
+    {
+        return false; // May be dropped.
+    }
+
+    if ($records[$action] === null) // Every status of this action is kept.
+    {
+        return true; // Keep it.
+    }
+
+    return in_array($status, $records[$action], true); // Only the listed statuses.
+}
+
+/**
+ * Cut a kept record down for a visitor who asks not to be tracked (#343).
+ * What remains is what happened, when, to which account, from which IP
+ * address, and on which page. The referring page, browser details, location,
+ * scan details, destination address and the query part of the page address
+ * (which carries campaign tags) are not kept.
+ *
+ * @param  string $action   Action name.
+ * @param  array  $context  The context given to logActivity().
+ * @return array            The context with the unneeded values removed.
+ */
+function g2ml_activityMinimalContext(string $action, array $context): array
+{
+    unset($context['destinationURL']); // Not needed for a security record.
+    unset($context['scanSource']); // Campaign or scan detail.
+    unset($context['qrCodeExternalID']); // Campaign or scan detail.
+    unset($context['countryCode']); // Location.
+    unset($context['regionCode']); // Location.
+    unset($context['cityName']); // Location.
+
+    // These two records name the account by its number, so the e-mail address
+    // adds nothing.
+    if (($action === 'login' || $action === 'password_reset_request') && isset($context['logData']) && is_array($context['logData']))
+    {
+        unset($context['logData']['email']); // Leave the other details.
+    }
+
+    return $context; // The smaller context.
+}
+
+// ============================================================================
 // 📝 Log Activity
 // ============================================================================
 
@@ -92,15 +220,10 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
  */
 function logActivity(string $action, ?string $status = null, ?int $statusCode = null, array $context = []): bool
 {
-    // A record of what staff did to somebody's link (#325), or to the timed
-    // jobs that erase accounts and clean up old records (#178), is always
-    // kept: neither the logging setting nor a staff member's own tracking
-    // preference may leave "who changed this" unrecorded.
-    $isStaffAction = in_array($action, [
-        'staff_link_disabled', 'staff_link_unblocked',
-        'timed_jobs_switch_changed', 'timed_jobs_token_created', 'timed_jobs_token_removed',
-        'timed_jobs_method_changed', 'timed_jobs_actor_changed', 'timed_jobs_periods_changed',
-    ], true);
+    // Staff actions are always kept: neither the logging setting nor a staff
+    // member's own tracking preference may leave "who changed this"
+    // unrecorded.
+    $isStaffAction = in_array($action, g2ml_activityStaffActions(), true); // Staff record?
 
     // Check if activity logging is enabled
     if (!$isStaffAction && function_exists('getSetting'))
@@ -113,21 +236,20 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
         }
     }
 
-    // DNT/GPC check — skip non-critical logging if user has opted out of tracking.
-    // Critical security actions are always logged regardless of DNT preference.
+    // DNT/GPC check — a visitor who asks not to be tracked has only staff and
+    // security records kept, each cut down to what it needs (#343).
     // 📖 Reference: web/_functions/dnt.php
-    if (!$isStaffAction && function_exists('g2ml_shouldTrack') && !g2ml_shouldTrack())
-    {
-        $alwaysLogActions = [
-            'login_failed', 'login_blocked', 'csrf_failure',
-            'rate_limited', 'consent_recorded', 'account_locked',
-            'password_reset_requested', 'data_deletion_requested',
-        ];
+    $keepMinimum = false; // Whether to leave out the extra details.
 
-        if (!in_array($action, $alwaysLogActions, true))
+    if (function_exists('g2ml_shouldTrack') && !g2ml_shouldTrack()) // Asked not to be tracked.
+    {
+        if (!$isStaffAction && !g2ml_activityIsSecurityRecord($action, $status, $context)) // Ordinary activity.
         {
             return true; // DNT active — skip non-critical logging
         }
+
+        $keepMinimum = true; // Keep it, but only what it needs.
+        $context     = g2ml_activityMinimalContext($action, $context); // Cut the caller's details.
     }
 
     $db = getDB();
@@ -200,6 +322,19 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
     $requestReferer = g2ml_redactLogURL($_SERVER['HTTP_REFERER'] ?? null);
     $requestUA      = $_SERVER['HTTP_USER_AGENT'] ?? null;
     $ipAddress = g2ml_clientIpOrDefault($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+
+    // A kept record from a visitor who asks not to be tracked holds no
+    // referring page, no browser details and no query part of the address.
+    if ($keepMinimum) // Set above.
+    {
+        $requestReferer = null; // Where they came from.
+        $requestUA      = null; // Their browser; the parsed fields stay empty too.
+
+        if ($requestPath !== null) // There is a page address.
+        {
+            $requestPath = explode('?', $requestPath, 2)[0]; // The page only.
+        }
+    }
 
     // Parse User-Agent for structured fields
     $uaParsed = _g2ml_parseUserAgent($requestUA);
