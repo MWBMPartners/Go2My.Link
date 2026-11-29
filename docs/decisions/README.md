@@ -75,3 +75,7 @@ tracked on its own issue.
 | [D-057](D-057-test-site-sign-in-stays-by-default.md) | 2026-11-29 | Signing in on a test site stays on that site unless a global admin chooses otherwise | In force |
 | [D-058](D-058-timed-jobs-page-refuses-changes-on-test-sites.md) | 2026-11-29 | The timed-jobs page refuses changes on test sites | In force |
 | [D-059](D-059-security-contact-address.md) | 2026-11-29 | The security contact file shows security@go2my.link | In force |
+| [D-060](D-060-breach-pauses-api-keys.md) | 2026-11-29 | The breach response pauses API keys until the owner sets a new password | In force |
+| [D-061](D-061-cookie-choice-made-real.md) | 2026-11-29 | The cookie choice is made real before launch | In force |
+| [D-062](D-062-retention-periods-configurable.md) | 2026-11-29 | Old error records, dead invitations and consent choices are deleted after periods a global admin can change | In force |
+| [D-063](D-063-email-confirmation-required-to-sign-in.md) | 2026-11-29 | Confirming the e-mail address is required before signing in | In force |
