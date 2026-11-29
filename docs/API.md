@@ -103,6 +103,16 @@ or moves to another organisation, their keys are answered `401` on every call, a
 page shows "Owner is not an administrator" or "Owner has left". The keys are not revoked, so
 they work again if the role is restored; revoke them if that is not wanted.
 
+**A key is paused while its owner must set a new password** (owner decision D-060, #344). This
+applies to global administrators too. It happens to everybody when the breach response is used.
+Every call, `ping` included, is answered `401` with "This API key is paused until the account
+that owns it sets a new password." The key is not deleted or changed: it works again as soon as
+the owner has set a new password, with no new key needed. Every key has one owning account, so a
+key made for an organisation follows the account that created it: other administrators setting
+their passwords does not unpause it. That message is only given for a key that would otherwise
+work; any other refusal gets the usual `401`. These `401` answers count towards the
+failed-attempt guard, so a program that keeps retrying will start to get `429`; stop and wait.
+
 ### 🎫 Permissions
 
 Each key carries a list of permissions, and a route refuses a key that does not hold the right
@@ -305,7 +315,7 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | ✅ 200 | It worked |
 | ✨ 201 | Created — a new link, or a bulk batch |
 | ⚠️ 400 | The JSON body could not be read |
-| 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, or its owner is no longer an administrator of the organisation |
+| 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, its owner is no longer an administrator of the organisation, or it is paused until its owner sets a new password |
 | 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs. Also returned if the request is not over HTTPS |
 | 🔍 404 | No such route, or no such link *for you* |
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
@@ -326,7 +336,8 @@ succeeded or not. The one exception: when the database cannot be reached, the ca
 4. The failed-attempt guard, by address, before any key is looked at — `429`.
 5. The key is read from `Authorization: Bearer`, or failing that `X-API-Key` — `401` if neither.
 6. The key is checked — `401` if invalid, expired, withdrawn, suspended, its owner or
-   organisation is inactive, or its owner is no longer an administrator of the organisation.
+   organisation is inactive, its owner is no longer an administrator of the organisation, or
+   the key is paused until its owner sets a new password.
 7. The rate limits — `429` with `Retry-After`.
 8. The plan — `403` if it does not include API access, `503` if it cannot be checked.
 9. Route and permission — `404` for an unknown route, `403` for a missing permission.

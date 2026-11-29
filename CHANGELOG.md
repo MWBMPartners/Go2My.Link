@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⏸️ The breach response now pauses API keys (2026-11-29)
+
+- 🔐 While an account must set a new password, its API keys are refused with `401` and a message
+  saying so. Nothing on a key is changed, so it works again once the password is set. The breach
+  screen says this, and the API Keys page shows such a key as paused (#344, decision D-060).
+- 🐛 Changing a password from the profile page now also ends a pending forced reset and cancels
+  any older reset link.
+- 🐛 The breach response no longer reports success when a step fails. The screen names each failed
+  step, what is still exposed and what to do, and the failure is logged. If passwords could not be
+  cancelled, the e-mails saying they were are not sent.
+- 🐛 If cancelling passwords fails, the breach response can be run again at once (nothing was
+  e-mailed). The advice for cancelling them by hand now warns that it also cancels your own
+  password, so check e-mail works first.
+- 🔐 A new encryption salt is now saved as the last step, and is shown in the form before the run
+  so it can be kept. It is no longer made up after the button is pressed.
+- 🐛 The note that your own session has ended now shows whenever ending sessions worked.
+- 🐛 Changing or resetting a password now reports a failed save, and sends no "password changed"
+  e-mail.
+- 🗄️ **On deploy to an existing database:** apply seed `095_breach_key_pause_translations.sql`.
+
 ### 🛡️ Security records are kept for visitors who ask not to be tracked (2026-11-29)
 
 - 🐛 With Do Not Track or Global Privacy Control, failed sign-ins, lockouts, blocked sign-ins and

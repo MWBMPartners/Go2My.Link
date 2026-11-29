@@ -64,7 +64,11 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
  * @param  int         $adminUID   The GlobalAdmin's user UID triggering the response
  * @param  string      $reason     Human-readable reason for the breach response
  * @param  string|null $newSalt    New ENCRYPTION_SALT hex string (null to skip rotation)
- * @return array                   ['success' => bool, 'error' => string, 'stats' => array]
+ * @return array                   ['success' => bool, 'error' => string, 'stats' => array], and once
+ *                                 the steps have run, 'failed_steps' => list of 'passwords',
+ *                                 'sessions', 'salt', 'emails' or 'emails_not_sent'. Success is
+ *                                 true only when that list is empty. 'wait_lifted' is true when
+ *                                 cancelling passwords failed and the waiting time was removed.
  */
 function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = null): array
 {
@@ -150,28 +154,86 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
         'logData' => ['reason' => $reason],
     ]);
 
+    // Every step that did not work is listed here.
+    $failedSteps = [];
+
     // Step 1: Invalidate all passwords
-    $stats['passwords_invalidated'] = g2ml_invalidateAllPasswords();
+    $passwordsResult = g2ml_invalidateAllPasswords();
 
-    // Step 2: Revoke all sessions
-    $stats['sessions_revoked'] = g2ml_revokeAllSessions();
+    // False means the database refused the change.
+    if ($passwordsResult === false)
+    {
+        // Remember the failure.
+        $failedSteps[] = 'passwords';
+    }
+    else
+    {
+        // Keep the number of accounts changed.
+        $stats['passwords_invalidated'] = $passwordsResult;
+    }
 
-    // Step 3: Rotate ENCRYPTION_SALT if requested
+    // Step 2: Revoke all sessions (tried even when step 1 failed)
+    $sessionsResult = g2ml_revokeAllSessions();
+
+    // False means the database refused the change.
+    if ($sessionsResult === false)
+    {
+        // Remember the failure.
+        $failedSteps[] = 'sessions';
+    }
+    else
+    {
+        // Keep the number of sessions ended.
+        $stats['sessions_revoked'] = $sessionsResult;
+    }
+
+    // Step 3: Send mass reset emails. The e-mail says the password has been
+    // reset, so it is not sent when that did not happen.
+    if ($passwordsResult === false)
+    {
+        // Say that nobody was told.
+        $failedSteps[] = 'emails_not_sent';
+    }
+    else
+    {
+        // Send them and count the results.
+        $emailResult = g2ml_sendMassResetEmails($reason);
+        $stats['emails_sent']   = $emailResult['sent'];
+        $stats['emails_failed'] = $emailResult['failed'];
+
+        // Any unsent e-mail, or a list of people that could not be read.
+        if ($emailResult['failed'] > 0 || $emailResult['lookup_failed'])
+        {
+            // Remember the failure.
+            $failedSteps[] = 'emails';
+        }
+    }
+
+    // Step 4: Rotate ENCRYPTION_SALT if requested. This is the LAST step on
+    // purpose (#344): sending the e-mails can take up to the time limit, and a
+    // page that stopped after saving a new salt would leave the old one in
+    // auth_creds.php, unable to read the settings.
     if ($newSalt !== null && $newSalt !== '')
     {
+        // Start the time limit again, so the e-mails cannot use up this step's time.
+        set_time_limit(3600);
+
         $rotationResult = g2ml_rotateEncryptionSalt($newSalt);
         $stats['salt_rotated'] = $rotationResult['success'];
 
         if (!$rotationResult['success'])
         {
+            // Remember the failure.
+            $failedSteps[] = 'salt';
+
             g2ml_logBreachResponse($adminUID, 'salt_rotation_failed', $rotationResult);
         }
+        else
+        {
+            // Written at once, so the audit file shows the change even if the page never arrives.
+            g2ml_logBreachResponse($adminUID, 'salt_rotated');
+        }
     }
-
-    // Step 4: Send mass reset emails
-    $emailResult = g2ml_sendMassResetEmails($reason);
-    $stats['emails_sent']   = $emailResult['sent'];
-    $stats['emails_failed'] = $emailResult['failed'];
 
     // Record completion
     $stats['completed_at'] = gmdate('Y-m-d H:i:s');
@@ -179,18 +241,60 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
     // Update the breach response timestamp with final completion time
     setSetting('security.last_breach_response', $stats['completed_at'], 'System');
 
-    // Log completion
-    g2ml_logBreachResponse($adminUID, 'completed', $stats);
+    // Whether a second run is allowed straight away.
+    $waitLifted = false;
 
-    logActivity('breach_response', 'completed', 200, [
+    // Passwords not cancelled means no e-mail went out, so a second run cannot
+    // send anyone a duplicate (#344). Every other run keeps the waiting time.
+    if ($passwordsResult === false)
+    {
+        // An empty time means no waiting. False means it could not be saved.
+        $waitLifted = setSetting('security.last_breach_response', '', 'System');
+    }
+
+    // The words and numbers for the two logs when everything worked.
+    $logAction    = 'completed';
+    $logStatus    = 'completed';
+    $logCode      = 200;
+    $errorMessage = '';
+
+    // Different ones when anything failed.
+    if (count($failedSteps) > 0)
+    {
+        // The audit file's word.
+        $logAction    = 'completed_with_failures';
+        // The activity log's word.
+        $logStatus    = 'failed';
+        // A server fault.
+        $logCode      = 500;
+        // The short message for the caller.
+        $errorMessage = g2ml_words('breach.error_steps_failed', 'The breach response did not complete: one or more steps failed.');
+
+        // Put it in the server's error log too.
+        error_log('[Go2My.Link] CRITICAL: breach response steps failed: ' . implode(', ', $failedSteps));
+    }
+
+    // The same details go to both logs.
+    $logDetails = $stats;
+    // Name the failed steps.
+    $logDetails['failed_steps'] = $failedSteps;
+
+    // Log completion
+    g2ml_logBreachResponse($adminUID, $logAction, $logDetails);
+
+    logActivity('breach_response', $logStatus, $logCode, [
         'userUID' => $adminUID,
-        'logData' => $stats,
+        'logData' => $logDetails,
     ]);
 
+    // Success only when no step failed.
     return [
-        'success' => true,
-        'error'   => '',
-        'stats'   => $stats,
+        'success'      => (count($failedSteps) === 0),
+        'error'        => $errorMessage,
+        'stats'        => $stats,
+        'failed_steps' => $failedSteps,
+        // True when the screen may be run again at once.
+        'wait_lifted'  => $waitLifted,
     ];
 }
 
@@ -200,14 +304,16 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
 
 /**
  * Invalidate all user passwords by setting them to an invalid marker
- * and enabling the forcePasswordReset flag.
+ * and enabling the forcePasswordReset flag. The flag also pauses each
+ * person's API keys until they set a new password (g2ml_apiVerifyKey() in
+ * api_auth.php, #344, owner decision D-060). No key is changed here.
  *
  * The marker '[INVALIDATED]' is not a valid Argon2id/bcrypt hash, so
  * password_verify() will always return false for it.
  *
- * @return int  Number of users whose passwords were invalidated
+ * @return int|false  Number of users whose passwords were invalidated, or false when it failed
  */
-function g2ml_invalidateAllPasswords(): int
+function g2ml_invalidateAllPasswords(): int|false
 {
     // Invalidate ALL users (including inactive) to prevent offline cracking
     $result = dbUpdate(
@@ -223,7 +329,8 @@ function g2ml_invalidateAllPasswords(): int
     if ($result === false)
     {
         error_log('[Go2My.Link] CRITICAL: g2ml_invalidateAllPasswords — UPDATE query failed.');
-        return 0;
+        // Tell the caller it failed, which is not the same as "nothing to do".
+        return false;
     }
 
     return (int) $result;
@@ -238,9 +345,9 @@ function g2ml_invalidateAllPasswords(): int
  *
  * This forces every user to re-authenticate on their next request.
  *
- * @return int  Number of sessions revoked
+ * @return int|false  Number of sessions revoked, or false when it failed
  */
-function g2ml_revokeAllSessions(): int
+function g2ml_revokeAllSessions(): int|false
 {
     $result = dbUpdate(
         "UPDATE tblUserSessions SET isActive = 0 WHERE isActive = 1",
@@ -251,7 +358,8 @@ function g2ml_revokeAllSessions(): int
     if ($result === false)
     {
         error_log('[Go2My.Link] CRITICAL: g2ml_revokeAllSessions — UPDATE query failed.');
-        return 0;
+        // Tell the caller it failed, which is not the same as "nothing to do".
+        return false;
     }
 
     return (int) $result;
@@ -270,7 +378,7 @@ function g2ml_revokeAllSessions(): int
  * Batch size is controlled by the 'security.breach_email_batch_size' setting.
  *
  * @param  string $reason  Human-readable reason for the breach
- * @return array           ['sent' => int, 'failed' => int]
+ * @return array           ['sent' => int, 'failed' => int, 'lookup_failed' => bool]
  */
 function g2ml_sendMassResetEmails(string $reason): array
 {
@@ -278,6 +386,8 @@ function g2ml_sendMassResetEmails(string $reason): array
     $sent      = 0;
     $failed    = 0;
     $offset    = 0;
+    // Set when the list of people cannot be read.
+    $lookupFailed = false;
     $siteName  = getSetting('site.name', 'Go2My.Link');
     $resetExpiry = (int) getSetting('auth.password_reset_expiry', 3600);
 
@@ -294,8 +404,18 @@ function g2ml_sendMassResetEmails(string $reason): array
             [$batchSize, $offset]
         );
 
-        // No more users or query failed
-        if ($users === false || count($users) === 0)
+        // The query failed: some or all people were not told.
+        if ($users === false)
+        {
+            // Record it for the caller.
+            $lookupFailed = true;
+            // Write it to the server's error log.
+            error_log('[Go2My.Link] CRITICAL: g2ml_sendMassResetEmails — could not read users at offset=' . $offset);
+            break;
+        }
+
+        // No more users
+        if (count($users) === 0)
         {
             break;
         }
@@ -368,7 +488,8 @@ function g2ml_sendMassResetEmails(string $reason): array
         error_log('[Go2My.Link] Breach response: processed batch offset=' . $offset . ', sent=' . $sent . ', failed=' . $failed);
     }
 
-    return ['sent' => $sent, 'failed' => $failed];
+    // The counts, and whether the list of people could be read.
+    return ['sent' => $sent, 'failed' => $failed, 'lookup_failed' => $lookupFailed];
 }
 
 // ============================================================================
@@ -423,7 +544,19 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
         []
     );
 
-    if ($sensitiveSettings === false || count($sensitiveSettings) === 0)
+    // A failed query is a failure, not "nothing to re-encrypt".
+    if ($sensitiveSettings === false)
+    {
+        // Report it.
+        return [
+            'success' => false,
+            'rotated' => 0,
+            'failed'  => 0,
+            'error'   => 'Could not read the sensitive settings.',
+        ];
+    }
+
+    if (count($sensitiveSettings) === 0)
     {
         return [
             'success' => true,
@@ -491,9 +624,10 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
             dbRollback();
             error_log('[Go2My.Link] CRITICAL: Salt rotation rolled back due to ' . $failed . ' failure(s).');
         }
-        else
+        elseif (!dbCommit())
         {
-            dbCommit();
+            // The save was refused: undo and let the handler below report it.
+            throw new \RuntimeException('Commit failed.');
         }
     }
     catch (\Throwable $e)

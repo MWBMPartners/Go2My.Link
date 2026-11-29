@@ -24,7 +24,8 @@
  *   3. api.public_enabled gate       -> 503
  *   4. Pre-auth IP failed-auth backoff -> 429 (#39 — BEFORE key verification)
  *   5. Bearer/X-API-Key extraction   -> 401 (missing)
- *   6. g2ml_apiVerifyKey()           -> 401 (invalid/expired/revoked/suspended)
+ *   6. g2ml_apiVerifyKey()           -> 401 (invalid/expired/revoked/suspended,
+ *                                       or paused until a new password, #344)
  *   7. g2ml_apiCheckRateLimit()      -> 429 + Retry-After
  *   8. g2ml_apiPlanAccess()          -> 403 (plan has no API access, #328) /
  *                                       503 + Retry-After (plan not readable)
@@ -317,12 +318,28 @@ if ($g2mlApiPresentedKey === null)
     );
 }
 
-$g2mlApiKeyRow = g2ml_apiVerifyKey($g2mlApiPresentedKey);
+// Filled in by the check below when a good key is paused (#344, D-060).
+$g2mlApiRefusalReason = null;
 
+// Check the key.
+$g2mlApiKeyRow = g2ml_apiVerifyKey($g2mlApiPresentedKey, $g2mlApiRefusalReason);
+
+// Refuse a key that did not pass.
 if ($g2mlApiKeyRow === null)
 {
+    // Every refusal says the same, apart from a paused key.
+    $g2mlApiRefusalMessage = 'Invalid or expired API key.';
+
+    // A paused key says what has to happen for it to work again.
+    if ($g2mlApiRefusalReason === 'password_reset')
+    {
+        // The sentence about the pause.
+        $g2mlApiRefusalMessage = g2ml_apiKeyPausedMessage();
+    }
+
+    // Answer 401, which also counts towards the failed-attempt guard.
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(401, 'Invalid or expired API key.'),
+        g2ml_apiErrorBody(401, $g2mlApiRefusalMessage),
         401,
         null,
         $g2mlApiEndpointForLog,

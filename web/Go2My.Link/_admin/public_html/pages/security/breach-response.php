@@ -79,6 +79,12 @@ $pageDesc        = $pageDescription;
 $formSuccess = false;
 $formError   = '';
 $formStats   = null;
+// The steps that failed, when the response ran but did not complete.
+$formFailedSteps = [];
+// Set when the waiting time before a second run was removed.
+$formWaitLifted = false;
+// Set only once the form token has been checked, so only then is a sent value trusted.
+$formTokenAccepted = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'breach_response')
 {
@@ -91,6 +97,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
     }
     else
     {
+        // The form came from this page.
+        $formTokenAccepted = true;
+
         // Validate confirmation checkbox
         $confirmed = isset($_POST['confirm_breach']);
 
@@ -127,14 +136,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
             }
             else
             {
-                // Auto-generate new salt if rotation requested but no salt provided
+                // A salt is never made up after the button is pressed: the
+                // administrator must have seen it first, so it cannot be lost
+                // if this page never finishes (#344).
                 if ($rotateSalt && $newSalt === '')
                 {
-                    $newSalt = bin2hex(random_bytes(32));
+                    // Say so; nothing is run.
+                    $formError = g2ml_words('breach.error_salt_required', 'To change the ENCRYPTION_SALT, keep the value shown in the form or enter your own. Nothing was run.');
                 }
-
                 // Validate salt format if provided
-                if ($rotateSalt && !preg_match('/^[0-9a-fA-F]{64}$/', $newSalt))
+                elseif ($rotateSalt && !preg_match('/^[0-9a-fA-F]{64}$/', $newSalt))
                 {
                     $formError = 'The new ENCRYPTION_SALT must be exactly 64 hexadecimal characters.';
                 }
@@ -159,13 +170,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                         $saltForBreachResponse
                     );
 
-                    if ($result['success'])
+                    // Did the response run but leave steps undone?
+                    if (isset($result['failed_steps']) && count($result['failed_steps']) > 0)
                     {
-                        $formSuccess = true;
+                        // Keep them for the result panel.
+                        $formFailedSteps = $result['failed_steps'];
+                    }
+
+                    // Was the waiting time removed?
+                    if (isset($result['wait_lifted']) && $result['wait_lifted'] === true)
+                    {
+                        // Remember it for the result panel.
+                        $formWaitLifted = true;
+                    }
+
+                    // Show the result panel when it ran, whether or not it worked.
+                    if ($result['success'] || count($formFailedSteps) > 0)
+                    {
+                        $formSuccess = $result['success'];
                         $formStats   = $result['stats'];
 
-                        // Store the new salt for display (admin must update auth_creds.php)
-                        if ($rotateSalt)
+                        // Show the new salt only when the settings really were
+                        // re-encrypted with it (admin must update auth_creds.php)
+                        if ($rotateSalt && $formStats['salt_rotated'])
                         {
                             $formStats['new_salt'] = $newSalt;
                         }
@@ -179,6 +206,102 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
         }
     }
 }
+
+// The salt offered in the form, shown before the run so it can be kept.
+$formSuggestedSalt = '';
+
+// Keep a well-shaped value that was already sent, so a copy already taken stays right.
+if ($formTokenAccepted && isset($_POST['new_salt']) && is_string($_POST['new_salt']) && preg_match('/^[0-9a-fA-F]{64}$/', trim($_POST['new_salt'])) === 1)
+{
+    // The same value again.
+    $formSuggestedSalt = trim($_POST['new_salt']);
+}
+else
+{
+    // A new random value: 32 bytes written as 64 hexadecimal characters.
+    $formSuggestedSalt = bin2hex(random_bytes(32));
+}
+
+// The words for each step that can fail: what failed, what is still exposed,
+// and what to do. Seed 095 holds the same sentences.
+$breachFailureWords = [
+    'passwords' => [
+        g2ml_words('breach.failed_passwords_what', 'Cancelling passwords FAILED.'),
+        g2ml_words('breach.failed_passwords_exposed', 'Old passwords and older reset links still work, and API keys are not paused.'),
+        g2ml_words('breach.failed_passwords_todo', 'Before running the database command below, check that e-mail sending works: the command also cancels your own password and sends no reset e-mail, so you will have to use the "Forgot password" page to sign in again. Then ask whoever runs the database to check the error log and to run: UPDATE `tblUsers` SET `passwordHash` = \'[INVALIDATED]\', `forcePasswordReset` = 1, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL'),
+    ],
+    'sessions' => [
+        g2ml_words('breach.failed_sessions_what', 'Ending signed-in sessions FAILED.'),
+        g2ml_words('breach.failed_sessions_exposed', 'Everyone already signed in, including an intruder, is still signed in.'),
+        g2ml_words('breach.failed_sessions_todo', 'Ask whoever runs the database to check the error log and to run: UPDATE `tblUserSessions` SET `isActive` = 0'),
+    ],
+    'salt' => [
+        g2ml_words('breach.failed_salt_what', 'Changing the ENCRYPTION_SALT FAILED.'),
+        g2ml_words('breach.failed_salt_exposed', 'Sensitive settings are still protected by the old ENCRYPTION_SALT.'),
+        g2ml_words('breach.failed_salt_todo', 'Do not change auth_creds.php. Check the error log and fix the cause. Running the response again also cancels every password and sends every e-mail a second time, and is only allowed an hour later.'),
+    ],
+    'emails' => [
+        g2ml_words('breach.failed_emails_what', 'Sending some or all notification e-mails FAILED.'),
+        g2ml_words('breach.failed_emails_exposed', 'Some people have not been told and have no reset link.'),
+        g2ml_words('breach.failed_emails_todo', 'Check the error log and the e-mail settings. Tell those people to use the "Forgot password" page.'),
+    ],
+    'emails_not_sent' => [
+        g2ml_words('breach.failed_unsent_what', 'No notification e-mails were sent, because passwords were not cancelled.'),
+        g2ml_words('breach.failed_unsent_exposed', 'Nobody has been told about the breach.'),
+        g2ml_words('breach.failed_unsent_todo', 'Fix the cause, then run the breach response again: it sends the e-mails. If you cancelled the passwords by hand, first set your own new password with the "Forgot password" page, so that you can sign in.'),
+    ],
+];
+
+// The word shown in place of a count when its step failed.
+$breachFailedWord = g2ml_words('breach.result_failed', 'FAILED');
+
+// What to show for each count: the number, unless the step failed.
+$breachShown = [];
+
+// Only after a run.
+if ($formStats !== null)
+{
+    // Start with the numbers.
+    $breachShown = [
+        'passwords' => (string) (int) $formStats['passwords_invalidated'],
+        'sessions'  => (string) (int) $formStats['sessions_revoked'],
+    ];
+
+    // Replace each failed one with the word.
+    foreach (['passwords', 'sessions'] as $breachStep)
+    {
+        // Did this step fail?
+        if (in_array($breachStep, $formFailedSteps, true))
+        {
+            // Show the word.
+            $breachShown[$breachStep] = $breachFailedWord;
+        }
+    }
+}
+
+// The panel is green only when everything worked.
+if ($formSuccess)
+{
+    // Success colour.
+    $breachPanelClass = 'alert alert-success';
+    // Read out politely.
+    $breachPanelRole  = 'status';
+    // Success heading.
+    $breachPanelTitle = 'Breach Response Completed';
+    // Success icon.
+    $breachPanelIcon  = 'fas fa-check-circle me-2';
+}
+else
+{
+    // Danger colour.
+    $breachPanelClass = 'alert alert-danger';
+    // Read out at once.
+    $breachPanelRole  = 'alert';
+    // Failure heading.
+    $breachPanelTitle = g2ml_words('breach.result_failed_heading', 'Breach Response FAILED: not everything is secured');
+    // Warning icon.
+    $breachPanelIcon  = 'fas fa-exclamation-triangle me-2';
+}
 ?>
 
 <section class="py-4" aria-labelledby="breach-response-heading">
@@ -191,20 +314,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
             <?php echo g2ml_sanitiseOutput($pageDescription); ?>
         </p>
 
-        <?php if ($formSuccess && $formStats !== null) { ?>
+        <?php if ($formStats !== null) { ?>
         <!-- ============================================================ -->
-        <!-- ✅ Success Result -->
+        <!-- 📋 Result of the run -->
         <!-- ============================================================ -->
-        <div class="alert alert-success" role="status">
+        <div class="<?php echo $breachPanelClass; ?>" role="<?php echo $breachPanelRole; ?>">
             <h5 class="alert-heading">
-                <i class="fas fa-check-circle me-2" aria-hidden="true"></i>
-                Breach Response Completed
+                <i class="<?php echo $breachPanelIcon; ?>" aria-hidden="true"></i>
+                <?php echo g2ml_sanitiseOutput($breachPanelTitle); ?>
             </h5>
             <hr>
+            <?php
+            // List every failed step: what failed, what is exposed, what to do.
+            if (count($formFailedSteps) > 0)
+            {
+                // Open the list.
+                echo '<ul>';
+
+                // One item for each failed step.
+                foreach ($formFailedSteps as $breachStep)
+                {
+                    // The three sentences for this step.
+                    $breachWords = $breachFailureWords[$breachStep];
+                    // What failed, then the exposure, then the action.
+                    echo '<li><strong>' . g2ml_sanitiseOutput($breachWords[0]) . '</strong> ' . g2ml_sanitiseOutput($breachWords[1]) . ' ' . g2ml_sanitiseOutput($breachWords[2]) . '</li>';
+                }
+
+                // Close the list.
+                echo '</ul>';
+                // Say whether a second run is possible now.
+                if ($formWaitLifted)
+                {
+                    // Nothing was e-mailed, so the waiting time was removed.
+                    $breachWaitWords = g2ml_words('breach.failed_wait_lifted', 'No e-mails were sent, so the waiting time has been removed: you can run the breach response again once the cause is fixed. Do not wait to deal with the items above.');
+                }
+                else
+                {
+                    // The waiting time still applies.
+                    $breachWaitWords = g2ml_words('breach.failed_wait', 'This screen refuses a second run until the waiting time (normally one hour) has passed. Do not wait to deal with the items above.');
+                }
+
+                // Show the sentence.
+                echo '<p>' . g2ml_sanitiseOutput($breachWaitWords) . '</p>';
+            }
+            ?>
             <div class="row">
                 <div class="col-md-6">
-                    <p class="mb-1"><strong>Passwords invalidated:</strong> <?php echo (int) $formStats['passwords_invalidated']; ?></p>
-                    <p class="mb-1"><strong>Sessions revoked:</strong> <?php echo (int) $formStats['sessions_revoked']; ?></p>
+                    <p class="mb-1"><strong>Passwords invalidated:</strong> <?php echo g2ml_sanitiseOutput($breachShown['passwords']); ?></p>
+                    <p class="mb-1"><strong>Sessions revoked:</strong> <?php echo g2ml_sanitiseOutput($breachShown['sessions']); ?></p>
                     <p class="mb-1"><strong>Emails sent:</strong> <?php echo (int) $formStats['emails_sent']; ?></p>
                     <p class="mb-1"><strong>Emails failed:</strong> <?php echo (int) $formStats['emails_failed']; ?></p>
                 </div>
@@ -213,6 +370,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                     if ($formStats['salt_rotated'])
                     {
                         echo 'Yes';
+                    }
+                    elseif (in_array('salt', $formFailedSteps, true))
+                    {
+                        // Asked for, and it did not work.
+                        echo g2ml_sanitiseOutput($breachFailedWord);
                     }
                     else
                     {
@@ -223,6 +385,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                     <p class="mb-1"><strong>Completed:</strong> <?php echo g2ml_sanitiseOutput($formStats['completed_at']); ?></p>
                 </div>
             </div>
+
+            <?php
+            // Only say keys are paused when passwords really were cancelled.
+            if ((int) $formStats['passwords_invalidated'] > 0)
+            {
+                // The pause follows from the cancelled passwords (#344).
+                echo '<p class="mb-0 mt-2">' . g2ml_sanitiseOutput(g2ml_words('breach.result_keys_paused', 'API keys are paused. Each person\'s keys work again after that person sets a new password.')) . '</p>';
+            }
+            ?>
 
             <?php if (!empty($formStats['new_salt'])) { ?>
             <hr>
@@ -245,11 +416,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
             <?php } ?>
         </div>
 
-        <div class="alert alert-info" role="status">
-            <i class="fas fa-info-circle me-2" aria-hidden="true"></i>
-            <strong>Note:</strong> Your own session has been invalidated. You will need to log in
-            again with a new password. A reset email has been sent to your email address.
-        </div>
+        <?php
+        // The administrator's own session ended whenever that step worked,
+        // whatever happened to the other steps (#344).
+        if (!in_array('sessions', $formFailedSteps, true))
+        {
+            // What to expect about the password depends on the other steps.
+            if (in_array('passwords', $formFailedSteps, true))
+            {
+                // Nothing was cancelled.
+                $breachNoteWords = g2ml_words('breach.note_password_kept', 'Your password was not cancelled, so your old password still works.');
+            }
+            elseif (in_array('emails', $formFailedSteps, true))
+            {
+                // The e-mail may not have gone.
+                $breachNoteWords = g2ml_words('breach.note_password_forgot', 'You will need a new password. If no reset e-mail reaches you, use the "Forgot password" page.');
+            }
+            else
+            {
+                // The e-mail went.
+                $breachNoteWords = g2ml_words('breach.note_password_new', 'You will need a new password. A reset e-mail has been sent to your e-mail address.');
+            }
+
+            // Open the note.
+            echo '<div class="alert alert-info" role="status"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>';
+            // The heading word and the fact about the session.
+            echo '<strong>' . g2ml_sanitiseOutput(g2ml_words('breach.note_label', 'Note:')) . '</strong> ' . g2ml_sanitiseOutput(g2ml_words('breach.note_session_ended', 'Your own session has been invalidated. You will need to sign in again.'));
+            // The password sentence, then close the note.
+            echo ' ' . g2ml_sanitiseOutput($breachNoteWords) . '</div>';
+        }
+        ?>
 
         <?php } else { ?>
         <!-- ============================================================ -->
@@ -272,6 +468,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
             <ul class="mb-0">
                 <li><strong>Invalidate ALL user passwords</strong> — every user will be forced to reset</li>
                 <li><strong>Terminate ALL active sessions</strong> — every user will be logged out immediately</li>
+                <li><?php /* Keys are paused, not deleted (#344). */ echo g2ml_sanitiseOutput(g2ml_words('breach.warning_keys_paused', 'Pause ALL API keys: each person\'s keys stop working at once, and work again after that person sets a new password. No key is deleted or changed.')); ?></li>
                 <li><strong>Send mass notification emails</strong> — every active user receives a reset link</li>
                 <li>Optionally <strong>rotate the ENCRYPTION_SALT</strong> — requires manual auth_creds.php update</li>
             </ul>
@@ -322,7 +519,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
 
                             <div class="mb-3" id="new-salt-group" style="display:none;">
                                 <label for="new_salt" class="form-label">
-                                    New ENCRYPTION_SALT <small class="text-body-secondary">(leave empty to auto-generate)</small>
+                                    New ENCRYPTION_SALT <small class="text-body-secondary"><?php /* Seen before the run (#344). */ echo g2ml_sanitiseOutput(g2ml_words('breach.salt_label_hint', '(copy it and keep it safe before you run)')); ?></small>
                                 </label>
                                 <input
                                     type="text"
@@ -331,11 +528,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                                     name="new_salt"
                                     maxlength="64"
                                     pattern="[0-9a-fA-F]{64}"
-                                    placeholder="64 hexadecimal characters (auto-generated if empty)"
+                                    value="<?php /* The offered salt. */ echo g2ml_sanitiseOutput($formSuggestedSalt); ?>"
+                                    autocomplete="off"
+                                    aria-describedby="new-salt-help"
                                 >
-                                <div class="form-text">
-                                    Must be exactly 64 hexadecimal characters. After rotation, you must
-                                    manually update <code>auth_creds.php</code> with the new value.
+                                <div class="form-text" id="new-salt-help">
+                                    <?php /* What to do with the value, also if the page never finishes. */ echo g2ml_sanitiseOutput(g2ml_words('breach.salt_help', 'Exactly 64 hexadecimal characters. Copy this value before you run. It is changed last; afterwards you must put it in auth_creds.php. If the result page never appears, look in breach_response.log: if it says salt_rotated, use the value you copied. If it does not, but sensitive settings can no longer be read, try the copied value.')); ?>
                                 </div>
                             </div>
 

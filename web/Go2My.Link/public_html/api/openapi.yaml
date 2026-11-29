@@ -29,8 +29,9 @@ info:
     5. Bearer / `X-API-Key` extraction (`401` when neither header carries a
        key).
     6. Key verification (`401` when the key is invalid, expired, revoked,
-       suspended, its owning user/organisation is inactive, or its owner is
-       no longer an administrator of that organisation).
+       suspended, its owning user/organisation is inactive, its owner is no
+       longer an administrator of that organisation, or the key is paused
+       until its owner sets a new password).
     7. Rate limiting (`429` with `Retry-After`).
     8. Plan check (`403` when the organisation's plan does not include API
        access; `503` with `Retry-After` when that cannot be checked — see
@@ -69,7 +70,16 @@ info:
     expired key, suspended/inactive owning user, an owner who is no longer an
     administrator of the organisation, inactive organisation)
     returns the identical generic `401` — a caller can never distinguish
-    *why* a key was rejected, which prevents prefix/secret enumeration.
+    *why* a key was rejected, which prevents prefix/secret enumeration. The
+    one exception is a paused key (below).
+
+    A key is **paused** while the account that owns it must set a new
+    password, for example after a security incident. A key that would
+    otherwise work is answered `401` with the message "This API key is paused
+    until the account that owns it sets a new password." It is not deleted or
+    changed, and works again once the new password is set. A key made for an
+    organisation follows the account that created it. These answers count
+    towards the failed-attempt limit, so do not keep retrying.
 
     ### Which plans include API access
 
@@ -940,8 +950,9 @@ components:
         No API key was presented (neither `Authorization: Bearer` nor
         `X-API-Key`), or the presented key is invalid, expired, revoked,
         its owning user/organisation is inactive or suspended, or its owner
-        is no longer an administrator of the organisation. Every rejection
-        reason maps to this identical generic message.
+        is no longer an administrator of the organisation. Each of those
+        reasons maps to the same generic message. A key that is paused until
+        its owner sets a new password has its own message.
       content:
         application/json:
           schema:
@@ -960,6 +971,13 @@ components:
                 error:
                   code: 401
                   message: "Invalid or expired API key."
+                  field: null
+            pausedKey:
+              value:
+                status: error
+                error:
+                  code: 401
+                  message: "This API key is paused until the account that owns it sets a new password."
                   field: null
         application/xml:
           schema:

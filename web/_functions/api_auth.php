@@ -36,6 +36,11 @@
  * organisation (global administrators excepted, #328, owner decision D-033),
  * or the owning organisation is inactive.
  *
+ * One refusal does carry a reason (#344, owner decision D-060): a key that
+ * passes every check above, but whose owner must set a new password, is
+ * "paused". It is refused until the new password is set. Nothing on the key is
+ * changed. The reason is only given to a caller who presented the whole key.
+ *
  * Whether the plan allows API access at all (#328) is also decided here, by
  * g2ml_apiPlanAccess(). It is separate from verification on purpose: a good key
  * on a plan without API access gets a plain explanation, not "invalid key".
@@ -549,12 +554,47 @@ function g2ml_apiKeyIsExpired(?string $expiresAt, int $nowTimestamp): bool
 }
 
 /**
+ * The plain sentence shown when a key is paused (#344, owner decision D-060).
+ *
+ * It says what has to happen for the key to work again, and nothing about why
+ * the password has to change. If the translation is missing (seed 095 not
+ * applied), the English below is used rather than the key name, because an API
+ * caller sees this text as it is.
+ *
+ * @return string  Plain text, not escaped.
+ */
+function g2ml_apiKeyPausedMessage(): string
+{
+    // The English used when no translation can be had.
+    $english = 'This API key is paused until the account that owns it sets a new password.';
+
+    // The translation function is not loaded in every script.
+    if (function_exists('__'))
+    {
+        // Look the sentence up.
+        $translated = __('api.error_key_paused');
+
+        // A missing translation comes back as the key name itself.
+        if ($translated !== 'api.error_key_paused')
+        {
+            // Use the translated sentence.
+            return $translated;
+        }
+    }
+
+    // Fall back to the English sentence.
+    return $english;
+}
+
+/**
  * Verify a presented API key and return its tblAPIKeys row (with `permissions`
  * decoded to an array) on success, or null on ANY failure.
  *
  * Every rejection path returns the same generic null — the caller must not be
  * able to distinguish "unknown prefix" from "wrong secret" from "expired" from
- * timing or response shape, so a caller cannot enumerate valid prefixes.
+ * timing or response shape, so a caller cannot enumerate valid prefixes. The
+ * one exception is $refusalReason, which is set only after the whole key has
+ * matched and every other check has passed.
  *
  * On success, `lastUsedAt` is refreshed but throttled: it is only written when
  * the stored value is more than 60 seconds stale, so a burst of requests from
@@ -563,11 +603,17 @@ function g2ml_apiKeyIsExpired(?string $expiresAt, int $nowTimestamp): bool
  * @param  string $presented  The raw key string as presented by the client
  *                             (already extracted from its header — see
  *                             g2ml_apiExtractBearerToken()).
+ * @param  string|null $refusalReason  Set to 'password_reset' when the key is
+ *                             otherwise good but paused until its owner sets a
+ *                             new password (#344, D-060); otherwise null.
  * @return array|null          The key row (permissions decoded to an array),
- *                             or null if the key is invalid for any reason.
+ *                             or null if the key is invalid or paused.
  */
-function g2ml_apiVerifyKey(string $presented): ?array
+function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null): ?array
 {
+    // Forget any reason left over from an earlier call with the same variable.
+    $refusalReason = null;
+
     $presented = trim($presented);
 
     if ($presented === '' || strlen($presented) > 128)
@@ -661,7 +707,7 @@ function g2ml_apiVerifyKey(string $presented): ?array
     }
 
     $ownerRow = dbSelectOne(
-        'SELECT `isActive`, `isSuspended`, `orgHandle`, `role` FROM `tblUsers` WHERE `userUID` = ?',
+        'SELECT `isActive`, `isSuspended`, `orgHandle`, `role`, `forcePasswordReset` FROM `tblUsers` WHERE `userUID` = ?',
         'i',
         [(int) $row['userUID']]
     );
@@ -699,6 +745,19 @@ function g2ml_apiVerifyKey(string $presented): ?array
 
     if ((int) $orgRow['isActive'] !== 1)
     {
+        return null;
+    }
+
+    // The key is paused while its owner must set a new password, for example
+    // after the breach response (#344, D-060). This is checked last, so the
+    // reason is only given for a key that would otherwise work. Nothing is
+    // written, so the key works again as soon as the password is set.
+    if ((int) $ownerRow['forcePasswordReset'] !== 0)
+    {
+        // Tell the caller why this key was refused.
+        $refusalReason = 'password_reset';
+
+        // Refuse the key.
         return null;
     }
 
@@ -873,7 +932,9 @@ function g2ml_apiRevokeKey(int $apiKeyUID, string $orgHandle): bool
  *                             organisation, and `ownerIsAdmin` is 0 when the
  *                             owner is not an administrator (#328); both are 1
  *                             for a global administrator. g2ml_apiVerifyKey()
- *                             refuses a key if either is 0.
+ *                             refuses a key if either is 0. It also refuses a
+ *                             key while `ownerPasswordPending` is 1: the owner
+ *                             must set a new password first (#344).
  */
 function g2ml_apiListKeys(string $orgHandle): array
 {
@@ -883,7 +944,10 @@ function g2ml_apiListKeys(string $orgHandle): array
         . 'EXISTS (SELECT 1 FROM `tblUsers` AS `u` WHERE `u`.`userUID` = `k`.`userUID` '
         . 'AND (`u`.`orgHandle` = `k`.`orgHandle` OR `u`.`role` = \'GlobalAdmin\')) AS `ownerBelongs`, '
         . 'EXISTS (SELECT 1 FROM `tblUsers` AS `a` WHERE `a`.`userUID` = `k`.`userUID` '
-        . 'AND `a`.`role` IN (\'Admin\', \'GlobalAdmin\')) AS `ownerIsAdmin` '
+        . 'AND `a`.`role` IN (\'Admin\', \'GlobalAdmin\')) AS `ownerIsAdmin`, '
+        // 1 while the owner must set a new password, so the key is paused (#344).
+        . 'EXISTS (SELECT 1 FROM `tblUsers` AS `p` WHERE `p`.`userUID` = `k`.`userUID` '
+        . 'AND `p`.`forcePasswordReset` <> 0) AS `ownerPasswordPending` '
         . 'FROM `tblAPIKeys` AS `k` WHERE `k`.`orgHandle` = ? ORDER BY `k`.`createdAt` DESC',
         's',
         [$orgHandle]

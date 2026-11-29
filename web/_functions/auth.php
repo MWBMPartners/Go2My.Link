@@ -1176,11 +1176,27 @@ function resetPassword(string $token, string $newPassword): array
     $passwordHash = g2ml_hashPassword($newPassword);
 
     // Update password, clear reset token, and clear forcePasswordReset flag
-    dbUpdate(
-        "UPDATE tblUsers SET passwordHash = ?, passwordResetToken = NULL, passwordResetExpiry = NULL, failedLoginAttempts = 0, lockedUntil = NULL, forcePasswordReset = 0 WHERE userUID = ?",
+    $saved = dbUpdate(
+        'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0 WHERE `userUID` = ?',
         'si',
         [$passwordHash, $userUID]
     );
+
+    // Exactly one account must have been saved. Otherwise stop here: report
+    // the failure and send no "password changed" e-mail.
+    if ($saved !== 1)
+    {
+        // Write it to the server's error log.
+        error_log('[Go2My.Link] ERROR: resetPassword could not save the new password for userUID=' . $userUID);
+
+        // Write it to the activity log.
+        logActivity('password_reset', 'save_failed', 500, [
+            'userUID' => $userUID,
+        ]);
+
+        // Tell the person nothing changed.
+        return ['success' => false, 'error' => g2ml_words('auth.error_password_not_saved', 'Your new password could not be saved, so it has not changed. Please try again.')];
+    }
 
     // Revoke all active sessions (force re-login everywhere)
     dbUpdate(
@@ -1269,11 +1285,30 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
     // Hash and update the new password
     $passwordHash = g2ml_hashPassword($newPassword);
 
-    dbUpdate(
-        "UPDATE tblUsers SET passwordHash = ? WHERE userUID = ?",
+    // Save the new password. A pending forced reset is now done, so the
+    // person's paused API keys work again (#344, D-060). Any older reset link
+    // is cancelled at the same time.
+    $saved = dbUpdate(
+        'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `forcePasswordReset` = 0 WHERE `userUID` = ?',
         'si',
         [$passwordHash, $userUID]
     );
+
+    // Exactly one account must have been saved. Otherwise stop here: report
+    // the failure and send no "password changed" e-mail.
+    if ($saved !== 1)
+    {
+        // Write it to the server's error log.
+        error_log('[Go2My.Link] ERROR: changePassword could not save the new password for userUID=' . $userUID);
+
+        // Write it to the activity log.
+        logActivity('change_password', 'save_failed', 500, [
+            'userUID' => $userUID,
+        ]);
+
+        // Tell the person nothing changed.
+        return ['success' => false, 'error' => g2ml_words('auth.error_password_not_saved', 'Your new password could not be saved, so it has not changed. Please try again.')];
+    }
 
     // Revoke all other sessions
     if (isset($_SESSION['session_token']))

@@ -585,6 +585,14 @@ foreach ($apiKeys as $listedKey)
                             }
                             $statusBadge = 'bg-warning text-dark';
                         }
+                        // The owner must set a new password first (#344, D-060).
+                        elseif (isset($keyRow['ownerPasswordPending']) && (int) $keyRow['ownerPasswordPending'] === 1)
+                        {
+                            // The words for a paused key.
+                            $statusLabel = g2ml_words('apikeys.status_paused', 'Paused: new password needed');
+                            // The warning colour, as for other keys that are refused for now.
+                            $statusBadge = 'bg-warning text-dark';
+                        }
                         elseif ($accessByOwner[(int) $keyRow['userUID']] === 'not_included')
                         {
                             if (function_exists('__')) {

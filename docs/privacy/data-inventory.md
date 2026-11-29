@@ -80,7 +80,7 @@ The services are public, so any region can be served. Whether each law actually 
 | Campaign tags and ad click IDs (`utm_*`, `gclid`, `fbclid`, `msclkid`) | Con likely | `logData.trackingParams` (not redacted) | Link owners if reported | **Off** by default. As activity log | As activity log | +Cookies |
 | **Error log**: message, trace, request address, selected headers, full IP, account | LI | `tblErrorLog` | Host | **Nothing deletes it** | Own rows stripped; e-mail mentions replaced | All |
 | **API request log**: address called, IP, browser string, request body (secret-named fields removed), key | C / LI | `tblAPIRequestLog` | Host | 30 days | IP and browser blanked; body blanked only for keys deleted as the person's own | All |
-| API keys: hash, prefix, name, permissions, last use | C | `tblAPIKeys` | Host; owner | Until removed | Own deleted; organisation's switched off and renamed | All |
+| API keys: hash, prefix, name, permissions, last use | C | `tblAPIKeys` | Host; owner | Until removed. Refused, but not changed, while the owner must set a new password (#344) | Own deleted; organisation's switched off and renamed | All |
 | Form attempts: keyed hash of IP, form, time (sign-up, contact, reset, failed sign-in, home-page link) | LI | `tblFormAttempts` | Host | About 1 day | Not linked to an account | All |
 
 **Do Not Track and Global Privacy Control.** With either signal (`analytics.respect_dnt` = 1), most activity rows are not written and clicks go to the daily total. Security and staff records are still written (the list is `g2ml_activitySecurityRecords()` in `web/_functions/activity_logger.php`), with the IP address but without referring page, browser details, location or query string (#343). Sessions, error log, API log, consent records and form hashes are still written. See section 8, point 3.
@@ -219,7 +219,7 @@ Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in th
 
 ### Contain
 
-The global-admin **breach response** page: cancels every password, signs everyone out, e-mails active users a reset link (default life 1 hour), and optionally re-encrypts sensitive settings with a new salt (the admin must then update the credentials file by hand). It does **not** revoke API keys, and existing keys keep working despite the forced password reset (#344). It also does not change the timed-job token, database or hosting passwords, remove outside access or take the site offline. Those are manual. Evidence to copy early: the logs above, before any clean-up removes it.
+The global-admin **breach response** page: cancels every password, signs everyone out, e-mails active users a reset link (default life 1 hour), and optionally re-encrypts sensitive settings with a new salt (the admin must then update the credentials file by hand). It does **not** revoke API keys: each person's keys are paused (refused, not changed) until that person sets a new password (#344). It also does not change the timed-job token, database or hosting passwords, remove outside access or take the site offline. Those are manual. Evidence to copy early: the logs above, before any clean-up removes it.
 
 ### Report (manual; nothing in code does it) — proposed, needs legal review
 

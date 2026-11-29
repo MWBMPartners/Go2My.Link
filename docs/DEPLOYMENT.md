@@ -653,12 +653,12 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 
 1. 🗄️ Create the MySQL database: `mwtools_Go2MyLink`
 2. 🚨 **Check its collation before importing anything** — see below
-3. 📋 Import all **18** schema files from `web/_sql/schema/`, in filename order
+3. 📋 Import all **19** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **55** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **56** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   thirty-two later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   thirty-three later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -689,13 +689,14 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `090_daily_click_counts_translations.sql`,
    `091_data_export_write_translations.sql`,
    `092_timed_jobs_screen.sql`,
-   `093_unfinished_controls.sql` (see the table below for
+   `093_unfinished_controls.sql`,
+   `095_breach_key_pause_translations.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 55 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 56 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-28: 19 schema files, 2 stored procedures, 55 seeds,
-> 28 migrations. Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-11-28: 19 schema files, 2 stored procedures, 56 seeds,
+> 31 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -710,7 +711,8 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 > Seed `082`, the words about plans and limits, was added for #209.
 > Seed `084`, the words about the limit on switched-on links, was added for #327.
 > Seed `087`, the CAPTCHA messages, was added for #334.
-> Seed `093`, the confirmation-link limit and the words for #293, was added last.
+> Seed `093`, the confirmation-link limit and the words for #293, was added for #293.
+> Seed `095`, the words about paused API keys, was added last, for #344.
 > Seed `083`, the plan and role rules for API access, was added for #328.
 > Seed `085`, the Privacy Policy words about attempt records, was added for #332.
 > Seed `086` and migration `049`, the statistics each plan shows, were added for #259.
@@ -826,9 +828,10 @@ key names instead of words:
 | `091_data_export_write_translations.sql` | 1 string for #311: the message given when a data export file cannot be saved | The Export page shows the key name `export.error_write` instead of the message |
 | `092_timed_jobs_screen.sql` | 4 settings and 173 strings for #178: `cron.trigger_method` (which method starts the timed jobs), `cron.dispatch_token_hash` and `cron.dispatch_token_created_at` (the token made on the staff page, stored only as a hash), `cron.stale_warning_hours` (3), and every word of the staff page `/staff/timed-jobs` and its menu entry. Switches nothing on | The staff page shows key names, and the warning period is not shown on it (it falls back to 3 hours) |
 | `093_unfinished_controls.sql` | The setting `security.verify_resend_max_per_ip_per_hour` (5) and the words for #293: the page and profile button that send a new confirmation link, error messages that say what to do next, messages under form fields, and the analytics notices. No table change | The limit still applies (the code falls back to 5), but the new page and messages show key names |
+| `095_breach_key_pause_translations.sql` | 33 strings for #344: the API's answer to a paused key, the status on the API Keys page, the sentences on the breach response page (including those for a step that failed), and the message for a new password that could not be saved. No table change | The API answers with the English written in the code; the two pages show key names |
 
-All thirty-four are safe to run more than once and safe on a database that already has them.
-Twenty-seven are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093` write their settings with
+All thirty-five are safe to run more than once and safe on a database that already has them.
+Twenty-eight are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 
