@@ -13,20 +13,19 @@ and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most
 ## Where the work is
 
 - **Working branch:** `feat/2026-09-21-linkspage-and-sweep` (push finished pieces, D-005). One pull
-  request to `alpha` when everything below is done (D-016). Last code commit: `12f24cc` (#343).
+  request to `alpha` when everything below is done (D-016). Last code commit: `8dd736b` (#253).
 - **Done:** see the closed and commented issues and `CHANGELOG.md` → Unreleased.
 - **In flight** (`.claude/worktrees/w<issue>`, branch `wip/launch-<issue>`, nothing committed):
-  #253 clean-up on at launch (migration 052, seed 094, row A51) · #338 personal-data list ·
-  #339 security.txt (row A50).
+  #345 cookie choice (reviewed; small fixes; seed 096, row A53) · #350 confirmed e-mail to sign in
+  (seed 097, row A54) · #346 deletion periods (seed 098, migration 053, row A55).
 
 ## Next, in order
 
-#343 security records · #344 breach and API keys (D-060) · #350 confirmed e-mail to sign in (D-063) ·
-#345 cookie choice (D-061) · #346 retention (D-062) · #347 to #349 · #342 erasure can stall without an alarm · #158 test-site copies and sign-in (D-056, D-057) · #321
-spelling sweep (alone) · #318 install guide · #322 legal-review list · #340 undo scripts · #337
-WCAG 2.2 · #341 GitHub checks · #336 convert all code (last, alone) · goals, requirements and plan
-documents and the documentation sweep (#315) · pull request, then read the first GitHub run ·
-rehearsal with the owner's old-database export.
+#347 to #349 and #351 · #342 erasure can stall without an alarm · #158 test-site copies and sign-in
+(D-056, D-057) · #321 spelling sweep (alone) · #318 install guide · #322 legal-review list · #340
+undo scripts · #337 WCAG 2.2 · #341 GitHub checks · #336 convert all code (last, alone) · goals,
+requirements and plan documents and the documentation sweep (#315) · pull request, then read the
+first GitHub run · rehearsal with the owner's old-database export.
 
 ## How to work
 
@@ -43,15 +42,15 @@ rehearsal with the owner's old-database export.
 
 ## Last verified
 
-1331 unit and 510 database tests, PHP 8.4, 8.5 and 8.6, MySQL 8.4 and MariaDB 11.4: all passed
-(#178). Nothing has run on GitHub. No page has been checked in the owner's browser.
+1360 unit and 526 database tests, PHP 8.4, 8.5 and 8.6, MySQL 8.4 and MariaDB 11.4: all passed
+(#253). Nothing has run on GitHub. No page has been checked in the owner's browser.
 
 ## Waiting on the owner
 
 The old database export (D-010) · outgoing e-mail with SPF and DKIM · security@go2my.link receiving
 mail (D-059) · legal review (D-014) · Dreamhost folder and GitHub environment (`docs/DEPLOYMENT.md`,
 "Owner set-up") · CAPTCHA keys · retiring the old database user (D-015) ·
-`PRE_LAUNCH_CHECKLIST.md` rows A1 to A49 · approval for a disk clean-up (this Mac is 99% full).
+`PRE_LAUNCH_CHECKLIST.md` rows A1 to A52 · approval for a disk clean-up (this Mac is 99% full).
 
 ## Unasked questions for the owner
 
