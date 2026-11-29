@@ -13,7 +13,7 @@ At the start of every session, read and follow .llm-rules/00-core-rules.md.
 ## 📋 Read these before doing any work
 
 1. **[`.github/HANDOFF.md`](.github/HANDOFF.md)** — the one session handoff (read it where it is; it is
-   deliberately not copied into `.OpenAI/`, because a second copy would drift). Its "START HERE" section says what is in
+   deliberately not copied into `.OpenAI/`, because a second copy would drift). It says what is in
    progress, what was tried and rejected, and what to do next. Start here.
    The owner's decisions are in [docs/decisions/](docs/decisions/README.md) and issue #243:
    **search both before asking any question.**
