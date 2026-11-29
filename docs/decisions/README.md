@@ -16,7 +16,7 @@ tracked on its own issue.
 
 | No. | Date | Decision | Status |
 |---|---|---|---|
-| [D-001](D-001-install-scope.md) | 2026-11-26 | Install scope: essentials first | In force |
+| [D-001](D-001-install-scope.md) | 2026-11-26 | Install scope: essentials first | In force; widened by D-053 and D-054 |
 | [D-002](D-002-install-starts-with-old-data.md) | 2026-11-26 | New install moves the old data too | In force |
 | [D-003](D-003-org-links-share-g2my-codes.md) | 2026-11-26 | Organisation links share the g2my.link codes | In force |
 | [D-004](D-004-dev-team-plugin-install.md) | 2026-11-26 | The owner installs the dev-team plugin | In force |
@@ -67,3 +67,7 @@ tracked on its own issue.
 | [D-049](D-049-separate-test-tables-before-launch.md) | 2026-11-29 | Separate test copies of chosen data are built before launch | In force |
 | [D-050](D-050-purge-may-keep-a-row-one-day-longer.md) | 2026-11-29 | The optional purge may keep a record up to one day longer | In force |
 | [D-051](D-051-adopt-llm-standing-rules.md) | 2026-11-29 | The owner's LLM Standing Rules are adopted for this project now | In force |
+| [D-052](D-052-rules-copy-without-personal-details.md) | 2026-11-29 | The rules copy in this public repository has the personal details removed | In force |
+| [D-053](D-053-convert-all-code-before-launch.md) | 2026-11-29 | All existing code is brought up to the stricter code-writing rules before launch | In force |
+| [D-054](D-054-remaining-standards-gaps-before-launch.md) | 2026-11-29 | The remaining standards gaps are all closed before launch | In force |
+| [D-055](D-055-routine-merge-clashes-fixed-and-reported.md) | 2026-11-29 | Routine clashes when combining work are fixed and reported | In force |

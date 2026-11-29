@@ -54,7 +54,8 @@ explanation of a careful piece of work wastes the care.
   - Always use `if () { }`, `foreach () { }`, etc. with curly braces on ALL control structures — braces are never optional, regardless of brace *placement* (see the note below)
   - In HTML-template contexts: `<?php if ($x) { ?>...<?php } ?>` or `<?php if ($x) { echo 'val'; } ?>`
   - For array values that would need a ternary: extract to a variable with if/else before the array
-  - `??` (null coalescing) is acceptable when both sides are simple values; if one side has a function call, use if/else
+  - Null coalescing (`??`, `??=`) and `match`: banned since 2026-11-29 (D-053). Use `if/else` (with `isset()` where needed) or `switch` with `break` in every `case`. Older code that still uses them is converted before launch (#336)
+  - Comments: a header block on every file, a block comment on every function, and a comment on every line that does something (`.llm-rules/standards/B01-comments.md`; same decision)
 - **Brace *placement* (as opposed to whether braces exist at all) is not itself part of the
   no-shorthand ban.** What is enforced everywhere, without exception, is the list above — no
   alternative syntax, no ternary/Elvis, no braceless ifs. Where the opening brace goes is a
@@ -213,7 +214,7 @@ explanation of a careful piece of work wastes the care.
 - Footer: Always `data-bs-theme="dark"` (brand identity)
 - Main content area: Follows page theme
 
-## ♿ Accessibility (WCAG 2.1 AA — Cross-Cutting)
+## ♿ Accessibility (WCAG 2.2 AA — Cross-Cutting; D-054, #337)
 
 - Built-in from Phase 2 onwards, NOT retrofitted
 - Semantic HTML5 elements (`<nav>`, `<main>`, `<aside>`, `<header>`, `<footer>`)

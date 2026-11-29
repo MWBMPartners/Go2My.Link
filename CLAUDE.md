@@ -7,6 +7,12 @@
 > this file and `.claude/memory/`, refreshed by `sh scripts/sync-ai-context.sh`. Edit the Claude
 > side, then run that script.
 
+@.llm-rules/00-core-rules.md
+
+## The owner's standing rules
+
+The owner's LLM Standing Rules apply here (adopted by decision D-051). The copy is in [.llm-rules/](.llm-rules/README.md), with personal details removed because this project is public (D-052). Where this file differs on purpose: the handoff stays at `.github/HANDOFF.md`, and routine clashes when combining work are fixed and reported rather than asked about (D-055). No more than 3 helper agents run at once, and after 5 rounds of review that are still not clean, ask the owner.
+
 ## Read these first
 
 - 🤝 **[.github/HANDOFF.md](.github/HANDOFF.md)** — live session pick-up point: what's done, in-flight, decisions pending, next steps. **Start here** — it is kept current every session; the docs below can lag it. It is the project's **one** handoff; never create a second, and never write it at the repository root (the root `HANDOFF.md` is the dev-team plugin's scratch card and is ignored by git). *(Moved from the repository root to `.claude/` on 2026-09-21, then to `.github/HANDOFF.md` on 2026-09-22 — owner decision 17, #243.)*
@@ -28,9 +34,9 @@
 ## Non-negotiable house rules (see patterns.md for the full list)
 
 - 🗣️ **Plain, everyday English in everything a human reads** — chat replies, code comments, commit messages, issue and pull-request text, all `.md` docs, in-app help, and any string shown to a user. Explain it the way you would to a capable colleague who does not work on this system: ordinary words, short sentences, the "why" not just the "what", technical terms spelled out in plain words the first time. More words are fine if they make the meaning clearer. When reporting on work, say plainly what is finished, what is not, and what was not checked. This changes how work is *explained*, never how rigorous the work itself is. Full rule: [patterns.md → Plain, Everyday English](.claude/memory/patterns.md).
-- 🚫 **No shorthand notation** in any language: no PHP alternative syntax / ternary / Elvis / short-echo / short-open-tag; no JS ternary / `||` default / braceless ifs / one-line arrows. Use full `if/else` with braces (Allman). `??` only when both sides are simple values.
+- 🚫 **No shorthand notation** in any language: no PHP alternative syntax / ternary / Elvis / short-echo / short-open-tag; no JS ternary / `||` default / braceless ifs / one-line arrows. Use full `if/else` with braces (Allman). No `??`, `??=` or `match`, and a comment on every line that does something: new and changed code follows this now, and all older code is converted before launch (D-053, #336).
 - 🗄️ **MySQLi only**, prepared statements for every query; InnoDB + utf8mb4_unicode_ci; sensitive values AES-256-GCM encrypted. DB credentials live only in the shared `web/_auth_keys/auth_creds.php` (never committed); each component's `.auth/auth_creds.php` (dot-prefixed — a deliberate exception, see patterns.md) is a thin include of it.
-- ♿ **WCAG 2.1 AA** built-in (labelled as `compliance` in issues — there is no `accessibility` label). 🌍 All UI strings via `__('key')`. 🌓 Dark/light via `data-bs-theme`.
+- ♿ **WCAG 2.2 AA** built-in (D-054, #337) (labelled as `compliance` in issues — there is no `accessibility` label). 🌍 All UI strings via `__('key')`. 🌓 Dark/light via `data-bs-theme`.
 - 🔍 **Lint everything**; fix all errors/warnings. 📝 `.md` files use the emoji vocabulary in patterns.md.
 - 💾 **Commit and push each finished piece of work to the working branch** (the one branch that will later reach `alpha` through a single pull request, opened when the owner says so). *(Changed 2026-09-21 by the owner — it used to be "commit, don't push".)* Never push directly to `alpha`/`beta`/`release-candidate`/`main` without an explicit instruction; never force-push, hard-reset or change a remote without an explicit instruction, and never run any other destructive git operation (deleting branches, discarding uncommitted work, rewriting history) without an explicit go-ahead. 🔒 Never write/commit real credentials.
 - 👤 **Never write the owner's real name** — use the GitHub username `Salem874` everywhere.

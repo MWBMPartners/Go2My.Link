@@ -244,6 +244,9 @@ and they hold regardless of which of the plugin's skills is run:
 
 ## 6. 🔁 Cross-system code review, until a round comes back clean
 
+*(Added 2026-11-29, from the owner's standing rules, A6.5: after 5 rounds that are still not clean,
+stop and ask the owner.)*
+
 Every change is reviewed by a **different** system from the one that built it: Claude Code's work
 by Codex, Codex's work by Claude Code (a fresh agent that did not build it). The reviewer must never
 be the builder.
@@ -474,7 +477,7 @@ These were standing rules before 2026-09-21 and are unchanged:
 - **Lint everything** and fix every error, warning and recommendation.
 - **MySQLi prepared statements only**; InnoDB with `utf8mb4_unicode_ci`; sensitive values encrypted.
 - **Never write or commit real credentials.**
-- **WCAG 2.1 AA** built in (issues use the `compliance` label); **every UI string through `__('key')`**;
+- **WCAG 2.2 AA** built in (was 2.1; D-054, #337) (issues use the `compliance` label); **every UI string through `__('key')`**;
   **dark and light mode** via `data-bs-theme`.
 - **No `.php` (or any language extension) in any web address** — links, form targets, redirects and
   background requests use the clean address. Where a project has an automated check suite, add a

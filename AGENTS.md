@@ -8,6 +8,8 @@ through the root `CLAUDE.md` and `.claude/`. **Both tools are meant to work by t
 Added 2026-09-21. Before this, Codex had no project context here at all: the `.OpenAI/` folder held
 only an old chat log.
 
+At the start of every session, read and follow .llm-rules/00-core-rules.md.
+
 ## 📋 Read these before doing any work
 
 1. **[`.github/HANDOFF.md`](.github/HANDOFF.md)** — the one session handoff (read it where it is; it is
@@ -101,7 +103,8 @@ copy is out of step (it warns; `alpha` has no required checks, so it cannot bloc
 
 - **No shorthand in any language**: no ternaries (`a ? b : c`), no Elvis (`?:`), no PHP alternative
   syntax (`if: … endif;`), no short tags, no braceless `if`, no one-line arrow functions. Use full
-  `if/else` blocks with braces. `??` only when both sides are simple values.
+  `if/else` blocks with braces. No `??`, `??=` or `match`, and a comment on every line that does
+  something (D-053; older code is converted before launch, #336).
 - **MySQLi prepared statements only** — never PDO, never string-built SQL.
 - **Every UI string goes through `__('key')`** and is seeded in a translation seed file under
   `web/_sql/seeds/`.
