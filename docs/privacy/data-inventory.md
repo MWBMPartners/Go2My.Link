@@ -7,6 +7,7 @@
 This lists the personal data the code keeps or sends. It is **not legal advice**.
 
 - Every "proposed basis" is a suggestion that **needs the owner's legal review** ([D-014](../decisions/D-014-legal-review-before-launch.md)).
+- The questions for the legal reviewer, one box each, are in [../LEGAL_REVIEW.md](../LEGAL_REVIEW.md) (#322).
 - It comes from reading the code and seed files. Nothing was run against a live server, database or browser.
 - "Default" means the value the seed files set. A live database may differ.
 - Update this file in the same change as anything that alters what is collected, sent, kept or erased.

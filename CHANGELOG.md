@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⚖️ A list of questions for the legal review (2026-11-30)
+
+- 📝 `docs/LEGAL_REVIEW.md` sets out, for a lawyer, each decision and wording to be checked before
+  launch, what the service does today, and the facts and documents still missing (#322, D-014).
+  Nothing in the service changed.
+
 ### 🐛 Custom domain limit of 0 (2026-11-30)
 
 - **A plan limit of 0 custom domains now always means none (#364).** An old, unused function that read it as "no limit" has been removed.
