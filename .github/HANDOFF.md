@@ -7,7 +7,7 @@
 
 Carry on without stopping until the first version can be installed and launched, with the old data
 moved across. Put every question to the owner as a question. Scope: essentials first (D-001),
-widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-074)
+widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-076)
 and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents.
 
 ## Where the work is
@@ -53,7 +53,7 @@ mail (D-059) · legal review (D-014) · Dreamhost folder and GitHub environment 
 "Owner set-up") · CAPTCHA keys · retiring the old database user (D-015) ·
 `PRE_LAUNCH_CHECKLIST.md` rows A1 to A59 · approval for a disk clean-up (this Mac is 99% full).
 
-## Unasked questions for the owner
+## Open with the owner
 
-Hide "API Keys" for people with no organisation · after refusing cookies, may the theme last
-the visit?
+Display choices (light, dark, high contrast, colour-blind, reduced motion) after cookies are refused:
+which to support and when (asked 2026-11-30).

@@ -90,3 +90,5 @@ tracked on its own issue.
 | [D-072](D-072-test-sign-in-offers-live-and-shared.md) | 2026-11-30 | The test sign-in setting offers three choices, including one shared sign-in | In force |
 | [D-073](D-073-contact-messages-kept-12-months.md) | 2026-11-30 | Saved contact messages are kept for 12 months | In force |
 | [D-074](D-074-checking-page-countdown-with-pause.md) | 2026-11-30 | The short-link checking page keeps its countdown, with a way to stop it | In force |
+| [D-075](D-075-breach-response-refused-on-test-sites.md) | 2026-11-30 | The breach response is refused on test sites | In force |
+| [D-076](D-076-api-keys-menu-stays-visible.md) | 2026-11-30 | The API Keys menu item stays visible to people with no organisation | In force |
