@@ -522,6 +522,7 @@ function g2ml_buildFailurePage(int $status, bool $useDatabase): string
         . ':root[data-g2ml-palette="cvd"] a:not(.g2ml-error-primary) { text-decoration: underline; }' . "\n" // Not colour alone.
         . ':root[data-g2ml-motion="reduce"]' . $still . "\n" // Chosen on the Display page.
         . '@media (prefers-reduced-motion: reduce) {' . $still . ' }' . "\n" // The device asks.
+        . '@media (forced-colors: active) { a.g2ml-error-primary { border: 2px solid LinkText; } a:focus-visible { outline-color: Highlight; } }' . "\n" // Windows high-contrast: the button keeps an edge.
         . '</style>' . "\n"
         . '</head>' . "\n"
         . '<body>' . "\n"

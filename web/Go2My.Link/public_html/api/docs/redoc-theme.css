@@ -1,0 +1,1013 @@
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🎨 Go2My.Link — Colours of the API reference page (Redoc, D-097)
+ * ============================================================================
+ *
+ * The page follows the visitor's Display settings and, where they say "same as
+ * my device", the device: light or dark, more contrast, colour-blind friendly
+ * colours, reduced movement and Windows high-contrast themes.
+ *
+ * index.php prints the choice on <html> as data-bs-theme (only for an explicit
+ * light or dark) and data-g2ml-contrast, -palette and -motion. This sheet turns
+ * that into colour names. init.js reads the names and hands them to Redoc,
+ * which cannot read them itself. The rules at the end replace the few colours
+ * Redoc fixes in its own code.
+ *
+ * A file of its own because the page's content security policy lets it load
+ * styles from this site only.
+ *
+ * Text is at least 4.5 to 1, and 7 to 1 with more contrast
+ * (tests/unit/redoc_theme_test.php measures every pair).
+ *
+ * @package    Go2My.Link
+ * @subpackage API
+ * @since      #354
+ * ============================================================================
+ */
+
+/* ==========================================================================
+   1. Colour names. Later blocks replace earlier ones.
+   ========================================================================== */
+
+/* Light. */
+
+:root
+{
+    --g2ml-redoc-page: #ffffff; /* The page. */
+    --g2ml-redoc-text: #333333; /* Words. */
+    --g2ml-redoc-text-muted: #555e68; /* Quieter words. */
+    --g2ml-redoc-link: #0a58ca; /* Links and the main accent. */
+    --g2ml-redoc-link-hover: #083f99; /* A link under the pointer. */
+    --g2ml-redoc-on-link: #ffffff; /* Words on a filled accent button. */
+    --g2ml-redoc-success: #17691c; /* A successful answer. */
+    --g2ml-redoc-warning: #855000; /* A warning. */
+    --g2ml-redoc-error: #b01815; /* A failed answer and "required". */
+    --g2ml-redoc-info: #07627a; /* An information answer. */
+    --g2ml-redoc-success-back: #edf7ee; /* Behind a successful answer. */
+    --g2ml-redoc-error-back: #fcebea; /* Behind a failed answer. */
+    --g2ml-redoc-warning-back: #fff5e6; /* Behind a redirect answer. */
+    --g2ml-redoc-info-back: #e8f5f8; /* Behind an information answer. */
+    --g2ml-redoc-code: #a8201a; /* Code inside a sentence. */
+    --g2ml-redoc-code-back: #f2f3f4; /* Behind code inside a sentence. */
+    --g2ml-redoc-nested: #fafafa; /* Behind nested fields and every other table row. */
+    --g2ml-redoc-line: #6b7785; /* Lines that show how fields belong together. */
+    --g2ml-redoc-border: #c9ced4; /* Other lines. */
+    --g2ml-redoc-menu: #fafafa; /* The left-hand menu. */
+    --g2ml-redoc-menu-text: #333333; /* Words in the menu. */
+    --g2ml-redoc-menu-active: #e8e8e8; /* The current menu row. */
+    --g2ml-redoc-menu-accent: #0a4fb5; /* The current menu row's words. */
+    --g2ml-redoc-panel: #263238; /* The examples column, dark on every device. */
+    --g2ml-redoc-panel-text: #ffffff; /* Words in the examples column. */
+    --g2ml-redoc-block: #11171a; /* Behind an example. */
+    --g2ml-redoc-panel-success: #7ee08a; /* A successful example's tab. */
+    --g2ml-redoc-panel-error: #ffa29d; /* A failed example's tab. */
+    --g2ml-redoc-panel-warning: #ffc561; /* A redirect example's tab. */
+    --g2ml-redoc-panel-info: #8ad8ee; /* An information example's tab. */
+    --g2ml-redoc-token-key: #7cc0ea; /* Names and numbers in an example. */
+    --g2ml-redoc-token-boolean: #ff9d9a; /* True and false in an example. */
+    --g2ml-redoc-token-string: #a0fbaa; /* Text values in an example. */
+    --g2ml-redoc-token-other: #e0a3ad; /* Keywords in an example. */
+    --g2ml-redoc-badge-text: #ffffff; /* Words on a method label. */
+    --g2ml-redoc-get: #1e6b22; /* Behind GET. */
+    --g2ml-redoc-post: #11598a; /* Behind POST. */
+    --g2ml-redoc-put: #7a3f66; /* Behind PUT. */
+    --g2ml-redoc-options: #6f5300; /* Behind OPTIONS. */
+    --g2ml-redoc-patch: #8f4312; /* Behind PATCH. */
+    --g2ml-redoc-delete: #a32626; /* Behind DELETE. */
+    --g2ml-redoc-basic: #555555; /* Behind any other method. */
+    --g2ml-redoc-head: #7a2e82; /* Behind HEAD. */
+    --g2ml-redoc-nav: #0a58ca; /* The bar across the top. */
+    --g2ml-redoc-nav-text: #ffffff; /* Words in the top bar. */
+    --g2ml-redoc-ring: #0a58ca; /* The focus ring. */
+    --g2ml-redoc-panel-ring: #ffd54f; /* The ring's outer band, which shows on the dark examples column. */
+    --g2ml-redoc-scheme: light; /* Whether the browser's own parts (scroll bars, lists) are light or dark. */
+}
+
+/* The device asks for dark, and light was not chosen. */
+@media (prefers-color-scheme: dark)
+{
+    :root:not([data-bs-theme="light"])
+    {
+        --g2ml-redoc-page: #16191d; /* The page. */
+        --g2ml-redoc-text: #e6e8ea; /* Words. */
+        --g2ml-redoc-text-muted: #b9c0c8; /* Quieter words. */
+        --g2ml-redoc-link: #8ab8ff; /* Links and the main accent. */
+        --g2ml-redoc-link-hover: #b6d2ff; /* A link under the pointer. */
+        --g2ml-redoc-on-link: #10141a; /* Words on a filled accent button. */
+        --g2ml-redoc-success: #6fd08a; /* A successful answer. */
+        --g2ml-redoc-warning: #ffbf66; /* A warning. */
+        --g2ml-redoc-error: #ff9a94; /* A failed answer and "required". */
+        --g2ml-redoc-info: #7fd3ea; /* An information answer. */
+        --g2ml-redoc-success-back: #122a19; /* Behind a successful answer. */
+        --g2ml-redoc-error-back: #331817; /* Behind a failed answer. */
+        --g2ml-redoc-warning-back: #2f230f; /* Behind a redirect answer. */
+        --g2ml-redoc-info-back: #0f2830; /* Behind an information answer. */
+        --g2ml-redoc-code: #ffa7a0; /* Code inside a sentence. */
+        --g2ml-redoc-code-back: #252b31; /* Behind code inside a sentence. */
+        --g2ml-redoc-nested: #1d2126; /* Behind nested fields and every other table row. */
+        --g2ml-redoc-line: #7d8894; /* Lines that show how fields belong together. */
+        --g2ml-redoc-border: #3d444d; /* Other lines. */
+        --g2ml-redoc-menu: #1d2126; /* The left-hand menu. */
+        --g2ml-redoc-menu-text: #e6e8ea; /* Words in the menu. */
+        --g2ml-redoc-menu-active: #2c323a; /* The current menu row. */
+        --g2ml-redoc-menu-accent: #a9caff; /* The current menu row's words. */
+        --g2ml-redoc-panel: #0f1316; /* The examples column, dark on every device. */
+        --g2ml-redoc-panel-text: #ffffff; /* Words in the examples column. */
+        --g2ml-redoc-block: #000000; /* Behind an example. */
+        --g2ml-redoc-panel-success: #7ee08a; /* A successful example's tab. */
+        --g2ml-redoc-panel-error: #ffa29d; /* A failed example's tab. */
+        --g2ml-redoc-panel-warning: #ffc561; /* A redirect example's tab. */
+        --g2ml-redoc-panel-info: #8ad8ee; /* An information example's tab. */
+        --g2ml-redoc-token-key: #7cc0ea; /* Names and numbers in an example. */
+        --g2ml-redoc-token-boolean: #ff9d9a; /* True and false in an example. */
+        --g2ml-redoc-token-string: #a0fbaa; /* Text values in an example. */
+        --g2ml-redoc-token-other: #e0a3ad; /* Keywords in an example. */
+        --g2ml-redoc-badge-text: #ffffff; /* Words on a method label. */
+        --g2ml-redoc-get: #1e6b22; /* Behind GET. */
+        --g2ml-redoc-post: #11598a; /* Behind POST. */
+        --g2ml-redoc-put: #7a3f66; /* Behind PUT. */
+        --g2ml-redoc-options: #6f5300; /* Behind OPTIONS. */
+        --g2ml-redoc-patch: #8f4312; /* Behind PATCH. */
+        --g2ml-redoc-delete: #a32626; /* Behind DELETE. */
+        --g2ml-redoc-basic: #555555; /* Behind any other method. */
+        --g2ml-redoc-head: #7a2e82; /* Behind HEAD. */
+        --g2ml-redoc-nav: #0b3d7a; /* The bar across the top. */
+        --g2ml-redoc-nav-text: #ffffff; /* Words in the top bar. */
+        --g2ml-redoc-ring: #8ab8ff; /* The focus ring. */
+        --g2ml-redoc-panel-ring: #ffd54f; /* The ring's outer band, which shows on the dark examples column. */
+        --g2ml-redoc-scheme: dark; /* Whether the browser's own parts (scroll bars, lists) are light or dark. */
+    }
+}
+
+/* Dark was chosen. */
+:root[data-bs-theme="dark"]
+{
+    --g2ml-redoc-page: #16191d; /* The page. */
+    --g2ml-redoc-text: #e6e8ea; /* Words. */
+    --g2ml-redoc-text-muted: #b9c0c8; /* Quieter words. */
+    --g2ml-redoc-link: #8ab8ff; /* Links and the main accent. */
+    --g2ml-redoc-link-hover: #b6d2ff; /* A link under the pointer. */
+    --g2ml-redoc-on-link: #10141a; /* Words on a filled accent button. */
+    --g2ml-redoc-success: #6fd08a; /* A successful answer. */
+    --g2ml-redoc-warning: #ffbf66; /* A warning. */
+    --g2ml-redoc-error: #ff9a94; /* A failed answer and "required". */
+    --g2ml-redoc-info: #7fd3ea; /* An information answer. */
+    --g2ml-redoc-success-back: #122a19; /* Behind a successful answer. */
+    --g2ml-redoc-error-back: #331817; /* Behind a failed answer. */
+    --g2ml-redoc-warning-back: #2f230f; /* Behind a redirect answer. */
+    --g2ml-redoc-info-back: #0f2830; /* Behind an information answer. */
+    --g2ml-redoc-code: #ffa7a0; /* Code inside a sentence. */
+    --g2ml-redoc-code-back: #252b31; /* Behind code inside a sentence. */
+    --g2ml-redoc-nested: #1d2126; /* Behind nested fields and every other table row. */
+    --g2ml-redoc-line: #7d8894; /* Lines that show how fields belong together. */
+    --g2ml-redoc-border: #3d444d; /* Other lines. */
+    --g2ml-redoc-menu: #1d2126; /* The left-hand menu. */
+    --g2ml-redoc-menu-text: #e6e8ea; /* Words in the menu. */
+    --g2ml-redoc-menu-active: #2c323a; /* The current menu row. */
+    --g2ml-redoc-menu-accent: #a9caff; /* The current menu row's words. */
+    --g2ml-redoc-panel: #0f1316; /* The examples column, dark on every device. */
+    --g2ml-redoc-panel-text: #ffffff; /* Words in the examples column. */
+    --g2ml-redoc-block: #000000; /* Behind an example. */
+    --g2ml-redoc-panel-success: #7ee08a; /* A successful example's tab. */
+    --g2ml-redoc-panel-error: #ffa29d; /* A failed example's tab. */
+    --g2ml-redoc-panel-warning: #ffc561; /* A redirect example's tab. */
+    --g2ml-redoc-panel-info: #8ad8ee; /* An information example's tab. */
+    --g2ml-redoc-token-key: #7cc0ea; /* Names and numbers in an example. */
+    --g2ml-redoc-token-boolean: #ff9d9a; /* True and false in an example. */
+    --g2ml-redoc-token-string: #a0fbaa; /* Text values in an example. */
+    --g2ml-redoc-token-other: #e0a3ad; /* Keywords in an example. */
+    --g2ml-redoc-badge-text: #ffffff; /* Words on a method label. */
+    --g2ml-redoc-get: #1e6b22; /* Behind GET. */
+    --g2ml-redoc-post: #11598a; /* Behind POST. */
+    --g2ml-redoc-put: #7a3f66; /* Behind PUT. */
+    --g2ml-redoc-options: #6f5300; /* Behind OPTIONS. */
+    --g2ml-redoc-patch: #8f4312; /* Behind PATCH. */
+    --g2ml-redoc-delete: #a32626; /* Behind DELETE. */
+    --g2ml-redoc-basic: #555555; /* Behind any other method. */
+    --g2ml-redoc-head: #7a2e82; /* Behind HEAD. */
+    --g2ml-redoc-nav: #0b3d7a; /* The bar across the top. */
+    --g2ml-redoc-nav-text: #ffffff; /* Words in the top bar. */
+    --g2ml-redoc-ring: #8ab8ff; /* The focus ring. */
+    --g2ml-redoc-panel-ring: #ffd54f; /* The ring's outer band, which shows on the dark examples column. */
+    --g2ml-redoc-scheme: dark; /* Whether the browser's own parts (scroll bars, lists) are light or dark. */
+}
+
+/* High contrast was chosen: light. */
+:root[data-g2ml-contrast="more"]
+{
+    --g2ml-redoc-page: #ffffff; /* The page. */
+    --g2ml-redoc-text: #000000; /* Words. */
+    --g2ml-redoc-text-muted: #000000; /* Quieter words. */
+    --g2ml-redoc-link: #0a3d7a; /* Links and the main accent. */
+    --g2ml-redoc-link-hover: #000000; /* A link under the pointer. */
+    --g2ml-redoc-on-link: #ffffff; /* Words on a filled accent button. */
+    --g2ml-redoc-success: #0f4d29; /* A successful answer. */
+    --g2ml-redoc-warning: #5c3b00; /* A warning. */
+    --g2ml-redoc-error: #8a0010; /* A failed answer and "required". */
+    --g2ml-redoc-info: #00404f; /* An information answer. */
+    --g2ml-redoc-success-back: #ffffff; /* Behind a successful answer. */
+    --g2ml-redoc-error-back: #ffffff; /* Behind a failed answer. */
+    --g2ml-redoc-warning-back: #ffffff; /* Behind a redirect answer. */
+    --g2ml-redoc-info-back: #ffffff; /* Behind an information answer. */
+    --g2ml-redoc-code: #000000; /* Code inside a sentence. */
+    --g2ml-redoc-code-back: #ffffff; /* Behind code inside a sentence. */
+    --g2ml-redoc-nested: #ffffff; /* Behind nested fields and every other table row. */
+    --g2ml-redoc-line: #000000; /* Lines that show how fields belong together. */
+    --g2ml-redoc-border: #000000; /* Other lines. */
+    --g2ml-redoc-menu: #ffffff; /* The left-hand menu. */
+    --g2ml-redoc-menu-text: #000000; /* Words in the menu. */
+    --g2ml-redoc-menu-active: #e0e0e0; /* The current menu row. */
+    --g2ml-redoc-menu-accent: #0a3d7a; /* The current menu row's words. */
+    --g2ml-redoc-panel: #000000; /* The examples column, dark on every device. */
+    --g2ml-redoc-panel-text: #ffffff; /* Words in the examples column. */
+    --g2ml-redoc-block: #000000; /* Behind an example. */
+    --g2ml-redoc-panel-success: #8ee6b4; /* A successful example's tab. */
+    --g2ml-redoc-panel-error: #ffb3ba; /* A failed example's tab. */
+    --g2ml-redoc-panel-warning: #ffd54f; /* A redirect example's tab. */
+    --g2ml-redoc-panel-info: #a5e6f7; /* An information example's tab. */
+    --g2ml-redoc-token-key: #a6dcff; /* Names and numbers in an example. */
+    --g2ml-redoc-token-boolean: #ffb3ba; /* True and false in an example. */
+    --g2ml-redoc-token-string: #a0fbaa; /* Text values in an example. */
+    --g2ml-redoc-token-other: #ffc4cc; /* Keywords in an example. */
+    --g2ml-redoc-badge-text: #ffffff; /* Words on a method label. */
+    --g2ml-redoc-get: #0f4d13; /* Behind GET. */
+    --g2ml-redoc-post: #0a3d66; /* Behind POST. */
+    --g2ml-redoc-put: #5c2c4b; /* Behind PUT. */
+    --g2ml-redoc-options: #4f3a00; /* Behind OPTIONS. */
+    --g2ml-redoc-patch: #6b300a; /* Behind PATCH. */
+    --g2ml-redoc-delete: #7d1717; /* Behind DELETE. */
+    --g2ml-redoc-basic: #333333; /* Behind any other method. */
+    --g2ml-redoc-head: #591f60; /* Behind HEAD. */
+    --g2ml-redoc-nav: #000000; /* The bar across the top. */
+    --g2ml-redoc-nav-text: #ffffff; /* Words in the top bar. */
+    --g2ml-redoc-ring: #5b0099; /* The focus ring. */
+    --g2ml-redoc-panel-ring: #ffd54f; /* The ring's outer band, which shows on the dark examples column. */
+    --g2ml-redoc-scheme: light; /* Whether the browser's own parts (scroll bars, lists) are light or dark. */
+}
+
+/* High contrast was chosen, dark from the device. */
+@media (prefers-color-scheme: dark)
+{
+    :root[data-g2ml-contrast="more"]:not([data-bs-theme="light"])
+    {
+        --g2ml-redoc-page: #000000; /* The page. */
+        --g2ml-redoc-text: #ffffff; /* Words. */
+        --g2ml-redoc-text-muted: #ffffff; /* Quieter words. */
+        --g2ml-redoc-link: #9ecbff; /* Links and the main accent. */
+        --g2ml-redoc-link-hover: #ffffff; /* A link under the pointer. */
+        --g2ml-redoc-on-link: #000000; /* Words on a filled accent button. */
+        --g2ml-redoc-success: #8ee6b4; /* A successful answer. */
+        --g2ml-redoc-warning: #ffd54f; /* A warning. */
+        --g2ml-redoc-error: #ffb3ba; /* A failed answer and "required". */
+        --g2ml-redoc-info: #a5e6f7; /* An information answer. */
+        --g2ml-redoc-success-back: #000000; /* Behind a successful answer. */
+        --g2ml-redoc-error-back: #000000; /* Behind a failed answer. */
+        --g2ml-redoc-warning-back: #000000; /* Behind a redirect answer. */
+        --g2ml-redoc-info-back: #000000; /* Behind an information answer. */
+        --g2ml-redoc-code: #ffffff; /* Code inside a sentence. */
+        --g2ml-redoc-code-back: #000000; /* Behind code inside a sentence. */
+        --g2ml-redoc-nested: #000000; /* Behind nested fields and every other table row. */
+        --g2ml-redoc-line: #ffffff; /* Lines that show how fields belong together. */
+        --g2ml-redoc-border: #ffffff; /* Other lines. */
+        --g2ml-redoc-menu: #000000; /* The left-hand menu. */
+        --g2ml-redoc-menu-text: #ffffff; /* Words in the menu. */
+        --g2ml-redoc-menu-active: #262626; /* The current menu row. */
+        --g2ml-redoc-menu-accent: #9ecbff; /* The current menu row's words. */
+        --g2ml-redoc-panel: #000000; /* The examples column, dark on every device. */
+        --g2ml-redoc-panel-text: #ffffff; /* Words in the examples column. */
+        --g2ml-redoc-block: #000000; /* Behind an example. */
+        --g2ml-redoc-panel-success: #8ee6b4; /* A successful example's tab. */
+        --g2ml-redoc-panel-error: #ffb3ba; /* A failed example's tab. */
+        --g2ml-redoc-panel-warning: #ffd54f; /* A redirect example's tab. */
+        --g2ml-redoc-panel-info: #a5e6f7; /* An information example's tab. */
+        --g2ml-redoc-token-key: #a6dcff; /* Names and numbers in an example. */
+        --g2ml-redoc-token-boolean: #ffb3ba; /* True and false in an example. */
+        --g2ml-redoc-token-string: #a0fbaa; /* Text values in an example. */
+        --g2ml-redoc-token-other: #ffc4cc; /* Keywords in an example. */
+        --g2ml-redoc-badge-text: #ffffff; /* Words on a method label. */
+        --g2ml-redoc-get: #0f4d13; /* Behind GET. */
+        --g2ml-redoc-post: #0a3d66; /* Behind POST. */
+        --g2ml-redoc-put: #5c2c4b; /* Behind PUT. */
+        --g2ml-redoc-options: #4f3a00; /* Behind OPTIONS. */
+        --g2ml-redoc-patch: #6b300a; /* Behind PATCH. */
+        --g2ml-redoc-delete: #7d1717; /* Behind DELETE. */
+        --g2ml-redoc-basic: #333333; /* Behind any other method. */
+        --g2ml-redoc-head: #591f60; /* Behind HEAD. */
+        --g2ml-redoc-nav: #000000; /* The bar across the top. */
+        --g2ml-redoc-nav-text: #ffffff; /* Words in the top bar. */
+        --g2ml-redoc-ring: #ffd54f; /* The focus ring. */
+        --g2ml-redoc-panel-ring: #ffd54f; /* The ring's outer band, which shows on the dark examples column. */
+        --g2ml-redoc-scheme: dark; /* Whether the browser's own parts (scroll bars, lists) are light or dark. */
+    }
+}
+
+/* High contrast and dark were both chosen. */
+:root[data-g2ml-contrast="more"][data-bs-theme="dark"]
+{
+    --g2ml-redoc-page: #000000; /* The page. */
+    --g2ml-redoc-text: #ffffff; /* Words. */
+    --g2ml-redoc-text-muted: #ffffff; /* Quieter words. */
+    --g2ml-redoc-link: #9ecbff; /* Links and the main accent. */
+    --g2ml-redoc-link-hover: #ffffff; /* A link under the pointer. */
+    --g2ml-redoc-on-link: #000000; /* Words on a filled accent button. */
+    --g2ml-redoc-success: #8ee6b4; /* A successful answer. */
+    --g2ml-redoc-warning: #ffd54f; /* A warning. */
+    --g2ml-redoc-error: #ffb3ba; /* A failed answer and "required". */
+    --g2ml-redoc-info: #a5e6f7; /* An information answer. */
+    --g2ml-redoc-success-back: #000000; /* Behind a successful answer. */
+    --g2ml-redoc-error-back: #000000; /* Behind a failed answer. */
+    --g2ml-redoc-warning-back: #000000; /* Behind a redirect answer. */
+    --g2ml-redoc-info-back: #000000; /* Behind an information answer. */
+    --g2ml-redoc-code: #ffffff; /* Code inside a sentence. */
+    --g2ml-redoc-code-back: #000000; /* Behind code inside a sentence. */
+    --g2ml-redoc-nested: #000000; /* Behind nested fields and every other table row. */
+    --g2ml-redoc-line: #ffffff; /* Lines that show how fields belong together. */
+    --g2ml-redoc-border: #ffffff; /* Other lines. */
+    --g2ml-redoc-menu: #000000; /* The left-hand menu. */
+    --g2ml-redoc-menu-text: #ffffff; /* Words in the menu. */
+    --g2ml-redoc-menu-active: #262626; /* The current menu row. */
+    --g2ml-redoc-menu-accent: #9ecbff; /* The current menu row's words. */
+    --g2ml-redoc-panel: #000000; /* The examples column, dark on every device. */
+    --g2ml-redoc-panel-text: #ffffff; /* Words in the examples column. */
+    --g2ml-redoc-block: #000000; /* Behind an example. */
+    --g2ml-redoc-panel-success: #8ee6b4; /* A successful example's tab. */
+    --g2ml-redoc-panel-error: #ffb3ba; /* A failed example's tab. */
+    --g2ml-redoc-panel-warning: #ffd54f; /* A redirect example's tab. */
+    --g2ml-redoc-panel-info: #a5e6f7; /* An information example's tab. */
+    --g2ml-redoc-token-key: #a6dcff; /* Names and numbers in an example. */
+    --g2ml-redoc-token-boolean: #ffb3ba; /* True and false in an example. */
+    --g2ml-redoc-token-string: #a0fbaa; /* Text values in an example. */
+    --g2ml-redoc-token-other: #ffc4cc; /* Keywords in an example. */
+    --g2ml-redoc-badge-text: #ffffff; /* Words on a method label. */
+    --g2ml-redoc-get: #0f4d13; /* Behind GET. */
+    --g2ml-redoc-post: #0a3d66; /* Behind POST. */
+    --g2ml-redoc-put: #5c2c4b; /* Behind PUT. */
+    --g2ml-redoc-options: #4f3a00; /* Behind OPTIONS. */
+    --g2ml-redoc-patch: #6b300a; /* Behind PATCH. */
+    --g2ml-redoc-delete: #7d1717; /* Behind DELETE. */
+    --g2ml-redoc-basic: #333333; /* Behind any other method. */
+    --g2ml-redoc-head: #591f60; /* Behind HEAD. */
+    --g2ml-redoc-nav: #000000; /* The bar across the top. */
+    --g2ml-redoc-nav-text: #ffffff; /* Words in the top bar. */
+    --g2ml-redoc-ring: #ffd54f; /* The focus ring. */
+    --g2ml-redoc-panel-ring: #ffd54f; /* The ring's outer band, which shows on the dark examples column. */
+    --g2ml-redoc-scheme: dark; /* Whether the browser's own parts (scroll bars, lists) are light or dark. */
+}
+
+/* The device asks for more contrast and the choice is "same as my device". */
+@media (prefers-contrast: more)
+{
+    :root[data-g2ml-contrast="auto"]
+    {
+        --g2ml-redoc-page: #ffffff; /* The page. */
+        --g2ml-redoc-text: #000000; /* Words. */
+        --g2ml-redoc-text-muted: #000000; /* Quieter words. */
+        --g2ml-redoc-link: #0a3d7a; /* Links and the main accent. */
+        --g2ml-redoc-link-hover: #000000; /* A link under the pointer. */
+        --g2ml-redoc-on-link: #ffffff; /* Words on a filled accent button. */
+        --g2ml-redoc-success: #0f4d29; /* A successful answer. */
+        --g2ml-redoc-warning: #5c3b00; /* A warning. */
+        --g2ml-redoc-error: #8a0010; /* A failed answer and "required". */
+        --g2ml-redoc-info: #00404f; /* An information answer. */
+        --g2ml-redoc-success-back: #ffffff; /* Behind a successful answer. */
+        --g2ml-redoc-error-back: #ffffff; /* Behind a failed answer. */
+        --g2ml-redoc-warning-back: #ffffff; /* Behind a redirect answer. */
+        --g2ml-redoc-info-back: #ffffff; /* Behind an information answer. */
+        --g2ml-redoc-code: #000000; /* Code inside a sentence. */
+        --g2ml-redoc-code-back: #ffffff; /* Behind code inside a sentence. */
+        --g2ml-redoc-nested: #ffffff; /* Behind nested fields and every other table row. */
+        --g2ml-redoc-line: #000000; /* Lines that show how fields belong together. */
+        --g2ml-redoc-border: #000000; /* Other lines. */
+        --g2ml-redoc-menu: #ffffff; /* The left-hand menu. */
+        --g2ml-redoc-menu-text: #000000; /* Words in the menu. */
+        --g2ml-redoc-menu-active: #e0e0e0; /* The current menu row. */
+        --g2ml-redoc-menu-accent: #0a3d7a; /* The current menu row's words. */
+        --g2ml-redoc-panel: #000000; /* The examples column, dark on every device. */
+        --g2ml-redoc-panel-text: #ffffff; /* Words in the examples column. */
+        --g2ml-redoc-block: #000000; /* Behind an example. */
+        --g2ml-redoc-panel-success: #8ee6b4; /* A successful example's tab. */
+        --g2ml-redoc-panel-error: #ffb3ba; /* A failed example's tab. */
+        --g2ml-redoc-panel-warning: #ffd54f; /* A redirect example's tab. */
+        --g2ml-redoc-panel-info: #a5e6f7; /* An information example's tab. */
+        --g2ml-redoc-token-key: #a6dcff; /* Names and numbers in an example. */
+        --g2ml-redoc-token-boolean: #ffb3ba; /* True and false in an example. */
+        --g2ml-redoc-token-string: #a0fbaa; /* Text values in an example. */
+        --g2ml-redoc-token-other: #ffc4cc; /* Keywords in an example. */
+        --g2ml-redoc-badge-text: #ffffff; /* Words on a method label. */
+        --g2ml-redoc-get: #0f4d13; /* Behind GET. */
+        --g2ml-redoc-post: #0a3d66; /* Behind POST. */
+        --g2ml-redoc-put: #5c2c4b; /* Behind PUT. */
+        --g2ml-redoc-options: #4f3a00; /* Behind OPTIONS. */
+        --g2ml-redoc-patch: #6b300a; /* Behind PATCH. */
+        --g2ml-redoc-delete: #7d1717; /* Behind DELETE. */
+        --g2ml-redoc-basic: #333333; /* Behind any other method. */
+        --g2ml-redoc-head: #591f60; /* Behind HEAD. */
+        --g2ml-redoc-nav: #000000; /* The bar across the top. */
+        --g2ml-redoc-nav-text: #ffffff; /* Words in the top bar. */
+        --g2ml-redoc-ring: #5b0099; /* The focus ring. */
+        --g2ml-redoc-panel-ring: #ffd54f; /* The ring's outer band, which shows on the dark examples column. */
+        --g2ml-redoc-scheme: light; /* Whether the browser's own parts (scroll bars, lists) are light or dark. */
+    }
+
+    :root[data-g2ml-contrast="auto"][data-bs-theme="dark"]
+    {
+        --g2ml-redoc-page: #000000; /* The page. */
+        --g2ml-redoc-text: #ffffff; /* Words. */
+        --g2ml-redoc-text-muted: #ffffff; /* Quieter words. */
+        --g2ml-redoc-link: #9ecbff; /* Links and the main accent. */
+        --g2ml-redoc-link-hover: #ffffff; /* A link under the pointer. */
+        --g2ml-redoc-on-link: #000000; /* Words on a filled accent button. */
+        --g2ml-redoc-success: #8ee6b4; /* A successful answer. */
+        --g2ml-redoc-warning: #ffd54f; /* A warning. */
+        --g2ml-redoc-error: #ffb3ba; /* A failed answer and "required". */
+        --g2ml-redoc-info: #a5e6f7; /* An information answer. */
+        --g2ml-redoc-success-back: #000000; /* Behind a successful answer. */
+        --g2ml-redoc-error-back: #000000; /* Behind a failed answer. */
+        --g2ml-redoc-warning-back: #000000; /* Behind a redirect answer. */
+        --g2ml-redoc-info-back: #000000; /* Behind an information answer. */
+        --g2ml-redoc-code: #ffffff; /* Code inside a sentence. */
+        --g2ml-redoc-code-back: #000000; /* Behind code inside a sentence. */
+        --g2ml-redoc-nested: #000000; /* Behind nested fields and every other table row. */
+        --g2ml-redoc-line: #ffffff; /* Lines that show how fields belong together. */
+        --g2ml-redoc-border: #ffffff; /* Other lines. */
+        --g2ml-redoc-menu: #000000; /* The left-hand menu. */
+        --g2ml-redoc-menu-text: #ffffff; /* Words in the menu. */
+        --g2ml-redoc-menu-active: #262626; /* The current menu row. */
+        --g2ml-redoc-menu-accent: #9ecbff; /* The current menu row's words. */
+        --g2ml-redoc-panel: #000000; /* The examples column, dark on every device. */
+        --g2ml-redoc-panel-text: #ffffff; /* Words in the examples column. */
+        --g2ml-redoc-block: #000000; /* Behind an example. */
+        --g2ml-redoc-panel-success: #8ee6b4; /* A successful example's tab. */
+        --g2ml-redoc-panel-error: #ffb3ba; /* A failed example's tab. */
+        --g2ml-redoc-panel-warning: #ffd54f; /* A redirect example's tab. */
+        --g2ml-redoc-panel-info: #a5e6f7; /* An information example's tab. */
+        --g2ml-redoc-token-key: #a6dcff; /* Names and numbers in an example. */
+        --g2ml-redoc-token-boolean: #ffb3ba; /* True and false in an example. */
+        --g2ml-redoc-token-string: #a0fbaa; /* Text values in an example. */
+        --g2ml-redoc-token-other: #ffc4cc; /* Keywords in an example. */
+        --g2ml-redoc-badge-text: #ffffff; /* Words on a method label. */
+        --g2ml-redoc-get: #0f4d13; /* Behind GET. */
+        --g2ml-redoc-post: #0a3d66; /* Behind POST. */
+        --g2ml-redoc-put: #5c2c4b; /* Behind PUT. */
+        --g2ml-redoc-options: #4f3a00; /* Behind OPTIONS. */
+        --g2ml-redoc-patch: #6b300a; /* Behind PATCH. */
+        --g2ml-redoc-delete: #7d1717; /* Behind DELETE. */
+        --g2ml-redoc-basic: #333333; /* Behind any other method. */
+        --g2ml-redoc-head: #591f60; /* Behind HEAD. */
+        --g2ml-redoc-nav: #000000; /* The bar across the top. */
+        --g2ml-redoc-nav-text: #ffffff; /* Words in the top bar. */
+        --g2ml-redoc-ring: #ffd54f; /* The focus ring. */
+        --g2ml-redoc-panel-ring: #ffd54f; /* The ring's outer band, which shows on the dark examples column. */
+        --g2ml-redoc-scheme: dark; /* Whether the browser's own parts (scroll bars, lists) are light or dark. */
+    }
+}
+
+/* The same, with dark from the device. */
+@media (prefers-contrast: more) and (prefers-color-scheme: dark)
+{
+    :root[data-g2ml-contrast="auto"]:not([data-bs-theme="light"])
+    {
+        --g2ml-redoc-page: #000000; /* The page. */
+        --g2ml-redoc-text: #ffffff; /* Words. */
+        --g2ml-redoc-text-muted: #ffffff; /* Quieter words. */
+        --g2ml-redoc-link: #9ecbff; /* Links and the main accent. */
+        --g2ml-redoc-link-hover: #ffffff; /* A link under the pointer. */
+        --g2ml-redoc-on-link: #000000; /* Words on a filled accent button. */
+        --g2ml-redoc-success: #8ee6b4; /* A successful answer. */
+        --g2ml-redoc-warning: #ffd54f; /* A warning. */
+        --g2ml-redoc-error: #ffb3ba; /* A failed answer and "required". */
+        --g2ml-redoc-info: #a5e6f7; /* An information answer. */
+        --g2ml-redoc-success-back: #000000; /* Behind a successful answer. */
+        --g2ml-redoc-error-back: #000000; /* Behind a failed answer. */
+        --g2ml-redoc-warning-back: #000000; /* Behind a redirect answer. */
+        --g2ml-redoc-info-back: #000000; /* Behind an information answer. */
+        --g2ml-redoc-code: #ffffff; /* Code inside a sentence. */
+        --g2ml-redoc-code-back: #000000; /* Behind code inside a sentence. */
+        --g2ml-redoc-nested: #000000; /* Behind nested fields and every other table row. */
+        --g2ml-redoc-line: #ffffff; /* Lines that show how fields belong together. */
+        --g2ml-redoc-border: #ffffff; /* Other lines. */
+        --g2ml-redoc-menu: #000000; /* The left-hand menu. */
+        --g2ml-redoc-menu-text: #ffffff; /* Words in the menu. */
+        --g2ml-redoc-menu-active: #262626; /* The current menu row. */
+        --g2ml-redoc-menu-accent: #9ecbff; /* The current menu row's words. */
+        --g2ml-redoc-panel: #000000; /* The examples column, dark on every device. */
+        --g2ml-redoc-panel-text: #ffffff; /* Words in the examples column. */
+        --g2ml-redoc-block: #000000; /* Behind an example. */
+        --g2ml-redoc-panel-success: #8ee6b4; /* A successful example's tab. */
+        --g2ml-redoc-panel-error: #ffb3ba; /* A failed example's tab. */
+        --g2ml-redoc-panel-warning: #ffd54f; /* A redirect example's tab. */
+        --g2ml-redoc-panel-info: #a5e6f7; /* An information example's tab. */
+        --g2ml-redoc-token-key: #a6dcff; /* Names and numbers in an example. */
+        --g2ml-redoc-token-boolean: #ffb3ba; /* True and false in an example. */
+        --g2ml-redoc-token-string: #a0fbaa; /* Text values in an example. */
+        --g2ml-redoc-token-other: #ffc4cc; /* Keywords in an example. */
+        --g2ml-redoc-badge-text: #ffffff; /* Words on a method label. */
+        --g2ml-redoc-get: #0f4d13; /* Behind GET. */
+        --g2ml-redoc-post: #0a3d66; /* Behind POST. */
+        --g2ml-redoc-put: #5c2c4b; /* Behind PUT. */
+        --g2ml-redoc-options: #4f3a00; /* Behind OPTIONS. */
+        --g2ml-redoc-patch: #6b300a; /* Behind PATCH. */
+        --g2ml-redoc-delete: #7d1717; /* Behind DELETE. */
+        --g2ml-redoc-basic: #333333; /* Behind any other method. */
+        --g2ml-redoc-head: #591f60; /* Behind HEAD. */
+        --g2ml-redoc-nav: #000000; /* The bar across the top. */
+        --g2ml-redoc-nav-text: #ffffff; /* Words in the top bar. */
+        --g2ml-redoc-ring: #ffd54f; /* The focus ring. */
+        --g2ml-redoc-panel-ring: #ffd54f; /* The ring's outer band, which shows on the dark examples column. */
+        --g2ml-redoc-scheme: dark; /* Whether the browser's own parts (scroll bars, lists) are light or dark. */
+    }
+}
+
+/* Colour-blind friendly: light. */
+:root[data-g2ml-palette="cvd"]
+{
+    --g2ml-redoc-success: #0b57a4; /* A successful answer. */
+    --g2ml-redoc-error: #944300; /* A failed answer and "required". */
+    --g2ml-redoc-success-back: #e9f2fc; /* Behind a successful answer. */
+    --g2ml-redoc-error-back: #fdf1e8; /* Behind a failed answer. */
+    --g2ml-redoc-panel-success: #9cc7ff; /* A successful example's tab. */
+    --g2ml-redoc-panel-error: #ffb066; /* A failed example's tab. */
+    --g2ml-redoc-get: #0b57a4; /* Behind GET. */
+    --g2ml-redoc-delete: #8a3d00; /* Behind DELETE. */
+}
+
+/* Colour-blind friendly, dark from the device. */
+@media (prefers-color-scheme: dark)
+{
+    :root[data-g2ml-palette="cvd"]:not([data-bs-theme="light"])
+    {
+        --g2ml-redoc-success: #8ab8ff; /* A successful answer. */
+        --g2ml-redoc-error: #ffab5e; /* A failed answer and "required". */
+        --g2ml-redoc-success-back: #10233d; /* Behind a successful answer. */
+        --g2ml-redoc-error-back: #31200f; /* Behind a failed answer. */
+        --g2ml-redoc-panel-success: #9cc7ff; /* A successful example's tab. */
+        --g2ml-redoc-panel-error: #ffb066; /* A failed example's tab. */
+        --g2ml-redoc-get: #0b57a4; /* Behind GET. */
+        --g2ml-redoc-delete: #8a3d00; /* Behind DELETE. */
+    }
+}
+
+/* Colour-blind friendly, dark chosen. */
+:root[data-g2ml-palette="cvd"][data-bs-theme="dark"]
+{
+    --g2ml-redoc-success: #8ab8ff; /* A successful answer. */
+    --g2ml-redoc-error: #ffab5e; /* A failed answer and "required". */
+    --g2ml-redoc-success-back: #10233d; /* Behind a successful answer. */
+    --g2ml-redoc-error-back: #31200f; /* Behind a failed answer. */
+    --g2ml-redoc-panel-success: #9cc7ff; /* A successful example's tab. */
+    --g2ml-redoc-panel-error: #ffb066; /* A failed example's tab. */
+    --g2ml-redoc-get: #0b57a4; /* Behind GET. */
+    --g2ml-redoc-delete: #8a3d00; /* Behind DELETE. */
+}
+
+/* Colour-blind friendly with high contrast chosen. */
+:root[data-g2ml-palette="cvd"][data-g2ml-contrast="more"]
+{
+    --g2ml-redoc-success: #08427d; /* A successful answer. */
+    --g2ml-redoc-error: #6e3200; /* A failed answer and "required". */
+    --g2ml-redoc-success-back: #ffffff; /* Behind a successful answer. */
+    --g2ml-redoc-error-back: #ffffff; /* Behind a failed answer. */
+    --g2ml-redoc-panel-success: #a9d0ff; /* A successful example's tab. */
+    --g2ml-redoc-panel-error: #ffc58f; /* A failed example's tab. */
+    --g2ml-redoc-get: #08427d; /* Behind GET. */
+    --g2ml-redoc-delete: #6e3200; /* Behind DELETE. */
+}
+
+@media (prefers-color-scheme: dark)
+{
+    :root[data-g2ml-palette="cvd"][data-g2ml-contrast="more"]:not([data-bs-theme="light"])
+    {
+        --g2ml-redoc-success: #a9d0ff; /* A successful answer. */
+        --g2ml-redoc-error: #ffc58f; /* A failed answer and "required". */
+        --g2ml-redoc-success-back: #000000; /* Behind a successful answer. */
+        --g2ml-redoc-error-back: #000000; /* Behind a failed answer. */
+        --g2ml-redoc-panel-success: #a9d0ff; /* A successful example's tab. */
+        --g2ml-redoc-panel-error: #ffc58f; /* A failed example's tab. */
+        --g2ml-redoc-get: #08427d; /* Behind GET. */
+        --g2ml-redoc-delete: #6e3200; /* Behind DELETE. */
+    }
+}
+
+:root[data-g2ml-palette="cvd"][data-g2ml-contrast="more"][data-bs-theme="dark"]
+{
+    --g2ml-redoc-success: #a9d0ff; /* A successful answer. */
+    --g2ml-redoc-error: #ffc58f; /* A failed answer and "required". */
+    --g2ml-redoc-success-back: #000000; /* Behind a successful answer. */
+    --g2ml-redoc-error-back: #000000; /* Behind a failed answer. */
+    --g2ml-redoc-panel-success: #a9d0ff; /* A successful example's tab. */
+    --g2ml-redoc-panel-error: #ffc58f; /* A failed example's tab. */
+    --g2ml-redoc-get: #08427d; /* Behind GET. */
+    --g2ml-redoc-delete: #6e3200; /* Behind DELETE. */
+}
+
+/* Colour-blind friendly with the device asking for more contrast. */
+@media (prefers-contrast: more)
+{
+    :root[data-g2ml-palette="cvd"][data-g2ml-contrast="auto"]
+    {
+        --g2ml-redoc-success: #08427d; /* A successful answer. */
+        --g2ml-redoc-error: #6e3200; /* A failed answer and "required". */
+        --g2ml-redoc-success-back: #ffffff; /* Behind a successful answer. */
+        --g2ml-redoc-error-back: #ffffff; /* Behind a failed answer. */
+        --g2ml-redoc-panel-success: #a9d0ff; /* A successful example's tab. */
+        --g2ml-redoc-panel-error: #ffc58f; /* A failed example's tab. */
+        --g2ml-redoc-get: #08427d; /* Behind GET. */
+        --g2ml-redoc-delete: #6e3200; /* Behind DELETE. */
+    }
+
+    :root[data-g2ml-palette="cvd"][data-g2ml-contrast="auto"][data-bs-theme="dark"]
+    {
+        --g2ml-redoc-success: #a9d0ff; /* A successful answer. */
+        --g2ml-redoc-error: #ffc58f; /* A failed answer and "required". */
+        --g2ml-redoc-success-back: #000000; /* Behind a successful answer. */
+        --g2ml-redoc-error-back: #000000; /* Behind a failed answer. */
+        --g2ml-redoc-panel-success: #a9d0ff; /* A successful example's tab. */
+        --g2ml-redoc-panel-error: #ffc58f; /* A failed example's tab. */
+        --g2ml-redoc-get: #08427d; /* Behind GET. */
+        --g2ml-redoc-delete: #6e3200; /* Behind DELETE. */
+    }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark)
+{
+    :root[data-g2ml-palette="cvd"][data-g2ml-contrast="auto"]:not([data-bs-theme="light"])
+    {
+        --g2ml-redoc-success: #a9d0ff; /* A successful answer. */
+        --g2ml-redoc-error: #ffc58f; /* A failed answer and "required". */
+        --g2ml-redoc-success-back: #000000; /* Behind a successful answer. */
+        --g2ml-redoc-error-back: #000000; /* Behind a failed answer. */
+        --g2ml-redoc-panel-success: #a9d0ff; /* A successful example's tab. */
+        --g2ml-redoc-panel-error: #ffc58f; /* A failed example's tab. */
+        --g2ml-redoc-get: #08427d; /* Behind GET. */
+        --g2ml-redoc-delete: #6e3200; /* Behind DELETE. */
+    }
+}
+
+/* ==========================================================================
+   2. The page and the bar across the top.
+   ========================================================================== */
+
+html,
+body
+{
+    margin: 0; /* No gap. */
+    padding: 0; /* No gap. */
+    height: 100%; /* The whole window. */
+    color-scheme: var(--g2ml-redoc-scheme); /* Scroll bars and lists match the page. */
+    background-color: var(--g2ml-redoc-page); /* Redoc draws no page colour of its own. */
+    color: var(--g2ml-redoc-text); /* Words. */
+}
+
+#g2ml-api-docs-loading
+{
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; /* The system's letters. */
+    color: var(--g2ml-redoc-text-muted); /* Quieter words. */
+    text-align: center; /* Centred. */
+    padding: 3rem 1rem; /* Space around. */
+}
+
+/* A slim bar above the reference, pointing at the other two ways of reading the
+   same specification. It sits in the normal flow so it cannot cover Redoc. */
+.g2ml-docs-nav
+{
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; /* The system's letters. */
+    background-color: var(--g2ml-redoc-nav); /* The bar. */
+    color: var(--g2ml-redoc-nav-text); /* Its words. */
+    padding: 0.6rem 1rem; /* Space inside. */
+    font-size: 0.92rem; /* Slightly small. */
+}
+
+.g2ml-docs-nav a
+{
+    color: var(--g2ml-redoc-nav-text); /* Readable on the bar. */
+    text-decoration: underline; /* Shown as links. */
+    margin-right: 1.25rem; /* Space between them. */
+    display: inline-block; /* So the padding counts. */
+    padding: 0.15rem 0; /* A taller target. */
+}
+
+.g2ml-docs-nav a:hover,
+.g2ml-docs-nav a:focus
+{
+    text-decoration: none; /* Shows which one. */
+}
+
+.g2ml-docs-nav a:focus-visible
+{
+    outline: 3px solid var(--g2ml-redoc-nav-text); /* A ring that shows on the bar. */
+    outline-offset: 2px; /* Clear of the words. */
+}
+
+/* ==========================================================================
+   3. Colours Redoc fixes in its own code. Its class names change with every
+      build, so these go by element, role and the few stable names.
+      "!important" is needed because Redoc adds its styles after this file.
+   ========================================================================== */
+
+/* Small headings over a block, and table captions: Redoc draws them half
+   see-through dark grey. */
+#g2ml-api-docs-container h5,
+#g2ml-api-docs-container caption
+{
+    color: var(--g2ml-redoc-text-muted) !important; /* Readable on every page colour. */
+    border-bottom-color: var(--g2ml-redoc-border) !important; /* The line under it. */
+}
+
+/* A content type named in such a heading is fixed black. */
+#g2ml-api-docs-container h5 span
+{
+    color: inherit !important; /* The heading's colour. */
+}
+
+/* The pattern a value must match is a fixed dark teal. init.js marks it,
+   because Redoc gives it no name of its own that stays the same. */
+#g2ml-api-docs-container [data-g2ml-fixed="pattern"]
+{
+    color: var(--g2ml-redoc-info) !important; /* Readable on every page colour. */
+}
+
+/* Fields inside fields: Redoc paints the box around each inner table, white at
+   some depths. Every box takes the page colour; the lines show the nesting. */
+#g2ml-api-docs-container table td > div,
+#g2ml-api-docs-container table table
+{
+    background-color: transparent !important; /* The page colour shows. */
+}
+
+/* The "one of" buttons are fixed white, one as its fill and the other as its
+   words. init.js marks which is chosen, because the page itself does not say. */
+#g2ml-api-docs-container button[data-g2ml-switch]
+{
+    border: 1px solid var(--g2ml-redoc-link) !important; /* Both have an edge. */
+}
+
+#g2ml-api-docs-container button[data-g2ml-switch="off"]
+{
+    background-color: var(--g2ml-redoc-page) !important; /* Not chosen: an outline. */
+    color: var(--g2ml-redoc-link) !important; /* In the accent colour. */
+}
+
+#g2ml-api-docs-container button[data-g2ml-switch="on"]
+{
+    background-color: var(--g2ml-redoc-link) !important; /* Chosen: filled. */
+    color: var(--g2ml-redoc-on-link) !important; /* Words on the fill. */
+}
+
+/* Anything the specification marks as no longer to be used is struck through
+   in a fixed grey. */
+#g2ml-api-docs-container [data-g2ml-fixed="deprecated"],
+#g2ml-api-docs-container .deprecated,
+#g2ml-api-docs-container .deprecated span,
+#g2ml-api-docs-container .deprecated button
+{
+    color: var(--g2ml-redoc-text-muted) !important; /* Readable, still struck through. */
+}
+
+/* Tables in descriptions and in the permissions list: rows are fixed white. */
+#g2ml-api-docs-container [data-role="redoc-markdown"] table tr,
+#g2ml-api-docs-container [data-role="redoc-summary"] table tr,
+#g2ml-api-docs-container thead tr,
+#g2ml-api-docs-container thead th,
+#g2ml-api-docs-container tbody tr
+{
+    background-color: transparent !important; /* The page colour shows. */
+}
+
+#g2ml-api-docs-container [data-role="redoc-markdown"] table th,
+#g2ml-api-docs-container [data-role="redoc-markdown"] table td,
+#g2ml-api-docs-container thead th
+{
+    border-color: var(--g2ml-redoc-border) !important; /* Lines that show. */
+    color: var(--g2ml-redoc-text) !important; /* Words. */
+}
+
+#g2ml-api-docs-container table th,
+#g2ml-api-docs-container table td
+{
+    background-color: transparent; /* Any other fixed fill on a cell. */
+}
+
+#g2ml-api-docs-container blockquote
+{
+    color: var(--g2ml-redoc-text-muted) !important; /* Quoted words. */
+    border-left-color: var(--g2ml-redoc-line) !important; /* The mark beside them. */
+}
+
+/* The chosen answer tab is painted in the column's text colour; its own words
+   are then made the column colour, so they always show. */
+#g2ml-api-docs-container .react-tabs__tab-list .react-tabs__tab--selected,
+#g2ml-api-docs-container .react-tabs__tab-list .react-tabs__tab--selected *
+{
+    color: var(--g2ml-redoc-panel) !important; /* Dark words. */
+}
+
+#g2ml-api-docs-container .react-tabs__tab-list .react-tabs__tab--selected
+{
+    background-color: var(--g2ml-redoc-panel-text) !important; /* On a light tab. */
+}
+
+/* Coloured words inside an example. */
+#g2ml-api-docs-container .token.property,
+#g2ml-api-docs-container .token.tag,
+#g2ml-api-docs-container .token.number,
+#g2ml-api-docs-container .token.constant,
+#g2ml-api-docs-container .token.symbol
+{
+    color: var(--g2ml-redoc-token-key) !important; /* Names and numbers. */
+}
+
+#g2ml-api-docs-container .token.boolean,
+#g2ml-api-docs-container .token.deleted
+{
+    color: var(--g2ml-redoc-token-boolean) !important; /* True and false. */
+}
+
+#g2ml-api-docs-container .token.string,
+#g2ml-api-docs-container .token.attr-name,
+#g2ml-api-docs-container .token.builtin
+{
+    color: var(--g2ml-redoc-token-string) !important; /* Text values. */
+}
+
+#g2ml-api-docs-container .token.keyword,
+#g2ml-api-docs-container .token.atrule,
+#g2ml-api-docs-container .token.attr-value,
+#g2ml-api-docs-container .token.regex,
+#g2ml-api-docs-container .token.important
+{
+    color: var(--g2ml-redoc-token-other) !important; /* Keywords. */
+}
+
+#g2ml-api-docs-container .redoc-json .callback-function
+{
+    color: var(--g2ml-redoc-panel-text) !important; /* Fixed grey otherwise. */
+}
+
+/* The line of an example under the pointer is painted pale. */
+#g2ml-api-docs-container .redoc-json .hoverable.hovered
+{
+    background-color: transparent !important; /* No pale patch behind pale words. */
+    outline: 1px solid var(--g2ml-redoc-panel-text); /* An edge instead. */
+}
+
+/* The search box in the menu: its words, hint and line. */
+#g2ml-api-docs-container input
+{
+    color: var(--g2ml-redoc-menu-text) !important; /* What is typed. */
+    border-bottom-color: var(--g2ml-redoc-line) !important; /* A line that shows. */
+}
+
+#g2ml-api-docs-container input::placeholder
+{
+    color: var(--g2ml-redoc-text-muted) !important; /* The hint, still readable. */
+    opacity: 1; /* At full strength. */
+}
+
+/* The drop-down lists (#337, 1.4.11). Redoc makes each list invisible and
+   shows the chosen value in the box round it, which has no edge of its own.
+   init.js gives that box the class g2ml-dropdown-box. On the page the edge
+   takes the colour of the field lines; in the dark examples column (inside a
+   tab panel) it takes the column's text colour. Both are measured by
+   tests/unit/redoc_theme_test.php. */
+#g2ml-api-docs-container .g2ml-dropdown-box
+{
+    border: 1px solid var(--g2ml-redoc-line) !important; /* An edge that shows on the page. */
+}
+
+#g2ml-api-docs-container [role="tabpanel"] .g2ml-dropdown-box
+{
+    border-color: var(--g2ml-redoc-panel-text) !important; /* An edge that shows on the dark column. */
+}
+
+/* In the examples column Redoc draws the list's caption ("Content type",
+   "Example") across the top edge of its box, like the title of a framed
+   group. init.js marks it; it takes the colour behind it and sits in front,
+   so the edge stops at the words instead of running through them. */
+#g2ml-api-docs-container [role="tabpanel"] .g2ml-dropdown-label
+{
+    background-color: var(--g2ml-redoc-block) !important; /* The example column's colour. */
+    padding: 0 4px; /* A small gap in the edge either side of the words. */
+    z-index: 1; /* In front of the box's edge. */
+}
+
+/* The expand and collapse buttons in the examples are 24 pixels square
+   (#337, 2.5.8). */
+#g2ml-api-docs-container button.collapser
+{
+    width: 24px !important; /* The smallest width allowed. */
+    height: 24px !important; /* The smallest height allowed. */
+    left: -26px !important; /* Keeps it to the left of its line. */
+    margin-top: -3px !important; /* Centres it on the line of text. */
+}
+
+/* The focus ring, on everything that can take the keyboard (#337, 2.4.7). It
+   has two bands, because the page has light and dark parts side by side: the
+   inner band shows on the page and the menu, the outer one on the dark
+   examples column. A drop-down list is invisible itself, so the box round it
+   takes the ring. */
+#g2ml-api-docs-container *:focus-visible,
+#g2ml-api-docs-container .g2ml-dropdown-box:focus-within
+{
+    outline: 3px solid var(--g2ml-redoc-ring) !important; /* The inner band. */
+    outline-offset: 0 !important; /* Against the edge. */
+    box-shadow: 0 0 0 6px var(--g2ml-redoc-panel-ring) !important; /* The outer band. */
+}
+
+/* The same for the box of a list before init.js has named it. A rule of its
+   own, because a browser that does not know ":has" drops the whole rule. */
+#g2ml-api-docs-container div:has(> select:focus-visible)
+{
+    outline: 3px solid var(--g2ml-redoc-ring) !important; /* The inner band. */
+    outline-offset: 0 !important; /* Against the edge. */
+    box-shadow: 0 0 0 6px var(--g2ml-redoc-panel-ring) !important; /* The outer band. */
+}
+
+/* ==========================================================================
+   4. Colour-blind friendly colours and high contrast: links in descriptions
+      are underlined, so they are not shown by colour alone.
+   ========================================================================== */
+
+:root[data-g2ml-palette="cvd"] #g2ml-api-docs-container [data-role="redoc-markdown"] a,
+:root[data-g2ml-contrast="more"] #g2ml-api-docs-container [data-role="redoc-markdown"] a
+{
+    text-decoration: underline !important; /* Underlined. */
+}
+
+@media (prefers-contrast: more)
+{
+    :root[data-g2ml-contrast="auto"] #g2ml-api-docs-container [data-role="redoc-markdown"] a
+    {
+        text-decoration: underline !important; /* Underlined. */
+    }
+}
+
+/* ==========================================================================
+   5. Reduced movement: chosen on the Display page, or asked by the device.
+   ========================================================================== */
+
+:root[data-g2ml-motion="reduce"] *,
+:root[data-g2ml-motion="reduce"] *::before,
+:root[data-g2ml-motion="reduce"] *::after
+{
+    animation-duration: 0.01ms !important; /* Over at once. */
+    animation-iteration-count: 1 !important; /* Once only. */
+    transition-duration: 0.01ms !important; /* Changes happen at once. */
+    scroll-behavior: auto !important; /* No gliding. */
+}
+
+@media (prefers-reduced-motion: reduce)
+{
+    *,
+    *::before,
+    *::after
+    {
+        animation-duration: 0.01ms !important; /* Over at once. */
+        animation-iteration-count: 1 !important; /* Once only. */
+        transition-duration: 0.01ms !important; /* Changes happen at once. */
+        scroll-behavior: auto !important; /* No gliding. */
+    }
+}
+
+/* ==========================================================================
+   6. Windows high-contrast themes: the visitor's colours replace these.
+   ========================================================================== */
+
+@media (forced-colors: active)
+{
+    #g2ml-api-docs-container span[type],
+    #g2ml-api-docs-container .operation-type
+    {
+        border: 1px solid CanvasText; /* A method label keeps an edge. */
+    }
+
+    #g2ml-api-docs-container .react-tabs__tab-list .react-tabs__tab--selected
+    {
+        border: 2px solid Highlight; /* The chosen tab is marked without a fill. */
+    }
+
+    #g2ml-api-docs-container button[data-g2ml-switch="on"]
+    {
+        border: 3px solid Highlight !important; /* The chosen button is marked without a fill. */
+    }
+
+    #g2ml-api-docs-container *:focus-visible,
+    #g2ml-api-docs-container .g2ml-dropdown-box:focus-within,
+    .g2ml-docs-nav a:focus-visible
+    {
+        outline-color: Highlight !important; /* In the theme's highlight colour. */
+    }
+
+    #g2ml-api-docs-container .g2ml-dropdown-box,
+    #g2ml-api-docs-container [role="tabpanel"] .g2ml-dropdown-box
+    {
+        border-color: CanvasText !important; /* The list's edge in the theme's text colour. */
+    }
+}

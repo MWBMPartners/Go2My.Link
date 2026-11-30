@@ -40,6 +40,9 @@ if (!defined('G2ML_COMPONENT'))
     exit;
 }
 
+// The colours that follow the visitor's device (#354, D-079).
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'device_display.php'; // Shared rules.
+
 if (function_exists('getSetting'))
 {
     $siteName = getSetting('site.name', 'Lnks.page');
@@ -68,16 +71,19 @@ else
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
+    <meta name="color-scheme" content="light dark">
     <title><?php echo htmlspecialchars($errorTitle, ENT_QUOTES, 'UTF-8'); ?> — <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></title>
     <style>
+<?php echo g2ml_devicePlatformPageCSS(); // Light, dark, contrast, movement and forced colours (D-079). ?>
+
         body {
             margin: 0;
             min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
-            background: #f8f9fa;
-            color: #212529;
+            background: var(--g2ml-lp-background); /* From the shared colours, which follow the device. */
+            color: var(--g2ml-lp-text); /* From the shared colours, which follow the device. */
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
         .lp-error-container {
@@ -88,40 +94,28 @@ else
         .lp-error-code {
             font-size: 3.5rem;
             font-weight: 800;
-            color: #868e96;
+            color: var(--g2ml-lp-number); /* From the shared colours, which follow the device. */
             margin: 0 0 0.5rem;
         }
         .lp-error-message {
             font-size: 1.05rem;
             font-weight: 400;
-            color: #495057;
+            color: var(--g2ml-lp-muted); /* From the shared colours, which follow the device. */
             margin: 0 0 1.75rem;
         }
         .lp-error-cta {
             display: inline-block;
             padding: 0.65rem 1.5rem;
-            /* White on #1565C0 is 5.75:1 (white on the hover colour #0D47A1 is 8.63:1). */
-            background: #1565C0;
-            color: #fff;
+            /* The shared colours keep at least 4.5:1, also under the pointer. */
+            background: var(--g2ml-lp-button); /* From the shared colours, which follow the device. */
+            color: var(--g2ml-lp-button-text); /* From the shared colours, which follow the device. */
             text-decoration: none;
             border-radius: 8px;
             font-weight: 600;
         }
         .lp-error-cta:hover,
         .lp-error-cta:focus {
-            background: #0D47A1;
-        }
-        @media (prefers-color-scheme: dark) {
-            body {
-                background: #121212;
-                color: #e9ecef;
-            }
-            .lp-error-code {
-                color: #6c757d;
-            }
-            .lp-error-message {
-                color: #ced4da;
-            }
+            background: var(--g2ml-lp-button-hover); /* From the shared colours, which follow the device. */
         }
     </style>
 </head>

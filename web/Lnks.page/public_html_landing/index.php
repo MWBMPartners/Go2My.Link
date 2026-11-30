@@ -188,6 +188,40 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
                 transition: none !important;
             }
         }
+
+        /* The device asks for more contrast (D-079). */
+        @media (prefers-contrast: more) {
+            :root {
+                --text-primary: #000000; /* Main text. */
+                --text-secondary: #000000; /* No faint text. */
+                --link: #0b3d0b; /* Links. */
+                --skip-background: #0b3d0b; /* Behind the skip link. */
+                --bg-gradient-start: #ffffff; /* One end of the page colour. */
+                --bg-gradient-end: #ffffff; /* The other end. */
+            }
+
+            a:focus-visible {
+                outline-width: 5px; /* A thicker ring. */
+            }
+        }
+
+        @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+            :root {
+                --text-primary: #ffffff; /* Main text. */
+                --text-secondary: #ffffff; /* No faint text. */
+                --link: #c8e6c9; /* Links. */
+                --skip-background: #0b3d0b; /* Behind the skip link. */
+                --bg-gradient-start: #000000; /* One end of the page colour. */
+                --bg-gradient-end: #000000; /* The other end. */
+            }
+        }
+
+        /* A Windows high-contrast theme: the ring in its highlight colour. */
+        @media (forced-colors: active) {
+            a:focus-visible {
+                outline-color: Highlight; /* In the theme's highlight colour. */
+            }
+        }
     </style>
 </head>
 <body>

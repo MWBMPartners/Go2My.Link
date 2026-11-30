@@ -1234,6 +1234,10 @@ function g2ml_testGatePage(string $verdict, string $copy, string $error): string
     $html .= 'button{font:inherit;font-weight:600;padding:.65rem 1.25rem;border:0;border-radius:.375rem;background:var(--accent);color:var(--accent-text);cursor:pointer;width:100%}'; // The button.
     $html .= 'a{color:var(--accent)}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.error{color:var(--error);font-weight:600}.muted{color:var(--muted)}'; // Links, focus and messages.
     $html .= '@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}'; // No movement.
+    $html .= '@media (prefers-contrast:more){:root{--text:#000000;--muted:#000000;--back:#ffffff;--panel:#ffffff;--line:#000000;--accent:#0a3d7a;--accent-text:#ffffff;--error:#8a0010}'; // The device asks for more contrast (#354).
+    $html .= '.panel,input{border-width:2px}:focus-visible{outline-width:5px}}'; // Thicker edges and ring.
+    $html .= '@media (prefers-contrast:more) and (prefers-color-scheme:dark){:root{--text:#ffffff;--muted:#ffffff;--back:#000000;--panel:#000000;--line:#ffffff;--accent:#9ecbff;--accent-text:#000000;--error:#ffb3ba}}'; // Dark with more contrast.
+    $html .= '@media (forced-colors:active){button{border:2px solid ButtonText}:focus-visible{outline-color:Highlight}}'; // Windows high-contrast: the button keeps an edge.
     $html .= '</style></head><body><main>'; // End of the head.
     $html .= '<h1>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</h1>'; // The heading.
     $html .= '<p>' . htmlspecialchars($intro, ENT_QUOTES, 'UTF-8') . '</p>'; // What this is.

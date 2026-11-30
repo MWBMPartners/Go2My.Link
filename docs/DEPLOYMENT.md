@@ -256,6 +256,15 @@ job's `name: Tests (Integration)` combined with the single-value
 changing either would silently orphan this required check, so do not rename
 the job or drop the matrix without updating the ruleset to match.
 
+### 🖥️ Pages that follow the visitor's device (#354)
+
+The pages on g2my.link and lnks.page, including their error pages, read their light, dark,
+high-contrast and reduced-movement rules from `web/_functions/device_display.php`. An upload by
+the workflow includes it. **If files are ever copied by hand,** copy that file first: without it
+those pages cannot be shown. The same applies to `web/_includes/api_docs_display.php`, which both
+API documentation pages need; the reference page also needs `api/docs/redoc-theme.css` beside it.
+No migration is needed.
+
 ### 🔀 Which branch goes where
 
 | Branch | Copy | When |
@@ -872,9 +881,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **22** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **73** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **74** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   fifty later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   fifty-one later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -923,12 +932,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `110_test_gate_translations.sql`,
    `111_cookie_list_translations.sql`,
    `112_session_signout_org_link_words.sql`,
-   `113_accessibility_statement_translations.sql` (see the table below for
+   `113_accessibility_statement_translations.sql`,
+   `114_display_help_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 73 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 74 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 73 seeds,
+> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 74 seeds,
 > 37 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1091,9 +1101,10 @@ key names instead of words:
 | `111_cookie_list_translations.sql` | 42 strings for #349: the cookie and stored-file tables on the Cookie and Privacy Policies, and sentences on those pages corrected to match the code (new legal wording, needs review). No table change | Those places show key names instead of words |
 | `112_session_signout_org_link_words.sql` | 7 strings for #351: the messages when other sessions cannot be signed out, and what the breach response page says about organisation-choice links. No table change | Those places show key names instead of words |
 | `113_accessibility_statement_translations.sql` | 26 strings for #337: the accessibility statement page and its footer link. No table change | The page and the footer link show key names instead of words |
+| `114_display_help_words.sql` | 2 strings for #354: the Help page's question and answer about display settings. No table change | That place shows key names instead of words |
 
-All fifty-two are safe to run more than once and safe on a database that already has them.
-Forty-one are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
+All fifty-three are safe to run more than once and safe on a database that already has them.
+Forty-two are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `103` replaces six Privacy Policy texts, including any edited by hand, and `107` three.
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.

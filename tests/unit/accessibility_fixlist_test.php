@@ -109,12 +109,17 @@ test('edit forms: organisation and display name boxes say what they are for (#33
 test('API pages: focus ring, target size and control names are still added (#337)', function (): void
 {
     $docs   = 'web/Go2My.Link/public_html/api/docs/'; // The two viewers.
-    $redoc  = g2mlFixListTest_read($docs . 'index.php'); // The reference manual's style block.
+    $redoc  = g2mlFixListTest_read($docs . 'redoc-theme.css'); // The reference manual's style sheet (#354 moved the style block there).
     $theme  = g2mlFixListTest_read($docs . 'swagger/swagger-ui-theme.css'); // The console's style sheet.
 
     assert_contains('#g2ml-api-docs-container *:focus-visible', $redoc); // Redoc's ring.
+    assert_contains('#g2ml-api-docs-container .g2ml-dropdown-box:focus-within', $redoc); // The ring on a list's box.
+    assert_contains('#g2ml-api-docs-container .g2ml-dropdown-box' . "\n{\n" . '    border: 1px solid var(--g2ml-redoc-line) !important;', $redoc); // The list's edge on the page.
+    assert_contains('[role="tabpanel"] .g2ml-dropdown-box' . "\n{\n" . '    border-color: var(--g2ml-redoc-panel-text) !important;', $redoc); // And on the dark column.
+    assert_contains('[role="tabpanel"] .g2ml-dropdown-label', $redoc); // The caption is not crossed by the edge.
     assert_contains('button.collapser', $redoc); // Redoc's small buttons.
     assert_contains('height: 24px !important', $redoc); // At least 24 pixels.
+    assert_false(str_contains(g2mlFixListTest_read($docs . 'index.php'), '<style'), 'Redoc\'s styles belong in redoc-theme.css'); // No inline block.
     assert_contains('html .swagger-ui *:focus-visible', $theme); // Swagger's ring.
     assert_contains('.info__contact a.link', $theme); // The contact links.
     assert_contains('min-height: 24px', $theme); // At least 24 pixels.
@@ -146,9 +151,8 @@ test('API pages: the added colours meet their contrast minimum (#337, 1.4.3, 1.4
         assert_true(_g2mlA11yTestRatio(_g2mlA11yTestColour($parts[1][2]), _g2mlA11yTestColour('#252b33')) >= $minimum, $name . ' is too faint on the chosen dark page'); // Dark by choice.
     }
 
-    // The reference manual's one ring colour, on its white and dark panels.
-    assert_true(_g2mlA11yTestRatio(_g2mlA11yTestColour('#1e88e5'), _g2mlA11yTestColour('#ffffff')) >= 3.0); // On white.
-    assert_true(_g2mlA11yTestRatio(_g2mlA11yTestColour('#1e88e5'), _g2mlA11yTestColour('#263238')) >= 3.0); // On the dark panel.
+    // The reference manual's ring and the edges of its lists are measured in
+    // every colour state by tests/unit/redoc_theme_test.php (#354, D-097).
 });
 
 test('small items: preview frame ring, language button name, readable badge (#337)', function (): void

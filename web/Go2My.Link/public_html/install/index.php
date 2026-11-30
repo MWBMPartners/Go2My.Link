@@ -1650,12 +1650,12 @@ header('Content-Type: text/html; charset=UTF-8');
         :root {
             color-scheme: light dark;
             --bg: #f4f6fb; --card: #ffffff; --text: #1c2333; --muted: #56607a;
-            --border: #d8dee9; --brand: #2f6fed; --ok: #1f7a44; --err: #b3261e; --warn: #8a5a00;
+            --border: #d8dee9; --brand: #2f6fed; --brand-text: #ffffff; --ok: #1a6a3a; --err: #b3261e; --warn: #8a5a00; /* Edges, buttons and message colours. */
         }
         @media (prefers-color-scheme: dark) {
             :root {
                 --bg: #11151f; --card: #1b2130; --text: #e8ecf5; --muted: #9aa4ba;
-                --border: #313a52; --brand: #6ea0ff; --ok: #4cc587; --err: #ff6b61; --warn: #f0b44c;
+                --border: #313a52; --brand: #6ea0ff; --brand-text: #11151f; --ok: #4cc587; --err: #ff6b61; --warn: #f0b44c; /* Edges, buttons and message colours. */
             }
         }
         * { box-sizing: border-box; }
@@ -1677,7 +1677,7 @@ header('Content-Type: text/html; charset=UTF-8');
             font-size: 0.78rem; padding: 0.3rem 0.6rem; border-radius: 999px;
             border: 1px solid var(--border); color: var(--muted);
         }
-        .steps li.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+        .steps li.active { background: var(--brand); color: var(--brand-text); border-color: var(--brand); } /* The current step, readable in light and dark. */
         .steps li.done { border-color: var(--ok); color: var(--ok); }
         label { display: block; font-weight: 600; margin: 0.9rem 0 0.3rem; font-size: 0.92rem; }
         input[type=text], input[type=number], input[type=email], input[type=password] {
@@ -1688,7 +1688,7 @@ header('Content-Type: text/html; charset=UTF-8');
         .row { display: flex; gap: 1rem; flex-wrap: wrap; }
         .row > div { flex: 1; min-width: 200px; }
         button {
-            margin-top: 1.5rem; background: var(--brand); color: #fff; border: 0;
+            margin-top: 1.5rem; background: var(--brand); color: var(--brand-text); border: 0; /* The button, readable in light and dark. */
             padding: 0.7rem 1.3rem; border-radius: 8px; font-size: 1rem; cursor: pointer;
         }
         button:hover { filter: brightness(1.07); }
@@ -1709,6 +1709,25 @@ header('Content-Type: text/html; charset=UTF-8');
         table.log th, table.log td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); }
         code { background: var(--bg); padding: 0.1rem 0.35rem; border-radius: 5px; font-size: 0.85em; }
         .warn-box { border: 1px solid var(--err); border-radius: 8px; padding: 1rem; margin-top: 1rem; }
+        /* The device asks for more contrast (#354). Nothing on this page moves. */
+        @media (prefers-contrast: more) {
+            :root {
+                --bg: #ffffff; --card: #ffffff; --text: #000000; --muted: #000000; /* Page, card and words. */
+                --border: #000000; --brand: #0a3d7a; --brand-text: #ffffff; --ok: #0f4d29; --err: #8a0010; --warn: #5c3b00; /* Edges, buttons and message colours. */
+            }
+            a:focus-visible, button:focus-visible, input:focus-visible { outline: 4px solid var(--brand); outline-offset: 2px; } /* A thick focus ring. */
+        }
+        @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+            :root {
+                --bg: #000000; --card: #000000; --text: #ffffff; --muted: #ffffff; /* Page, card and words. */
+                --border: #ffffff; --brand: #9ecbff; --brand-text: #000000; --ok: #8ee6b4; --err: #ffb3ba; --warn: #ffd54f; /* Edges, buttons and message colours. */
+            }
+        }
+        /* A Windows high-contrast theme: buttons keep an edge, and the current step a thick one. */
+        @media (forced-colors: active) {
+            button { border: 2px solid ButtonText; } /* Buttons keep an edge. */
+            .steps li.active { border: 3px solid Highlight; } /* The current step keeps a thick edge. */
+        }
     </style>
 </head>
 <body>

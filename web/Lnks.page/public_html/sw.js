@@ -24,8 +24,8 @@
  *     installs.
  *   - Anything with a query string, and any other request: not touched.
  *
- * Bump CACHE_NAME when this list changes; activation deletes older caches,
- * including the "-v1" one that held saved pages.
+ * Bump CACHE_NAME when this list or the offline page changes; activation
+ * deletes older caches, including the "-v1" one that held saved pages.
  *
  * @package    Go2My.Link
  * @subpackage PWA
@@ -37,7 +37,7 @@
  * ============================================================================
  */
 
-const CACHE_NAME = 'lnkspage-v2';
+const CACHE_NAME = 'lnkspage-v3'; // The cache's name; a new name retires older caches.
 
 // A plain English file (offline.html explains why). A LinksPage name cannot
 // contain a dot, so this address takes no name away from anybody.

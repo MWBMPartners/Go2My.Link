@@ -184,29 +184,51 @@ explanation of a careful piece of work wastes the care.
 - AJAX with graceful no-JS fallback
 - Emojis OK in code comments
 
-## 🌓 Dark/Light Mode Pattern
+## 🌓 Display Modes Pattern (light, dark, contrast, colour-blind, movement)
+
+Four separate display settings (#354, decisions D-077 to D-082), stored together as one short value
+such as `dark.more.cvd.reduce`: colour scheme (auto, light, dark), contrast (auto, more), colours
+(standard, cvd = colour-blind friendly) and movement (auto, reduce). "auto" means follow the device.
+There is **no theme button** any more: the choice is made on the **Display settings** page
+(`/display` on the main site and on the dashboard), which works without JavaScript. The form is
+shared: `web/_includes/display_form.php`. The reading and saving rules are in
+`web/_functions/display.php`.
+
+### Where the choice is read from (first found wins)
+
+1. The signed-in person's account (`tblUsers.displayPrefs`).
+2. The `g2ml_theme` cookie, only when optional cookies are allowed (D-077).
+3. The necessary session, which ends when the browser closes.
+4. Nothing: the device decides.
+
+### PHP
+
+- `header.php` prints the choice on `<html>` with `g2ml_displayHtmlAttributes()`: `data-bs-theme`,
+  `data-g2ml-theme-pref`, `data-g2ml-contrast`, `data-g2ml-palette`, `data-g2ml-motion`.
+- For "auto" the server prints light; a small inline script switches to dark before first paint
+  when the device asks, and a `<noscript>` style sheet does it without scripts.
+- The two API pages read the same choice without starting the application:
+  `web/_includes/api_docs_display.php` (Redoc colours in `api/docs/redoc-theme.css`, Swagger in
+  `api/docs/swagger/swagger-ui-theme.css`).
+- g2my.link and lnks.page follow the device only, store nothing (D-079), and take their colours
+  from `web/_functions/device_display.php`. A person's LinksPage keeps its owner's colours (D-080).
 
 ### CSS
 
-- Use CSS custom properties (`--g2ml-*`) for all brand colours
-- Define light values in `:root` / `[data-bs-theme="light"]`
-- Define dark overrides in `[data-bs-theme="dark"]`
-- **Never hardcode hex colours in CSS** — always use `var(--g2ml-*)`
-- Bootstrap utility classes (`text-muted`, `bg-primary`, etc.) auto-adapt via `data-bs-theme`
-
-### PHP (FOUC Prevention)
-
-- Read `g2ml_theme` cookie in `header.php`
-- Set `data-bs-theme` attribute on `<html>` server-side
-- For 'auto' preference, default to 'light' server-side (JS corrects instantly)
+- Use CSS custom properties (`--g2ml-*`) for all brand colours.
+- Light values in `:root`; dark in `[data-bs-theme="dark"]` and in `@media (prefers-color-scheme: dark)`
+  for "auto"; high contrast in `[data-g2ml-contrast="more"]` and `@media (prefers-contrast: more)`;
+  colour-blind colours in `[data-g2ml-palette="cvd"]`; movement in `[data-g2ml-motion="reduce"]` and
+  `@media (prefers-reduced-motion: reduce)`; Windows high contrast in `@media (forced-colors: active)`.
+- **Never hardcode hex colours in rules** — always use `var(--g2ml-*)`.
+- Contrast: text 4.5 to 1 and edges 3 to 1; with more contrast, 7 to 1 and 4.5 to 1. The unit
+  tests work the colours out from the CSS (`tests/unit/display_colours_test.php`,
+  `device_display_test.php`, `redoc_theme_test.php`).
 
 ### JavaScript (theme.js)
 
-- localStorage key: `g2ml-theme` (values: auto, light, dark)
-- Cookie name: `g2ml_theme` (values: auto, light, dark)
-- Three-state cycle: auto → light → dark → auto
-- Listen for `prefers-color-scheme` changes when in 'auto' mode
-- Announce theme changes via ARIA live region (`#global-status`)
+- `web/Go2My.Link/public_html/js/theme.js` stores nothing. It only follows the device while the
+  colour scheme is "auto", and deletes the `g2ml-theme` item older releases left in local storage.
 
 ### Component Overrides
 

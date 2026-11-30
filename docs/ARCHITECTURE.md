@@ -258,15 +258,15 @@ if (!defined('DB_NAME')) {
 
 ## ♿ Accessibility (Cross-Cutting)
 
-WCAG 2.1 AA compliance is a foundational requirement from Phase 2 onwards:
+WCAG 2.2 AA is the target (D-054). It is [not yet met in full](ACCESSIBILITY_AUDIT_2.2.md). The foundations:
 
 - ✅ Semantic HTML5 elements
 - ✅ ARIA landmarks on all layout sections
 - ✅ Skip-to-content link on every page
 - ✅ Keyboard navigation with visible focus indicators
 - ✅ Colour contrast: 4.5:1 (normal text), 3:1 (large text)
-- ✅ Colour-blind mode toggle
-- ✅ `prefers-reduced-motion` and `prefers-color-scheme` support
+- ✅ Display settings: light or dark, high contrast, colour-blind friendly colours, reduced movement (go2my.link and dashboard)
+- ✅ g2my.link and lnks.page follow the device only; see [ACCESSIBILITY.md](ACCESSIBILITY.md) (#354)
 - ✅ Screen reader compatible (ARIA live regions for dynamic content)
 
 ## 🌍 i18n / Translation (Cross-Cutting)

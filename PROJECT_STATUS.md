@@ -199,7 +199,7 @@ credentials. See `.github/HANDOFF.md`.)_
 - 🔒 **Cross-subdomain sessions** — Cookie domain `.go2my.link` in production for sharing between go2my.link and admin.go2my.link
 - 🛡️ **Email enumeration prevention** — Generic errors on registration, login, and forgot-password; timing-safe dummy hash on user-not-found
 - 🔐 **Account lockout** — After 5 failed login attempts, account locked for 15 minutes (configurable via settings)
-- 🎨 **Dark/light mode** required for all web UI — manual toggle + automatic system preference detection (Bootstrap 5.3 `data-bs-theme`)
+- 🎨 **Display modes** required for all web UI (D-077 to D-082): a Display settings page on go2my.link and the dashboard (Bootstrap 5.3 `data-bs-theme`); g2my.link and lnks.page follow the device
 - 📋 **Phase restructuring (Feb 2026)** — Merged old Phases 3+4 into new Phase 3; split old Phase 5 into Phases 4+5
 - 📋 **Phase restructuring (Feb 2026)** — Prioritised org management (Phase 5) + compliance (Phase 6, was Phase 10) before pre-release; advanced auth, API, LinksPage, advanced redirects, payments become post-launch Phases 7-11
 - 🚀 **Pre-release marker** — v1.0.0-rc after Phase 6 (compliance); sufficient for minimum launchable product

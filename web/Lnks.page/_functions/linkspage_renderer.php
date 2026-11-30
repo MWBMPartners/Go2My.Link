@@ -89,6 +89,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The rules that make these pages follow the visitor's device (#354, D-079, D-080).
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'device_display.php'; // Shared rules.
+
 // ============================================================================
 // 🎨 Colour / font validation (CSS-injection prevention)
 // ============================================================================
@@ -937,6 +940,9 @@ function g2ml_linkspageBuildDocument(string $escapedTitle, string $escapedDescri
         $html .= $customFontCSS . "\n";
     }
 
+    // Last, so it wins: reduced motion and forced colours only; the owner's colours stay (D-080).
+    $html .= g2ml_deviceOwnerPageCSS() . "\n"; // The device's two requests.
+
     $html .= '    </style>' . "\n";
     $html .= '</head>' . "\n";
     $html .= '<body>' . "\n";
@@ -1142,6 +1148,9 @@ function g2ml_linkspageBuildCustomDocument(array $page): string
     {
         $html .= $safeCSS . "\n";
     }
+
+    // Last, so it wins: reduced motion and forced colours only; the owner's colours stay (D-080).
+    $html .= g2ml_deviceOwnerPageCSS() . "\n"; // The device's two requests.
 
     $html .= '    </style>' . "\n";
     $html .= '</head>' . "\n";
@@ -1416,21 +1425,21 @@ function g2ml_linkspageRenderAgeGateInterstitial(string $slug, string $formActio
     $html .= '    <meta charset="UTF-8">' . "\n";
     $html .= '    <meta name="viewport" content="width=device-width, initial-scale=1.0">' . "\n";
     $html .= '    <meta name="robots" content="noindex, nofollow">' . "\n";
+    $html .= '    <meta name="color-scheme" content="light dark">' . "\n"; // Both colour schemes.
     $html .= '    <title>' . $escapedTitle . '</title>' . "\n";
     $html .= '    <style>' . "\n";
-    $html .= '        body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f8f9fa; color: #212529; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 1.5rem; box-sizing: border-box; }' . "\n";
-    $html .= '        .lp-agegate-container { max-width: 480px; width: 100%; text-align: center; background: #ffffff; border: 1px solid #dee2e6; border-radius: 12px; padding: 2rem 1.75rem; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08); overflow-wrap: anywhere; }' . "\n";
+    $html .= g2ml_devicePlatformPageCSS() . "\n"; // Colours and rules that follow the device (D-079).
+    $html .= '        body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--g2ml-lp-background); color: var(--g2ml-lp-text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 1.5rem; box-sizing: border-box; }' . "\n"; // The page, in the device's colours.
+    $html .= '        .lp-agegate-container { max-width: 480px; width: 100%; text-align: center; background: var(--g2ml-lp-panel); border: 1px solid var(--g2ml-lp-panel-line); border-radius: 12px; padding: 2rem 1.75rem; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08); overflow-wrap: anywhere; }' . "\n"; // The card.
     $html .= '        .lp-agegate-icon { font-size: 2.5rem; margin-bottom: 0.5rem; }' . "\n";
     $html .= '        .lp-agegate-heading { font-size: 1.4rem; font-weight: 700; margin: 0 0 0.75rem; }' . "\n";
-    $html .= '        .lp-agegate-body { font-size: 1rem; color: #495057; margin: 0 0 1.5rem; line-height: 1.5; }' . "\n";
+    $html .= '        .lp-agegate-body { font-size: 1rem; color: var(--g2ml-lp-muted); margin: 0 0 1.5rem; line-height: 1.5; }' . "\n"; // The explanation.
     $html .= '        .lp-agegate-actions { display: flex; flex-direction: column; gap: 0.75rem; }' . "\n";
-    // White on #1565C0 is 5.75:1; white on the #0D47A1 hover colour is 8.63:1.
-    $html .= '        .lp-agegate-confirm { display: block; width: 100%; padding: 0.75rem 1.25rem; background: #1565C0; color: #ffffff; border: none; border-radius: 8px; font-weight: 600; font-size: 1rem; cursor: pointer; }' . "\n";
-    $html .= '        .lp-agegate-confirm:hover, .lp-agegate-confirm:focus { background: #0D47A1; }' . "\n";
-    $html .= '        .lp-agegate-confirm:focus-visible { outline: 3px solid #0d47a1; outline-offset: 2px; }' . "\n";
-    $html .= '        .lp-agegate-leave { display: block; padding: 0.6rem 1.25rem; background: transparent; color: #495057; border: 1px solid #adb5bd; border-radius: 8px; font-weight: 600; font-size: 0.95rem; text-decoration: none; }' . "\n";
-    $html .= '        .lp-agegate-leave:hover, .lp-agegate-leave:focus { background: #e9ecef; }' . "\n";
-    $html .= '        .lp-agegate-leave:focus-visible { outline: 3px solid #495057; outline-offset: 2px; }' . "\n";
+    // The shared colours keep at least 4.5:1, also under the pointer.
+    $html .= '        .lp-agegate-confirm { display: block; width: 100%; padding: 0.75rem 1.25rem; background: var(--g2ml-lp-button); color: var(--g2ml-lp-button-text); border: none; border-radius: 8px; font-weight: 600; font-size: 1rem; cursor: pointer; }' . "\n"; // The confirm button.
+    $html .= '        .lp-agegate-confirm:hover, .lp-agegate-confirm:focus { background: var(--g2ml-lp-button-hover); }' . "\n"; // Under the pointer or focused.
+    $html .= '        .lp-agegate-leave { display: block; padding: 0.6rem 1.25rem; background: transparent; color: var(--g2ml-lp-muted); border: 1px solid var(--g2ml-lp-line); border-radius: 8px; font-weight: 600; font-size: 0.95rem; text-decoration: none; }' . "\n"; // The leave link, as an outlined button.
+    $html .= '        .lp-agegate-leave:hover, .lp-agegate-leave:focus { background: var(--g2ml-lp-neutral-hover); }' . "\n"; // Under the pointer or focused.
     $html .= '    </style>' . "\n";
     $html .= '</head>' . "\n";
     $html .= '<body>' . "\n";

@@ -49,6 +49,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 🐛 Custom domain limit of 0 (2026-11-30)
 
 - **A plan limit of 0 custom domains now always means none (#364).** An old, unused function that read it as "no limit" has been removed.
+### 🖥️ The other pages follow the visitor's device (2026-11-30)
+
+- ♿ Pages on g2my.link and lnks.page, with their error pages and the 18-or-older step, now follow
+  the device's light or dark, more contrast, reduced movement and Windows high-contrast settings.
+  The style sheet does this alone, so it works with scripts switched off. The five g2my.link pages
+  still run a short script that deletes the item older releases stored in the browser. Nothing about
+  display is stored (#354, decisions D-079, D-080).
+- ♿ A person's LinksPage keeps its owner's colours. Only reduced movement and Windows high-contrast
+  themes are honoured there.
+- ♿ The holding pages, offline pages, installer and test-site sign-in page have more-contrast or
+  Windows high-contrast rules. So does the page a browser draws from the link-creation answer,
+  which was always dark.
+- ♿ The API reference page (`/api/docs/`) now follows the Display settings and the device, like the
+  rest of the site: light or dark, high contrast, colour-blind friendly colours, reduced movement and
+  Windows high-contrast themes (decision D-097). It is no longer cached.
+- 🔄 The offline pages' stored copies are renewed (`go2mylink-v5`, `go2mylink-admin-v5`,
+  `lnkspage-v3`), so returning visitors get the new ones.
+- 🐛 The g2my.link holding page draws its thicker focus ring on every link. The installer's success
+  message is easier to read. Unused sign-up form styles are gone from the go2my.link holding page.
+- 🐛 The lnks.page "not found" page now has a dark version. The installer's buttons are readable on a
+  dark device. The age step's outlined button has a clearer edge.
+- 📝 A Help page answer about display settings, and the accessibility documents brought up to date.
+- 🗄️ **On deploy to an existing database:** apply seed `114_display_help_words.sql` (checklist row
+  A72).
 
 ### 🔒 Gaps around passwords, links and API keys (2026-11-30)
 

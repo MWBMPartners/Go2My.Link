@@ -146,6 +146,9 @@ if ($httpErrorCode === '403' || $httpErrorCode === '404' || $httpErrorCode === '
 
 $componentFunctionsDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions';
 
+// The colours that follow the visitor's device (#354, D-079).
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'device_display.php'; // Shared rules.
+
 require_once $componentFunctionsDir
     . DIRECTORY_SEPARATOR . 'linkspage_resolver.php';
 
@@ -286,24 +289,8 @@ if ($slug === '')
         <link rel="icon" type="image/png" href="/favicon.png">
         <link rel="manifest" href="/manifest.json">
         <style>
-            /* Every text colour below is at least 4.5:1 against its background. */
-            :root {
-                --g2ml-lp-background: #f8f9fa;
-                --g2ml-lp-text: #212529;
-                --g2ml-lp-muted: #495057;
-                --g2ml-lp-link: #0D47A1;
-                --g2ml-lp-button: #1565C0;
-                --g2ml-lp-button-hover: #0D47A1;
-                --g2ml-lp-button-text: #ffffff;
-            }
-            @media (prefers-color-scheme: dark) {
-                :root {
-                    --g2ml-lp-background: #121416;
-                    --g2ml-lp-text: #e9ecef;
-                    --g2ml-lp-muted: #ced4da;
-                    --g2ml-lp-link: #90CAF9;
-                }
-            }
+<?php echo g2ml_devicePlatformPageCSS(); // Light, dark, contrast, movement and forced colours (D-079). ?>
+
             body {
                 margin: 0;
                 min-height: 100vh;
@@ -354,7 +341,7 @@ if ($slug === '')
             .lp-home-cta {
                 display: inline-block;
                 padding: 0.65rem 1.5rem;
-                /* White on #1565C0 is 5.75:1 (white on the hover colour #0D47A1 is 8.63:1). */
+                /* The shared colours keep at least 4.5:1, also under the pointer. */
                 background: var(--g2ml-lp-button);
                 color: var(--g2ml-lp-button-text);
                 text-decoration: none;
@@ -367,10 +354,6 @@ if ($slug === '')
             }
             .lp-home-link {
                 color: var(--g2ml-lp-link);
-            }
-            a:focus-visible {
-                outline: 3px solid var(--g2ml-lp-link);
-                outline-offset: 3px;
             }
         </style>
     </head>

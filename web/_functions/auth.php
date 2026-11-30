@@ -969,7 +969,8 @@ function requireAuth(string $minRole = 'User'): void
             'logData' => ['required' => $minRole, 'actual' => $userRole],
         ]);
 
-        echo '<!DOCTYPE html><html><head><title>403 — Access Denied</title></head><body>';
+        // "color-scheme" lets the browser draw this unstyled page dark on a dark device (#354).
+        echo '<!DOCTYPE html><html lang="en-GB"><head><meta charset="UTF-8"><meta name="color-scheme" content="light dark"><title>403 — Access Denied</title></head><body>';
         echo '<div style="text-align:center;padding:60px;font-family:sans-serif;">';
         echo '<h1>403 — Access Denied</h1>';
         echo '<p>You do not have permission to access this page.</p>';

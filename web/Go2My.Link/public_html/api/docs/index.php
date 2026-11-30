@@ -20,10 +20,14 @@
  * (see the next paragraph and .htaccess in this directory); the page works
  * without it.
  *
- * On the live copy this page is deliberately a plain PHP file with no dynamic behaviour (no
- * database access, no session, no user input processed) — it is pure static
- * markup, kept as .php only for consistency with the rest of the component's
- * clean-URL routing (DirectoryIndex serves this for a request to /api/docs/).
+ * On the live copy this page uses no database. The one thing that differs from
+ * visitor to visitor is the display choice (#354, D-097): the page reads it as
+ * the Swagger page does (web/_includes/api_docs_display.php), reading the
+ * session without changing it, and is never stored. Its colours are in
+ * redoc-theme.css, which init.js hands to Redoc. That sheet also holds the
+ * accessibility fixes for the viewer (#337): the focus ring, the edge round
+ * each drop-down list and the 24 pixel expand buttons. init.js names the
+ * drop-down lists.
  *
  * CSP: the component's site-wide Content-Security-Policy (see the parent
  * public_html/.htaccess) does not permit the worker-src/blob: or
@@ -65,9 +69,16 @@
 // ============================================================================
 $g2mlGateSite = 'main'; // Which site this page belongs to.
 require_once dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'test_gate_standalone.php'; // The check.
+
+// The visitor's display choice; sets $g2mlThemeAttribute (#354, D-097).
+require_once dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'api_docs_display.php'; // Reads the choice.
+
+// The two files' ages, added to their addresses so a new upload is fetched at once.
+$g2mlDocsStyleVersion  = (int) filemtime(__DIR__ . DIRECTORY_SEPARATOR . 'redoc-theme.css'); // The sheet.
+$g2mlDocsScriptVersion = (int) filemtime(__DIR__ . DIRECTORY_SEPARATOR . 'init.js'); // The script.
 ?>
 <!DOCTYPE html>
-<html lang="en-GB">
+<html lang="en-GB"<?php echo $g2mlThemeAttribute; // Fixed values only. ?>>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -75,109 +86,7 @@ require_once dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
     <meta name="description" content="Interactive OpenAPI 3.1 reference for the Go2My.Link public API (/api/v1/*).">
     <meta name="robots" content="index, follow">
     <link rel="icon" type="image/png" href="/favicon.png">
-    <style>
-        html, body
-        {
-            margin: 0;
-            padding: 0;
-            height: 100%;
-            background-color: #ffffff;
-        }
-
-        #g2ml-api-docs-loading
-        {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            color: #6c757d;
-            text-align: center;
-            padding: 3rem 1rem;
-        }
-
-        /* -----------------------------------------------------------------
-           A slim bar above the reference, pointing at the other two ways of
-           reading the same specification. It sits in normal document flow so
-           it cannot overlap or fight with Redoc's own layout below it.
-           ----------------------------------------------------------------- */
-        .g2ml-docs-nav
-        {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background-color: #0d6efd;
-            color: #ffffff;
-            padding: 0.6rem 1rem;
-            font-size: 0.92rem;
-        }
-
-        .g2ml-docs-nav a
-        {
-            color: #ffffff;
-            text-decoration: underline;
-            margin-right: 1.25rem;
-            display: inline-block;
-            padding: 0.15rem 0;
-        }
-
-        .g2ml-docs-nav a:hover,
-        .g2ml-docs-nav a:focus
-        {
-            text-decoration: none;
-        }
-
-        .g2ml-docs-nav a:focus-visible
-        {
-            outline: 3px solid #ffffff;
-            outline-offset: 2px;
-        }
-
-        /* -----------------------------------------------------------------
-           Accessibility overrides for the third-party viewer (#337, WCAG 2.2).
-           "!important" is needed because the viewer writes its own style
-           rules into the page after this block.
-           ----------------------------------------------------------------- */
-
-        /* One mid-blue ring that shows on the white, grey and dark panels (2.4.7). */
-        #g2ml-api-docs-container *:focus-visible
-        {
-            outline: 3px solid #1e88e5 !important; /* At least 3 to 1 on each panel. */
-            outline-offset: 1px !important; /* A small gap from the control. */
-        }
-
-        /* The drop-down list is see-through, so its box shows the ring and an edge. */
-        .g2ml-dropdown-box
-        {
-            border: 1px solid #868e96 !important; /* An edge of at least 3 to 1 (1.4.11). */
-        }
-
-        .g2ml-dropdown-box:focus-within
-        {
-            outline: 3px solid #1e88e5 !important; /* The same ring as above (2.4.7). */
-            outline-offset: 1px !important; /* A small gap from the box. */
-        }
-
-        /* Small headings such as "Authorizations" were drawn half see-through (1.4.3). */
-        #g2ml-api-docs-container h5
-        {
-            color: #4f5b62 !important; /* About 7 to 1 on white. */
-        }
-
-        /* Response code tabs on the dark panel: errors in a light red (1.4.3). */
-        #g2ml-api-docs-container [role="tab"].tab-error
-        {
-            color: #ff8a80 !important; /* Light red on the dark panel. */
-        }
-
-        #g2ml-api-docs-container [role="tab"].tab-error[aria-selected="true"]
-        {
-            color: #a31515 !important; /* Dark red on the selected tab's white. */
-        }
-
-        /* The expand and collapse buttons in the examples are 24 pixels square (2.5.8). */
-        #g2ml-api-docs-container button.collapser
-        {
-            width: 24px !important; /* The smallest width allowed. */
-            height: 24px !important; /* The smallest height allowed. */
-            left: -26px !important; /* Keeps it to the left of its line. */
-            margin-top: -3px !important; /* Centres it on the line of text. */
-        }
-    </style>
+    <link rel="stylesheet" type="text/css" href="/api/docs/redoc-theme.css?v=<?php echo $g2mlDocsStyleVersion; // Changes with the file. ?>">
 </head>
 <body>
     <nav class="g2ml-docs-nav" aria-label="API documentation views">
@@ -190,6 +99,6 @@ require_once dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
     </div>
 
     <script src="/api/docs/vendor/redoc.standalone.js"></script>
-    <script src="/api/docs/init.js"></script>
+    <script src="/api/docs/init.js?v=<?php echo $g2mlDocsScriptVersion; // Changes with the file. ?>"></script>
 </body>
 </html>

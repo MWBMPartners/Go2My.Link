@@ -41,6 +41,9 @@ if (!defined('G2ML_COMPONENT'))
     exit;
 }
 
+// The rules that make this page follow the visitor's device (#354, D-079).
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'device_display.php'; // Shared rules.
+
 // ============================================================================
 // 📋 Set Default Values
 // ============================================================================
@@ -60,7 +63,7 @@ $homeLinkLabel  = g2ml_shortlinkText('shortlink.home_link', 'Go to the {site} ho
 $poweredByLabel = g2ml_shortlinkText('error.powered_by', 'Powered by');
 ?>
 <!DOCTYPE html>
-<html lang="<?php echo htmlspecialchars(g2ml_shortlinkLocale(), ENT_QUOTES, 'UTF-8'); ?>" dir="<?php echo htmlspecialchars(g2ml_shortlinkDirection(), ENT_QUOTES, 'UTF-8'); ?>" data-bs-theme="light">
+<html lang="<?php echo htmlspecialchars(g2ml_shortlinkLocale(), ENT_QUOTES, 'UTF-8'); ?>" dir="<?php echo htmlspecialchars(g2ml_shortlinkDirection(), ENT_QUOTES, 'UTF-8'); ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -79,39 +82,7 @@ $poweredByLabel = g2ml_shortlinkText('error.powered_by', 'Powered by');
           crossorigin="anonymous"
           onerror="var l=document.createElement('link');l.rel='stylesheet';l.href='/vendor/fontawesome/css/all.min.css';this.parentNode.insertBefore(l, this.nextSibling);">
 
-    <!-- 🌓 Light or dark follows the device, set before first paint (#354) -->
-    <script>
-        (function()
-        {
-            try
-            {
-                localStorage.removeItem('g2ml-theme'); // Older releases stored the theme here.
-            }
-            catch (e)
-            {
-                // Blocked storage holds nothing to delete.
-            }
-            if (!window.matchMedia)
-            {
-                return; // The page stays light.
-            }
-            var query = window.matchMedia('(prefers-color-scheme: dark)'); // The device's setting.
-            function follow()
-            {
-                var theme = 'light'; // Unless the device asks for dark.
-                if (query.matches)
-                {
-                    theme = 'dark'; // The device asks for dark.
-                }
-                document.documentElement.setAttribute('data-bs-theme', theme);
-            }
-            follow(); // Now.
-            if (query.addEventListener)
-            {
-                query.addEventListener('change', follow); // And when the device changes.
-            }
-        })();
-    </script>
+    <?php echo g2ml_deviceOldThemeScript(); // Deletes what an older release stored. ?>
 
     <style>
         /* 🎨 Minimal self-contained styles for error page */
@@ -134,6 +105,10 @@ $poweredByLabel = g2ml_shortlinkText('error.powered_by', 'Powered by');
             opacity: 0.6;
             margin-bottom: 1.5rem;
         }
+    </style>
+    <style type="text/css">
+<?php echo g2ml_deviceBootstrapPageCSS(); // Dark, contrast, movement and forced colours follow the device (D-079). ?>
+
     </style>
 </head>
 <body>

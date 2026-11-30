@@ -125,6 +125,26 @@ header('X-Robots-Tag: noindex, nofollow');
             outline: 3px solid var(--g2ml-focus-color, CanvasText);
             outline-offset: 2px;
         }
+        /* The device asks for more contrast (#354). The page's own colours are
+           already the system's strongest; only the button and ring change. */
+        @media (prefers-contrast: more) {
+            .g2ml-offline-retry {
+                background-color: CanvasText; /* The fill. */
+                color: Canvas; /* The words. */
+            }
+            .g2ml-offline-retry:focus-visible {
+                outline: 5px solid CanvasText; /* The focus ring. */
+            }
+        }
+        /* A Windows high-contrast theme: the button keeps an edge. */
+        @media (forced-colors: active) {
+            .g2ml-offline-retry {
+                border: 2px solid LinkText; /* A visible edge. */
+            }
+            .g2ml-offline-retry:focus-visible {
+                outline-color: Highlight; /* In the theme's highlight colour. */
+            }
+        }
     </style>
 </head>
 <body>

@@ -195,6 +195,14 @@ if (function_exists('__')) {
                 </p>
 
                 <h3 class="h6 fw-bold mt-4 mb-2">
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('help.home.qa_display_q', 'Can I have dark colours, more contrast or less movement?')); // The question (#354). ?>
+                </h3>
+                <p class="text-body-secondary">
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('help.home.qa_display_a', 'Yes. On go2my.link and in the dashboard, open Display settings. You can choose light or dark, high contrast, colour-blind friendly colours and less movement, with or without an account. Short-link pages on g2my.link and pages on lnks.page follow your device\'s own settings instead. A person\'s own LinksPage keeps the colours they chose, and follows only your device\'s reduced movement and Windows high-contrast settings.')); // The answer. ?>
+                    <a href="/display"><?php echo g2ml_sanitiseOutput(g2ml_words('nav.display', 'Display settings')); // Where to choose. ?></a>
+                </p>
+
+                <h3 class="h6 fw-bold mt-4 mb-2">
                     <?php if (function_exists('__')) { echo __('help.home.qa6_q'); } else { echo 'How do I get help if something is wrong?'; } ?>
                 </h3>
                 <p class="text-body-secondary">

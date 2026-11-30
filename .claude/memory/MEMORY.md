@@ -195,9 +195,9 @@
 - Docs: `docs/INSTALL.md`. Runtime files `_auth_keys/.install_token` + `.installed` (shared) and each component's `.auth/auth_creds.php` are gitignored/untracked.
 - ⚠️ **Live-server cutover gap (#160):** the rename has no live-server migration step yet — the production host still has the old `<Component>/_auth_keys/` dirs. The one-off fix is 3 `mv`s (`_auth_keys` → `.auth` per component); see .github/HANDOFF.md.
 
-## 🎨 Dark/Light Mode
+## 🎨 Display Modes (#354)
 
-- Bootstrap 5.3 `data-bs-theme` on `<html>`; three states (auto/light/dark); persistence localStorage `g2ml-theme` + cookie `g2ml_theme`; CSS custom props `--g2ml-*`; navbar/footer pinned dark; FOUC prevention inline `<script>` + PHP cookie. Controller: `web/Go2My.Link/public_html/js/theme.js`.
+- No theme button any more. Four settings (colour scheme auto/light/dark, contrast, colour-blind friendly colours, movement) are chosen on the **Display settings** page (`/display`, main site and dashboard; form in `web/_includes/display_form.php`, rules in `web/_functions/display.php`). Read from the account, then the `g2ml_theme` cookie (only with optional cookies allowed), then the session, then the device (D-077 to D-082). `header.php` prints them on `<html>` as `data-bs-theme` and `data-g2ml-*`; "auto" is switched to dark before first paint by a small inline script. `js/theme.js` stores nothing (follows the device in "auto" and deletes the old local-storage item). Navbar and footer stay pinned dark. g2my.link and lnks.page follow the device only (`web/_functions/device_display.php`, D-079); the API pages read the same choice through `web/_includes/api_docs_display.php` (D-097). Full pattern: patterns.md, "Display Modes Pattern".
 
 ## 🚀 Phase 3 — Core Product (key files)
 

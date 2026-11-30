@@ -42,6 +42,50 @@ This is the target. The sites are **not** yet shown to meet it (#337).
 | --- | --- |
 | **🔌 Compatible** (4.1) | Valid HTML5; ARIA attributes; semantic markup |
 
+## 🖥️ Display modes (#354, decisions D-077 to D-082)
+
+Five things can differ from person to person: light or dark, more contrast, colour-blind friendly
+colours, reduced movement, and a Windows high-contrast theme (called "forced colours" in CSS).
+
+| Pages | Who decides | What is honoured | Where |
+| --- | --- | --- | --- |
+| go2my.link and the dashboard (shared header) | The visitor, on the Display settings page; "same as my device" by default | All five. Colour-blind friendly colours are only a choice here, as devices do not ask for them | `web/_functions/display.php`, both `css/style.css` |
+| Swagger API console | The same saved choice | All five | `api/docs/swagger/swagger-ui-theme.css`, `web/_includes/api_docs_display.php` |
+| API reference (Redoc, `/api/docs/`) | The same saved choice (D-097) | All five | `api/docs/redoc-theme.css`, `api/docs/init.js` |
+| Server fault page (500, 503) | Saved choice on go2my.link and the dashboard; the device elsewhere | All five | `web/_functions/error_page.php` |
+| g2my.link: link pages and error pages | The device only (D-079) | Light or dark, contrast, movement, forced colours | `web/_functions/device_display.php` |
+| lnks.page: home, error pages, 18-or-older step | The device only (D-079) | The same four | The same file |
+| An owner's LinksPage, template or own HTML | The owner's colours (D-080) | Movement and forced colours only | The same file |
+| Holding pages, offline pages, installer, test-site sign-in, the page drawn from the link-creation answer (`api/create/response.xsl`) | The device only | Contrast, forced colours and (where the page has them) dark and movement | In each file |
+
+### 📖 When the Redoc bundle is upgraded
+
+Redoc fixes some colours in its own code. `redoc-theme.css` replaces them. Where Redoc gives
+nothing to select by, `init.js` marks the element by that fixed colour: the pattern a value must
+match, the grey of anything no longer to be used (our specification has nothing so marked today),
+and the "one of" buttons. `tests/unit/redoc_theme_test.php` fails when the list of fixed text and
+fill colours in the bundle changes, but it cannot draw the page. After an upgrade, open
+`/api/docs/` in light, dark and both high-contrast states, open every response, nested field and
+"one of" button, move through it with the Tab key, and look.
+
+The same sheet holds the fixes from #337, which an upgrade can also undo: a focus ring on everything
+that takes the keyboard, an edge round each drop-down list (the list itself is invisible, so its box
+gets the edge and the ring), and expand buttons of at least 24 by 24 pixels in the examples. They
+rely on Redoc's names `dropdown-select` and `collapser`. `init.js` names the drop-down lists for
+screen readers ("Choose a content type", "Choose an example"), which Redoc leaves out.
+
+### 📏 Rules for a new page that does not use the shared header
+
+- Use CSS media queries. Store nothing: no cookie, session or browser storage for display.
+- Take the colours from `web/_functions/device_display.php`, or write rules for
+  `prefers-color-scheme`, `prefers-contrast`, `prefers-reduced-motion` and `forced-colors`.
+- Contrast: text 4.5 to 1 and edges 3 to 1; with more contrast, 7 to 1 and 4.5 to 1.
+- Add the page to the list in `tests/unit/device_display_test.php`. That test fails when a page
+  with its own `<!DOCTYPE`, or a new XML-to-page sheet, is not listed.
+
+The tests work colours out from the CSS. They do not show how a real browser or a Windows
+high-contrast theme draws a page: that is checklist row A72.
+
 ## 🛠️ Implementation Helpers
 
 All helpers are in `web/_includes/accessibility.php`:

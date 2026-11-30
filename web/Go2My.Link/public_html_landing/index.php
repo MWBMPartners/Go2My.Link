@@ -191,68 +191,6 @@ $siteName = 'Go2My.link';
             }
         }
 
-        /* Email form */
-        .notify-section {
-            margin-bottom: 2rem;
-        }
-
-        .notify-section p {
-            font-size: 1rem;
-            color: var(--text-secondary);
-            margin-bottom: 1rem;
-        }
-
-        .email-form {
-            display: flex;
-            gap: 0.5rem;
-            max-width: 420px;
-            margin: 0 auto;
-        }
-
-        .email-form input[type="email"] {
-            flex: 1;
-            padding: 0.75rem 1rem;
-            font-size: 1rem;
-            border: 2px solid #ddd;
-            border-radius: 8px;
-            outline: none;
-            transition: border-color 0.2s;
-            font-family: inherit;
-        }
-
-        .email-form input[type="email"]:focus {
-            border-color: var(--brand-blue);
-            box-shadow: 0 0 0 3px rgba(30, 136, 229, 0.15);
-        }
-
-        .email-form button {
-            padding: 0.75rem 1.5rem;
-            font-size: 1rem;
-            font-weight: 600;
-            color: #ffffff;
-            background: linear-gradient(135deg, var(--brand-blue) 0%, var(--brand-blue-dark) 100%);
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: transform 0.15s, box-shadow 0.15s;
-            font-family: inherit;
-            white-space: nowrap;
-        }
-
-        .email-form button:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 4px 12px rgba(30, 136, 229, 0.3);
-        }
-
-        .email-form button:focus-visible {
-            outline: 3px solid var(--brand-blue-light);
-            outline-offset: 2px;
-        }
-
-        .email-form button:active {
-            transform: translateY(0);
-        }
-
         /* Footer — pinned to bottom */
         footer {
             margin-top: auto;
@@ -285,14 +223,6 @@ $siteName = 'Go2My.link';
             .tagline {
                 font-size: 1rem;
             }
-
-            .email-form {
-                flex-direction: column;
-            }
-
-            .email-form button {
-                width: 100%;
-            }
         }
 
         /* Visually hidden — accessible label for screen readers */
@@ -321,6 +251,51 @@ $siteName = 'Go2My.link';
                 -webkit-text-fill-color: currentColor;
                 background: none;
                 color: CanvasText;
+            }
+
+            footer a:focus-visible {
+                outline-color: Highlight; /* In the theme's highlight colour. */
+            }
+        }
+
+        /* The device asks for more contrast (#354). */
+        @media (prefers-contrast: more) {
+            :root {
+                --text-primary: #000000; /* Main text. */
+                --text-secondary: #000000; /* No faint text. */
+                --link: #0a3d7a; /* Links. */
+                --skip-background: #0a3d7a; /* Behind the skip link. */
+                --heading-start: #0a3d7a; /* Heading, one end. */
+                --heading-end: #0a3d7a; /* Heading, other end. */
+                --bg-gradient-start: #ffffff; /* One end of the page colour. */
+                --bg-gradient-end: #ffffff; /* The other end. */
+            }
+
+            .feature {
+                background: transparent; /* The fill. */
+                border: 2px solid var(--text-primary); /* A visible edge. */
+            }
+
+            footer a:focus-visible {
+                outline-width: 5px; /* A thicker ring. */
+            }
+        }
+
+        @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+            :root {
+                --text-primary: #ffffff; /* Main text. */
+                --text-secondary: #ffffff; /* No faint text. */
+                --link: #9ecbff; /* Links. */
+                --skip-background: #0a3d7a; /* Behind the skip link. */
+                --heading-start: #9ecbff; /* Heading, one end. */
+                --heading-end: #9ecbff; /* Heading, other end. */
+                --bg-gradient-start: #000000; /* One end of the page colour. */
+                --bg-gradient-end: #000000; /* The other end. */
+            }
+
+            .feature {
+                background: transparent; /* The fill. */
+                border-color: var(--text-primary); /* The edge colour. */
             }
         }
     </style>

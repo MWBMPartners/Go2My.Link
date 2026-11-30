@@ -31,6 +31,16 @@ Known limits of the fixes: the script still reports a 1.28:1 border on Redoc's s
 which is not drawn (the box round it now has a visible edge). The disabled switch labels without a
 badge stay faded, which WCAG allows. The names added to the API pages are in English only.
 
+**Since the audit (#354):** display modes were added, including high contrast and forced-colour
+rules, and the pages without the shared header now follow the device. The facts below were not
+measured again. What each page honours is listed in [ACCESSIBILITY.md](ACCESSIBILITY.md).
+When #337 and #354 were combined, the Redoc page was checked once more in headless Microsoft Edge,
+from a made-up copy with no web server, in twelve colour states (light, dark, both high-contrast
+states, colour-blind friendly colours and forced colours), with every response, nested field and
+"one of" button opened and the menu searched: no text below its contrast minimum, a visible focus
+ring on all 464 controls, every drop-down list named and edged, and the expand buttons 24 pixels.
+Not a real server, Safari, Firefox, a phone or a screen reader.
+
 ## 🔎 How this was checked, and what was not
 
 Run:

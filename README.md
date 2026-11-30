@@ -28,8 +28,8 @@ Go2My.Link is a URL shortening platform comprising three interconnected web prop
 - 🔑 **Authentication** — Registration, login (with adaptive CAPTCHA), logout, email verification, password reset
 - 🔐 **Session Management** — Database-backed sessions, multi-device tracking, remote revoke
 - 🖥️ **Admin Dashboard** — Link CRUD (create/edit/list/delete), profile settings, password change, session management
-- 🎨 **Dark/Light Mode** — Bootstrap 5.3 colour modes, auto/light/dark toggle, FOUC prevention
-- ♿ **Accessibility** — WCAG 2.1 AA compliant, screen reader support, skip-to-content, ARIA live regions
+- 🎨 **Display settings** — light or dark, high contrast, colour-blind friendly colours and reduced movement on go2my.link and the dashboard; g2my.link and lnks.page follow the visitor's device, and a person's LinksPage keeps its owner's colours (#354)
+- ♿ **Accessibility** — built towards WCAG 2.2 AA, which is [not yet met in full](docs/ACCESSIBILITY_AUDIT_2.2.md); skip-to-content, ARIA live regions
 - 🌍 **i18n** — Translation-ready `__()` function, locale detection, interim Google Translate widget
 - 🔒 **Security** — Argon2id hashing, SHA-256 token storage, CSRF protection, account lockout, rate limiting
 - 📧 **Transactional Email** — Multipart MIME (text/plain + AMP + HTML), dark mode, preheader text, modern headers
@@ -247,7 +247,7 @@ Go2My.Link/
 
 5. Import the two stored procedures from `web/_sql/procedures/`. Without `sp_lookupShortURL`, no short link redirects.
 
-6. Run the seed scripts from `web/_sql/seeds/` (73 files, in filename order). [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) lists them and says which migrations an existing database also needs.
+6. Run the seed scripts from `web/_sql/seeds/` (74 files, in filename order). [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) lists them and says which migrations an existing database also needs.
 
 7. Point your web server document roots to the appropriate `public_html/` directories.
 

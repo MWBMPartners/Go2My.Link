@@ -98,7 +98,7 @@ function g2ml_browserStorageList(string $environment, int $consentDays): array
                 '_includes/page_init.php|session_start' => 1, // Every page and request.
                 '_functions/auth.php|session_start' => 1, // After signing out, to hold the display choice.
                 '_functions/session.php|setcookie(session_name())' => 1, // Deletes it at sign-out.
-                'Go2My.Link/public_html/api/docs/swagger/index.php|session_start' => 1, // Reads it; sends no cookie.
+                '_includes/api_docs_display.php|session_start' => 1, // The two API documentation pages read it; sends no cookie.
             ],
             'purpose'  => [
                 'legal.storage_session_purpose', // The key.
@@ -215,7 +215,7 @@ function g2ml_browserStorageList(string $environment, int $consentDays): array
 
         // The main site's stored files: web/Go2My.Link/public_html/sw.js.
         'cache_main' => [
-            'name'     => 'go2mylink-v4', // CACHE_NAME in the service worker.
+            'name'     => 'go2mylink-v5', // CACHE_NAME in the service worker.
             'kind'     => 'cache', // Stored files.
             'category' => 'offline', // Not covered by the cookie choice.
             'public'   => true, // Listed on the public pages.
@@ -236,7 +236,7 @@ function g2ml_browserStorageList(string $environment, int $consentDays): array
         ],
         // The dashboard's stored files: web/Go2My.Link/_admin/public_html/sw.js.
         'cache_admin' => [
-            'name'     => 'go2mylink-admin-v4', // CACHE_NAME in the service worker.
+            'name'     => 'go2mylink-admin-v5', // CACHE_NAME in the service worker.
             'kind'     => 'cache', // Stored files.
             'category' => 'offline', // Not covered by the cookie choice.
             'public'   => true, // Listed on the public pages.
@@ -258,7 +258,7 @@ function g2ml_browserStorageList(string $environment, int $consentDays): array
         // Not public: no page registers this service worker, so no browser is
         // asked to store it by the current code.
         'cache_linkspage' => [
-            'name'     => 'lnkspage-v2', // CACHE_NAME in the service worker.
+            'name'     => 'lnkspage-v3', // CACHE_NAME in the service worker.
             'kind'     => 'cache', // Stored files.
             'category' => 'offline', // Not covered by the cookie choice.
             'public'   => false, // Nothing registers it.

@@ -52,6 +52,34 @@
                 color: #8ab4f8;
             }
         }
+        /* The device asks for more contrast (D-079). Nothing on this page moves. */
+        @media (prefers-contrast: more) {
+            body {
+                background-color: #ffffff; /* The fill. */
+                color: #000000; /* The words. */
+            }
+            a {
+                color: #0a3d7a; /* The words. */
+            }
+            a:focus-visible {
+                outline-width: 5px; /* A thicker ring. */
+            }
+        }
+        @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+            body {
+                background-color: #000000; /* The fill. */
+                color: #ffffff; /* The words. */
+            }
+            a {
+                color: #9ecbff; /* The words. */
+            }
+        }
+        /* A Windows high-contrast theme: the ring in its highlight colour. */
+        @media (forced-colors: active) {
+            a:focus-visible {
+                outline-color: Highlight; /* In the theme's highlight colour. */
+            }
+        }
     </style>
 </head>
 <body>

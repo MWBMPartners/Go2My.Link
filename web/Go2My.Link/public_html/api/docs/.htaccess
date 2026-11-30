@@ -58,13 +58,12 @@
 </IfModule>
 
 # =============================================================================
-# This page is unauthenticated and static — cache it briefly at the edge/
-# browser rather than re-fetching on every visit, mirroring the pattern used
-# for other static assets in the parent .htaccess.
+# The scripts are kept by the browser for a while (their addresses change when
+# they do). The page itself is not listed: it differs with the visitor's display
+# choice, and index.php sends "never store" (#354, D-097).
 # =============================================================================
 <IfModule mod_expires.c>
     ExpiresActive On
-    ExpiresByType text/html "access plus 5 minutes"
     ExpiresByType application/javascript "access plus 1 week"
     ExpiresByType text/javascript "access plus 1 week"
 </IfModule>
