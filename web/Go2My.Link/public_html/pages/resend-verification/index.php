@@ -20,7 +20,8 @@
  * does not tell a stranger which addresses have accounts. Requests are limited
  * per connection (tblFormAttempts, setting
  * security.verify_resend_max_per_ip_per_hour) and ask for the CAPTCHA where
- * one is set up.
+ * one is set up. Each account is also sent at most one link per waiting time
+ * (setting security.verify_resend_cooldown_seconds, #350).
  *
  * @package    Go2My.Link
  * @subpackage ComponentA
@@ -103,8 +104,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 else
                 {
                     // The result is deliberately not looked at: see the top of
-                    // this file.
-                    g2ml_resendVerification($email);
+                    // this file. Where the server allows, the work is done after
+                    // the answer is sent, so its length shows nothing (#350).
+                    g2ml_afterResponse(function () use ($email): void
+                    {
+                        // Look the account up and send the link if one is due.
+                        g2ml_resendVerification($email);
+                    }, g2ml_responseFinisher());
                     $formSuccess = true;
                 }
             }
@@ -149,7 +155,7 @@ $captchaKey  = $captchaWidget['siteKey'];
                         <?php if ($formSuccess) { ?>
                         <div class="alert alert-success" role="status">
                             <i class="fas fa-check-circle" aria-hidden="true"></i>
-                            <?php echo g2ml_sanitiseOutput(g2ml_words('resend.success', 'If an account with that address is waiting to be confirmed, we have sent it a new link. Please check your inbox and spam folder. If nothing arrives, try again later or contact us.')); ?>
+                            <?php echo g2ml_sanitiseOutput(g2ml_words('resend.success_wait', 'If an account with that address is waiting to be confirmed, we send it a new link, unless one was sent in the last few minutes. Please check your inbox and spam folder. If nothing arrives, wait a few minutes and try again, or contact us.')); ?>
                         </div>
                         <div class="d-flex flex-wrap justify-content-center gap-2">
                             <a href="/login" class="btn btn-primary">

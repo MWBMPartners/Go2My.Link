@@ -97,7 +97,7 @@ function g2ml_activitySecurityRecords(): array
 {
     return [ // Action name => statuses to keep (null means all).
         // Sign-in: only the refused and failed attempts.
-        'login' => ['wrong_password', 'account_locked', 'locked_out', 'suspended', 'force_password_reset'],
+        'login' => ['wrong_password', 'account_locked', 'locked_out', 'suspended', 'force_password_reset', 'email_unconfirmed'],
         'auth'                      => null, // A signed-in person was refused a page.
         'csrf_failure'              => null, // A form's security token was refused.
         'rate_limited'              => null, // Too many sign-ups from one network.

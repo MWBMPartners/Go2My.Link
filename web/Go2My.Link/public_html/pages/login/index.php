@@ -86,6 +86,8 @@ if ($captchaConfigured)
 $formError  = '';
 $isLocked   = false;
 $lockSeconds = 0;
+// True after a right password on an unconfirmed account (#350).
+$isUnconfirmed = false;
 
 // Get redirect URL from query string (for post-login redirect). The safety
 // rules live in g2ml_safePostLoginRedirect() (web/_functions/security.php),
@@ -196,9 +198,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
             $result = loginUser($email, $password);
 
-            // A successful sign-in is not counted. A forced password reset means the
-            // password was right.
-            if (($result['success'] || !empty($result['forcePasswordReset'])) && function_exists('g2ml_formRateLimitRelease'))
+            // A successful sign-in is not counted. A forced password reset or an
+            // unconfirmed address (#350) also means the password was right.
+            if (($result['success'] || !empty($result['forcePasswordReset']) || !empty($result['emailUnconfirmed'])) && function_exists('g2ml_formRateLimitRelease'))
             {
                 g2ml_formRateLimitRelease($loginAttemptUID);
             }
@@ -236,6 +238,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $formError   = $result['error'];
                 $isLocked    = $result['locked'];
                 $lockSeconds = $result['lockSeconds'];
+                // Offer a new link only when this is why sign-in was refused.
+                $isUnconfirmed = !empty($result['emailUnconfirmed']);
             }
         }
     }
@@ -302,6 +306,18 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                             <?php echo g2ml_sanitiseOutput($formError); ?>
                         </div>
                         <?php } ?>
+
+                        <?php if ($isUnconfirmed) { // Right password, address not confirmed (#350). ?>
+                        <div class="d-flex flex-wrap gap-2 mb-3">
+                            <a href="/resend-verification" class="btn btn-outline-primary">
+                                <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                                <?php echo g2ml_sanitiseOutput(g2ml_words('resend.link', 'Send a new link')); // The button's words. ?>
+                            </a>
+                            <a href="/contact" class="btn btn-outline-secondary">
+                                <?php echo g2ml_sanitiseOutput(g2ml_words('resend.contact', 'Contact Us')); // For when no e-mail arrives. ?>
+                            </a>
+                        </div>
+                        <?php } // End of the offer. ?>
 
                         <?php if ($isLocked) { ?>
                         <div class="alert alert-warning" role="alert">

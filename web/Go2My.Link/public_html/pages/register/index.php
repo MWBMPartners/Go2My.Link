@@ -50,6 +50,8 @@ if (function_exists('__')) {
 $formError   = '';
 $confirmError = '';
 $formSuccess = false;
+// False when the account was made but the confirmation e-mail was not sent.
+$verificationSent = true;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
@@ -164,8 +166,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
                     if ($result['success'])
                     {
-                        // Send verification email
-                        g2ml_sendVerificationEmail($email, $firstName, $result['verifyToken']);
+                        // Send the confirmation e-mail and note whether it went.
+                        // The account cannot sign in until its link is clicked
+                        // (#350), so a failure has to be said.
+                        $verificationSent = g2ml_sendVerificationEmail($email, $firstName, $result['verifyToken']);
 
                         $formSuccess = true;
                     }
@@ -221,11 +225,27 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                         </h2>
 
                         <?php if ($formSuccess) { ?>
+                        <?php if ($verificationSent) { // The usual case. ?>
                         <div class="alert alert-success" role="status">
                             <i class="fas fa-check-circle" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('register.success'); } else { echo 'Account created! Please check your email to verify your address, then log in.'; } ?>
                         </div>
-                        <div class="text-center">
+                        <?php } else { // The account exists, but no e-mail went. ?>
+                        <div class="alert alert-warning" role="alert">
+                            <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+                            <?php echo g2ml_sanitiseOutput(g2ml_words('register.success_not_sent', 'Your account was created, but we could not send the confirmation email. You cannot log in until your address is confirmed. Ask for a new link in a few minutes, or contact us if it still does not arrive.')); // What to do next. ?>
+                        </div>
+                        <?php } // End of the two messages. ?>
+                        <div class="d-flex flex-wrap justify-content-center gap-2">
+                            <a href="/resend-verification" class="btn btn-outline-primary">
+                                <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                                <?php echo g2ml_sanitiseOutput(g2ml_words('resend.link', 'Send a new link')); // The button's words. ?>
+                            </a>
+                            <?php if (!$verificationSent) { // A person to ask when e-mail fails. ?>
+                            <a href="/contact" class="btn btn-outline-secondary">
+                                <?php echo g2ml_sanitiseOutput(g2ml_words('resend.contact', 'Contact Us')); // The button's words. ?>
+                            </a>
+                            <?php } // End of the contact button. ?>
                             <a href="/login" class="btn btn-primary">
                                 <i class="fas fa-sign-in-alt" aria-hidden="true"></i>
                                 <?php if (function_exists('__')) { echo __('register.go_to_login'); } else { echo 'Go to Login'; } ?>

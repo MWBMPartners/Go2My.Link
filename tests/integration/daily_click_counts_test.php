@@ -157,8 +157,8 @@ function g2mlDaily_fixture(): array
     foreach (['u1', 'u2'] as $suffix)
     {
         $userUID = dbInsert(
-            'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `isSuspended`) '
-            . "VALUES (?, ?, ?, 'x', 'User', 1, 0)",
+            'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `isSuspended`, `emailVerified`) '
+            . "VALUES (?, ?, ?, 'x', 'User', 1, 0, 1)",
             'sss',
             [$org, $marker . $suffix, $marker . $suffix . '@daily256.test']
         );

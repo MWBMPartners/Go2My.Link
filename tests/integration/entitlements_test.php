@@ -213,8 +213,8 @@ function g2ml_ent_insert_user(mysqli $db, string $orgHandle, string $role, strin
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `emailVerified`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, 1)'
     );
 
     $username     = $marker;

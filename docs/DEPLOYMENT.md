@@ -656,9 +656,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **19** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **59** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **60** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   thirty-six later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   thirty-seven later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -693,12 +693,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `094_privacy_retention_translations.sql`,
    `095_breach_key_pause_translations.sql`,
    `096_cookie_choice_translations.sql`,
+   `097_email_confirmation_translations.sql`,
    `098_old_record_periods.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 59 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 60 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-29: 19 schema files, 2 stored procedures, 59 seeds,
+> 📝 Counts as at 2026-11-29: 19 schema files, 2 stored procedures, 60 seeds,
 > 32 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -718,6 +719,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 > Seed `094`, the Privacy Policy's retention wording, and migration `052`, which
 > switches the clean-up on at launch, were added for #253.
 > Seed `095`, the words about paused API keys, was added for #344.
+> Seed `097`, the words about confirming an e-mail address before signing in, was
+> added for #350.
+>
 > Seed `098`, the periods for deleting old records and their words, was added last, for #346.
 > Seed `083`, the plan and role rules for API access, was added for #328.
 > Seed `085`, the Privacy Policy words about attempt records, was added for #332.
@@ -833,14 +837,15 @@ key names instead of words:
 | `090_daily_click_counts_translations.sql` | 7 strings for #256: four help paragraphs that said or implied clicks from visitors who asked not to be tracked were not counted, the note under the Analytics page totals, and two Privacy Policy lines saying such a click is added to the day's total only (new legal wording, needs the owner's review); it also rewrites the descriptions of `retention.activity_log_purge_days` and `retention.batch_size`. The feature needs `tblDailyClickCounts` (migration `050`) | The help page, the Analytics page note and those two Privacy Policy lines show key names |
 | `091_data_export_write_translations.sql` | 1 string for #311: the message given when a data export file cannot be saved | The Export page shows the key name `export.error_write` instead of the message |
 | `092_timed_jobs_screen.sql` | 4 settings and 177 strings for #178: `cron.trigger_method` (which method starts the timed jobs), `cron.dispatch_token_hash` and `cron.dispatch_token_created_at` (the token made on the staff page, stored only as a hash), `cron.stale_warning_hours` (3), and every word of the staff page `/staff/timed-jobs` and its menu entry. Switches nothing on | The staff page shows key names, and the warning period is not shown on it (it falls back to 3 hours) |
-| `093_unfinished_controls.sql` | The setting `security.verify_resend_max_per_ip_per_hour` (5) and the words for #293: the page and profile button that send a new confirmation link, error messages that say what to do next, messages under form fields, and the analytics notices. No table change | The limit still applies (the code falls back to 5), but the new page and messages show key names |
+| `093_unfinished_controls.sql` | The setting `security.verify_resend_max_per_ip_per_hour` (5) and the words for #293: the page that sends a new confirmation link (and a profile button that #350 removed), error messages that say what to do next, messages under form fields, and the analytics notices. No table change | The limit still applies (the code falls back to 5), but the new page and messages show key names |
 | `094_privacy_retention_translations.sql` | 41 strings for #253: the Privacy Policy's retention table and its IP address line, with the numbers filled in from the clean-up's own settings and a different wording when the clean-up or account erasure cannot run, or records are deleted. The wording needs legal review (D-014). No table change | The Privacy Policy shows key names in Section 2.2 and Section 7 |
 | `095_breach_key_pause_translations.sql` | 33 strings for #344: the API's answer to a paused key, the status on the API Keys page, the sentences on the breach response page (including those for a step that failed), and the message for a new password that could not be saved. No table change | The API answers with the English written in the code; the two pages show key names |
 | `096_cookie_choice_translations.sql` | 5 strings for #345: what the cookie banner says about the current choice and about a browser that asks not to be tracked, and the dashboard consent page's wording for a per-browser choice. No table change | The banner and the dashboard consent page show key names instead of those sentences |
+| `097_email_confirmation_translations.sql` | The setting `security.verify_resend_cooldown_seconds` (900) and 8 strings for #350: the sign-in refusal for an unconfirmed address, the registration message when the confirmation e-mail was not sent, the resend page's answer, the message when an address cannot be confirmed, the API's answer and the API Keys status for such an account's keys, and a help question and answer. No table change | The wait still applies (the code falls back to 900 seconds), but those places show key names (the API answers with the English written in the code) |
 | `098_old_record_periods.sql` | 3 settings and 40 strings for #346: how long fault records (90 days), unaccepted invitations (30 days after expiry) and cookie choice records (6 years) are kept, with the staff page and Privacy Policy words. **Where the clean-up is already on, its next run deletes what is older; this cannot be undone** | Nothing new is deleted, and the Privacy Policy and the Timed Jobs page show key names |
 
-All thirty-eight are safe to run more than once and safe on a database that already has them.
-Thirty-one are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093` write their settings with
+All thirty-nine are safe to run more than once and safe on a database that already has them.
+Thirty-one are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093` and `097` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 
@@ -1393,6 +1398,42 @@ not from a single fresh import of today's files:
 > 🔒 **Security:** `auth_creds.php` (shared) and `.auth/auth_creds.php`
 > (per-component, thin) are excluded from git via `.gitignore` and blocked
 > from web access via `.htaccess`.
+
+## ✉️ Confirmed email addresses (#350, D-063)
+
+Nobody can sign in until their email address is confirmed. A session of an unconfirmed account
+ends on its next page, and its API keys are refused (not deleted) until it is confirmed.
+Clicking the confirmation link confirms an address. So does setting a new password from a reset
+link sent by email, including the one in a breach notice (D-066); changing the password from the
+profile page does not. Confirming ends the account's older sessions. One account is sent at most
+one new confirmation link every 15 minutes (`security.verify_resend_cooldown_seconds`). The
+resend page does its work after sending the answer only where PHP offers
+`fastcgi_finish_request` or `litespeed_finish_request`; elsewhere a visitor timing it may be able
+to tell that an address is waiting to be confirmed. Which applies on Dreamhost is not checked. Accounts
+moved from the old service and the administrator made by the installer are already confirmed.
+An account created by hand in the database is not, unless `emailVerified` is set to `1`.
+
+Before uploading to an existing database, list the accounts this affects:
+
+```sql
+SELECT `userUID`, `email`, `role` FROM `tblUsers`
+WHERE `emailVerified` = 0 AND `isActive` = 1;
+```
+
+Each of those people can get a new link at `/resend-verification`. The sign-in page offers it
+after a correct password. **If email cannot be sent**, first fix email sending. If one person
+must get in before then, and you have checked by some other means that the address is theirs,
+whoever runs the database can confirm that one account:
+
+```sql
+-- Sign out first, so no old sign-in comes back.
+UPDATE `tblUserSessions` SET `isActive` = 0
+WHERE `userUID` = 123; -- the number from the list above
+
+UPDATE `tblUsers` SET `emailVerified` = 1, `emailVerifiedAt` = NOW(),
+    `emailVerifyToken` = NULL, `emailVerifyExpiry` = NULL
+WHERE `userUID` = 123; -- the number from the list above
+```
 
 ## 🔒 SSL / HTTPS
 

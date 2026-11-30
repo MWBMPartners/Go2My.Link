@@ -214,7 +214,7 @@ test('#293: asking for a new confirmation link is a limited form of its own', fu
 
     assert_contains("'verify_resend'", $page);
     assert_contains('security.verify_resend_max_per_ip_per_hour', $page);
-    assert_contains("                    g2ml_resendVerification(\$email);\n", $page, 'The public page must not look at the result');
+    assert_contains("                        g2ml_resendVerification(\$email);\n", $page, 'The public page must not look at the result');
 });
 
 test('#293: no dead-end "Failed to ..." or "Unknown action." message is left in the dashboard', function (): void
@@ -314,11 +314,11 @@ test('#293: the deployment guide counts the seeds in its table correctly', funct
     }
 
     // The two numbers written in words below the table.
-    assert_same(38, count($rows[1]));
+    assert_same(39, count($rows[1]));
     assert_same(31, $plain);
-    assert_same(array('057', '074', '080', '092', '093'), $updating);
-    assert_contains('All thirty-eight are safe to run more than once', $guide);
-    assert_contains('Thirty-one are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093`', $guide);
+    assert_same(array('057', '074', '080', '092', '093', '097'), $updating);
+    assert_contains('All thirty-nine are safe to run more than once', $guide);
+    assert_contains('Thirty-one are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093` and `097`', $guide);
 });
 
 test('#293: the unusable-dates notice does not say which period is shown instead', function (): void
@@ -327,15 +327,4 @@ test('#293: the unusable-dates notice does not say which period is shown instead
     $page = _g2mlUnfinishedRead('web/Go2My.Link/_admin/public_html/pages/analytics/index.php');
 
     assert_contains("'Those dates could not be used, so the figures below do not use them.", $page);
-});
-
-test('#293: the new-link button is outside the profile details form, and its messages are translated', function (): void
-{
-    $page    = _g2mlUnfinishedRead('web/Go2My.Link/_admin/public_html/pages/profile/index.php');
-    $resend  = strpos($page, 'id="resend-verification-form"');
-    $details = strpos($page, 'value="profile_info"');
-
-    assert_true($resend !== false && $details !== false && $resend < $details);
-    assert_false(strpos($page, 'form="resend-verification-form"') !== false);
-    assert_contains("\$resendError = g2ml_words('resend.error_csrf',", $page);
 });

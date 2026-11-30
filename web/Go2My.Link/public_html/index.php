@@ -189,3 +189,10 @@ else
     echo $pageHtml;
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'footer.php';
 }
+
+// Work a page kept until its answer was sent (#350).
+if (function_exists('g2ml_runAfterResponse'))
+{
+    // Send the answer, then do that work.
+    g2ml_runAfterResponse();
+}

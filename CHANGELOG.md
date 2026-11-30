@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ✉️ The email address must be confirmed before signing in (2026-11-29)
+
+- 🔐 Nobody can sign in until their address is confirmed (#350, D-063). After a correct password
+  the sign-in page says why and offers a new link. A wrong password gets the usual answer.
+- 🔐 A session of an unconfirmed account ends on its next page. Its API keys are refused with
+  `401` and a message saying why, and work once the address is confirmed.
+- 🔄 If an account has both an unconfirmed address and a forced password reset, it must confirm
+  first.
+- 🐛 The registration page says when the confirmation email could not be sent, and offers a new
+  link and the contact page.
+- 🧹 The profile page's "send a new link" box is removed: nobody unconfirmed can reach it now.
+- 🔐 Setting a new password from an emailed reset link also confirms the address (D-066).
+  Changing it from the profile page does not.
+- 🔐 Confirming an address signs out every browser that was signed in before.
+- 🔐 One account is sent at most one new confirmation link every 15 minutes.
+- 🔒 Where the server allows it, the resend page answers before it looks the account up.
+- 📝 Refusals are kept in the activity log, also for visitors who ask not to be tracked.
+- 🗄️ **On deploy:** apply seed `097_email_confirmation_translations.sql` and check which accounts
+  are unconfirmed (checklist row A54).
+
 ### 🧹 Old fault records, dead invitations and cookie choices are deleted after set periods (2026-11-29)
 
 - ✨ With the clean-up on, it now deletes fault records after 90 days, invitations that were not

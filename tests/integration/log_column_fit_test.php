@@ -455,7 +455,7 @@ test('session (#331): a bad browser name still creates the signed-in session', f
     mysqli_query($db, "INSERT IGNORE INTO `tblSubscriptionTiers` (`tierID`, `tierName`) VALUES ('free', 'Free')");
     mysqli_query($db, "INSERT IGNORE INTO `tblOrganisations` (`orgHandle`, `orgName`, `tierID`, `isActive`) VALUES ('[default]', 'Default Test Org', 'free', 1)");
 
-    $insert = $db->prepare("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`) VALUES ('[default]', ?, ?, 'x')");
+    $insert = $db->prepare("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `emailVerified`) VALUES ('[default]', ?, ?, 'x', 1)");
     $insert->bind_param('ss', $marker, $email);
     $insert->execute();
     $userUID = (int) $insert->insert_id;

@@ -82,8 +82,8 @@ function g2mlWindowTest_user(string $orgHandle, string $role): int
 {
     $marker  = 'w259' . bin2hex(random_bytes(6));
     $userUID = dbInsert(
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `isSuspended`) '
-        . "VALUES (?, ?, ?, 'x', ?, 1, 0)",
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `isSuspended`, `emailVerified`) '
+        . "VALUES (?, ?, ?, 'x', ?, 1, 0, 1)",
         'ssss',
         [$orgHandle, $marker, $marker . '@window259.test', $role]
     );

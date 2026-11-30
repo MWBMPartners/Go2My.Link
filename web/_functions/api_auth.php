@@ -587,6 +587,38 @@ function g2ml_apiKeyPausedMessage(): string
 }
 
 /**
+ * The plain sentence shown when a key is paused because its owner has not
+ * confirmed their e-mail address (#350, owner decision D-063).
+ *
+ * If the translation is missing (seed 097 not applied), the English below is
+ * used rather than the key name.
+ *
+ * @return string  Plain text, not escaped.
+ */
+function g2ml_apiKeyUnconfirmedMessage(): string
+{
+    // The English used when no translation can be had.
+    $english = 'This API key is paused until the account that owns it confirms its email address.';
+
+    // The translation function is not loaded in every script.
+    if (function_exists('__'))
+    {
+        // Look the sentence up.
+        $translated = __('api.error_key_unconfirmed');
+
+        // A missing translation comes back as the key name itself.
+        if ($translated !== 'api.error_key_unconfirmed')
+        {
+            // Use the translated sentence.
+            return $translated;
+        }
+    }
+
+    // Fall back to the English sentence.
+    return $english;
+}
+
+/**
  * Verify a presented API key and return its tblAPIKeys row (with `permissions`
  * decoded to an array) on success, or null on ANY failure.
  *
@@ -603,9 +635,11 @@ function g2ml_apiKeyPausedMessage(): string
  * @param  string $presented  The raw key string as presented by the client
  *                             (already extracted from its header — see
  *                             g2ml_apiExtractBearerToken()).
- * @param  string|null $refusalReason  Set to 'password_reset' when the key is
- *                             otherwise good but paused until its owner sets a
- *                             new password (#344, D-060); otherwise null.
+ * @param  string|null $refusalReason  Set when the key is otherwise good but
+ *                             paused: 'email_unconfirmed' until its owner
+ *                             confirms their e-mail address (#350, D-063),
+ *                             'password_reset' until its owner sets a new
+ *                             password (#344, D-060); otherwise null.
  * @return array|null          The key row (permissions decoded to an array),
  *                             or null if the key is invalid or paused.
  */
@@ -707,7 +741,7 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null): ?
     }
 
     $ownerRow = dbSelectOne(
-        'SELECT `isActive`, `isSuspended`, `orgHandle`, `role`, `forcePasswordReset` FROM `tblUsers` WHERE `userUID` = ?',
+        'SELECT `isActive`, `isSuspended`, `orgHandle`, `role`, `forcePasswordReset`, `emailVerified` FROM `tblUsers` WHERE `userUID` = ?',
         'i',
         [(int) $row['userUID']]
     );
@@ -745,6 +779,18 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null): ?
 
     if ((int) $orgRow['isActive'] !== 1)
     {
+        return null;
+    }
+
+    // The key is paused until its owner confirms their e-mail address: an
+    // unconfirmed account gets no access at all (#350, D-063). Nothing is
+    // written, so the key works as soon as the address is confirmed.
+    if ((int) $ownerRow['emailVerified'] !== 1)
+    {
+        // Tell the caller why this key was refused.
+        $refusalReason = 'email_unconfirmed';
+
+        // Refuse the key.
         return null;
     }
 
@@ -934,7 +980,9 @@ function g2ml_apiRevokeKey(int $apiKeyUID, string $orgHandle): bool
  *                             for a global administrator. g2ml_apiVerifyKey()
  *                             refuses a key if either is 0. It also refuses a
  *                             key while `ownerPasswordPending` is 1: the owner
- *                             must set a new password first (#344).
+ *                             must set a new password first (#344), and while
+ *                             `ownerEmailPending` is 1: the owner must confirm
+ *                             their e-mail address first (#350).
  */
 function g2ml_apiListKeys(string $orgHandle): array
 {
@@ -947,7 +995,10 @@ function g2ml_apiListKeys(string $orgHandle): array
         . 'AND `a`.`role` IN (\'Admin\', \'GlobalAdmin\')) AS `ownerIsAdmin`, '
         // 1 while the owner must set a new password, so the key is paused (#344).
         . 'EXISTS (SELECT 1 FROM `tblUsers` AS `p` WHERE `p`.`userUID` = `k`.`userUID` '
-        . 'AND `p`.`forcePasswordReset` <> 0) AS `ownerPasswordPending` '
+        . 'AND `p`.`forcePasswordReset` <> 0) AS `ownerPasswordPending`, '
+        // 1 while the owner's address is not confirmed, so the key is paused (#350).
+        . 'EXISTS (SELECT 1 FROM `tblUsers` AS `c` WHERE `c`.`userUID` = `k`.`userUID` '
+        . 'AND `c`.`emailVerified` <> 1) AS `ownerEmailPending` '
         . 'FROM `tblAPIKeys` AS `k` WHERE `k`.`orgHandle` = ? ORDER BY `k`.`createdAt` DESC',
         's',
         [$orgHandle]

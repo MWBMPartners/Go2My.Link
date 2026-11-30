@@ -113,6 +113,13 @@ their passwords does not unpause it. That message is only given for a key that w
 work; any other refusal gets the usual `401`. These `401` answers count towards the
 failed-attempt guard, so a program that keeps retrying will start to get `429`; stop and wait.
 
+**A key is paused until its owner confirms their email address** (owner decision D-063, #350).
+This applies to global administrators too. Every call is answered `401` with "This API key is
+paused until the account that owns it confirms its email address." The key is not deleted or
+changed: it works once the address is confirmed. As above, the message is only given for a key
+that would otherwise work. If the account also has to set a new password, this message comes
+first.
+
 ### 🎫 Permissions
 
 Each key carries a list of permissions, and a route refuses a key that does not hold the right
@@ -315,7 +322,7 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | ✅ 200 | It worked |
 | ✨ 201 | Created — a new link, or a bulk batch |
 | ⚠️ 400 | The JSON body could not be read |
-| 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, its owner is no longer an administrator of the organisation, or it is paused until its owner sets a new password |
+| 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, its owner is no longer an administrator of the organisation, or it is paused until its owner confirms their email address or sets a new password |
 | 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs. Also returned if the request is not over HTTPS |
 | 🔍 404 | No such route, or no such link *for you* |
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
@@ -337,7 +344,7 @@ succeeded or not. The one exception: when the database cannot be reached, the ca
 5. The key is read from `Authorization: Bearer`, or failing that `X-API-Key` — `401` if neither.
 6. The key is checked — `401` if invalid, expired, withdrawn, suspended, its owner or
    organisation is inactive, its owner is no longer an administrator of the organisation, or
-   the key is paused until its owner sets a new password.
+   the key is paused until its owner confirms their email address or sets a new password.
 7. The rate limits — `429` with `Retry-After`.
 8. The plan — `403` if it does not include API access, `503` if it cannot be checked.
 9. Route and permission — `404` for an unknown route, `403` for a missing permission.

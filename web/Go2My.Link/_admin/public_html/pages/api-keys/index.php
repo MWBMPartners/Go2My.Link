@@ -585,6 +585,14 @@ foreach ($apiKeys as $listedKey)
                             }
                             $statusBadge = 'bg-warning text-dark';
                         }
+                        // The owner must confirm their address first (#350, D-063).
+                        elseif (isset($keyRow['ownerEmailPending']) && (int) $keyRow['ownerEmailPending'] === 1)
+                        {
+                            // The words for a key paused for this reason.
+                            $statusLabel = g2ml_words('apikeys.status_unconfirmed', 'Paused: email not confirmed');
+                            // The warning colour, as for other keys that are refused for now.
+                            $statusBadge = 'bg-warning text-dark';
+                        }
                         // The owner must set a new password first (#344, D-060).
                         elseif (isset($keyRow['ownerPasswordPending']) && (int) $keyRow['ownerPasswordPending'] === 1)
                         {

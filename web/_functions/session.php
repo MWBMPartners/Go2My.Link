@@ -206,7 +206,8 @@ function createUserSession(int $userUID): string|false
  * Validate the current PHP session token against the database.
  *
  * Hashes the plaintext token from $_SESSION, looks it up in tblUserSessions,
- * and checks that it's active and not expired.
+ * and checks that it's active and not expired, and that the account's e-mail
+ * address is confirmed (#350, D-063).
  *
  * @return bool  True if the session is valid, false otherwise
  */
@@ -221,21 +222,25 @@ function validateUserSession(): bool
     // Hash the token for DB lookup
     $tokenHash = hash('sha256', $_SESSION['session_token']);
 
-    // Look up the session in the database
+    // Look up the session in the database. The join ends any session of an
+    // account whose address is not confirmed, including one that was signed in
+    // before confirming became required (#350, D-063).
     $session = dbSelectOne(
-        "SELECT sessionUID, userUID, expiresAt, isActive
-         FROM tblUserSessions
-         WHERE sessionToken = ?
-           AND isActive = 1
-           AND expiresAt > NOW()
-         LIMIT 1",
+        'SELECT `s`.`sessionUID`, `s`.`userUID`, `s`.`expiresAt`, `s`.`isActive`
+         FROM `tblUserSessions` AS `s`
+         INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID`
+         WHERE `s`.`sessionToken` = ?
+           AND `s`.`isActive` = 1
+           AND `s`.`expiresAt` > NOW()
+           AND `u`.`emailVerified` = 1
+         LIMIT 1',
         's',
         [$tokenHash]
     );
 
     if ($session === null || $session === false)
     {
-        // Session not found, expired, or deactivated — clear PHP session
+        // Session not found, expired, deactivated or unconfirmed — clear PHP session
         unset($_SESSION['session_token']);
         unset($_SESSION['user_uid']);
         return false;

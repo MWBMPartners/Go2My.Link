@@ -144,6 +144,14 @@ if (function_exists('__')) {
                 </p>
 
                 <h3 class="h6 fw-bold mt-4 mb-2">
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('help.home.qa_confirm_q', 'Why can I not sign in to my new account?')); // The question (#350). ?>
+                </h3>
+                <p class="text-body-secondary">
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('help.home.qa_confirm_a', 'You must confirm your email address first, by clicking the link we send when you register. The link works for 24 hours. Setting a new password from a password reset link we email you also confirms it. Until it is confirmed you cannot sign in, and any API keys on the account are paused. Confirming signs out any browser that was already signed in. A new confirmation link can be sent once every 15 minutes.')); // The answer. ?>
+                    <a href="/resend-verification"><?php echo g2ml_sanitiseOutput(g2ml_words('resend.link', 'Send a new link')); // Where to get a new link. ?></a>
+                </p>
+
+                <h3 class="h6 fw-bold mt-4 mb-2">
                     <?php if (function_exists('__')) { echo __('help.home.qa2_q'); } else { echo 'How long does a short link last?'; } ?>
                 </h3>
                 <p class="text-body-secondary">

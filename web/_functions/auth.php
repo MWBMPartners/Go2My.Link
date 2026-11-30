@@ -407,6 +407,8 @@ function registerUser(string $email, string $password, string $firstName, string
  * @param  string $email     User's email address
  * @param  string $password  Plaintext password
  * @return array             ['success' => bool, 'error' => string, 'locked' => bool, 'lockSeconds' => int]
+ *                           A refusal after a correct password also carries
+ *                           'emailUnconfirmed' (#350) or 'forcePasswordReset'.
  *
  * 📖 Reference: https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html
  */
@@ -540,7 +542,36 @@ function loginUser(string $email, string $password): array
         ];
     }
 
-    // === Password is correct — login successful ===
+    // === The password is correct ===
+
+    // No sign-in until the e-mail address is confirmed (#350, D-063). This is
+    // checked only after the password, so a stranger learns nothing from it.
+    // It also comes before the forced reset below, which hands the new
+    // password form to whoever knows the old password.
+    if ((int) $user['emailVerified'] !== 1)
+    {
+        // The password was right, so earlier wrong guesses stop counting.
+        dbUpdate(
+            'UPDATE `tblUsers` SET `failedLoginAttempts` = 0, `lockedUntil` = NULL WHERE `userUID` = ?',
+            'i',
+            [$user['userUID']]
+        );
+
+        // Write the refusal to the activity log (kept as a security record).
+        logActivity('login', 'email_unconfirmed', 403, [
+            'userUID' => $user['userUID'],
+            'logData' => ['email' => $email],
+        ]);
+
+        // Refuse, and tell the page to offer a new confirmation link.
+        return [
+            'success'          => false,
+            'error'            => g2ml_words('login.error_email_unconfirmed', 'You cannot sign in yet because your email address is not confirmed. Click the link in the email we sent you, or ask for a new one.'),
+            'locked'           => false,
+            'lockSeconds'      => 0,
+            'emailUnconfirmed' => true,
+        ];
+    }
 
     // Check if forced password reset is required (e.g., after a breach response)
     if ((int) ($user['forcePasswordReset'] ?? 0) === 1)
@@ -565,6 +596,8 @@ function loginUser(string $email, string $password): array
         if (session_status() === PHP_SESSION_ACTIVE)
         {
             $_SESSION['forced_reset_token'] = $token;
+            // This link was not e-mailed, so using it confirms no address (D-066).
+            $_SESSION['unmailed_reset_hash'] = $tokenHash;
         }
 
         return [
@@ -882,27 +915,100 @@ function validatePasswordStrength(string $password): array
  *
  * Stores the SHA-256 hash of the token in tblUsers with a 24-hour expiry.
  *
- * @param  int          $userUID  The user's UID
- * @return string|false           The plaintext verification token, or false on failure
+ * With a waiting time, nothing is changed if the account's present link was
+ * made less than that long ago (#350). The time a link was made is its expiry
+ * less its lifetime. The check and the change are one statement, so requests
+ * arriving together cannot each make a link.
+ *
+ * @param  int               $userUID          The user's UID
+ * @param  int               $cooldownSeconds  Shortest time between links; 0 for none
+ * @return string|false|null                   The plaintext token, null if the present
+ *                                             link is too new, or false on failure
  */
-function generateEmailVerificationToken(int $userUID): string|false
+function generateEmailVerificationToken(int $userUID, int $cooldownSeconds = 0): string|false|null
 {
-    $token     = g2ml_generateToken(32);
+    // The new link's secret part.
+    $token = g2ml_generateToken(32);
+    // Only its hash is stored.
     $tokenHash = hash('sha256', $token);
-    $expiry    = date('Y-m-d H:i:s', time() + (int) getSetting('auth.email_verification_expiry', 86400));
+    // How long a link works, in seconds.
+    $lifetime = (int) getSetting('auth.email_verification_expiry', 86400);
+    // When the new link stops working.
+    $expiry = date('Y-m-d H:i:s', time() + $lifetime);
 
-    $result = dbUpdate(
-        "UPDATE tblUsers SET emailVerifyToken = ?, emailVerifyExpiry = ? WHERE userUID = ?",
-        'ssi',
-        [$tokenHash, $expiry, $userUID]
-    );
+    // Without a waiting time, always replace the link.
+    if ($cooldownSeconds <= 0)
+    {
+        // Save the new link.
+        $result = dbUpdate(
+            'UPDATE `tblUsers` SET `emailVerifyToken` = ?, `emailVerifyExpiry` = ? WHERE `userUID` = ?',
+            'ssi',
+            [$tokenHash, $expiry, $userUID]
+        );
+    }
+    else
+    {
+        // A present link expiring no later than this is old enough to replace.
+        // The waiting time never outlasts the link itself.
+        $oldEnough = date('Y-m-d H:i:s', time() + $lifetime - min($cooldownSeconds, $lifetime));
 
+        // Save the new link only if the present one is old enough.
+        $result = dbUpdate(
+            'UPDATE `tblUsers` SET `emailVerifyToken` = ?, `emailVerifyExpiry` = ? WHERE `userUID` = ? AND (`emailVerifyExpiry` IS NULL OR `emailVerifyExpiry` <= ?)',
+            'ssis',
+            [$tokenHash, $expiry, $userUID, $oldEnough]
+        );
+    }
+
+    // The database refused.
     if ($result === false)
     {
+        // Report the failure.
         return false;
     }
 
+    // Nothing changed because the present link is too new.
+    if ($cooldownSeconds > 0 && $result === 0)
+    {
+        // Say so.
+        return null;
+    }
+
+    // Hand back the secret part for the e-mail.
     return $token;
+}
+
+/**
+ * The shortest time between two confirmation links for one account (#350).
+ *
+ * @return int  Seconds; 0 means no waiting
+ */
+function g2ml_verificationCooldownSeconds(): int
+{
+    // Fifteen minutes unless a global admin has chosen otherwise.
+    return (int) getSetting('security.verify_resend_cooldown_seconds', 900);
+}
+
+/**
+ * Let a new link be asked for at once, because the last one could not be sent.
+ * The link stays valid, with the waiting time taken off its life.
+ *
+ * @param  string $email  The address the message was for
+ * @return void
+ */
+function g2ml_releaseVerificationCooldown(string $email): void
+{
+    // How long a link works, in seconds.
+    $lifetime = (int) getSetting('auth.email_verification_expiry', 86400);
+    // The expiry a link made exactly one waiting time ago would have.
+    $released = date('Y-m-d H:i:s', time() + $lifetime - min(max(g2ml_verificationCooldownSeconds(), 0), $lifetime));
+
+    // Move the expiry back for the account still waiting.
+    dbUpdate(
+        'UPDATE `tblUsers` SET `emailVerifyExpiry` = ? WHERE `email` = ? AND `emailVerified` = 0 AND `emailVerifyExpiry` > ?',
+        'sss',
+        [$released, $email, $released]
+    );
 }
 
 /**
@@ -917,7 +1023,8 @@ function g2ml_sendVerificationEmail(string $email, string $firstName, string $to
 {
     $verifyURL = g2ml_currentSiteURL('main', '/verify-email?token=' . urlencode($token));
 
-    return g2ml_sendEmail(
+    // Hand the message to the mail system.
+    $sent = g2ml_sendEmail(
         $email,
         'Verify Your Email — ' . getSetting('site.name', 'Go2My.Link'),
         'verify_email',
@@ -926,20 +1033,119 @@ function g2ml_sendVerificationEmail(string $email, string $firstName, string $to
             'verificationURL' => $verifyURL,
         ]
     );
+
+    // A link that never left must not make the person wait for another (#350).
+    if (!$sent)
+    {
+        // Allow a new request at once.
+        g2ml_releaseVerificationCooldown(strtolower(trim($email)));
+    }
+
+    // Say whether the mail system accepted it.
+    return $sent;
+}
+
+/**
+ * The PHP function on this server that sends the answer to the browser while
+ * the script carries on. PHP-FPM and LiteSpeed have one; other setups do not.
+ *
+ * @return string  The function's name, or '' when there is none
+ */
+function g2ml_responseFinisher(): string
+{
+    // Try each known function.
+    foreach (['fastcgi_finish_request', 'litespeed_finish_request'] as $name)
+    {
+        // Use the first this server has.
+        if (function_exists($name))
+        {
+            // Its name.
+            return $name;
+        }
+    }
+
+    // None here.
+    return '';
+}
+
+/**
+ * Do some work after the visitor has had the answer, so that how long it takes
+ * cannot be seen (#350). Where the server cannot do that, the work is done at
+ * once, as before.
+ *
+ * @param  Closure $work      What to do
+ * @param  string  $finisher  g2ml_responseFinisher()'s answer
+ * @return void
+ */
+function g2ml_afterResponse(Closure $work, string $finisher): void
+{
+    // No way to answer first.
+    if ($finisher === '')
+    {
+        // Do it now.
+        $work();
+
+        // Nothing to keep.
+        return;
+    }
+
+    // Keep it until the page has been printed.
+    $GLOBALS['_g2ml_after_response'][] = ['work' => $work, 'finisher' => $finisher];
+}
+
+/**
+ * Send the answer, then do the work kept by g2ml_afterResponse(). The main
+ * site's router calls this last, while the database connection is still open.
+ *
+ * @return void
+ */
+function g2ml_runAfterResponse(): void
+{
+    // Nothing was kept.
+    if (empty($GLOBALS['_g2ml_after_response']))
+    {
+        // Nothing to do.
+        return;
+    }
+
+    // Take the list.
+    $kept = $GLOBALS['_g2ml_after_response'];
+    // So it cannot run twice.
+    unset($GLOBALS['_g2ml_after_response']);
+
+    // Let the visitor's next page load while this carries on.
+    if (session_status() === PHP_SESSION_ACTIVE)
+    {
+        // Save and release the session.
+        session_write_close();
+    }
+
+    // Carry on even if the browser goes away.
+    ignore_user_abort(true);
+    // Send the answer now.
+    $kept[0]['finisher']();
+
+    // Do each piece of work.
+    foreach ($kept as $item)
+    {
+        // Run it.
+        $item['work']();
+    }
 }
 
 /**
  * Send a new confirmation link, if the address belongs to an account that
- * still needs one (#293). The old link stops working.
+ * still needs one (#293). The old link stops working. Each account can be sent
+ * one link per waiting time, whoever asks and from wherever (#350).
  *
  * The public page must say the same thing whatever this returns, so that it
- * does not tell a stranger whether an address has an account. The signed-in
- * profile page, which is asking about the person's own address, may report it.
+ * does not tell a stranger whether an address has an account.
  *
  * The caller must have applied the 'verify_resend' rate limit.
  *
  * @param  string $email  The address
- * @return string         'sent', 'not_needed' (no account, already confirmed,
+ * @return string         'sent', 'recently_sent' (the present link is too new),
+ *                        'not_needed' (no account, already confirmed,
  *                        switched off or suspended) or 'failed'
  */
 function g2ml_resendVerification(string $email): string
@@ -962,7 +1168,15 @@ function g2ml_resendVerification(string $email): string
         return 'not_needed';
     }
 
-    $token = generateEmailVerificationToken((int) $user['userUID']);
+    // Make a new link unless the present one is too new.
+    $token = generateEmailVerificationToken((int) $user['userUID'], g2ml_verificationCooldownSeconds());
+
+    // Too soon: the present link is kept and nothing is sent.
+    if ($token === null)
+    {
+        // Say so (the public page does not show it).
+        return 'recently_sent';
+    }
 
     if ($token === false || !g2ml_sendVerificationEmail((string) $user['email'], (string) $user['firstName'], $token))
     {
@@ -977,10 +1191,33 @@ function g2ml_resendVerification(string $email): string
 }
 
 /**
+ * Mark every session of one account inactive.
+ *
+ * Done before an address becomes confirmed, so a browser signed in before then
+ * (perhaps by someone who registered with another person's address) does not
+ * come back to life (#350).
+ *
+ * @param  int  $userUID  The account
+ * @return bool           False if the database refused
+ */
+function g2ml_endAllUserSessions(int $userUID): bool
+{
+    // Switch off every session still on.
+    $ended = dbUpdate(
+        'UPDATE `tblUserSessions` SET `isActive` = 0 WHERE `userUID` = ? AND `isActive` = 1',
+        'i',
+        [$userUID]
+    );
+
+    // Zero sessions is success; only a refusal is not.
+    return ($ended !== false);
+}
+
+/**
  * Verify a user's email address using the submitted token.
  *
  * Hashes the submitted token, looks up the matching user, verifies expiry,
- * and sets emailVerified = 1.
+ * ends the account's older sessions and sets emailVerified = 1.
  *
  * @param  string $token  The plaintext verification token (from URL)
  * @return array          ['success' => bool, 'error' => string]
@@ -1021,17 +1258,28 @@ function verifyEmail(string $token): array
         return ['success' => false, 'error' => g2ml_words('verify_email.error_expired', 'This verification link has expired. Please request a new one.')];
     }
 
-    // Mark email as verified and clear the token
-    dbUpdate(
-        "UPDATE tblUsers SET emailVerified = 1, emailVerifyToken = NULL, emailVerifyExpiry = NULL WHERE userUID = ?",
+    // Why the address could not be confirmed, if it could not.
+    $notConfirmed = g2ml_words('verify_email.error_not_saved', 'Your email address could not be confirmed just now. Please click the link again in a few minutes.');
+
+    // Older sessions end first. If that fails, the address stays unconfirmed.
+    if (!g2ml_endAllUserSessions((int) $user['userUID']))
+    {
+        // Tell the person to try again.
+        return ['success' => false, 'error' => $notConfirmed];
+    }
+
+    // Mark the address confirmed and use up the link.
+    $saved = dbUpdate(
+        'UPDATE `tblUsers` SET `emailVerified` = 1, `emailVerifiedAt` = NOW(), `emailVerifyToken` = NULL, `emailVerifyExpiry` = NULL WHERE `userUID` = ?',
         'i',
         [$user['userUID']]
     );
 
-    // Update session if the verified user is currently logged in
-    if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] === (int) $user['userUID'])
+    // The database refused.
+    if ($saved === false)
     {
-        $_SESSION['email_verified'] = 1;
+        // Tell the person to try again.
+        return ['success' => false, 'error' => $notConfirmed];
     }
 
     logActivity('verify_email', 'success', 200, [
@@ -1146,7 +1394,9 @@ function validatePasswordResetToken(string $token): array
  * Reset a user's password using a valid reset token.
  *
  * Validates the token, checks password strength, updates the hash,
- * clears the reset token, and revokes all active sessions.
+ * clears the reset token, and revokes all active sessions. A link that came by
+ * e-mail also confirms the address (#350, D-066): only its owner can read it.
+ * The link made on screen for a forced reset at sign-in does not.
  *
  * @param  string $token        The plaintext reset token
  * @param  string $newPassword  The new plaintext password
@@ -1175,12 +1425,70 @@ function resetPassword(string $token, string $newPassword): array
     // Hash the new password
     $passwordHash = g2ml_hashPassword($newPassword);
 
-    // Update password, clear reset token, and clear forcePasswordReset flag
-    $saved = dbUpdate(
-        'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0 WHERE `userUID` = ?',
-        'si',
-        [$passwordHash, $userUID]
-    );
+    // Whether the link came by e-mail. Only the sign-in page makes one that
+    // does not, and it notes that link's hash in this browser's session.
+    $emailed = true;
+
+    // Is this the link made on screen?
+    if (isset($_SESSION['unmailed_reset_hash']) && hash_equals((string) $_SESSION['unmailed_reset_hash'], hash('sha256', $token)))
+    {
+        // It was never e-mailed.
+        $emailed = false;
+    }
+
+    // Whether this reset is what confirms the address.
+    $confirms = false;
+    // Set when something needed before saving could not be done.
+    $blocked = false;
+
+    // Only an e-mailed link can confirm.
+    if ($emailed)
+    {
+        // Is the address still unconfirmed?
+        $state = dbSelectOne('SELECT `emailVerified` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$userUID]);
+
+        // The answer could not be read.
+        if (!is_array($state))
+        {
+            // Do not save.
+            $blocked = true;
+        }
+        elseif ((int) $state['emailVerified'] !== 1)
+        {
+            // This reset confirms it.
+            $confirms = true;
+
+            // Older sessions end before the address becomes confirmed.
+            if (!g2ml_endAllUserSessions($userUID))
+            {
+                // Do not save.
+                $blocked = true;
+            }
+        }
+    }
+
+    // Nothing saved yet.
+    $saved = false;
+
+    // Save the new password, clear the reset link and the forced-reset flag.
+    if (!$blocked && $confirms)
+    {
+        // The same change, and the address is confirmed with it.
+        $saved = dbUpdate(
+            'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0, `emailVerified` = 1, `emailVerifiedAt` = NOW(), `emailVerifyToken` = NULL, `emailVerifyExpiry` = NULL WHERE `userUID` = ?',
+            'si',
+            [$passwordHash, $userUID]
+        );
+    }
+    elseif (!$blocked)
+    {
+        // The password only.
+        $saved = dbUpdate(
+            'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0 WHERE `userUID` = ?',
+            'si',
+            [$passwordHash, $userUID]
+        );
+    }
 
     // Exactly one account must have been saved. Otherwise stop here: report
     // the failure and send no "password changed" e-mail.
@@ -1204,6 +1512,16 @@ function resetPassword(string $token, string $newPassword): array
         'i',
         [$userUID]
     );
+
+    // Record that the reset also confirmed the address.
+    if ($confirms)
+    {
+        // Kept in the activity log.
+        logActivity('verify_email', 'success', 200, [
+            'userUID' => $userUID,
+            'logData' => ['via' => 'password_reset'],
+        ]);
+    }
 
     // Send password changed notification
     $user = dbSelectOne(

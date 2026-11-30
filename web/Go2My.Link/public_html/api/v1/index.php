@@ -330,6 +330,13 @@ if ($g2mlApiKeyRow === null)
     // Every refusal says the same, apart from a paused key.
     $g2mlApiRefusalMessage = 'Invalid or expired API key.';
 
+    // A key paused for an unconfirmed address says so (#350).
+    if ($g2mlApiRefusalReason === 'email_unconfirmed')
+    {
+        // The sentence about confirming.
+        $g2mlApiRefusalMessage = g2ml_apiKeyUnconfirmedMessage();
+    }
+
     // A paused key says what has to happen for it to work again.
     if ($g2mlApiRefusalReason === 'password_reset')
     {
