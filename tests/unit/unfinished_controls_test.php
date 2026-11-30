@@ -314,10 +314,10 @@ test('#293: the deployment guide counts the seeds in its table correctly', funct
     }
 
     // The two numbers written in words below the table.
-    assert_same(41, count($rows[1]));
+    assert_same(42, count($rows[1]));
     assert_same(33, $plain);
     assert_same(array('057', '074', '080', '092', '093', '097'), $updating);
-    assert_contains('All forty-one are safe to run more than once', $guide);
+    assert_contains('All forty-two are safe to run more than once', $guide);
     assert_contains('Thirty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093` and `097`', $guide);
 });
 

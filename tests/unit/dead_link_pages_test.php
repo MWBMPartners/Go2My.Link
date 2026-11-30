@@ -115,8 +115,11 @@ test('#290: every g2my.link page takes its language and direction from the visit
 test('#290: every text on the g2my.link pages has a seed row, and the English matches', function (): void
 {
     $seeds = _g2mlDeadLinkRead('web/_sql/seeds/081_dead_link_page_translations.sql')
-        . _g2mlDeadLinkRead('web/_sql/seeds/010_phase6_translations.sql');
-    $used  = array();
+        . _g2mlDeadLinkRead('web/_sql/seeds/010_phase6_translations.sql')
+        . _g2mlDeadLinkRead('web/_sql/seeds/104_checking_page_countdown.sql');
+    // Rows of seed 081 that the countdown change (#337) stopped using; shipped rows stay.
+    $retired = array('shortlink.checking_announce_one', 'shortlink.checking_safe_noscript');
+    $used    = array();
 
     foreach (_g2mlDeadLinkPageFiles() as $file)
     {
@@ -149,7 +152,13 @@ test('#290: every text on the g2my.link pages has a seed row, and the English ma
 
     foreach ($rows[1] as $key)
     {
-        assert_true(isset($used[$key]), 'Seed 081 has a row no page uses: ' . $key);
+        if (in_array($key, $retired, true))
+        {
+            assert_false(isset($used[$key]), 'A retired row is used again: ' . $key);
+            continue;
+        }
+
+        assert_true(isset($used[$key]), 'A seed has a row no page uses: ' . $key);
     }
 });
 

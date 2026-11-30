@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ♿ The safety check page can be stopped, and the landing pages no longer reload (2026-11-30)
+
+- ✨ The g2my.link safety check page counts down from 30 seconds (was 5) and has a "Stop the
+  countdown" button. Screen readers hear one reminder at 10 seconds and one message on stopping
+  (#337, decision D-074).
+- 🐛 Without JavaScript the page no longer moves by itself; it shows a link to the safe page.
+- 🔒 A destination address containing a closing script tag could end that page's script early and
+  run its own. The address is now encoded.
+- 🐛 The three landing pages no longer reload every 15 minutes and have no countdown ring. The
+  Go2My.link and G2My.link ones have darker (light mode) and lighter (dark mode) link, heading and
+  skip-link colours, and underlined links.
+- 🗄️ **On deploy:** apply seed `104_checking_page_countdown.sql` (checklist row A61). No migration.
+
 ### 🚨 A timed run with a problem now shows as a failure (2026-11-30)
 
 - 🐛 A run in which a job reports a problem now answers `409` instead of `200`, so GitHub, DreamHost

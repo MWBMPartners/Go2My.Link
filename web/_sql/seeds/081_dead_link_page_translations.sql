@@ -86,5 +86,5 @@ SET    `settingDescription` = 'Where a visit to a short domain with no code goes
 WHERE  `settingID` = 'redirect.fallback_url';
 
 UPDATE `tblSettings`
-SET    `settingDescription` = 'Seconds counted down on the destination safety check page before it moves on. The pages for links that do not open have no countdown'
+SET    `settingDescription` = 'Seconds counted down on the destination safety check page before it moves on, unless the visitor stops it. The pages for links that do not open have no countdown'
 WHERE  `settingID` = 'redirect.fallback_delay';

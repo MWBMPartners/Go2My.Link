@@ -46,7 +46,7 @@ Go2My.Link is a URL shortening platform comprising three interconnected web prop
 - ♿ **WCAG 2.1 AA** — Full accessibility audit with 23+ files fixed: landmarks, ARIA, contrast, headings, forms
 - 🔒 **Pre-Release Audit** — Security hardening (XSS, SQLi, open redirect), WCAG refinements, W3C compliance, email template contrast
 - 🎨 **Logo Integration** — SVG + PNG `<picture>` fallback in navbar, footer, and all landing pages
-- 🌐 **Landing Pages** — Auto-refresh, countdown ring, dark mode, footer pinning, vertical centering
+- 🌐 **Landing Pages** — Dark mode, footer pinning, vertical centering (the automatic reload and countdown ring were removed for WCAG 2.2, #337)
 
 ### 🔜 Planned
 
@@ -247,7 +247,7 @@ Go2My.Link/
 
 5. Import the two stored procedures from `web/_sql/procedures/`. Without `sp_lookupShortURL`, no short link redirects.
 
-6. Run the seed scripts from `web/_sql/seeds/` (62 files, in filename order). [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) lists them and says which migrations an existing database also needs.
+6. Run the seed scripts from `web/_sql/seeds/` (63 files, in filename order). [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) lists them and says which migrations an existing database also needs.
 
 7. Point your web server document roots to the appropriate `public_html/` directories.
 

@@ -55,6 +55,13 @@ $siteName = 'Go2My.link';
             --brand-grey-light: #5A5F6A;
             --text-primary: #333333;
             --text-secondary: #666666;
+            /* Link and focus colour: at least 4.5:1 on every light background. */
+            --link: #1565C0;
+            /* Behind the white words of the skip link: at least 4.5:1. */
+            --skip-background: #1565C0;
+            /* The two ends of the main heading's gradient. */
+            --heading-start: #1565C0;
+            --heading-end: #2E7D32;
             --bg-primary: #ffffff;
             --bg-gradient-start: #f8f9fa;
             --bg-gradient-end: #e8f4fd;
@@ -64,6 +71,11 @@ $siteName = 'Go2My.link';
             :root {
                 --text-primary: #e0e0e0;
                 --text-secondary: #b0b0b0;
+                /* A lighter blue that reads on the dark backgrounds. */
+                --link: #90CAF9;
+                /* Lighter heading gradient for the dark backgrounds. */
+                --heading-start: #4FC3F7;
+                --heading-end: #81C784;
                 --bg-primary: #1a1a2e;
                 --bg-gradient-start: #16213e;
                 --bg-gradient-end: #0f3460;
@@ -93,7 +105,7 @@ $siteName = 'Go2My.link';
             position: absolute;
             top: -100%;
             left: 0;
-            background: var(--brand-blue);
+            background: var(--skip-background);
             color: #ffffff;
             padding: 0.5rem 1rem;
             z-index: 1000;
@@ -130,7 +142,8 @@ $siteName = 'Go2My.link';
             font-size: 2.5rem;
             font-weight: 700;
             margin-bottom: 0.5rem;
-            background: linear-gradient(135deg, var(--brand-blue) 0%, var(--brand-green) 100%);
+            /* Both ends of the gradient are at least 3:1 (large text). */
+            background: linear-gradient(135deg, var(--heading-start) 0%, var(--heading-end) 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
@@ -239,8 +252,9 @@ $siteName = 'Go2My.link';
         }
 
         footer a {
-            color: var(--brand-blue);
-            text-decoration: none;
+            color: var(--link);
+            /* Underlined, so a link inside a sentence does not rely on colour alone. */
+            text-decoration: underline;
         }
 
         footer a:hover {
@@ -248,7 +262,7 @@ $siteName = 'Go2My.link';
         }
 
         footer a:focus-visible {
-            outline: 2px solid var(--brand-blue);
+            outline: 2px solid var(--link);
             outline-offset: 2px;
         }
 
@@ -282,26 +296,6 @@ $siteName = 'Go2My.link';
             clip-path: inset(50%);
             white-space: nowrap;
             border: 0;
-        }
-
-        /* Countdown ring — bottom-right, large screens only */
-        #countdown-ring {
-            position: fixed;
-            bottom: 1rem;
-            right: 1rem;
-            z-index: 1000;
-            opacity: 0.4;
-            transition: opacity 0.3s;
-        }
-
-        #countdown-ring:hover {
-            opacity: 0.8;
-        }
-
-        @media (max-width: 768px) {
-            #countdown-ring {
-                display: none;
-            }
         }
 
         /* Reduced motion */
@@ -355,84 +349,5 @@ $siteName = 'Go2My.link';
     <footer>
         <p>&copy; <?php echo date('Y'); ?> <a href="https://www.MWBMPartners.ltd">MWBM Partners Ltd</a> (t/a MWservices). All rights reserved.</p>
     </footer>
-<?php // Countdown ring (large screens only) ?>
-<div id="countdown-ring" aria-hidden="true">
-    <svg width="28" height="28" viewBox="0 0 28 28">
-        <circle cx="14" cy="14" r="12" fill="none" stroke="rgba(0,0,0,0.08)" stroke-width="2.5"/>
-        <circle id="countdown-progress" cx="14" cy="14" r="12" fill="none" stroke="var(--brand-blue)" stroke-width="2.5"
-                stroke-dasharray="75.398" stroke-dashoffset="75.398"
-                stroke-linecap="round" transform="rotate(-90 14 14)"/>
-    </svg>
-</div>
-<?php
-// The ring shows 15 minutes (900 seconds) passing, and then the page reloads.
-//
-// Reduced motion (#104, #105): a visitor who has asked for less motion gets no
-// ring animation and no automatic reload. A reload that cannot be paused or
-// stopped would fail WCAG 2.2.1 (the timing rule), so the script checks the
-// media query once, hides the decorative ring and returns before it schedules
-// any animation frame or reload.
-//
-// Everyone else keeps the ring and the reload. When the ring is full the page
-// reloads only if the tab is visible and no form control has focus. Otherwise
-// the cycle quietly starts again, so nobody is interrupted part-way through
-// typing, and the timing is still not a trap.
-?>
-<script>
-    (function () {
-        var AUTO_RELOAD_SECONDS = 900;
-        var CIRCUMFERENCE = 75.398;
-
-        var ring = document.getElementById('countdown-ring');
-        var circle = document.getElementById('countdown-progress');
-        if (!circle) {
-            return;
-        }
-
-        var reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-        if (reducedMotionQuery.matches) {
-            if (ring) {
-                ring.style.display = 'none';
-            }
-            return;
-        }
-
-        var start = Date.now();
-
-        function aFormControlHasFocus() {
-            var active = document.activeElement;
-            if (!active) {
-                return false;
-            }
-            var tag = active.tagName;
-            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') {
-                return true;
-            }
-            if (active.isContentEditable === true) {
-                return true;
-            }
-            return false;
-        }
-
-        function tick() {
-            var elapsed = Date.now() - start;
-            var progress = Math.min(elapsed / (AUTO_RELOAD_SECONDS * 1000), 1);
-            circle.style.strokeDashoffset = CIRCUMFERENCE * (1 - progress);
-
-            if (progress >= 1) {
-                if (document.hidden === true || aFormControlHasFocus() === true) {
-                    start = Date.now();
-                    requestAnimationFrame(tick);
-                } else {
-                    window.location.reload();
-                }
-            } else {
-                requestAnimationFrame(tick);
-            }
-        }
-
-        requestAnimationFrame(tick);
-    })();
-</script>
 </body>
 </html>

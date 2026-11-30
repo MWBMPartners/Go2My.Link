@@ -195,3 +195,115 @@ test('relative-path helper strips the web root and normalises separators', funct
 
     assert_same('Lnks.page/public_html_landing/index.php', $relative);
 });
+
+// ============================================================================
+// ♿ Timing, movement and contrast on the landing pages (#337).
+// ============================================================================
+
+/**
+ * The WCAG contrast ratio of two #rrggbb colours.
+ *
+ * @param  string $first
+ * @param  string $second
+ * @return float
+ */
+function _g2mlLandingPagesTestContrast(string $first, string $second): float
+{
+    $light = array();
+
+    foreach (array($first, $second) as $colour)
+    {
+        $sum = 0.0;
+
+        // Weights for red, green and blue, from the WCAG formula.
+        foreach (array(1 => 0.2126, 3 => 0.7152, 5 => 0.0722) as $position => $weight)
+        {
+            $channel = hexdec(substr($colour, $position, 2)) / 255;
+
+            if ($channel <= 0.03928)
+            {
+                $channel = $channel / 12.92;
+            }
+            else
+            {
+                $channel = (($channel + 0.055) / 1.055) ** 2.4;
+            }
+
+            $sum += $weight * $channel;
+        }
+
+        $light[] = $sum;
+    }
+
+    return (max($light) + 0.05) / (min($light) + 0.05);
+}
+
+test('no landing page reloads, counts down or moves by itself (#337)', function (): void
+{
+    foreach (_g2mlLandingPagesTestCollectFiles(dirname(__DIR__, 2) . '/web') as $file)
+    {
+        $source = (string) file_get_contents($file);
+
+        foreach (array('<script', 'http-equiv="refresh"', 'location.reload', 'countdown', 'requestAnimationFrame') as $banned)
+        {
+            assert_false(stripos($source, $banned) !== false, $file . ' contains ' . $banned);
+        }
+    }
+});
+
+test('the landing pages\' link, heading and skip-link colours have enough contrast (#337)', function (): void
+{
+    $web = dirname(__DIR__, 2) . '/web/';
+
+    foreach (array('Go2My.Link', 'G2My.Link', 'Lnks.page') as $site)
+    {
+        $source = (string) file_get_contents($web . $site . '/public_html_landing/index.php');
+        $values = array();
+
+        // Each variable appears first for light mode and then for dark mode.
+        preg_match_all('/(--[a-z-]+): (#[0-9A-Fa-f]{6});/', $source, $matches, PREG_SET_ORDER);
+
+        foreach ($matches as $match)
+        {
+            $values[$match[1]][] = $match[2];
+        }
+
+        assert_true(_g2mlLandingPagesTestContrast('#ffffff', $values['--skip-background'][0]) >= 4.5, $site . ' skip link');
+        assert_contains('background: var(--skip-background);', $source, $site);
+        assert_same(0, preg_match('/^\s+color: var\(--brand-blue\)/m', $source), $site . ' still writes text in the pale blue');
+
+        foreach (array(0, 1) as $mode)
+        {
+            // Both ends of the page background, and each end under a translucent white box.
+            $backgrounds = array($values['--bg-gradient-start'][$mode], $values['--bg-gradient-end'][$mode]);
+
+            if ($mode === 1)
+            {
+                foreach ($backgrounds as $background)
+                {
+                    $mixed = '#';
+
+                    foreach (array(1, 3, 5) as $position)
+                    {
+                        $channel = hexdec(substr($background, $position, 2));
+                        $mixed  .= sprintf('%02x', (int) round($channel + (255 - $channel) * 0.08));
+                    }
+
+                    $backgrounds[] = $mixed;
+                }
+            }
+
+            foreach ($backgrounds as $background)
+            {
+                assert_true(_g2mlLandingPagesTestContrast($values['--link'][$mode], $background) >= 4.5, $site . ' link on ' . $background);
+                assert_true(_g2mlLandingPagesTestContrast($values['--text-secondary'][$mode], $background) >= 4.5, $site . ' grey text on ' . $background);
+
+                if ($site === 'Go2My.Link')
+                {
+                    assert_true(_g2mlLandingPagesTestContrast($values['--heading-start'][$mode], $background) >= 3.0, $site . ' heading start on ' . $background);
+                    assert_true(_g2mlLandingPagesTestContrast($values['--heading-end'][$mode], $background) >= 3.0, $site . ' heading end on ' . $background);
+                }
+            }
+        }
+    }
+});

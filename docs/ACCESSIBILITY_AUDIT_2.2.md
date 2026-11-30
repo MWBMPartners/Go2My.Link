@@ -8,6 +8,10 @@ of facts. No code was changed. What is still to be done belongs on the issue tra
 The sites do **not** yet meet WCAG 2.2 AA. Of the 55 level A and AA success criteria:
 **36 pass** (within the limits below), **10 fail**, **8 do not apply**, **1 not tested**.
 
+**Since the audit (#337):** fix-list groups 1 and 2 are fixed in the code. Their notes are marked
+"Fixed" below; the findings and the counts above are left as measured. 2.2.2 now has no known
+failure. 2.2.1 and 1.4.3 still fail because of the other items.
+
 ## 🔎 How this was checked, and what was not
 
 Run:
@@ -45,6 +49,9 @@ Paths are relative to `web/`. "Admin" means `Go2My.Link/_admin/public_html`.
 
 People with low vision cannot comfortably read these (needs 4.5:1, or 3:1 for large text).
 
+**Fixed (#337):** the four landing page rows (skip link, G2My heading and links, Go2My footer link,
+Go2My gradient heading). The other rows are open.
+
 | Where | Measured | Fix |
 | --- | --- | --- |
 | Red required `*`, `_includes/accessibility.php:306`, dark theme | 3.41 | Theme-aware danger text colour in `css/style.css` |
@@ -69,6 +76,10 @@ Fix: set a stronger `border-color` for `.form-control`, `.form-select` and `.for
 
 ### 2.2.1 Timing adjustable, A. C. Size: medium (one part needs an owner decision)
 
+**Fixed (#337, D-074):** the first and third items. The check page counts down from 30 seconds with a
+Stop button and does not move without JavaScript; the landing pages no longer reload. The form token
+and idle sign-out items are open.
+
 - `G2My.Link/public_html/validating.php:327-351` (and the no-script refresh at `:150`) sends the
   visitor on after 5 seconds (setting `redirect.fallback_delay`, `:77`). There is no pause, stop or
   extend. A slow reader is sent to an unchecked address before finishing the warning. Fix: remove the
@@ -83,6 +94,8 @@ Fix: set a stronger `border-color` for `.form-control`, `.form-select` and `.for
   `docs/ACCESSIBILITY.md` says a session timeout warning exists; no such warning was found.
 
 ### 2.2.2 Pause, stop, hide, A. C. Size: small
+
+**Fixed (#337):** the ring and reload are removed from all three landing pages.
 
 The countdown ring on the three landing pages (`:359`, `:232`, `:237`) moves for 15 minutes beside the
 content with no pause control (hidden only on narrow screens or with "reduce motion"). Removing the
@@ -193,9 +206,9 @@ active. Fix: include the visible name in the label, or drop `aria-label` and use
 
 ## 🛠️ Fix list, in order (one builder each)
 
-1. **Short-link checking page** (2.2.1): `validating.php`. Ask the owner first whether the automatic
-   move may go. Small.
-2. **Landing pages** (2.2.1, 2.2.2, 1.4.3): remove reload and ring, fix colours, three files. Small.
+1. **Fixed (#337, D-074). Short-link checking page** (2.2.1): `validating.php`. The owner chose to keep the automatic move, with
+   a longer countdown and a Stop button (D-074). Small.
+2. **Fixed (#337). Landing pages** (2.2.1, 2.2.2, 1.4.3): remove reload and ring, fix colours, three files. Small.
 3. **Shared styles** (1.4.11, 1.4.3, 2.5.8): borders, danger and success text, alert links, footer link
    height, in both `style.css` files, with contrast tests. Medium.
 4. **Edit forms keep typed values** (3.3.7): links edit, organisation settings, profile; add

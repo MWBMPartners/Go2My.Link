@@ -656,9 +656,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **19** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **62** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **63** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   thirty-nine later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   forty later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -696,12 +696,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `097_email_confirmation_translations.sql`,
    `098_old_record_periods.sql`,
    `100_user_time_zone_translations.sql`,
-   `102_timed_jobs_problem_notice.sql` (see the table below for
+   `102_timed_jobs_problem_notice.sql`,
+   `104_checking_page_countdown.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 62 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 63 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 19 schema files, 2 stored procedures, 62 seeds,
+> 📝 Counts as at 2026-11-30: 19 schema files, 2 stored procedures, 63 seeds,
 > 32 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -724,7 +725,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 > Seed `097`, the words about confirming an e-mail address before signing in, was
 > added for #350.
 >
-> Seed `098`, the periods for deleting old records and their words, was added last, for #346.
+> Seed `098`, the periods for deleting old records and their words, was added for #346.
+>
+> Seed `104`, the safety check page's 30-second countdown and its Stop button, was added for #337.
 > Seed `083`, the plan and role rules for API access, was added for #328.
 > Seed `085`, the Privacy Policy words about attempt records, was added for #332.
 > Seed `086` and migration `049`, the statistics each plan shows, were added for #259.
@@ -847,11 +850,13 @@ key names instead of words:
 | `098_old_record_periods.sql` | 3 settings and 40 strings for #346: how long fault records (90 days), unaccepted invitations (30 days after expiry) and cookie choice records (6 years) are kept, with the staff page and Privacy Policy words. **Where the clean-up is already on, its next run deletes what is older; this cannot be undone** | Nothing new is deleted, and the Privacy Policy and the Timed Jobs page show key names |
 | `100_user_time_zone_translations.sql` | 20 strings for #353: which time zone each date on screen or in a date box is in, the messages for a date that cannot be used, the UTC notes on Analytics, its download, the data export page, public link information and the Help pages. No table change | Those places show key names instead of words, including the date boxes' help text and some times on the staff pages |
 | `102_timed_jobs_problem_notice.sql` | The setting `cron.problem_email_sent_at` (empty) and 12 strings for #342: the e-mail to global administrators when a timed job reports a problem, and the new warnings on the staff Timed Jobs page. No table change | The e-mail and the warnings show the English written in the code |
+| `104_checking_page_countdown.sql` | 5 strings for #337 (D-074): the Stop button on the safety check page and its words without JavaScript. Changes the setting `redirect.fallback_delay` from 5 to 30 only where value and default are both the old 5; a chosen number is kept. No table change | An existing database keeps its old countdown, and the new words show in the English written in the code |
 
-All forty-one are safe to run more than once and safe on a database that already has them.
+All forty-two are safe to run more than once and safe on a database that already has them.
 Thirty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093` and `097` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
+`104` adds its texts with `INSERT IGNORE` and changes only an untouched old countdown of 5 seconds.
 
 **Also re-import `004_linkspage_templates.sql` on an existing database (#287), after the new code is
 uploaded.** Unlike the files above, it is not INSERT IGNORE: it refreshes the five system LinksPage

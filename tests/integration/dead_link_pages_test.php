@@ -637,6 +637,54 @@ test('#290: the two fallback settings are described as they now behave', functio
     }
 });
 
+test('#337: seed 104 moves the old default of 5 seconds to 30 and keeps a chosen number', function () use ($db): void
+{
+    // Seed 104, run against whichever database the tests use.
+    $database = (string) mysqli_fetch_row(mysqli_query($db, 'SELECT DATABASE()'))[0];
+    $seed     = str_replace('USE `mwtools_Go2MyLink`;', 'USE `' . $database . '`;', (string) file_get_contents(dirname(__DIR__, 2) . '/web/_sql/seeds/104_checking_page_countdown.sql'));
+    $where    = " WHERE `settingID` = 'redirect.fallback_delay' AND `settingScope` = 'System'";
+
+    $apply = function () use ($db, $seed): void
+    {
+        mysqli_multi_query($db, $seed);
+
+        do
+        {
+            $result = mysqli_store_result($db);
+
+            if ($result !== false)
+            {
+                mysqli_free_result($result);
+            }
+        }
+        while (mysqli_more_results($db) && mysqli_next_result($db));
+
+        assert_same(0, mysqli_errno($db), mysqli_error($db));
+    };
+
+    $read = function () use ($db, $where): array
+    {
+        return mysqli_fetch_row(mysqli_query($db, 'SELECT `settingValue`, `settingDefault` FROM `tblSettings`' . $where));
+    };
+
+    try
+    {
+        // Each case: value before, default before, value expected after.
+        foreach ([['5', '5', '30'], ['12', '5', '12'], ['5', '30', '5']] as $case)
+        {
+            mysqli_query($db, "UPDATE `tblSettings` SET `settingValue` = '" . $case[0] . "', `settingDefault` = '" . $case[1] . "'" . $where);
+            $apply();
+            assert_same([$case[2], '30'], $read(), 'From value ' . $case[0] . ', default ' . $case[1]);
+            $apply();
+            assert_same([$case[2], '30'], $read(), 'A second run changes nothing');
+        }
+    }
+    finally
+    {
+        mysqli_query($db, "UPDATE `tblSettings` SET `settingValue` = '30', `settingDefault` = '30'" . $where);
+    }
+});
+
 test('#290: with the database down, g2my.link answers 503 with Retry-After, in words', function (): void
 {
     $server = g2ml_dlp_server('G2My.Link', true);

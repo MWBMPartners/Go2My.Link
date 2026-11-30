@@ -173,26 +173,6 @@
             }
         }
 
-        /* Countdown ring — bottom-right, large screens only */
-        #countdown-ring {
-            position: fixed;
-            bottom: 1rem;
-            right: 1rem;
-            z-index: 1000;
-            opacity: 0.4;
-            transition: opacity 0.3s;
-        }
-
-        #countdown-ring:hover {
-            opacity: 0.8;
-        }
-
-        @media (max-width: 768px) {
-            #countdown-ring {
-                display: none;
-            }
-        }
-
         @media (prefers-reduced-motion: reduce) {
             * {
                 transition: none !important;
@@ -233,84 +213,5 @@
         <p>&copy; <?php echo date('Y'); ?> <a href="https://www.MWBMpartners.LTD">MWBM Partners Ltd</a> (MWservices)</p>
     </footer>
 
-<?php // Countdown ring (large screens only) ?>
-<div id="countdown-ring" aria-hidden="true">
-    <svg width="28" height="28" viewBox="0 0 28 28">
-        <circle cx="14" cy="14" r="12" fill="none" stroke="rgba(0,0,0,0.08)" stroke-width="2.5"/>
-        <circle id="countdown-progress" cx="14" cy="14" r="12" fill="none" stroke="var(--brand-green)" stroke-width="2.5"
-                stroke-dasharray="75.398" stroke-dashoffset="75.398"
-                stroke-linecap="round" transform="rotate(-90 14 14)"/>
-    </svg>
-</div>
-<?php
-// The ring shows 15 minutes (900 seconds) passing, and then the page reloads.
-//
-// Reduced motion (#104, #105): a visitor who has asked for less motion gets no
-// ring animation and no automatic reload. A reload that cannot be paused or
-// stopped would fail WCAG 2.2.1 (the timing rule), so the script checks the
-// media query once, hides the decorative ring and returns before it schedules
-// any animation frame or reload.
-//
-// Everyone else keeps the ring and the reload. When the ring is full the page
-// reloads only if the tab is visible and no form control has focus. Otherwise
-// the cycle quietly starts again, so nobody is interrupted part-way through
-// typing, and the timing is still not a trap.
-?>
-<script>
-    (function () {
-        var AUTO_RELOAD_SECONDS = 900;
-        var CIRCUMFERENCE = 75.398;
-
-        var ring = document.getElementById('countdown-ring');
-        var circle = document.getElementById('countdown-progress');
-        if (!circle) {
-            return;
-        }
-
-        var reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-        if (reducedMotionQuery.matches) {
-            if (ring) {
-                ring.style.display = 'none';
-            }
-            return;
-        }
-
-        var start = Date.now();
-
-        function aFormControlHasFocus() {
-            var active = document.activeElement;
-            if (!active) {
-                return false;
-            }
-            var tag = active.tagName;
-            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') {
-                return true;
-            }
-            if (active.isContentEditable === true) {
-                return true;
-            }
-            return false;
-        }
-
-        function tick() {
-            var elapsed = Date.now() - start;
-            var progress = Math.min(elapsed / (AUTO_RELOAD_SECONDS * 1000), 1);
-            circle.style.strokeDashoffset = CIRCUMFERENCE * (1 - progress);
-
-            if (progress >= 1) {
-                if (document.hidden === true || aFormControlHasFocus() === true) {
-                    start = Date.now();
-                    requestAnimationFrame(tick);
-                } else {
-                    window.location.reload();
-                }
-            } else {
-                requestAnimationFrame(tick);
-            }
-        }
-
-        requestAnimationFrame(tick);
-    })();
-</script>
 </body>
 </html>
