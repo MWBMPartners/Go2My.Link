@@ -107,3 +107,4 @@ tracked on its own issue.
 | [D-089](D-089-test-site-hand-over-link.md) | 2026-11-30 | Testers sign in once and are handed over to the other test addresses | In force |
 | [D-090](D-090-named-peoples-api-keys-work-on-test-sites.md) | 2026-11-30 | API keys of named people work on test sites | In force |
 | [D-091](D-091-test-site-files-behind-a-hidden-pass.md) | 2026-11-30 | Plain files on test sites are protected by a hidden pass the web server checks | In force |
+| [D-092](D-092-breach-cancels-links-of-erased-accounts.md) | 2026-11-30 | A breach response cancels the organisation question links of erased accounts too | In force |
