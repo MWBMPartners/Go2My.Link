@@ -134,16 +134,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             {
                 $count = revokeAllOtherSessions($userUID, $currentToken);
 
-                if (($count > 0)) {
-                    $actionSuccess = $count . ' other session(s) revoked.';
-                } else {
-                    $actionSuccess = 'No other active sessions to revoke.';
-                }
+                // The database refused, so those devices are still signed in (#351).
+                if ($count === false)
+                {
+                    // Say so.
+                    $actionError = g2ml_words('errors.sessions_revoke_all', 'Your other devices were not signed out. Please try again. If it keeps happening, contact us.');
 
-                logActivity('revoke_all_sessions', 'success', 200, [
-                    'userUID' => $userUID,
-                    'logData' => ['revoked_count' => $count],
-                ]);
+                    // Record the failure.
+                    logActivity('revoke_all_sessions', 'failed', 500, [
+                        // Whose account.
+                        'userUID' => $userUID,
+                    ]);
+                }
+                // Otherwise.
+                else
+                {
+                    // Say how many were signed out, or that there were none.
+                    if (($count > 0)) {
+                        // How many.
+                        $actionSuccess = $count . ' other session(s) revoked.';
+                    } else {
+                        // None were signed in.
+                        $actionSuccess = 'No other active sessions to revoke.';
+                    }
+
+                    // Record the sign-out.
+                    logActivity('revoke_all_sessions', 'success', 200, [
+                        // Whose account.
+                        'userUID' => $userUID,
+                        // How many were ended.
+                        'logData' => ['revoked_count' => $count],
+                    ]);
+                }
             }
         }
     }

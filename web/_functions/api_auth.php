@@ -671,13 +671,17 @@ function g2ml_apiKeyUnconfirmedMessage(): string
  *                             password (#344, D-060), 'test_copy' when the
  *                             owner may not use this test copy (#357);
  *                             otherwise null.
+ * @param  int|null $refusedKeyUID  Set with $refusalReason to the paused key's
+ *                             number (never the key), for the request log (#351).
  * @return array|null          The key row (permissions decoded to an array),
  *                             or null if the key is invalid or paused.
  */
-function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null): ?array
+function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null, ?int &$refusedKeyUID = null): ?array
 {
     // Forget any reason left over from an earlier call with the same variable.
     $refusalReason = null;
+    // And any key number left over.
+    $refusedKeyUID = null;
 
     $presented = trim($presented);
 
@@ -820,6 +824,8 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null): ?
     {
         // Tell the caller why this key was refused.
         $refusalReason = 'email_unconfirmed';
+        // Name the key in the request log, by its number only.
+        $refusedKeyUID = (int) $row['apiKeyUID'];
 
         // Refuse the key.
         return null;
@@ -833,6 +839,8 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null): ?
     {
         // Tell the caller why this key was refused.
         $refusalReason = 'password_reset';
+        // Name the key in the request log, by its number only.
+        $refusedKeyUID = (int) $row['apiKeyUID'];
 
         // Refuse the key.
         return null;
@@ -846,6 +854,8 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null): ?
     {
         // Tell the caller why this key was refused.
         $refusalReason = 'test_copy';
+        // Name the key in the request log, by its number only (#351).
+        $refusedKeyUID = (int) $row['apiKeyUID'];
 
         // Refuse the key.
         return null;

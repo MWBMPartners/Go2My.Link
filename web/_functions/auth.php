@@ -682,9 +682,13 @@ function loginUser(string $email, string $password): array
             'logData' => ['email' => $email],
         ]);
 
-        // 🛡️ Store token in session to avoid leaking it via URL/Referer/logs
+        // 🛡️ Store token in session to avoid leaking it via URL/Referer/logs.
+        // The reset page leaves it there until it is used or no longer works.
         if (session_status() === PHP_SESSION_ACTIVE)
         {
+            // A new session ID first, so an ID someone else planted in this browser cannot reach the token (#351).
+            session_regenerate_id(true);
+            // Keep the token for the reset page.
             $_SESSION['forced_reset_token'] = $token;
             // This link was not e-mailed, so using it confirms no address (D-066).
             $_SESSION['unmailed_reset_hash'] = $tokenHash;
@@ -749,6 +753,9 @@ function loginUser(string $email, string $password): array
             'lockSeconds' => 0,
         ];
     }
+
+    // A forced-reset link left by an earlier attempt in this browser is of no further use (#351).
+    unset($_SESSION['forced_reset_token'], $_SESSION['unmailed_reset_hash']);
 
     // Populate $_SESSION with user data
     $_SESSION['user_uid']          = (int) $user['userUID'];
@@ -1414,6 +1421,111 @@ function verifyEmail(string $token): array
 }
 
 // ============================================================================
+// 💾 Save a new password and sign out, together or not at all (#351)
+// ============================================================================
+
+/**
+ * Run the statement that saves a new password and end the account's sessions in
+ * one database transaction. If either part fails, both are undone, so there is
+ * never a new password with other sessions still signed in.
+ * Reference: https://www.php.net/manual/en/mysqli.begin-transaction.php
+ *
+ * @param  int               $userUID    The account.
+ * @param  string            $sql        An UPDATE that must change exactly one account.
+ * @param  string            $types      Its parameter types.
+ * @param  array<int, mixed> $params     Its parameters.
+ * @param  string            $keepToken  The session to leave signed in; empty ends them all.
+ * @return string                        'saved', 'save_failed' or 'sessions_not_ended'. Only
+ *                                       'saved' means anything changed.
+ */
+function g2ml_savePasswordAndEndSessions(int $userUID, string $sql, string $types, array $params, string $keepToken = ''): string
+{
+    // Until proved otherwise, the password was not saved.
+    $outcome = 'save_failed';
+
+    // The database may report a fault by throwing.
+    try
+    {
+        // Nothing can be kept together without a transaction.
+        if (!dbBeginTransaction())
+        {
+            // Stop before changing anything.
+            return $outcome;
+        }
+
+        // Exactly one account must be saved.
+        if (dbUpdate($sql, $types, $params) === 1)
+        {
+            // From here a failure is about the sessions.
+            $outcome = 'sessions_not_ended';
+
+            // Is there a session to leave signed in?
+            if ($keepToken !== '')
+            {
+                // End all the others.
+                $ended = (revokeAllOtherSessions($userUID, $keepToken) !== false);
+            }
+            // Otherwise.
+            else
+            {
+                // End every one.
+                $ended = g2ml_endAllUserSessions($userUID);
+            }
+
+            // Keep both changes only when both worked.
+            if ($ended && dbCommit())
+            {
+                // Done.
+                return 'saved';
+            }
+        }
+
+        // Undo whatever was changed.
+        dbRollback();
+    }
+    catch (\Throwable $error)
+    {
+        // Undo whatever was changed.
+        dbRollback();
+        // Write down why.
+        g2ml_serverLog('[Go2My.Link] ERROR: saving a new password failed for userUID=' . $userUID . ': ' . $error->getMessage());
+    }
+
+    // Which part failed.
+    return $outcome;
+}
+
+/**
+ * Record that a new password was not saved, and say so to the person.
+ *
+ * @param  string $outcome  'save_failed' or 'sessions_not_ended'.
+ * @param  string $action   'password_reset' or 'change_password', for the activity log.
+ * @param  int    $userUID  The account.
+ * @return array            ['success' => false, 'error' => string]
+ */
+function g2ml_passwordNotSaved(string $outcome, string $action, int $userUID): array
+{
+    // Write it to the server's error log.
+    g2ml_serverLog('[Go2My.Link] ERROR: ' . $action . ' did not save the new password (' . $outcome . ') for userUID=' . $userUID);
+
+    // Write it to the activity log.
+    logActivity($action, $outcome, 500, [
+        // Whose account.
+        'userUID' => $userUID,
+    ]);
+
+    // The sessions could not be ended, so the password was left as it was.
+    if ($outcome === 'sessions_not_ended')
+    {
+        // Say exactly that.
+        return ['success' => false, 'error' => g2ml_words('auth.error_sessions_not_ended', 'Your password has not changed, because we could not sign out your other sessions. Please try again. If it keeps happening, contact us.')];
+    }
+
+    // The password itself was not saved.
+    return ['success' => false, 'error' => g2ml_words('auth.error_password_not_saved', 'Your new password could not be saved, so it has not changed. Please try again.')];
+}
+
+// ============================================================================
 // 🔑 Password Reset
 // ============================================================================
 
@@ -1562,7 +1674,7 @@ function resetPassword(string $token, string $newPassword): array
 
     // Whether this reset is what confirms the address.
     $confirms = false;
-    // Set when something needed before saving could not be done.
+    // Set when something needed before saving could not be read.
     $blocked = false;
 
     // Only an e-mailed link can confirm.
@@ -1581,61 +1693,35 @@ function resetPassword(string $token, string $newPassword): array
         {
             // This reset confirms it.
             $confirms = true;
-
-            // Older sessions end before the address becomes confirmed.
-            if (!g2ml_endAllUserSessions($userUID))
-            {
-                // Do not save.
-                $blocked = true;
-            }
         }
     }
 
+    // The password, the reset link and the forced-reset flag.
+    $sql = 'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0 WHERE `userUID` = ?';
+
+    // The same change, and the address is confirmed with it.
+    if ($confirms)
+    {
+        // One statement, so neither happens alone.
+        $sql = 'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0, `emailVerified` = 1, `emailVerifiedAt` = NOW(), `emailVerifyToken` = NULL, `emailVerifyExpiry` = NULL WHERE `userUID` = ?';
+    }
+
     // Nothing saved yet.
-    $saved = false;
+    $outcome = 'save_failed';
 
-    // Save the new password, clear the reset link and the forced-reset flag.
-    if (!$blocked && $confirms)
+    // Save the password and end every session, together or not at all (#351).
+    if (!$blocked)
     {
-        // The same change, and the address is confirmed with it.
-        $saved = dbUpdate(
-            'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0, `emailVerified` = 1, `emailVerifiedAt` = NOW(), `emailVerifyToken` = NULL, `emailVerifyExpiry` = NULL WHERE `userUID` = ?',
-            'si',
-            [$passwordHash, $userUID]
-        );
-    }
-    elseif (!$blocked)
-    {
-        // The password only.
-        $saved = dbUpdate(
-            'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0 WHERE `userUID` = ?',
-            'si',
-            [$passwordHash, $userUID]
-        );
+        // Run both.
+        $outcome = g2ml_savePasswordAndEndSessions($userUID, $sql, 'si', [$passwordHash, $userUID]);
     }
 
-    // Exactly one account must have been saved. Otherwise stop here: report
-    // the failure and send no "password changed" e-mail.
-    if ($saved !== 1)
+    // Stop here: report the failure and send no "password changed" e-mail.
+    if ($outcome !== 'saved')
     {
-        // Write it to the server's error log.
-        g2ml_serverLog('[Go2My.Link] ERROR: resetPassword could not save the new password for userUID=' . $userUID);
-
-        // Write it to the activity log.
-        logActivity('password_reset', 'save_failed', 500, [
-            'userUID' => $userUID,
-        ]);
-
-        // Tell the person nothing changed.
-        return ['success' => false, 'error' => g2ml_words('auth.error_password_not_saved', 'Your new password could not be saved, so it has not changed. Please try again.')];
+        // Record it and tell the person nothing changed.
+        return g2ml_passwordNotSaved($outcome, 'password_reset', $userUID);
     }
-
-    // Revoke all active sessions (force re-login everywhere)
-    dbUpdate(
-        "UPDATE tblUserSessions SET isActive = 0 WHERE userUID = ?",
-        'i',
-        [$userUID]
-    );
 
     // Record that the reset also confirmed the address.
     if ($confirms)
@@ -1727,35 +1813,37 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
     // Hash and update the new password
     $passwordHash = g2ml_hashPassword($newPassword);
 
-    // Save the new password. A pending forced reset is now done, so the
-    // person's paused API keys work again (#344, D-060). Any older reset link
-    // is cancelled at the same time.
-    $saved = dbUpdate(
-        'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `forcePasswordReset` = 0 WHERE `userUID` = ?',
-        'si',
-        [$passwordHash, $userUID]
-    );
+    // The session this request is signed in with, which stays signed in.
+    $keepToken = '';
 
-    // Exactly one account must have been saved. Otherwise stop here: report
-    // the failure and send no "password changed" e-mail.
-    if ($saved !== 1)
-    {
-        // Write it to the server's error log.
-        g2ml_serverLog('[Go2My.Link] ERROR: changePassword could not save the new password for userUID=' . $userUID);
-
-        // Write it to the activity log.
-        logActivity('change_password', 'save_failed', 500, [
-            'userUID' => $userUID,
-        ]);
-
-        // Tell the person nothing changed.
-        return ['success' => false, 'error' => g2ml_words('auth.error_password_not_saved', 'Your new password could not be saved, so it has not changed. Please try again.')];
-    }
-
-    // Revoke all other sessions
+    // Only a signed-in browser has one.
     if (isset($_SESSION['session_token']))
     {
-        revokeAllOtherSessions($userUID, $_SESSION['session_token']);
+        // Keep it.
+        $keepToken = (string) $_SESSION['session_token'];
+    }
+
+    // Save the new password and end the other sessions, together or not at all
+    // (#351). A pending forced reset is now done, so the person's paused API
+    // keys work again (#344, D-060). Any older reset link is cancelled too.
+    $outcome = g2ml_savePasswordAndEndSessions(
+        // Whose account.
+        $userUID,
+        // The password, the pause and any old reset link.
+        'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `forcePasswordReset` = 0 WHERE `userUID` = ?',
+        // A text and a number.
+        'si',
+        // Their values.
+        [$passwordHash, $userUID],
+        // This session stays signed in.
+        $keepToken
+    );
+
+    // Stop here: report the failure and send no "password changed" e-mail.
+    if ($outcome !== 'saved')
+    {
+        // Record it and tell the person nothing changed.
+        return g2ml_passwordNotSaved($outcome, 'change_password', $userUID);
     }
 
     // Send password changed notification

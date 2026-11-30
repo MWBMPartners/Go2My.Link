@@ -181,7 +181,7 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         // requests, via IDX_apireq_key_created (apiKeyUID, createdAt).
         $dailyRow = dbSelectOne(
             'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
-            . 'WHERE apiKeyUID = ? AND createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)',
+            . 'WHERE apiKeyUID = ? AND `responseCode` <> 401 AND createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)', // Refused keys use no allowance (#351).
             'i',
             [$apiKeyUID]
         );
@@ -203,7 +203,7 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
             'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog rl '
             . 'INNER JOIN tblAPIKeys k ON k.apiKeyUID = rl.apiKeyUID '
             . 'WHERE k.orgHandle = ? AND k.rateLimitOverride IS NULL '
-            . 'AND rl.createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)',
+            . 'AND rl.`responseCode` <> 401 AND rl.createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)', // Refused keys use no allowance (#351).
             's',
             [$keyOrgHandle]
         );
@@ -220,7 +220,7 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
 
     $burstRow = dbSelectOne(
         'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
-        . 'WHERE apiKeyUID = ? AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)',
+        . 'WHERE apiKeyUID = ? AND `responseCode` <> 401 AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)', // Refused keys use no allowance (#351).
         'i',
         [$apiKeyUID]
     );

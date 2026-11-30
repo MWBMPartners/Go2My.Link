@@ -47,19 +47,36 @@ if (function_exists('__')) {
 // Validate the token from the URL
 // ============================================================================
 
-$token       = $_GET['token'] ?? '';
+// The token from the e-mailed link; empty when the address carries none.
+$token       = '';
+// Whether the token may be used.
 $tokenValid  = false;
+// Why it may not be used.
 $tokenError  = '';
+// What went wrong with the form.
 $formError   = '';
+// Whether the new password was saved.
 $formSuccess = false;
+// Whether the sign-in page sent the person here.
 $isForced    = isset($_GET['forced']);
+// Whether the token is held in the session instead of the address.
+$fromSession = false;
 
-// 🛡️ For forced password resets, retrieve token from session (not URL) to prevent leakage
-if ($token === '' && $isForced && !empty($_SESSION['forced_reset_token']))
+// Only plain text counts as a token.
+if (isset($_GET['token']) && is_string($_GET['token']))
 {
+    // Take it from the address.
+    $token = $_GET['token'];
+}
+
+// 🛡️ A forced reset keeps its token in the session from start to finish, so it
+// is never in the page address, server logs or browser history (#351).
+if ($token === '' && $isForced && isset($_SESSION['forced_reset_token']) && is_string($_SESSION['forced_reset_token']))
+{
+    // Take it from the session.
     $token = $_SESSION['forced_reset_token'];
-    // Clear from session after reading (one-time use)
-    unset($_SESSION['forced_reset_token']);
+    // Remember where it came from.
+    $fromSession = true;
 }
 
 if ($token === '')
@@ -81,7 +98,24 @@ else
     else
     {
         $tokenError = $tokenCheck['error'];
+
+        // A session token that no longer works is of no further use.
+        if ($fromSession)
+        {
+            // Forget it.
+            unset($_SESSION['forced_reset_token']);
+        }
     }
+}
+
+// Where the form is sent. An e-mailed link already has its token in the address.
+$formAction = '/reset-password?token=' . urlencode($token);
+
+// A session token stays out of the address (#351).
+if ($fromSession)
+{
+    // Only the marker that this is a forced reset.
+    $formAction = '/reset-password?forced=1';
 }
 
 // ============================================================================
@@ -121,6 +155,13 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
             if ($result['success'])
             {
                 $formSuccess = true;
+
+                // The token is used up, so the session need not keep it.
+                if ($fromSession)
+                {
+                    // Forget it.
+                    unset($_SESSION['forced_reset_token']);
+                }
             }
             else
             {
@@ -195,7 +236,7 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
                             </div>
                             <?php } ?>
 
-                            <form action="/reset-password?token=<?php echo urlencode($token); ?>" method="POST" id="reset-password-form" novalidate>
+                            <form action="<?php echo g2ml_sanitiseOutput($formAction); /* Never carries a session token. */ ?>" method="POST" id="reset-password-form" novalidate>
                                 <?php echo g2ml_csrfField('reset_password_form'); ?>
 
                                 <?php

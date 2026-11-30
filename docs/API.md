@@ -112,6 +112,8 @@ key made for an organisation follows the account that created it: other administ
 their passwords does not unpause it. That message is only given for a key that would otherwise
 work; any other refusal gets the usual `401`. These `401` answers count towards the
 failed-attempt guard, so a program that keeps retrying will start to get `429`; stop and wait.
+A paused key's refusals are logged against the key's number (never the key). `401` answers do not
+count towards any request allowance (#351).
 
 **A key is paused until its owner confirms their email address** (owner decision D-063, #350).
 This applies to global administrators too. Every call is answered `401` with "This API key is

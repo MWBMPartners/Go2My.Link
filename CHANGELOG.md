@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔒 Gaps around passwords, links and API keys (2026-11-30)
+
+- 🔒 A forced password reset no longer puts its token in the page address when the form is sent.
+  The token stays in the session until it is used or no longer works (#351).
+- 🔒 The breach response now cancels e-mailed organisation-choice links. Where the account is not
+  yet erased, the next try of that erasure sends a new link with a new waiting time. Where it is
+  already erased, no new link can be sent (the address is not kept), so the organisation's details
+  are removed when the waiting time ends.
+  Cancelling clears the record of when sending first failed, so the D-047 retry period starts
+  again for a link that is sent again. The old deadline is kept until the new e-mail is sent.
+- 🔒 Signing in gives the browser a new session ID before a forced-reset token is stored, and a
+  successful sign-in forgets any such token left over.
+- 🐛 If other sessions cannot be signed out while a password is changed or reset, the password is
+  now left unchanged, the person is told, and the failure is recorded. "Sign out other devices"
+  also reports a failure instead of saying there were none.
+- 📝 A refused (paused) API key is now logged with the key's number, never the key. Refused calls
+  (401) do not count towards request allowances.
+- 🗄️ **On deploy to an existing database:** apply seed `112_session_signout_org_link_words.sql`
+  (checklist row A70).
+
 ### 🚧 Only named people may use the test sites (#357, decision D-087)
 
 - ✨ The alpha, beta and release-candidate copies now let in only global administrators and the

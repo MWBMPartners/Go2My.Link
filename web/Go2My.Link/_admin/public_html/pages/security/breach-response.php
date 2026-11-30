@@ -253,6 +253,15 @@ $breachFailureWords = [
         g2ml_words('breach.failed_sessions_exposed', 'Everyone already signed in, including an intruder, is still signed in.'),
         g2ml_words('breach.failed_sessions_todo', 'Ask whoever runs the database to check the error log and to run: UPDATE `tblUserSessions` SET `isActive` = 0'),
     ],
+    // Cancelling the organisation-choice links (#351).
+    'org_links' => [
+        // What failed.
+        g2ml_words('breach.failed_org_links_what', 'Cancelling e-mailed organisation-choice links FAILED.'),
+        // What that leaves open.
+        g2ml_words('breach.failed_org_links_exposed', 'Some or all of those links, which need no sign-in, may still work.'),
+        // What to do.
+        g2ml_words('breach.failed_org_links_todo', 'Ask whoever runs the database to check the error log and to run these two statements in order, the second only if the first worked. First: UPDATE `tblDataDeletionRequests` AS `r` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `r`.`userUID` SET `r`.`orgChoiceTokenHash` = NULL, `r`.`orgChoiceSendFailedAt` = NULL WHERE `r`.`orgChoiceTokenHash` IS NOT NULL AND `r`.`requestType` = \'deletion\' AND `r`.`status` = \'pending\' AND `u`.`email` NOT LIKE \'%@anonymised.go2my.link\' ; Second: UPDATE `tblDataDeletionRequests` SET `orgChoiceTokenHash` = NULL WHERE `orgChoiceTokenHash` IS NOT NULL'),
+    ],
     'salt' => [
         g2ml_words('breach.failed_salt_what', 'Changing the ENCRYPTION_SALT FAILED.'),
         g2ml_words('breach.failed_salt_exposed', 'Sensitive settings are still protected by the old ENCRYPTION_SALT.'),
@@ -430,6 +439,15 @@ else
             }
             ?>
 
+            <?php
+            // What happened to the organisation-choice links, when there were any (#351).
+            if (isset($formStats['org_links_resend'], $formStats['org_links_lapsing']) && ($formStats['org_links_resend'] + $formStats['org_links_lapsing']) > 0)
+            {
+                // The two counts and what each means.
+                echo '<p class="mb-0 mt-2">' . g2ml_sanitiseOutput(g2ml_words('breach.result_org_links', 'Organisation-choice links cancelled. To be sent again when that erasure is next tried: {resend}. Cannot be sent again, so the details are removed when the waiting time ends: {lapsing}.', ['resend' => (string) (int) $formStats['org_links_resend'], 'lapsing' => (string) (int) $formStats['org_links_lapsing']])) . '</p>';
+            }
+            ?>
+
             <?php if (!empty($formStats['new_salt'])) { ?>
             <hr>
             <div class="alert alert-warning mb-0" role="alert">
@@ -511,6 +529,7 @@ else
                 <li><strong>Invalidate ALL user passwords</strong> — every user will be forced to reset</li>
                 <li><strong>Terminate ALL active sessions</strong> — every user will be logged out immediately</li>
                 <li><?php /* Keys are paused, not deleted (#344). */ echo g2ml_sanitiseOutput(g2ml_words('breach.warning_keys_paused', 'Pause ALL API keys: each person\'s keys stop working at once, and work again after that person sets a new password. No key is deleted or changed.')); ?></li>
+                <li><?php /* Links that need no sign-in stop working (#351). */ echo g2ml_sanitiseOutput(g2ml_words('breach.warning_org_links', 'Cancel ALL e-mailed organisation-choice links: those for accounts not yet erased are sent again; for erased accounts they cannot be, so the details are removed when the waiting time ends.')); ?></li>
                 <li><strong>Send mass notification emails</strong> — every active user receives a reset link</li>
                 <li>Optionally <strong>rotate the ENCRYPTION_SALT</strong> — requires manual auth_creds.php update</li>
             </ul>

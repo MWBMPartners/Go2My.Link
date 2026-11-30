@@ -827,9 +827,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **22** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **71** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **72** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   forty-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   forty-nine later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -876,12 +876,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `108_test_copy_warning.sql`,
    `109_sign_up_terms_translations.sql`,
    `110_test_gate_translations.sql`,
-   `111_cookie_list_translations.sql` (see the table below for
+   `111_cookie_list_translations.sql`,
+   `112_session_signout_org_link_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 71 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 72 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 71 seeds,
+> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 72 seeds,
 > 37 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1042,9 +1043,10 @@ key names instead of words:
 | `109_sign_up_terms_translations.sql` | 9 strings for #355: the two sign-up boxes and their messages, and the age statements in the Terms and Privacy Policy (new legal wording, needs review) |
 | `110_test_gate_translations.sql` | 59 strings for #357: the test-site gate's sign-in page, the staff page `/staff/test-access`, the hand-over page `/test-sites`, their two menu entries and the API's answer for a key whose owner may not use a test site. Apply with migration `057`. No table change | Those places show the English written in the code, or key names in the menu |
 | `111_cookie_list_translations.sql` | 42 strings for #349: the cookie and stored-file tables on the Cookie and Privacy Policies, and sentences on those pages corrected to match the code (new legal wording, needs review). No table change | Those places show key names instead of words |
+| `112_session_signout_org_link_words.sql` | 7 strings for #351: the messages when other sessions cannot be signed out, and what the breach response page says about organisation-choice links. No table change | Those places show key names instead of words |
 
-All fifty are safe to run more than once and safe on a database that already has them.
-Thirty-nine are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
+All fifty-one are safe to run more than once and safe on a database that already has them.
+Forty are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `103` replaces six Privacy Policy texts, including any edited by hand, and `107` three.
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
@@ -1706,6 +1708,19 @@ not from a single fresh import of today's files:
 > 🔒 **Security:** `auth_creds.php` (shared) and `.auth/auth_creds.php`
 > (per-component, thin) are excluded from git via `.gitignore` and blocked
 > from web access via `.htaccess`.
+
+## 🚨 Breach response and organisation-choice links (#351)
+
+The breach response cancels every outstanding e-mailed organisation-choice link. If the account
+is not yet erased (the request is still pending), the next try of that erasure e-mails a new link
+with a new waiting time. To do that the response clears `orgChoiceSendFailedAt` (when sending
+first failed), so **the D-047 retry period starts again**: if the new e-mail cannot be sent, the
+erasure waits for up to the full `gdpr.org_choice_send_retry_days` counted from that new try.
+Clearing that column by hand has the same effect. The old deadline is kept until the new e-mail
+is sent; if it ends first, the question counts as unanswered. If the
+account is already erased, its address is not kept and nothing can be sent again: the
+organisation's details are removed when the waiting time ends. Apply seed
+`112_session_signout_org_link_words.sql` to an existing database.
 
 ## ✉️ Confirmed email addresses (#350, D-063)
 

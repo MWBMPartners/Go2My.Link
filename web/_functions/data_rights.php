@@ -3069,8 +3069,8 @@ function g2ml_orgChoiceSendRetryDays(): int
  * this e-mail is retried, or after a failure part-way).
  * Called from g2ml_anonymiseUserData() outside its transaction, only when the
  * person is now the only active member of an organisation, has no stored
- * answer, and has not been asked yet (no token and no deadline on the
- * request).
+ * answer, and either has not been asked yet (no token and no deadline on the
+ * request) or had the link cancelled before the erasure (#351).
  *
  * In this order, each step committed on its own so a later failure never
  * undoes an earlier one:
@@ -3112,7 +3112,8 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
             $db,
             "UPDATE `tblDataDeletionRequests`
              SET `orgChoiceTokenHash` = ?, `orgChoiceDeadline` = DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? DAY)
-             WHERE `requestUID` = ? AND `orgChoiceTokenHash` IS NULL AND `orgChoiceDeadline` IS NULL",
+             WHERE `requestUID` = ? AND `orgChoiceTokenHash` IS NULL
+               AND (`orgChoiceDeadline` IS NULL OR `orgChoiceSendFailedAt` IS NULL)",
             'sii',
             [hash('sha256', $token), $days, $requestUID]
         );
@@ -3137,8 +3138,11 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
     // failure; the job tries other requests first meanwhile.
     g2ml_erasureRun(
         $db,
+        // Any deadline kept through a breach response is cleared too (#351), or a
+        // refused re-send would look "given up" and skip the retry period (D-047).
         "UPDATE `tblDataDeletionRequests`
-         SET `orgChoiceSendFailedAt` = IFNULL(`orgChoiceSendFailedAt`, UTC_TIMESTAMP())
+         SET `orgChoiceSendFailedAt` = IFNULL(`orgChoiceSendFailedAt`, UTC_TIMESTAMP()),
+             `orgChoiceDeadline` = NULL
          WHERE `requestUID` = ?",
         'i',
         [$requestUID]
@@ -3193,9 +3197,11 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
  * Ask the organisation question if this erasure needs it (D-040, D-047).
  * Called from g2ml_anonymiseUserData() before its transaction begins.
  *
- * Needed only when there is a deletion request, it has no answer, it has not
- * been asked yet (no token and no deadline), and the person is now the only
- * active member of an organisation other than '[default]'.
+ * Needed only when there is a deletion request, it has no answer, the person
+ * is now the only active member of an organisation other than '[default]', and
+ * either they have not been asked yet (no token and no deadline) or their link
+ * was cancelled (no token, a deadline, no send failure time: see
+ * g2ml_orgChoiceCancelLinks()) and the account still has its real address.
  *
  * @param  mysqli   $db
  * @param  int      $userUID
@@ -3225,13 +3231,20 @@ function g2ml_orgChoiceAskIfNeeded(mysqli $db, int $userUID, ?int &$requestUID):
 
     $request = g2ml_erasureSelect(
         $db,
-        "SELECT `orgChoice`, `orgChoiceTokenHash`, `orgChoiceDeadline` FROM `tblDataDeletionRequests` WHERE `requestUID` = ?",
+        "SELECT `orgChoice`, `orgChoiceTokenHash`, `orgChoiceDeadline`, `orgChoiceSendFailedAt` FROM `tblDataDeletionRequests` WHERE `requestUID` = ?",
         'i',
         [$requestUID]
     );
 
-    if (count($request) === 0 || $request[0]['orgChoice'] !== null || $request[0]['orgChoiceTokenHash'] !== null || $request[0]['orgChoiceDeadline'] !== null)
+    if (count($request) === 0 || $request[0]['orgChoice'] !== null || $request[0]['orgChoiceTokenHash'] !== null)
     {
+        return 'none';
+    }
+
+    // A deadline with a send failure time is a question given up on (D-047): it is not sent again.
+    if ($request[0]['orgChoiceDeadline'] !== null && $request[0]['orgChoiceSendFailedAt'] !== null)
+    {
+        // Nothing to ask.
         return 'none';
     }
 
@@ -3251,7 +3264,87 @@ function g2ml_orgChoiceAskIfNeeded(mysqli $db, int $userUID, ?int &$requestUID):
 
     $email = strtolower(trim((string) $person[0]['email']));
 
+    // A cancelled link of an account already erased cannot be sent again; its deadline still applies (#351).
+    if ($request[0]['orgChoiceDeadline'] !== null && str_ends_with($email, G2ML_ERASED_EMAIL_DOMAIN))
+    {
+        // Leave the deadline to run.
+        return 'none';
+    }
+
     return g2ml_orgChoiceAskBeforeErasure($db, $requestUID, $email, g2ml_erasureSearchTerms($email), $organisation['orgName']);
+}
+
+/**
+ * Cancel every outstanding e-mailed organisation-choice link, for the breach
+ * response (#351): a link needs no sign-in, so one an intruder has read must
+ * stop working. No erasure is held up.
+ *
+ *   - 'resend': the request is still pending and the account not yet erased. The
+ *     link and any first send failure time are cleared and the deadline is kept.
+ *     That marks the link as cancelled: the next try of that erasure e-mails a
+ *     new link with a new waiting time (g2ml_orgChoiceAskIfNeeded()). Clearing
+ *     the failure time means that, if it cannot be sent, the D-047 retry period
+ *     starts again from that new try.
+ *   - 'lapsing': every other request, normally an account already erased. Its
+ *     address is not kept, so nothing can be sent again. Only the link is
+ *     cleared; the deadline stays, and with no answer by then the details are
+ *     removed (g2ml_orgChoiceApplyExpired()), as for any unanswered question.
+ *
+ * No deadline is ever removed here. An erasure may be running at the same
+ * moment (its question sent, its changes not yet saved), so a request must
+ * never be left with no deadline and no address to ask (D-040). If the old
+ * deadline ends before the erasure is tried again, the question counts as
+ * unanswered.
+ *
+ * The first statement must work before the second runs: otherwise a pending
+ * request would lose its link and not be asked again.
+ *
+ * The breach response page shows both statements for running by hand; keep the
+ * two in step.
+ *
+ * @return array{resend: int, lapsing: int}|false  How many of each, or false when the database refused.
+ */
+function g2ml_orgChoiceCancelLinks(): array|false
+{
+    // Pending requests whose account still has its real address.
+    $resend = dbUpdate(
+        "UPDATE `tblDataDeletionRequests` AS `r`
+         INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `r`.`userUID`
+         SET `r`.`orgChoiceTokenHash` = NULL, `r`.`orgChoiceSendFailedAt` = NULL
+         WHERE `r`.`orgChoiceTokenHash` IS NOT NULL AND `r`.`requestType` = 'deletion'
+           AND `r`.`status` = 'pending' AND `u`.`email` NOT LIKE ?",
+        // One text value.
+        's',
+        // The ending of an erased account's stand-in address.
+        ['%' . G2ML_ERASED_EMAIL_DOMAIN]
+    );
+
+    // The database refused.
+    if ($resend === false)
+    {
+        // Write it to the server's error log.
+        g2ml_serverLog('[Go2My.Link] CRITICAL: g2ml_orgChoiceCancelLinks could not cancel any link.');
+        // Nothing changed.
+        return false;
+    }
+
+    // Every link still left.
+    $lapsing = dbUpdate(
+        // The link only; the deadline stays.
+        'UPDATE `tblDataDeletionRequests` SET `orgChoiceTokenHash` = NULL WHERE `orgChoiceTokenHash` IS NOT NULL'
+    );
+
+    // The database refused.
+    if ($lapsing === false)
+    {
+        // Write it to the server's error log.
+        g2ml_serverLog('[Go2My.Link] CRITICAL: g2ml_orgChoiceCancelLinks left links of erased accounts working.');
+        // Report the failure.
+        return false;
+    }
+
+    // How many of each.
+    return ['resend' => (int) $resend, 'lapsing' => (int) $lapsing];
 }
 
 /**

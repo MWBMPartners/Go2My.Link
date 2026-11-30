@@ -322,8 +322,11 @@ if ($g2mlApiPresentedKey === null)
 // Filled in by the check below when a good key is paused (#344, D-060).
 $g2mlApiRefusalReason = null;
 
+// Filled in with a paused key's number, for the request log (#351).
+$g2mlApiRefusedKeyUID = null;
+
 // Check the key.
-$g2mlApiKeyRow = g2ml_apiVerifyKey($g2mlApiPresentedKey, $g2mlApiRefusalReason);
+$g2mlApiKeyRow = g2ml_apiVerifyKey($g2mlApiPresentedKey, $g2mlApiRefusalReason, $g2mlApiRefusedKeyUID);
 
 // Refuse a key that did not pass.
 if ($g2mlApiKeyRow === null)
@@ -356,7 +359,7 @@ if ($g2mlApiKeyRow === null)
     g2mlApiV1FinishRequest(
         g2ml_apiErrorBody(401, $g2mlApiRefusalMessage),
         401,
-        null,
+        $g2mlApiRefusedKeyUID,
         $g2mlApiEndpointForLog,
         $g2mlApiMethod,
         $g2mlApiRequestStart,

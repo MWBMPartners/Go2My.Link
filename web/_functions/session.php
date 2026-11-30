@@ -454,9 +454,10 @@ function revokeSession(int $sessionUID, int $userUID): bool
  *
  * @param  int    $userUID       The user's UID
  * @param  string $currentToken  The current session's plaintext token (to keep active)
- * @return int                   Number of sessions revoked
+ * @return int|false             Number of sessions revoked, or false when the database
+ *                               refused, which is not the same as "none to revoke" (#351)
  */
-function revokeAllOtherSessions(int $userUID, string $currentToken): int
+function revokeAllOtherSessions(int $userUID, string $currentToken): int|false
 {
     $currentHash = hash('sha256', $currentToken);
 
@@ -470,11 +471,8 @@ function revokeAllOtherSessions(int $userUID, string $currentToken): int
         [$userUID, $currentHash]
     );
 
-    if (($result !== false)) {
-        return $result;
-    } else {
-        return 0;
-    }
+    // The count, or false: the caller must be able to tell them apart.
+    return $result;
 }
 
 // ============================================================================

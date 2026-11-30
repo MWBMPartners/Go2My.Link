@@ -52,6 +52,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // Tells a test co
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
+// g2ml_orgChoiceCancelLinks(): the e-mailed organisation-choice links (#351).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'data_rights.php';
+
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 
@@ -61,7 +64,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 
 /**
  * Execute a full breach response: invalidate passwords, revoke sessions,
- * and send mass notification emails with reset links.
+ * cancel e-mailed organisation-choice links, and send mass notification emails
+ * with reset links.
  *
  * This is the main orchestrator function. Only callable by GlobalAdmin, and
  * only on the live copy or in local development (D-075): elsewhere it returns
@@ -72,7 +76,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
  * @param  string|null $newSalt    New ENCRYPTION_SALT hex string (null to skip rotation)
  * @return array                   ['success' => bool, 'error' => string, 'stats' => array], and once
  *                                 the steps have run, 'failed_steps' => list of 'passwords',
- *                                 'sessions', 'salt', 'emails', 'emails_not_sent' or
+ *                                 'sessions', 'org_links', 'salt', 'emails', 'emails_not_sent' or
  *                                 'cooldown' (the time of the run was not saved). Success is
  *                                 true only when that list is empty. 'wait_lifted' is true when
  *                                 cancelling passwords failed and the waiting time was removed.
@@ -82,6 +86,8 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
     $stats = [
         'passwords_invalidated' => 0,
         'sessions_revoked'      => 0,
+        'org_links_resend'      => 0, // Cancelled links that will be sent again.
+        'org_links_lapsing'     => 0, // Cancelled links that cannot be sent again.
         'emails_sent'           => 0,
         'emails_failed'         => 0,
         'salt_rotated'          => false,
@@ -203,6 +209,25 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
     {
         // Keep the number of sessions ended.
         $stats['sessions_revoked'] = $sessionsResult;
+    }
+
+    // Cancel e-mailed organisation-choice links, which need no sign-in (#351).
+    // Tried whatever happened above.
+    $orgLinksResult = g2ml_orgChoiceCancelLinks();
+
+    // False means the database refused the change.
+    if ($orgLinksResult === false)
+    {
+        // Remember the failure.
+        $failedSteps[] = 'org_links';
+    }
+    // Otherwise.
+    else
+    {
+        // Keep the number that will be sent again.
+        $stats['org_links_resend']  = $orgLinksResult['resend'];
+        // Keep the number that cannot be.
+        $stats['org_links_lapsing'] = $orgLinksResult['lapsing'];
     }
 
     // Step 3: Send mass reset emails. The e-mail says the password has been
