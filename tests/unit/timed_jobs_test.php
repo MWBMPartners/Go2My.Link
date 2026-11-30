@@ -46,7 +46,9 @@ if (is_file($g2mlTimedJobsFile))
  *                                         returned), 'csrfName', 'sendTwice',
  *                                         'failWrites' (setting names whose
  *                                         saving fails), 'channel' (which copy;
- *                                         'live' when left out).
+ *                                         'live' when left out), 'pending' (the
+ *                                         row returned for a waiting erasure
+ *                                         request).
  * @return array{html: string, status: mixed, writes: array, logs: array, queries: array}|null
  */
 function _g2mlTimedJobsTestPage(string $role, string $method, array $get, array $post = [], array $settings = [], array $options = []): ?array
@@ -77,6 +79,15 @@ function _g2mlTimedJobsTestPage(string $role, string $method, array $get, array 
     $script .= '$GLOBALS[\'settings\'] = ' . var_export($settings, true) . ';' . "\n";
     $script .= '$GLOBALS[\'runs\'] = ' . var_export($runs, true) . ';' . "\n";
     $script .= '$GLOBALS[\'user\'] = ' . var_export($user, true) . ';' . "\n";
+    // The waiting erasure request of the recorded account, if a test gives one (#342).
+    $pending = null;
+
+    if (isset($options['pending'])) // A test gives one.
+    {
+        $pending = $options['pending']; // The stand-in row.
+    }
+
+    $script .= '$GLOBALS[\'pending\'] = ' . var_export($pending, true) . ';' . "\n";
     $script .= '$GLOBALS[\'writes\'] = array(); $GLOBALS[\'logs\'] = array(); $GLOBALS[\'queries\'] = array();' . "\n";
     $script .= '$GLOBALS[\'failing\'] = ' . var_export($failing, true) . ';' . "\n";
     $script .= 'function requireAuth(string $minRole = \'User\'): void {}' . "\n";
@@ -86,7 +97,7 @@ function _g2mlTimedJobsTestPage(string $role, string $method, array $get, array 
     $script .= 'function getSetting(string $id, mixed $default = null, ?string $org = null, ?int $uid = null): mixed { if (isset($GLOBALS[\'settings\'][$id])) { return $GLOBALS[\'settings\'][$id]; } return $default; }' . "\n";
     $script .= 'function setSetting(string $id, mixed $value, string $scope = \'System\', ?string $ref = null, ?bool $sensitive = null): bool { if (in_array($id, $GLOBALS[\'failing\'], true)) { return false; } $GLOBALS[\'writes\'][] = array($id, $value); $GLOBALS[\'settings\'][$id] = $value; return true; }' . "\n";
     $script .= 'function dbSelect(string $sql, string $types = \'\', array $params = array()): array|false { $GLOBALS[\'queries\'][] = $sql; if (str_contains($sql, \'tblScheduledJobRuns\')) { return $GLOBALS[\'runs\']; } return array(); }' . "\n";
-    $script .= 'function dbSelectOne(string $sql, string $types = \'\', array $params = array()): array|null|false { $GLOBALS[\'queries\'][] = $sql; if (str_contains($sql, \'tblUsers\')) { return $GLOBALS[\'user\']; } return null; }' . "\n";
+    $script .= 'function dbSelectOne(string $sql, string $types = \'\', array $params = array()): array|null|false { $GLOBALS[\'queries\'][] = $sql; if (str_contains($sql, \'tblUsers\')) { return $GLOBALS[\'user\']; } if (str_contains($sql, \'tblDataDeletionRequests\')) { return $GLOBALS[\'pending\']; } return null; }' . "\n";
     $script .= 'function dbInsert(string $sql, string $types = \'\', array $params = array()): int|bool { $GLOBALS[\'writes\'][] = array($sql, $params); return 1; }' . "\n";
     $script .= 'function dbUpdate(string $sql, string $types = \'\', array $params = array()): int|false { $GLOBALS[\'writes\'][] = array($sql, $params); return 1; }' . "\n";
     $script .= 'function dbDelete(string $sql, string $types = \'\', array $params = array()): int|false { $GLOBALS[\'writes\'][] = array($sql, $params); return 1; }' . "\n";
@@ -902,7 +913,21 @@ test('timed jobs: seed 092 holds every key the page uses, with the same English 
         $rows[$match[1]] = str_replace("''", "'", $match[2]);
     }
 
-    $page = (string) file_get_contents($root . 'Go2My.Link/_admin/public_html/pages/staff/timed-jobs/index.php');
+    // #342 added its rows in seed 102; no key may be in two seeds.
+    preg_match_all('/\(\'en-GB\', \'(timed_jobs\.[a-z0-9_]+)\', \'((?:[^\']|\'\')*)\',/', (string) file_get_contents($root . '_sql/seeds/102_timed_jobs_problem_notice.sql'), $newest, PREG_SET_ORDER);
+
+    // Take each row in turn.
+    foreach ($newest as $match)
+    {
+        // Only one seed holds it.
+        assert_false(isset($rows[$match[1]]), 'In two seeds: ' . $match[1]);
+        // Keep it.
+        $rows[$match[1]] = str_replace("''", "'", $match[2]);
+    }
+
+    // The page and, for the problem e-mail, the library (#342).
+    $page = (string) file_get_contents($root . 'Go2My.Link/_admin/public_html/pages/staff/timed-jobs/index.php')
+        . (string) file_get_contents($root . '_functions/timed_jobs.php');
     preg_match_all('/g2ml_timedJobsText\(\s*\'(timed_jobs\.[a-z0-9_]+)\',\s*\'((?:[^\'\\\\]|\\\\.)*)\'/', $page, $used, PREG_SET_ORDER);
     assert_true(count($used) > 100, 'The page wording was not read');
 
@@ -1224,4 +1249,111 @@ test('retention wording (#346): the fault and cookie choice rows name everything
             assert_contains($words, $consent);
         }
     }
+});
+
+// ============================================================================
+// 🚨 A run with a problem (#342)
+// ============================================================================
+
+test('timed jobs (#342): the problem jobs are named, and the status is one every timer sees and curl does not repeat', function (): void
+{
+    // One job failed, one is fine.
+    $report = ['status' => 'ok', 'partial' => false, 'jobs' => ['deletion' => ['enabled' => true, 'error' => 'actor_not_configured'], 'retention' => ['enabled' => false]]];
+    // Only the failed one is named.
+    assert_same(['deletion'], g2ml_timedJobsProblemJobs($report));
+    // A counted failure is a problem too.
+    $report['jobs'] = ['deletion' => ['enabled' => false], 'retention' => ['enabled' => true, 'failed' => 2]];
+    assert_same(['retention'], g2ml_timedJobsProblemJobs($report));
+    // Nothing wrong names nothing.
+    $report['jobs'] = ['retention' => ['enabled' => true]];
+    assert_same([], g2ml_timedJobsProblemJobs($report));
+    // A failure status, and not one of those curl --retry repeats.
+    assert_true(G2ML_TIMED_JOBS_PROBLEM_STATUS >= 400, 'curl -f must fail on it');
+    assert_false(in_array(G2ML_TIMED_JOBS_PROBLEM_STATUS, [408, 429, 500, 502, 503, 504, 522, 524], true));
+    // The GitHub task knows the same number.
+    $workflow = (string) file_get_contents(dirname(__DIR__, 2) . '/.github/workflows/timed-jobs.yml');
+    assert_contains('if [ "${http_status}" = "' . G2ML_TIMED_JOBS_PROBLEM_STATUS . '" ]; then', $workflow);
+});
+
+test('timed jobs (#342): a clean-up sweep that failed is counted', function (): void
+{
+    // No failure adds nothing.
+    assert_same(['enabled' => true], g2ml_retentionAddFailureCount(['enabled' => true], [['swept' => 1], ['skipped' => 'disabled']]));
+    // Each failed sweep counts once.
+    $report = g2ml_retentionAddFailureCount(['enabled' => true], [['error' => 'delete_failed'], ['swept' => 0], ['error' => 'query_failed']]);
+    assert_same(2, $report['failed']);
+});
+
+test('timed jobs (#342): only replacing an existing token, while the account cannot be used, is free of the tick', function (): void
+{
+    // Both kinds of existing token.
+    foreach (['screen', 'legacy'] as $state)
+    {
+        assert_true(g2ml_timedJobsReplacementOnly('token_create', $state, false), $state);
+        assert_false(g2ml_timedJobsReplacementOnly('token_create', $state, true), 'A usable account: erasure runs');
+    }
+
+    // A first token, and every other change, keep their checks.
+    assert_false(g2ml_timedJobsReplacementOnly('token_create', 'none', false));
+    assert_false(g2ml_timedJobsReplacementOnly('jobs_on', 'screen', false));
+    assert_false(g2ml_timedJobsReplacementOnly('deletion_live', 'screen', false));
+});
+
+test('timed jobs page (#342): a leaked token can be replaced while the recorded account is missing or not active', function (): void
+{
+    // Everything on and really erasing, with a token in place.
+    $settings = ['cron.enabled' => true, 'gdpr.deletion_job_enabled' => true, 'gdpr.deletion_job_dry_run' => false, 'gdpr.deletion_job_actor_uid' => 7, 'cron.dispatch_token_hash' => str_repeat('a', 64)];
+    // The form, without the tick.
+    $post    = ['action' => 'change', 'change' => 'token_create'];
+    $options = ['csrfName' => 'timed_jobs_change_token_create'];
+
+    // Erased (no row) and switched off.
+    foreach ([null, ['userUID' => 7, 'email' => 'robot@example.com', 'isActive' => 0]] as $user)
+    {
+        // The confirmation asks for no tick and says why.
+        $confirm = _g2mlTimedJobsTestPage('GlobalAdmin', 'GET', ['confirm' => 'token_create'], [], $settings, ['user' => $user]);
+        assert_true($confirm !== null, 'The page must run');
+        assert_contains('a new token does not change that', $confirm['html']);
+        assert_false(str_contains($confirm['html'], 'id="timed-jobs-understood"'));
+
+        // The replacement is made, and no switch or account is touched.
+        $made = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], $post, $settings, $options + ['user' => $user]);
+        assert_true($made !== null, 'The page must run');
+        assert_same(['cron.dispatch_token', 'cron.dispatch_token_hash', 'cron.dispatch_token_created_at'], _g2mlTimedJobsTestWrittenSettings($made));
+    }
+
+    // With no token yet, a first one is still refused.
+    unset($settings['cron.dispatch_token_hash']);
+    $first = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], $post + ['understood' => '1'], $settings, $options);
+    assert_true($first !== null, 'The page must run');
+    assert_same([], _g2mlTimedJobsTestWrittenSettings($first));
+    assert_contains('First set an active account', $first['html']);
+});
+
+test('timed jobs page (#342): warns when the recorded account is missing, not active or waiting to be erased', function (): void
+{
+    $settings = ['gdpr.deletion_job_enabled' => true, 'gdpr.deletion_job_dry_run' => false, 'gdpr.deletion_job_actor_uid' => 7];
+    $active   = ['userUID' => 7, 'email' => 'robot@example.com', 'isActive' => 1];
+
+    // A usable account with nothing waiting: no warning.
+    $fine = _g2mlTimedJobsTestPage('GlobalAdmin', 'GET', [], [], $settings, ['user' => $active]);
+    assert_true($fine !== null, 'The page must run');
+    assert_false(str_contains($fine['html'], 'has itself asked to be erased'));
+    assert_false(str_contains($fine['html'], 'is not active, so no account can really be erased'));
+    assert_false(str_contains($fine['html'], 'no existing account is recorded'));
+
+    // Waiting to be erased.
+    $pending = _g2mlTimedJobsTestPage('GlobalAdmin', 'GET', [], [], $settings, ['user' => $active, 'pending' => ['requestUID' => 3]]);
+    assert_true($pending !== null, 'The page must run');
+    assert_contains('has itself asked to be erased', $pending['html']);
+
+    // Switched off.
+    $inactive = _g2mlTimedJobsTestPage('GlobalAdmin', 'GET', [], [], $settings, ['user' => ['isActive' => 0] + $active]);
+    assert_true($inactive !== null, 'The page must run');
+    assert_contains('is not active, so no account can really be erased', $inactive['html']);
+
+    // Gone.
+    $missing = _g2mlTimedJobsTestPage('GlobalAdmin', 'GET', [], [], $settings);
+    assert_true($missing !== null, 'The page must run');
+    assert_contains('no existing account is recorded', $missing['html']);
 });

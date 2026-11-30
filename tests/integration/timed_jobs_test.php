@@ -575,3 +575,98 @@ test('timed jobs (#178): the staff page answers a GlobalAdmin with the runs, and
         $db->query("DELETE FROM `tblScheduledJobRuns`");
     }
 });
+
+test('timed jobs (#342): a run with a problem answers 409, names the job only, and still runs the clean-up', function () use ($db): void
+{
+    $saved = g2mlTimedJobsTest_saveSettings($db, G2ML_TIMED_JOBS_TEST_SETTINGS); // To put back.
+    $token = bin2hex(random_bytes(32)); // This test's token.
+
+    $db->query("DELETE FROM `tblScheduledJobRuns`"); // A clean record.
+
+    try
+    {
+        g2mlTimedJobsTest_mark('live'); // The live copy.
+        g2mlTimedJobsTest_store($db, 'cron.enabled', '1'); // Jobs on.
+        g2mlTimedJobsTest_store($db, 'cron.dispatch_token_hash', g2ml_timedJobsHashToken($token)); // Its token.
+        g2mlTimedJobsTest_store($db, 'gdpr.deletion_job_enabled', '1'); // Erasure on.
+        g2mlTimedJobsTest_store($db, 'gdpr.deletion_job_dry_run', '0'); // Really erasing.
+        g2mlTimedJobsTest_store($db, 'gdpr.deletion_job_actor_uid', null); // No account.
+
+        $response = g2mlTimedJobsTest_call('admin.go2my.link', '/cron.php?job=all&via=github', ['X-G2ML-Cron-Token' => $token]); // As GitHub calls.
+        assert_contains('409', $response['status'], $response['body']); // A failure.
+        $answer = json_decode($response['body'], true); // The answer.
+        assert_same('error', $answer['status']); // Says so.
+        assert_same(['deletion'], $answer['problemJobs']); // Only erasure.
+        assert_true(isset($answer['jobs']['retention']['forms']), 'The clean-up still ran');
+        assert_false(str_contains($response['body'], 'requestUID'), 'No request numbers');
+        assert_same(1, g2mlTimedJobsTest_countRuns($db, 'github', 'error')); // Recorded.
+
+        $response = g2mlTimedJobsTest_call('admin.go2my.link', '/cron.php?job=retention&via=webcron', ['X-G2ML-Cron-Token' => $token]); // The other job alone.
+        assert_contains('200', $response['status'], 'A job with no problem is not reported as failed');
+    }
+    finally
+    {
+        g2mlTimedJobsTest_mark(''); // Unmark.
+        g2mlTimedJobsTest_restoreSettings($db, $saved); // Put back.
+        $db->query("DELETE FROM `tblScheduledJobRuns`"); // Tidy.
+        $db->query("DELETE FROM `tblActivityLog` WHERE `logAction` = 'cron_deletion_job_run'"); // Tidy.
+        $db->query("UPDATE `tblSettings` SET `settingValue` = NULL WHERE `settingID` = 'cron.problem_email_sent_at'"); // Tidy.
+    }
+});
+
+test('timed jobs (#342): a delete that fails in the clean-up is reported', function () use ($db): void
+{
+    $db->query('RENAME TABLE `tblFormAttempts` TO `tblFormAttempts_g2ml342`'); // Make the delete fail.
+
+    try
+    {
+        $report = g2ml_cronRunRetentionJob(5, 100, false); // The job itself.
+        assert_same('delete_failed', $report['forms']['error']); // Said by the sweep.
+        assert_true($report['failed'] >= 1); // And counted.
+    }
+    finally
+    {
+        $db->query('RENAME TABLE `tblFormAttempts_g2ml342` TO `tblFormAttempts`'); // Put it back.
+    }
+});
+
+test('timed jobs (#342): global administrators are e-mailed about a problem at most once a day', function () use ($db): void
+{
+    require_once dirname(__DIR__, 2) . '/web/_functions/environment.php'; // Addresses.
+    require_once dirname(__DIR__, 2) . '/web/_functions/email.php'; // The e-mail code.
+
+    $marker = g2mlDebugTest_signIn($db, 'GlobalAdmin', 'GlobalAdmin'); // At least one administrator.
+    $sentTo = []; // What would have been sent.
+    $works  = true; // Whether the stand-in mail system accepts.
+    $GLOBALS['g2ml_email_send_override'] = function (string $to, string $subject, string $body, string $headers) use (&$sentTo, &$works): bool
+    {
+        $sentTo[] = ['to' => $to, 'body' => $body]; // Keep it.
+        return $works; // Accept or refuse.
+    };
+
+    try
+    {
+        $db->query("UPDATE `tblSettings` SET `settingValue` = NULL WHERE `settingID` = 'cron.problem_email_sent_at'"); // None sent yet.
+
+        $works = false; // The mail system refuses.
+        assert_same('send_failed', g2ml_timedJobsEmailProblem(['deletion'], true)); // Nothing went.
+        $works = true; // It works again.
+        $sentTo = []; // Start counting.
+        assert_same('sent', g2ml_timedJobsEmailProblem(['deletion'], true), 'A failed attempt does not use up the day');
+        $count = count($sentTo); // How many administrators.
+        assert_true($count >= 1);
+        assert_contains('staff/timed-jobs', $sentTo[0]['body']); // The page.
+        assert_contains('account erasure', $sentTo[0]['body']); // The job.
+
+        assert_same('already_sent', g2ml_timedJobsEmailProblem(['deletion'], true)); // Not again today.
+        assert_same($count, count($sentTo));
+
+        $db->query("UPDATE `tblSettings` SET `settingValue` = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 25 HOUR) WHERE `settingID` = 'cron.problem_email_sent_at'"); // A day later.
+        assert_same('sent', g2ml_timedJobsEmailProblem(['retention'], false)); // Again.
+    }
+    finally
+    {
+        unset($GLOBALS['g2ml_email_send_override']); // Real mail again.
+        $db->query("UPDATE `tblSettings` SET `settingValue` = NULL WHERE `settingID` = 'cron.problem_email_sent_at'"); // Tidy.
+    }
+});

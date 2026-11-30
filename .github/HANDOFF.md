@@ -13,7 +13,7 @@ and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most
 ## Where the work is
 
 - **Working branch:** `feat/2026-09-21-linkspage-and-sweep` (push finished pieces, D-005). One pull
-  request to `alpha` when everything below is done (D-016). Last code commit: `8dd736b` (#253).
+  request to `alpha` when everything below is done (D-016). Last code commit: `68b2317` (#353).
 - **Done:** see the closed and commented issues and `CHANGELOG.md` → Unreleased.
 - **In flight** (`.claude/worktrees/w<issue>`, branch `wip/launch-<issue>`, nothing committed):
   #345 cookie choice (reviewed; small fixes; seed 096, row A53) · #350 confirmed e-mail to sign in

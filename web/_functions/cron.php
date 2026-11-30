@@ -459,6 +459,9 @@ function g2ml_cronRunJobs(string $jobName, int $timeBudgetSeconds): array
  *      is logged and does not stop the batch.
  *   5. Full logging throughout (I11): per-row activity rows plus a run
  *      summary.
+ *   6. After each request the recorded account is checked again; if it is no
+ *      longer active (for example the request was its own), the batch stops and
+ *      the report carries 'actor_not_configured' (#342).
  *
  * Known edge case (by design, not a bug): if g2ml_processDataDeletion()'s
  * internal status UPDATE fails after a successful anonymise, the next run
@@ -542,15 +545,8 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
         $actorUID = (int) $actorUIDSetting;
     }
 
-    $actorRow = null;
-
-    if ($actorUID > 0)
-    {
-        // Only an active account counts: a switched-off one stops the run (#178).
-        $actorRow = dbSelectOne('SELECT `userUID` FROM `tblUsers` WHERE `userUID` = ? AND `isActive` = 1', 'i', [$actorUID]);
-    }
-
-    if ($actorUID <= 0 || !is_array($actorRow))
+    // Only an active account counts: a switched-off one stops the run (#178).
+    if (!g2ml_cronDeletionActorActive($actorUID))
     {
         error_log('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — gdpr.deletion_job_actor_uid is unset or does not name an active account; refusing to run live.');
 
@@ -576,6 +572,8 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
     $processed = 0;
     $failed    = 0;
     $partial   = false;
+    // Set when the recorded account stops being usable during this batch (#342).
+    $actorLost = false;
 
     foreach ($dueRequests as $dueRequest)
     {
@@ -609,26 +607,71 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
             'userUID' => $userUID,
             'logData' => ['requestUID' => $requestUID],
         ]);
+
+        // The request just carried out may have been the recorded account's own
+        // (or somebody switched that account off meanwhile). Nothing more may be
+        // recorded against it, so the batch stops here (#342).
+        if (!g2ml_cronDeletionActorActive($actorUID))
+        {
+            // Remember why the loop ended.
+            $actorLost = true;
+            // Say so where the server's errors go.
+            error_log('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — the account recorded as carrying out erasures is no longer active; the rest of the batch was not started.');
+            // Carry out no more requests.
+            break;
+        }
     }
 
-    logActivity('cron_deletion_job_run', 'success', null, [
-        'logData' => [
-            'mode'      => $mode,
-            'due'       => count($dueRequests),
-            'processed' => $processed,
-            'failed'    => $failed,
-            'partial'   => $partial,
-        ],
-    ]);
-
-    return [
-        'enabled'   => true,
+    // What this run did, in counts only.
+    $counts = [
         'mode'      => $mode,
         'due'       => count($dueRequests),
         'processed' => $processed,
         'failed'    => $failed,
         'partial'   => $partial,
     ];
+
+    // The activity record's one-word status.
+    $runStatus = 'success';
+
+    // A lost account is reported as the same problem later runs will report.
+    if ($actorLost)
+    {
+        // The record says there was a problem.
+        $runStatus = 'error';
+        // The same code as a run that cannot start at all.
+        $counts['error'] = 'actor_not_configured';
+    }
+
+    logActivity('cron_deletion_job_run', $runStatus, null, [ // The run summary for the activity log.
+        'logData' => $counts, // Counts, and the error when there is one.
+    ]);
+
+    // The report is the counts, marked as an enabled job.
+    return ['enabled' => true] + $counts;
+}
+
+/**
+ * Whether the account recorded as carrying out erasures may be used now: it
+ * must exist and be active. A failed query counts as "no", so a doubt never
+ * erases anything.
+ *
+ * @param  int  $actorUID  gdpr.deletion_job_actor_uid, or 0 when unset.
+ * @return bool
+ */
+function g2ml_cronDeletionActorActive(int $actorUID): bool
+{
+    // No account is recorded.
+    if ($actorUID <= 0)
+    {
+        return false; // Nothing to look up.
+    }
+
+    // Only an active account is found.
+    $row = dbSelectOne('SELECT `userUID` FROM `tblUsers` WHERE `userUID` = ? AND `isActive` = 1', 'i', [$actorUID]);
+
+    // A row means the account is usable.
+    return is_array($row);
 }
 
 /**
@@ -690,7 +733,8 @@ function g2ml_cronFindDueDeletionRequests(int $graceDays, int $batchLimit): arra
  *                                  clamped by the caller).
  * @param  bool $includePurge       False skips the purge (page-load fallback).
  * @return array                   {enabled, partial, anonymise, purge, exports, sessions, forms, erasure,
- *                                  errorRecords, invitations, consentRecords; failed only when above 0}
+ *                                  errorRecords, invitations, consentRecords; failed (sweeps that
+ *                                   could not do their work) only when above 0}
  */
 function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $includePurge = true): array
 {
@@ -708,12 +752,16 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
 
     if ($enforcementEnabled !== true)
     {
-        return [
+        // Only the two sweeps that always run.
+        $report = [
             'enabled' => false,
             'partial' => ($formsReport['partial'] || $erasureReport['partial']),
             'forms'   => $formsReport,
             'erasure' => $erasureReport,
         ];
+
+        // A failed delete is counted here too (#342).
+        return g2ml_retentionAddFailureCount($report, [$formsReport]);
     }
 
     // 0 means never, which is the default: nothing is removed by age (D-065).
@@ -791,25 +839,40 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         'consentRecords' => $consentReport,
     ];
 
-    // How many of the three could not delete.
+    // Count every sweep that could not do its work, so that the run's record
+    // and the address's answer say so (#342).
+    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport]);
+}
+
+/**
+ * PURE — add 'failed', the number of sweeps whose report holds an 'error', to
+ * a retention report. A count above 0 makes the run's result "error"
+ * (g2ml_timedJobsRunResult()).
+ *
+ * @param  array             $report        The retention job's report.
+ * @param  array<int, array> $sweepReports  The reports of the sweeps that ran.
+ * @return array                            The report; 'failed' added only when above 0.
+ */
+function g2ml_retentionAddFailureCount(array $report, array $sweepReports): array
+{
+    // How many sweeps failed.
     $failed = 0;
 
-    // Look at each of the three reports.
-    foreach ([$errorRecordsReport, $invitationsReport, $consentReport] as $deleteReport)
+    // Look at each sweep's report.
+    foreach ($sweepReports as $sweepReport)
     {
-        // isset() is true only when the report says its delete failed.
-        if (isset($deleteReport['error']))
+        // isset() is true only when the sweep says something went wrong.
+        if (isset($sweepReport['error']))
         {
             // Count it.
             $failed = $failed + 1;
         }
     }
 
-    // A count above 0 makes the run's record say "error" (g2ml_timedJobsRunResult()).
+    // Added only when something failed.
     if ($failed > 0)
     {
-        // Added only when something failed.
-        $report['failed'] = $failed;
+        $report['failed'] = $failed; // The count.
     }
 
     // The finished report.
@@ -1000,6 +1063,8 @@ function g2ml_retentionPurgeFormAttempts(int $batchSize, float $deadline): array
     $totalSwept = 0;
     $batches    = 0;
     $partial    = false;
+    // Set when a delete fails (#342).
+    $deleteFailed = false;
 
     while (true)
     {
@@ -1017,9 +1082,11 @@ function g2ml_retentionPurgeFormAttempts(int $batchSize, float $deadline): array
             [$batchSize]
         );
 
-        if ($affected === false)
+        // false, or a number below 0, means the statement failed.
+        if ($affected === false || $affected < 0)
         {
             error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeFormAttempts — DELETE failed.');
+            $deleteFailed = true; // Say so in the report.
             break;
         }
 
@@ -1032,7 +1099,16 @@ function g2ml_retentionPurgeFormAttempts(int $batchSize, float $deadline): array
         }
     }
 
-    return ['swept' => $totalSwept, 'batches' => $batches, 'partial' => $partial];
+    // What was done.
+    $report = ['swept' => $totalSwept, 'batches' => $batches, 'partial' => $partial];
+
+    // A failed delete is added to it.
+    if ($deleteFailed)
+    {
+        $report['error'] = 'delete_failed'; // Counted by the retention job.
+    }
+
+    return $report; // The finished report.
 }
 
 /**
@@ -1070,6 +1146,8 @@ function g2ml_retentionAnonymiseActivityLog(int $olderThanDays, int $batchSize, 
     $totalSwept = 0;
     $batches    = 0;
     $partial    = false;
+    // Set when an update fails (#342).
+    $updateFailed = false;
 
     while (true)
     {
@@ -1089,9 +1167,11 @@ function g2ml_retentionAnonymiseActivityLog(int $olderThanDays, int $batchSize, 
             [$olderThanDays, $batchSize]
         );
 
-        if ($affected === false)
+        // false, or a number below 0, means the statement failed.
+        if ($affected === false || $affected < 0)
         {
             error_log('[Go2My.Link] ERROR: g2ml_retentionAnonymiseActivityLog — UPDATE failed.');
+            $updateFailed = true; // Say so in the report.
             break;
         }
 
@@ -1104,7 +1184,16 @@ function g2ml_retentionAnonymiseActivityLog(int $olderThanDays, int $batchSize, 
         }
     }
 
-    return ['swept' => $totalSwept, 'batches' => $batches, 'partial' => $partial];
+    // What was done.
+    $report = ['swept' => $totalSwept, 'batches' => $batches, 'partial' => $partial];
+
+    // A failed update is added to it.
+    if ($updateFailed)
+    {
+        $report['error'] = 'update_failed'; // Counted by the retention job.
+    }
+
+    return $report; // The finished report.
 }
 
 /**
@@ -1149,8 +1238,9 @@ function g2ml_retentionAnonymiseActivityLog(int $olderThanDays, int $batchSize, 
  * @param  int   $olderThanDays  Age threshold in days. 0 disables this sweep.
  * @param  int   $batchSize      Kept for the callers; see above.
  * @param  float $deadline       microtime(true) value to stop looping by.
- * @return array                 {swept, batches, partial, days, countsKept}
- *                               or {skipped: 'disabled'}. batches = days done.
+ * @return array                 {swept, batches, partial, days, countsKept; error
+ *                               when a step failed} or {skipped: 'disabled'}.
+ *                               batches = days done.
  */
 function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, float $deadline): array
 {
@@ -1163,6 +1253,8 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
     $days       = 0;
     $countsKept = 0;
     $partial    = false;
+    // Set when a day cannot be found or purged (#342).
+    $purgeFailed = false;
 
     while (true)
     {
@@ -1183,6 +1275,7 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
         if ($oldest === false)
         {
             error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLog — could not find the oldest day.');
+            $purgeFailed = true; // Say so in the report.
             break;
         }
 
@@ -1195,6 +1288,7 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
 
         if ($dayReport === null)
         {
+            $purgeFailed = true; // Say so in the report.
             break;
         }
 
@@ -1210,13 +1304,22 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
         }
     }
 
-    return [
+    // What was done.
+    $report = [
         'swept'      => $totalSwept,
         'batches'    => $days,
         'partial'    => $partial,
         'days'       => $days,
         'countsKept' => $countsKept,
     ];
+
+    // A failure is added to it.
+    if ($purgeFailed)
+    {
+        $report['error'] = 'delete_failed'; // Counted by the retention job.
+    }
+
+    return $report; // The finished report.
 }
 
 /**
@@ -1377,6 +1480,8 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
 
     $swept   = 0;
     $partial = false;
+    // Set when the database cannot be read or written (#342).
+    $queryFailed = false;
 
     $expiredRows = dbSelect(
         "SELECT requestUID, exportFilePath
@@ -1394,6 +1499,7 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
     {
         error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeExpiredExports — failed to query expired export rows.');
         $expiredRows = [];
+        $queryFailed = true; // Say so in the report.
     }
 
     foreach ($expiredRows as $expiredRow)
@@ -1427,11 +1533,17 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
             }
         }
 
-        dbUpdate(
+        $cleared = dbUpdate( // Forget the path of the removed file.
             "UPDATE tblDataDeletionRequests SET exportFilePath = NULL WHERE requestUID = ?",
             'i',
             [$requestUID]
         );
+
+        // false means the stored path could not be cleared.
+        if ($cleared === false)
+        {
+            $queryFailed = true; // Say so in the report.
+        }
 
         $swept = $swept + 1;
     }
@@ -1493,7 +1605,16 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
         }
     }
 
-    return ['swept' => $swept, 'orphansSwept' => $orphansSwept, 'partial' => $partial];
+    // What was done.
+    $report = ['swept' => $swept, 'orphansSwept' => $orphansSwept, 'partial' => $partial];
+
+    // A failure is added to it.
+    if ($queryFailed)
+    {
+        $report['error'] = 'query_failed'; // Counted by the retention job.
+    }
+
+    return $report; // The finished report.
 }
 
 /**

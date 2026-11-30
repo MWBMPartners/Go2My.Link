@@ -656,9 +656,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **19** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **61** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **62** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   thirty-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   thirty-nine later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -695,12 +695,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `096_cookie_choice_translations.sql`,
    `097_email_confirmation_translations.sql`,
    `098_old_record_periods.sql`,
-   `100_user_time_zone_translations.sql` (see the table below for
+   `100_user_time_zone_translations.sql`,
+   `102_timed_jobs_problem_notice.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 61 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 62 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 19 schema files, 2 stored procedures, 61 seeds,
+> 📝 Counts as at 2026-11-30: 19 schema files, 2 stored procedures, 62 seeds,
 > 32 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -845,9 +846,10 @@ key names instead of words:
 | `097_email_confirmation_translations.sql` | The setting `security.verify_resend_cooldown_seconds` (900) and 8 strings for #350: the sign-in refusal for an unconfirmed address, the registration message when the confirmation e-mail was not sent, the resend page's answer, the message when an address cannot be confirmed, the API's answer and the API Keys status for such an account's keys, and a help question and answer. No table change | The wait still applies (the code falls back to 900 seconds), but those places show key names (the API answers with the English written in the code) |
 | `098_old_record_periods.sql` | 3 settings and 40 strings for #346: how long fault records (90 days), unaccepted invitations (30 days after expiry) and cookie choice records (6 years) are kept, with the staff page and Privacy Policy words. **Where the clean-up is already on, its next run deletes what is older; this cannot be undone** | Nothing new is deleted, and the Privacy Policy and the Timed Jobs page show key names |
 | `100_user_time_zone_translations.sql` | 20 strings for #353: which time zone each date on screen or in a date box is in, the messages for a date that cannot be used, the UTC notes on Analytics, its download, the data export page, public link information and the Help pages. No table change | Those places show key names instead of words, including the date boxes' help text and some times on the staff pages |
+| `102_timed_jobs_problem_notice.sql` | The setting `cron.problem_email_sent_at` (empty) and 12 strings for #342: the e-mail to global administrators when a timed job reports a problem, and the new warnings on the staff Timed Jobs page. No table change | The e-mail and the warnings show the English written in the code |
 
-All forty are safe to run more than once and safe on a database that already has them.
-Thirty-two are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093` and `097` write their settings with
+All forty-one are safe to run more than once and safe on a database that already has them.
+Thirty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093` and `097` write their settings with
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 
@@ -1517,7 +1519,8 @@ menu as "Staff: timed jobs", global administrators only):
    while report-only is already off) needs a tick box and an active account
    recorded as carrying out erasures (`gdpr.deletion_job_actor_uid`), both on
    the page. While timed jobs and real erasure are both on, making a new token
-   needs the same two things, and changing the recorded account needs the tick
+   needs the same two things (except replacing an existing token while that
+   account is missing or not active, see "When a run has a problem"), and changing the recorded account needs the tick
    box and an active account. A real erasure run also refuses to start when the
    recorded account is not active. Changes are made on the live copy only: on
    a test copy, or a copy not marked live, the page can only be looked at
@@ -1536,6 +1539,43 @@ when activity logging is off.
 The address answers a run with counts only. It does not send back the numbers
 of the erasure requests a report-only run found; those are in the activity log
 (`data_deletion_due_dryrun`).
+
+### 🚨 When a run has a problem (#342)
+
+| Answer | What it means |
+| --- | --- |
+| `200` | The run finished, stopped early because its time ran out, or was skipped because another run was still going |
+| `409` | The jobs ran, but at least one reported a problem. `problemJobs` in the answer names them (`deletion`, `retention`); the other jobs' work was done |
+| `404` | Timed jobs are off, the token is wrong, or the copy is not live |
+
+A `409` makes every kind of timer show a failure: the GitHub task fails, a
+DreamHost cron job using `curl -fsS` prints an error (and e-mails it, if an
+address was given), and an outside web timer counts a failed run. It repeats on
+every run until the cause is put right. Active global administrators are also
+e-mailed, at most once a day (`cron.problem_email_sent_at`); if no e-mail can be
+sent, the next run tries again.
+
+Problems that answer `409`: the account recorded as carrying out erasures is
+missing, erased or not active (real erasure only); the due erasure requests
+could not be read; a request could not be erased (including while the question
+about a person's organisation still cannot be e-mailed); and a clean-up that
+could not delete or update (form attempts, activity records, expired data
+downloads, fault records, invitations, cookie choices).
+
+Not covered, still `200`: a failure inside the erasure follow-ups (organisation
+questions past their deadline, freed web addresses) or the removal of old
+sign-in sessions (both only write to the server's error log), and a run whose
+record could not be saved.
+
+**The recorded account.** If the batch erases the recorded account itself, or it
+stops being active during a run, no further request is carried out and the run
+answers `409`. The Timed Jobs page warns when that account is missing, not
+active, or has its own erasure request waiting.
+
+**A leaked token** can always be replaced on the page. While the recorded account
+is missing or not active, replacing an existing token needs no tick and no
+account, because nothing can be erased in that state. Removing the token is also
+always possible.
 
 **The GitHub scheduled task** is `.github/workflows/timed-jobs.yml`. It runs at
 17 minutes past each hour from the `main` branch only, and does nothing unless

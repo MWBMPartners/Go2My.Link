@@ -604,6 +604,41 @@ test('cron deletion job (#163): the batch cap bounds a single run to exactly one
 });
 
 // ============================================================================
+// (#342) The recorded account is erased during the batch: the batch stops.
+// ============================================================================
+test('cron deletion job (#342): once the recorded account is erased, no further request is carried out', function () use ($db): void
+{
+    $stamp    = substr(hash('sha256', (string) microtime(true)), 0, 10); // Unique names.
+    $actorUID = g2ml_cronjob_test_insert_user($db, 'cronjob342_actor_' . $stamp); // The recorded account.
+    $otherUID = g2ml_cronjob_test_insert_user($db, 'cronjob342_other_' . $stamp); // Somebody else.
+    $actorRequest = g2ml_cronjob_test_insert_request($db, $actorUID, 'deletion', 'pending', 40); // Older: goes first.
+    $otherRequest = g2ml_cronjob_test_insert_request($db, $otherUID, 'deletion', 'pending', 35); // Next in line.
+
+    setSetting('gdpr.deletion_job_enabled', true, 'System');
+    setSetting('gdpr.deletion_job_dry_run', false, 'System');
+    setSetting('gdpr.deletion_job_batch', 10, 'System');
+    setSetting('gdpr.deletion_job_actor_uid', $actorUID, 'System');
+
+    try
+    {
+        $report = g2ml_cronRunDeletionJob(30); // One batch.
+
+        assert_same('actor_not_configured', $report['error'], 'The run reports the problem');
+        assert_same(1, $report['processed'], 'Only the account\'s own request');
+        assert_same('completed', g2ml_cronjob_test_fetch_request($db, $actorRequest)['status']);
+        assert_same('pending', g2ml_cronjob_test_fetch_request($db, $otherRequest)['status'], 'The later request waits');
+        assert_same(1, (int) g2ml_cronjob_test_fetch_user($db, $otherUID)['isActive'], 'Nobody else was erased');
+    }
+    finally
+    {
+        setSetting('gdpr.deletion_job_dry_run', true, 'System'); // Safe again.
+        setSetting('gdpr.deletion_job_enabled', false, 'System'); // Off.
+        g2ml_cronjob_test_cleanup($db, $otherUID); // Tidy.
+        g2ml_cronjob_test_cleanup($db, $actorUID); // Tidy.
+    }
+});
+
+// ============================================================================
 // (8) Export rows are immune — never selected, no matter how old.
 // ============================================================================
 test('cron deletion job (#163): an export-type request is never selected', function () use ($db): void

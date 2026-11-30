@@ -33,6 +33,12 @@
 # job also refuses any branch other than main, so the token is only ever used
 # from main.
 #
+# A FAILED RUN OF THIS TASK. The address answers 200 when the jobs finished,
+# stopped early for time, or were skipped because a run was still going. It
+# answers 409 when a job reported a problem (for example, the account recorded
+# as carrying out erasures is no longer active); this task then fails, which
+# GitHub reports in the usual way. curl does not retry a 409.
+#
 # THE TOKEN IS NEVER WRITTEN OUT. It reaches curl through standard input as a
 # header (curl's "--header @-"), so it is not on any command line, and the
 # address's answer is saved to a file, of which only the status is printed.
@@ -101,6 +107,15 @@ jobs:
 
           if [ "${http_status}" = "404" ]; then
             echo "::error::The address answered 404: timed jobs are switched off, the token is wrong, or the live copy is not marked as live."
+            exit 1
+          fi
+
+          # The jobs ran, but at least one reported a problem. Only the names of
+          # those jobs are printed.
+          if [ "${http_status}" = "409" ]; then
+            problem_jobs="$(jq -r '(.problemJobs // []) | join(", ")' "${answer_file}" 2>/dev/null || echo "unreadable")"
+            rm -f "${answer_file}"
+            echo "::error::The run reported a problem (answer 409). Jobs with a problem: ${problem_jobs}. See the staff page /staff/timed-jobs."
             exit 1
           fi
 

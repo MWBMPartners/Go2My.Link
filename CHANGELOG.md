@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🚨 A timed run with a problem now shows as a failure (2026-11-30)
+
+- 🐛 A run in which a job reports a problem now answers `409` instead of `200`, so GitHub, DreamHost
+  and outside timers report it; the answer names the jobs only. This covers a missing or inactive
+  recorded account, a request that could not be erased, and clean-ups that could not delete or
+  update, some of which were only written to the error log before (#342).
+- 🐛 A batch now stops as soon as the account recorded as carrying out erasures is erased or switched
+  off, instead of recording later erasures against it.
+- ✨ Active global administrators are e-mailed about a problem, at most once a day.
+- ✨ The staff Timed Jobs page warns when that account is missing, not active or has its own erasure
+  request waiting.
+- 🔒 An existing token can be replaced while that account is missing or inactive; nothing can be
+  erased in that state, so no tick is asked.
+- 🗄️ **On deploy:** apply seed `102_timed_jobs_problem_notice.sql` (checklist row A59). No migration.
+
 ### 🕐 Dashboard dates use the time zone on your profile (2026-11-30)
 
 - ✨ Dates and times on the dashboard and staff pages are shown in the zone chosen on your profile;

@@ -156,6 +156,22 @@ const G2ML_TIMED_JOBS_DELETION_PERIODS = [
     'retention.consent_record_years', // Records of cookie choices.
 ];
 
+/**
+ * The HTTP status the address answers with when a run reported a problem
+ * (#342). Every timer method treats it as a failure ("curl -f" does too). It
+ * is 409 (the request cannot be finished as things stand) rather than a 500-
+ * range number because curl's --retry repeats those, which would run the jobs
+ * again straight away and could not help.
+ */
+const G2ML_TIMED_JOBS_PROBLEM_STATUS = 409; // Conflict.
+
+/**
+ * The setting holding when the global administrators were last e-mailed about
+ * a problem (UTC), and the shortest time between two such e-mails.
+ */
+const G2ML_TIMED_JOBS_EMAIL_SETTING       = 'cron.problem_email_sent_at'; // Its setting name.
+const G2ML_TIMED_JOBS_EMAIL_GAP_SECONDS   = 86400; // One day.
+
 // ============================================================================
 // 🗣️ Wording
 // ============================================================================
@@ -316,30 +332,239 @@ function g2ml_timedJobsRunResult(array $report): string
         return 'error';
     }
 
-    foreach ($jobs as $jobReport)
+    // Any job with a problem makes the whole run an error.
+    if (count(g2ml_timedJobsProblemJobs($report)) > 0)
     {
+        return 'error'; // A problem outranks running out of time.
+    }
+
+    if (isset($report['partial']) && $report['partial'] === true) // A job stopped early.
+    {
+        return 'partial'; // Say so.
+    }
+
+    return 'ok'; // Nothing wrong.
+}
+
+/**
+ * PURE — the names of the jobs in a run report that had a problem: an error of
+ * their own, or something they failed to do. Names only, never counts or
+ * request numbers.
+ *
+ * @param  array $report  From g2ml_cronRunJobs().
+ * @return array<int, string>  For example ['deletion'].
+ */
+function g2ml_timedJobsProblemJobs(array $report): array
+{
+    // A report with no list of jobs names none.
+    if (!isset($report['jobs']) || !is_array($report['jobs']))
+    {
+        return []; // Nothing to name.
+    }
+
+    // The names found.
+    $names = [];
+
+    // Look at each job's report.
+    foreach ($report['jobs'] as $jobName => $jobReport)
+    {
+        // Anything that is not a report is ignored.
         if (!is_array($jobReport))
         {
-            continue;
+            continue; // Next job.
         }
 
+        // The job said what went wrong.
         if (isset($jobReport['error']))
         {
-            return 'error';
+            $names[] = (string) $jobName; // Name it.
+            continue; // Next job.
         }
 
+        // Or it counted things it could not do.
         if (isset($jobReport['failed']) && is_int($jobReport['failed']) && $jobReport['failed'] > 0)
         {
-            return 'error';
+            $names[] = (string) $jobName; // Name it.
         }
     }
 
-    if (($report['partial'] ?? false) === true)
+    // The jobs with a problem.
+    return $names;
+}
+
+// ============================================================================
+// 📧 Telling the global administrators about a problem (#342)
+// ============================================================================
+
+/**
+ * E-mail every active global administrator that a timed run had a problem, at
+ * most once in G2ML_TIMED_JOBS_EMAIL_GAP_SECONDS. The e-mail names the jobs
+ * only: no request numbers and nobody's details.
+ *
+ * The turn to send is claimed with one UPDATE, so two runs cannot both send.
+ * When no e-mail at all could be sent, the claim is given back, so the next run
+ * tries again.
+ *
+ * @param  array<int, string> $problemJobs   From g2ml_timedJobsProblemJobs().
+ * @param  bool               $actorProblem  Erasure has no usable recorded account.
+ * @return string  'sent', 'already_sent' (one went within the gap), 'unavailable'
+ *                 (e-mail or the record of it cannot be used), 'no_recipient'
+ *                 or 'send_failed'.
+ */
+function g2ml_timedJobsEmailProblem(array $problemJobs, bool $actorProblem): string
+{
+    // Without the e-mail code nothing can be sent.
+    if (!function_exists('g2ml_sendEmail'))
     {
-        return 'partial';
+        return 'unavailable'; // Nothing to do.
     }
 
-    return 'ok';
+    // The time of this claim, and the latest earlier time that allows one.
+    $now    = gmdate('Y-m-d H:i:s');
+    $cutoff = gmdate('Y-m-d H:i:s', time() - G2ML_TIMED_JOBS_EMAIL_GAP_SECONDS); // One gap before now.
+
+    // Make the row if the seed has not been applied; an existing one is kept.
+    dbInsert(
+        "INSERT IGNORE INTO `tblSettings` (`settingID`, `settingScope`, `settingScopeRef`, `settingValue`, `isSensitive`) VALUES (?, 'System', NULL, NULL, 0)", // Only adds a missing row.
+        's', // One text value.
+        [G2ML_TIMED_JOBS_EMAIL_SETTING] // The setting.
+    );
+
+    // Claim the turn: one row changes only when the last e-mail is old enough.
+    $claimed = dbUpdate(
+        "UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = ? AND `settingScope` = 'System' AND `settingScopeRef` IS NULL " // Writes the time of this claim,
+        . "AND (`settingValue` IS NULL OR `settingValue` = '' OR `settingValue` <= ?)", // only over an empty or old one.
+        'sss', // Three text values.
+        [$now, G2ML_TIMED_JOBS_EMAIL_SETTING, $cutoff] // In the order of the places.
+    );
+
+    // The database could not be written.
+    if ($claimed === false)
+    {
+        error_log('[Go2My.Link] ERROR: g2ml_timedJobsEmailProblem — could not record the e-mail, so none was sent.'); // Say so.
+        return 'unavailable'; // Better none than one on every run.
+    }
+
+    // No row changed: one went recently.
+    if ($claimed !== 1)
+    {
+        return 'already_sent'; // Wait.
+    }
+
+    // How many e-mails the mail system accepted.
+    $sent = 0;
+    // What to answer when none is sent.
+    $answer = 'no_recipient';
+
+    // The claim is given back if nothing goes, even when sending throws.
+    try
+    {
+        // The global administrators who can still sign in (20 at the most).
+        $administrators = dbSelect(
+            "SELECT `email` FROM `tblUsers` WHERE `role` = 'GlobalAdmin' AND `isActive` = 1 AND `isSuspended` = 0 ORDER BY `userUID` LIMIT 20", // Active, unsuspended global administrators.
+            '', // No values to bind.
+            []
+        );
+
+        // false means the query failed; there is then nobody to send to.
+        if (is_array($administrators))
+        {
+            // The words, the same for everyone.
+            $subject = g2ml_timedJobsText('timed_jobs.email_subject', 'Go2My.Link: a timed job reported a problem');
+            $data    = g2ml_timedJobsProblemEmailData($problemJobs, $actorProblem); // The sentences.
+
+            // One e-mail each, so no address is shown to the others.
+            foreach ($administrators as $administrator)
+            {
+                // There is somebody to send to.
+                $answer = 'send_failed';
+
+                // Count the ones accepted.
+                if (g2ml_sendEmail((string) $administrator['email'], $subject, 'timed_jobs_problem', $data))
+                {
+                    $sent = $sent + 1; // One more.
+                }
+            }
+        }
+    }
+    finally
+    {
+        // None went: give the turn back so the next run tries again.
+        if ($sent === 0)
+        {
+            dbUpdate(
+                "UPDATE `tblSettings` SET `settingValue` = NULL WHERE `settingID` = ? AND `settingScope` = 'System' AND `settingScopeRef` IS NULL AND `settingValue` = ?", // Empty the claim made above, and only that one.
+                'ss', // Two text values.
+                [G2ML_TIMED_JOBS_EMAIL_SETTING, $now] // The setting and this claim.
+            );
+        }
+    }
+
+    // At least one went: keep the claim.
+    if ($sent > 0)
+    {
+        return 'sent'; // Done for today.
+    }
+
+    // Say so where the server's errors go.
+    error_log('[Go2My.Link] ERROR: g2ml_timedJobsEmailProblem — no global administrator could be e-mailed about a timed job problem.');
+
+    return $answer; // Why nothing went.
+}
+
+/**
+ * The words of the problem e-mail, for its template
+ * (_includes/email_templates/timed_jobs_problem.php). Not escaped: the
+ * template escapes them.
+ *
+ * @param  array<int, string> $problemJobs   From g2ml_timedJobsProblemJobs().
+ * @param  bool               $actorProblem  Erasure has no usable recorded account.
+ * @return array{mailHeading: string, mailLines: array<int, string>, mailButton: string}
+ */
+function g2ml_timedJobsProblemEmailData(array $problemJobs, bool $actorProblem): array
+{
+    // Each job in ordinary words.
+    $jobWords = [
+        'deletion'  => g2ml_timedJobsText('timed_jobs.email_job_deletion', 'account erasure'), // Erasure.
+        'retention' => g2ml_timedJobsText('timed_jobs.email_job_retention', 'clean-up of old records'), // Clean-up.
+    ];
+
+    // The words for the jobs that had a problem.
+    $named = [];
+
+    // Take each in turn.
+    foreach ($problemJobs as $jobName)
+    {
+        // A job added later is named as the code names it.
+        if (isset($jobWords[$jobName]))
+        {
+            $named[] = $jobWords[$jobName]; // The ordinary words.
+        }
+        else // No ordinary words for it.
+        {
+            $named[] = $jobName; // The code's name.
+        }
+    }
+
+    // What happened.
+    $lines = [
+        g2ml_timedJobsText('timed_jobs.email_intro', 'A timed run reported a problem with: {jobs}.', ['jobs' => implode(', ', $named)]), // Which jobs.
+    ];
+
+    // The one problem with a known cure.
+    if ($actorProblem)
+    {
+        $lines[] = g2ml_timedJobsText('timed_jobs.email_actor', 'No further account is being erased: the account recorded as carrying out erasures is missing or not active. Record an active account on the Timed Jobs page.'); // What to do about it.
+    }
+
+    // How often this arrives.
+    $lines[] = g2ml_timedJobsText('timed_jobs.email_once', 'This e-mail is sent at most once a day. The Timed Jobs page lists every run.');
+
+    return [ // What the template shows.
+        'mailHeading' => g2ml_timedJobsText('timed_jobs.email_heading', 'A timed job needs attention'), // Heading.
+        'mailLines'   => $lines, // Sentences.
+        'mailButton'  => g2ml_timedJobsText('timed_jobs.email_button', 'Open the Timed Jobs page'), // Link words.
+    ];
 }
 
 /**
@@ -669,6 +894,43 @@ function g2ml_timedJobsActorAccount(): ?array
 }
 
 /**
+ * Whether the recorded account has an erasure request still waiting. Once it is
+ * carried out, nobody else can be erased until another account is recorded.
+ *
+ * @param  int  $userUID  The recorded account.
+ * @return bool           False also when the query fails.
+ */
+function g2ml_timedJobsActorErasurePending(int $userUID): bool
+{
+    // One waiting request is enough.
+    $row = dbSelectOne(
+        "SELECT `requestUID` FROM `tblDataDeletionRequests` WHERE `userUID` = ? AND `requestType` = 'deletion' AND `status` = 'pending' LIMIT 1", // A pending erasure request of this account.
+        'i', // One whole number.
+        [$userUID] // The account.
+    );
+
+    // A row means one is waiting.
+    return is_array($row);
+}
+
+/**
+ * PURE — whether a change is only the replacing of an existing token while the
+ * recorded account cannot be used (#342). Real erasure refuses to run without a
+ * usable account, so such a replacement starts nothing, and it must be
+ * possible: it is how a leaked token is stopped.
+ *
+ * @param  string $change       A name from g2ml_timedJobsChangeNames().
+ * @param  string $tokenState   From g2ml_timedJobsTokenState().
+ * @param  bool   $actorUsable  From g2ml_timedJobsActorUsable().
+ * @return bool
+ */
+function g2ml_timedJobsReplacementOnly(string $change, string $tokenState, bool $actorUsable): bool
+{
+    // A first token is not a replacement, and a usable account means erasure runs.
+    return ($change === 'token_create' && $tokenState !== 'none' && !$actorUsable);
+}
+
+/**
  * Why a change that would let real erasure run must be refused, or ''.
  *
  * @param  string $change      A name from g2ml_timedJobsChangeNames().
@@ -681,6 +943,14 @@ function g2ml_timedJobsErasureRefusal(string $change, bool $understood): string
     if (!g2ml_timedJobsChangeErasesNow($change))
     {
         return ''; // Allowed.
+    }
+
+    // Replacing a token while nobody can be erased starts nothing (#342).
+    $tokenState = g2ml_timedJobsTokenState(getSetting('cron.dispatch_token_hash', null), getSetting('cron.dispatch_token', null));
+
+    if (g2ml_timedJobsReplacementOnly($change, $tokenState, g2ml_timedJobsActorUsable(g2ml_timedJobsActorAccount()))) // The account is read as the job needs it.
+    {
+        return ''; // Allowed without the tick or an account.
     }
 
     // The box must be ticked.
@@ -899,7 +1169,9 @@ function g2ml_timedJobsApplyChange(string $change, int $staffUID, bool $understo
  * made, so a token set by hand can never come back into use later.
  *
  * While timed jobs and real erasure are both on, a new token lets timer calls
- * erase again, so it needs the tick and an active recorded account.
+ * erase again, so it needs the tick and an active recorded account. The one
+ * exception is replacing an existing token while the recorded account cannot be
+ * used, when nothing can be erased (g2ml_timedJobsReplacementOnly()).
  *
  * @param  int  $staffUID
  * @param  bool $understood  The staff member ticked "I understand".

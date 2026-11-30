@@ -54,6 +54,15 @@
  * itself (no self-race for the advisory lock).
  *
  * ----------------------------------------------------------------------------
+ * Answers once let in
+ * ----------------------------------------------------------------------------
+ *   200  The run finished (perhaps stopping early for time), or was skipped
+ *        because another run was still going.
+ *   409  The run happened, but a job reported a problem (#342). "problemJobs"
+ *        names the jobs. Global administrators are e-mailed at most once a day.
+ *   400  Unknown job name.
+ *
+ * ----------------------------------------------------------------------------
  * Parameters
  * ----------------------------------------------------------------------------
  *   Header X-G2ML-Cron-Token   Preferred token transport.
@@ -295,8 +304,16 @@ finally
 // only, never the request numbers a report-only erasure run lists (#178). The
 // result is worked out from the full report first. A record that cannot be
 // written is in the server error log; the run itself has happened, so the
-// answer is still 200.
-$runResult      = g2ml_timedJobsRunResult($report);
+// answer is not changed by that.
+//
+// A run that reported a problem is answered with
+// G2ML_TIMED_JOBS_PROBLEM_STATUS (409), not 200, so that every kind of timer
+// shows it as a failure (#342). The other jobs still ran: the answer names the
+// ones with a problem and gives every job's counts.
+$runResult   = g2ml_timedJobsRunResult($report);
+$problemJobs = g2ml_timedJobsProblemJobs($report); // Names of the jobs that had a problem.
+// Whether erasure stopped for want of a usable recorded account.
+$actorProblem = (isset($report['jobs']['deletion']['error']) && $report['jobs']['deletion']['error'] === 'actor_not_configured');
 $report['jobs'] = g2ml_timedJobsRunSummary($report['jobs']);
 
 g2ml_timedJobsRecordRun(
@@ -308,7 +325,28 @@ g2ml_timedJobsRecordRun(
     (int) $report['elapsedMs']
 );
 
-http_response_code(200);
+// Success, unless a job reported a problem.
+$httpStatus = 200;
+
+if ($runResult === 'error') // A job reported a problem.
+{
+    $httpStatus            = G2ML_TIMED_JOBS_PROBLEM_STATUS; // A failure to a timer.
+    $report['status']      = 'error';                        // And in the answer.
+    $report['problemJobs'] = $problemJobs;                   // Job names only.
+
+    // Tell the global administrators, at most once a day. A fault in sending
+    // must not replace the answer above.
+    try
+    {
+        g2ml_timedJobsEmailProblem($problemJobs, $actorProblem); // Sends nothing if one went today.
+    }
+    catch (\Throwable $emailError) // Any fault from the e-mail code.
+    {
+        error_log('[Go2My.Link] ERROR: timed jobs could not e-mail the administrators: ' . get_class($emailError)); // The fault's kind only.
+    }
+}
+
+http_response_code($httpStatus); // The status chosen above.
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, private');
 echo json_encode($report, JSON_PRETTY_PRINT);

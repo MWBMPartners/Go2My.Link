@@ -29,7 +29,9 @@
  * account and the periods are saved in one step, except that while the
  * clean-up is on, shortening a deletion period asks for a confirmation with a
  * tick box first. A change that would let accounts really be erased also needs
- * a tick box and an active recorded account. Every change is written to the
+ * a tick box and an active recorded account (replacing an existing token while
+ * that account cannot be used needs neither, #342). The page warns when the
+ * account is missing, not active or waiting to be erased. Every change is written to the
  * activity log with the staff member's account. The defaults are not changed
  * here: everything stays off until somebody switches it on. On a new
  * installation the clean-up is switched on only after the moved data has been
@@ -499,6 +501,36 @@ $confirmTexts = [
 // tick box and a recorded account (checked again when the form arrives).
 $confirmErases = ($confirmChange !== '' && g2ml_timedJobsAllowsRealErasure($confirmChange, $deletionEnabled, $deletionLive, $jobsOn));
 
+// Replacing a token while nobody can be erased starts nothing, so it asks for
+// no tick and no account, and says why instead (#342).
+$confirmReplaceOnly = ($confirmErases && g2ml_timedJobsReplacementOnly($confirmChange, $tokenState, g2ml_timedJobsActorUsable($actor)));
+
+if ($confirmReplaceOnly) // Only replacing a token.
+{
+    $confirmErases = false; // No tick box and no refusal.
+}
+
+// What is wrong with the recorded account, if anything (#342).
+$actorWarnings = [];
+
+// Really erasing, with no account that exists.
+if ($actor === null && $deletionEnabled && $deletionLive)
+{
+    $actorWarnings[] = g2ml_timedJobsText('timed_jobs.warning_actor_missing', 'Account erasure is set to really erase, but no existing account is recorded as carrying it out. No account is erased until you record an active one further down this page.'); // No usable account.
+}
+
+// An account that is switched off or erased.
+if ($actor !== null && !g2ml_timedJobsActorUsable($actor))
+{
+    $actorWarnings[] = g2ml_timedJobsText('timed_jobs.warning_actor_inactive', 'The account recorded as carrying out erasures ({email}) is not active, so no account can really be erased. Record another active account further down this page.', ['email' => $actor['email']]); // Switched off or erased.
+}
+
+// An account that has itself asked to be erased.
+if ($actor !== null && g2ml_timedJobsActorErasurePending($actor['userUID']))
+{
+    $actorWarnings[] = g2ml_timedJobsText('timed_jobs.warning_actor_pending', 'The account recorded as carrying out erasures ({email}) has itself asked to be erased. Once that request is carried out, no other account can be erased. Record another active account further down this page now.', ['email' => $actor['email']]); // Waiting to be erased.
+}
+
 // The words beside the tick box.
 $understoodLabel = g2ml_timedJobsText('timed_jobs.confirm_deletion_live_check', 'I understand that this erases accounts for good.');
 
@@ -583,7 +615,7 @@ elseif ($confirmChange === 'retention_off')
 $confirmNow = '';
 
 if (in_array($confirmChange, ['jobs_on', 'jobs_off', 'deletion_on', 'deletion_off', 'deletion_live', 'deletion_dry_run'], true)
-    || ($confirmChange === 'token_create' && $confirmErases)) // A token that restarts real erasure shows the mode too.
+    || ($confirmChange === 'token_create' && ($confirmErases || $confirmReplaceOnly))) // A token that restarts real erasure shows the mode too.
 {
     $jobsStateText     = g2ml_timedJobsText('timed_jobs.state_off', 'Off');
     $deletionStateText = g2ml_timedJobsText('timed_jobs.state_off', 'Off');
@@ -666,6 +698,9 @@ $cancelLink  = '/staff/timed-jobs';
                 <?php if ($confirmErases && $confirmChange === 'token_create') { // A new token restarts real erasure. ?>
                 <div class="alert alert-danger" role="alert"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_token_create_live_text', 'Timed jobs and account erasure are on and really erase. A timer that is given the new token will really erase accounts: every erasure request that has waited its {days}-day waiting period is carried out, and this cannot be undone.', ['days' => (string) $graceDays])); // The warning. ?></div>
                 <?php } // End of the new-token warning. ?>
+                <?php if ($confirmReplaceOnly) { // Replacing while nobody can be erased. ?>
+                <div class="alert alert-info" role="note"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_token_replace_idle_text', 'The account recorded as carrying out erasures is missing or not active, so no account is being erased, and a new token does not change that. Recording an active account further down this page starts real erasure again, and asks you to confirm it.')); // Why no tick is asked. ?></div>
+                <?php } // End of the replacement note. ?>
                 <?php if ($confirmErases && $confirmChange === 'jobs_on') { ?>
                 <div class="alert alert-danger" role="alert"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_jobs_on_live_text', 'Account erasure is on and really erases. From the next timer call, every erasure request that has waited its {days}-day waiting period is carried out: the person\'s details are removed for good. This cannot be undone.', ['days' => (string) $graceDays])); ?></div>
                 <?php } ?>
@@ -746,6 +781,10 @@ $cancelLink  = '/staff/timed-jobs';
                 <?php if (!$runsReadable) { ?>
                 <div class="alert alert-danger" role="alert"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.runs_unreadable', 'The record of runs cannot be read. Apply migration 051 (web/_sql/migrations/051_scheduled_job_runs.sql) to the database.')); ?></div>
                 <?php } ?>
+
+                <?php foreach ($actorWarnings as $actorWarningText) { // Trouble with the recorded account. ?>
+                <div class="alert alert-danger" role="alert"><?php echo g2ml_sanitiseOutput($actorWarningText); // Chosen above. ?></div>
+                <?php } // End of the account warnings. ?>
 
                 <?php if ($health === 'off') { ?>
                 <div class="alert alert-secondary" role="status"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.health_off', 'Timed jobs are switched off. Every timer call is answered "not found", so nothing runs.')); ?></div>
