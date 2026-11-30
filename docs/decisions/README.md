@@ -99,3 +99,5 @@ tracked on its own issue.
 | [D-081](D-081-colour-blind-mode-changes-colours.md) | 2026-11-30 | The colour-blind-friendly mode may change brand colours | In force |
 | [D-082](D-082-account-display-choice-wins-at-sign-in.md) | 2026-11-30 | At sign-in the account's display choice wins | In force |
 | [D-083](D-083-unknown-address-sign-in-failures-keep-the-masked-form.md) | 2026-11-30 | A failed sign-in for an unknown address keeps the disguised e-mail form | In force |
+| [D-084](D-084-sign-up-requires-accepting-terms.md) | 2026-11-30 | Creating an account requires a tick box accepting the Terms | In force |
+| [D-085](D-085-minimum-age-16.md) | 2026-11-30 | The minimum age to create an account is 16 | In force |
