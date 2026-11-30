@@ -34,11 +34,10 @@ if (function_exists('__')) {
 }
 
 // Legal document metadata
-if (function_exists('getSetting')) {
-    $legalVersion = getSetting('legal.terms_version', '1.0');
-} else {
-    $legalVersion = '1.0';
-}
+// The same version that is saved on each new account (#355).
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'terms.php';
+// The version shown at the top of the page.
+$legalVersion = g2ml_currentTermsVersion();
 if (function_exists('getSetting')) {
     $legalUpdated = getSetting('legal.last_updated', '2026-02-23');
 } else {
@@ -201,6 +200,16 @@ if (function_exists('getSetting')) {
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.terms_s3_p1'); } else { echo 'Some features of the Service require you to create an account. When registering, you must provide accurate, current, and complete information. You agree to update your information to keep it accurate and current.'; } ?>
                     </p>
+
+                    <p>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.terms_s3_age', 'You must be 16 or over to create an account. When you register you must confirm this, accept these Terms and confirm that you have read the Privacy Policy. We save on your account the date you accepted and the version of the Terms.')); // The age statement (#355, D-085). ?>
+                    </p>
+                    <?php if (!$hideReviewPlaceholders) { // Flagged until a lawyer has reviewed it. ?>
+                    <div class="alert alert-warning" role="alert">
+                        <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
+                        <p class="mb-0 mt-2"><?php echo g2ml_sanitiseOutput(g2ml_words('legal.account_age_review', 'The minimum age of 16 for an account needs legal review, including how it fits with the other ages stated in the Terms and the Privacy Policy.')); // What needs reviewing. ?></p>
+                    </div>
+                    <?php } // End of the review flag. ?>
 
                     <h3 class="h5 mt-4 mb-2">
                         <?php if (function_exists('__')) { echo __('legal.terms_s3_sub2'); } else { echo 'Account Security'; } ?>

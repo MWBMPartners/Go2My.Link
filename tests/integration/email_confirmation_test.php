@@ -232,6 +232,8 @@ test('confirmed address (#350): registration says so when the confirmation e-mai
             'email'            => $email,
             'password'         => G2ML_CONFIRM_TEST_PASSWORD,
             'confirm_password' => G2ML_CONFIRM_TEST_PASSWORD,
+            'accept_terms'     => '1',
+            'confirm_age'      => '1',
         ]);
 
         // The account exists, and the page gives the way forward.

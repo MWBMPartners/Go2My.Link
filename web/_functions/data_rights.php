@@ -126,6 +126,37 @@ function g2ml_requestDataExport(int $userUID): array
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'display.php';
         $userData['profile']['displayPrefs'] = g2ml_displayAccountStored($userUID);
 
+        // When the Terms were accepted, and which version (#355). Both are null
+        // for an account that never recorded it, or before migration 056.
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'terms.php';
+        // The answer when there is nothing to read.
+        $acceptance = ['termsAcceptedAt' => null, 'termsVersion' => null];
+
+        // Only a database with the columns can be asked.
+        if (g2ml_termsColumnsExist($db))
+        {
+            // Read this person's two values.
+            $stmt = $db->prepare('SELECT `termsAcceptedAt`, `termsVersion` FROM `tblUsers` WHERE `userUID` = ?');
+            // The account's number.
+            $stmt->bind_param('i', $userUID);
+            // Run it.
+            $stmt->execute();
+            // Take the one row.
+            $row = $stmt->get_result()->fetch_assoc();
+            // Finished with the statement.
+            $stmt->close();
+
+            // An account that exists gives a row.
+            if (is_array($row))
+            {
+                // Use what is stored.
+                $acceptance = $row;
+            }
+        }
+
+        // Add both to the profile.
+        $userData['profile'] = array_merge((array) $userData['profile'], $acceptance);
+
         // Gather short URLs
         $sql  = "SELECT urlUID, shortCode, destinationURL, title, isActive, clickCount,
                         createdAt, updatedAt, startDate, endDate
@@ -3979,6 +4010,17 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
         {
             // Back to "no choice".
             g2ml_erasureRun($db, 'UPDATE `tblUsers` SET `displayPrefs` = NULL WHERE `userUID` = ?', 'i', [$userUID]);
+        }
+
+        // The acceptance of the Terms (#355), in its own statement for the same
+        // reason: a database without migration 056 has no such columns.
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'terms.php';
+
+        // Only where the columns exist.
+        if (g2ml_termsColumnsExist($db))
+        {
+            // Empty both.
+            g2ml_erasureRun($db, 'UPDATE `tblUsers` SET `termsAcceptedAt` = NULL, `termsVersion` = NULL WHERE `userUID` = ?', 'i', [$userUID]);
         }
 
         // Sign-in records: nothing in them is worth keeping once the

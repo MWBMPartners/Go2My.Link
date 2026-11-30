@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ✅ Sign-up requires accepting the Terms and being 16 or over (2026-11-30)
+
+- ✨ Two unticked boxes on the sign-up page: "I accept the Terms and have read the Privacy Policy"
+  (links open in a new tab) and "I confirm that I am 16 or over". The server refuses an account
+  without both (#355, D-084, D-085). No date of birth is asked.
+- ✨ The date and the Terms version accepted are saved on the account, included in the data export
+  and emptied on erasure. The installer's administrator, moved accounts and older accounts are left
+  empty and are not asked again.
+- 📝 The Terms and Privacy Policy state the minimum age for an account (needs legal review).
+- 🗄️ **On deploy:** before the new code, run migration `056_terms_acceptance.sql` and seed
+  `109_sign_up_terms_translations.sql` (checklist row A65).
+
 ### 🛡️ Security events are recorded (2026-11-30)
 
 - 🔐 Now recorded: failed sign-ins for addresses with no account or a switched-off account, refused

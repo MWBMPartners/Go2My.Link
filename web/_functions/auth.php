@@ -36,6 +36,9 @@
  * ============================================================================
  */
 
+// The current Terms version, saved on each new account (#355).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'terms.php';
+
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
@@ -237,12 +240,40 @@ function g2ml_generateUniqueUsername(string $email): string
  * @param  string $password  Plaintext password
  * @param  string $firstName User's first name
  * @param  string $lastName  User's last name
+ * @param  bool   $termsAccepted  The person ticked "I accept the Terms and have
+ *                                read the Privacy Policy" (D-084).
+ * @param  bool   $ageConfirmed   The person confirmed being 16 or over (D-085).
  * @return array             ['success' => bool, 'error' => string, 'userUID' => int, 'verifyToken' => string]
  *
  * 📖 Reference: https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html
  */
-function registerUser(string $email, string $password, string $firstName, string $lastName): array
+function registerUser(string $email, string $password, string $firstName, string $lastName, bool $termsAccepted = false, bool $ageConfirmed = false): array
 {
+    // No account without accepting the Terms (#355). Every route that signs a
+    // person up comes through here, so none can skip this.
+    if ($termsAccepted !== true)
+    {
+        // Refuse, saying what to do.
+        return [
+            // Nothing was made.
+            'success' => false,
+            // The sentence shown to the person.
+            'error'   => g2ml_words('register.error_terms', 'Tick the box to accept the Terms and confirm that you have read the Privacy Policy.'),
+        ];
+    }
+
+    // No account without confirming the minimum age. No date of birth is asked.
+    if ($ageConfirmed !== true)
+    {
+        // Refuse, saying what to do.
+        return [
+            // Nothing was made.
+            'success' => false,
+            // The sentence shown to the person.
+            'error'   => g2ml_words('register.error_age', 'Tick the box to confirm that you are 16 or over. You must be 16 or over to create an account.'),
+        ];
+    }
+
     // Sanitise inputs
     $email     = strtolower(trim($email));
     $firstName = trim(g2ml_sanitiseInput($firstName));
@@ -308,6 +339,9 @@ function registerUser(string $email, string $password, string $firstName, string
     // Build display name from first + last
     $displayName = $firstName . ' ' . $lastName;
 
+    // The version of the Terms the person has just accepted (#355).
+    $termsVersion = g2ml_currentTermsVersion();
+
     // ------------------------------------------------------------------------
     // 🆔 + 💾 Derive a unique username and insert the user
     // ------------------------------------------------------------------------
@@ -337,18 +371,21 @@ function registerUser(string $email, string $password, string $firstName, string
     {
         $username = g2ml_generateUniqueUsername($email);
 
+        // Save the account, with when and which Terms were accepted.
         $userUID = dbInsert(
-            "INSERT INTO tblUsers (
-                orgHandle, username, email, passwordHash, firstName, lastName, displayName,
-                role, emailVerified, emailVerifyToken, emailVerifyExpiry,
-                isActive, isSuspended, createdAt
+            "INSERT INTO `tblUsers` (
+                `orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `displayName`,
+                `role`, `emailVerified`, `emailVerifyToken`, `emailVerifyExpiry`,
+                `isActive`, `isSuspended`, `createdAt`, `termsAcceptedAt`, `termsVersion`
             ) VALUES (
                 '[default]', ?, ?, ?, ?, ?, ?,
                 'User', 0, ?, ?,
-                1, 0, NOW()
+                1, 0, NOW(), NOW(), ?
             )",
-            'ssssssss',
-            [$username, $email, $passwordHash, $firstName, $lastName, $displayName, $verifyTokenHash, $verifyExpiry]
+            // Nine text values.
+            'sssssssss',
+            // In the order of the question marks.
+            [$username, $email, $passwordHash, $firstName, $lastName, $displayName, $verifyTokenHash, $verifyExpiry, $termsVersion]
         );
 
         if ($userUID !== false)

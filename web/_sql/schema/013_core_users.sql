@@ -87,6 +87,14 @@ CREATE TABLE IF NOT EXISTS `tblUsers` (
     `displayPrefs`          VARCHAR(32)         DEFAULT NULL
         COMMENT 'Display choice (#354): scheme.contrast.colours.motion; NULL for none',
 
+    -- Acceptance of the Terms (#355, D-084). NULL for accounts made by the
+    -- installer or moved from the old system.
+    `termsAcceptedAt`       DATETIME            DEFAULT NULL
+        COMMENT 'When the Terms were accepted at sign-up (#355); NULL if never recorded',
+
+    `termsVersion`          VARCHAR(50)         DEFAULT NULL
+        COMMENT 'Which version of the Terms was accepted (#355); NULL if never recorded',
+
     -- 2FA (TOTP)
     `twoFactorEnabled`      TINYINT(1) UNSIGNED NOT NULL DEFAULT 0
         COMMENT 'Whether 2FA is enabled',

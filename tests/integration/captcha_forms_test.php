@@ -362,6 +362,8 @@ foreach (array('cf-turnstile-response' => $g2mlCaptchaTurnstile, 'g-recaptcha-re
                     'email'            => $email,
                     'password'         => 'Right-Password-334!',
                     'confirm_password' => 'Right-Password-334!',
+                    'accept_terms'     => '1',
+                    'confirm_age'      => '1',
                 );
                 $sql = 'SELECT COUNT(*) FROM `tblUsers` WHERE `email` = ?';
 

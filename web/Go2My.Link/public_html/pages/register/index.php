@@ -43,12 +43,22 @@ if (function_exists('__')) {
     $pageDesc = 'Sign up for a free Go2My.Link account.';
 }
 
+// A box counts as ticked only when it was sent with its own value. Read before
+// any check, so a form drawn again keeps what the person ticked (#355).
+$termsAccepted = (isset($_POST['accept_terms']) && $_POST['accept_terms'] === '1');
+// The same for the age box.
+$ageConfirmed  = (isset($_POST['confirm_age']) && $_POST['confirm_age'] === '1');
+
 // ============================================================================
 // Process form submission
 // ============================================================================
 
 $formError   = '';
 $confirmError = '';
+// The messages beside the two boxes that must be ticked (#355).
+$termsError   = '';
+// The one beside the age box.
+$ageError     = '';
 $formSuccess = false;
 // False when the account was made but the confirmation e-mail was not sent.
 $verificationSent = true;
@@ -140,21 +150,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $password        = $_POST['password'] ?? '';
                 $confirmPassword = $_POST['confirm_password'] ?? '';
 
+                // Every problem found below, so all are said at once.
+                $fieldErrors = [];
+
                 // Check passwords match
                 if ($password !== $confirmPassword)
                 {
                     $confirmError = g2ml_words('register.error_password_mismatch', 'Passwords do not match.');
+                    // Add it to the list shown at the top.
+                    $fieldErrors[] = $confirmError;
+                }
 
-                    if (function_exists('__')) {
-                        $formError = __('register.error_password_mismatch');
-                    } else {
-                        $formError = 'Passwords do not match.';
-                    }
+                // The Terms box must be ticked (D-084).
+                if (!$termsAccepted)
+                {
+                    // The message beside the box.
+                    $termsError = g2ml_words('register.error_terms', 'Tick the box to accept the Terms and confirm that you have read the Privacy Policy.');
+                    // Add it to the list shown at the top.
+                    $fieldErrors[] = $termsError;
+                }
+
+                // The age box must be ticked (D-085).
+                if (!$ageConfirmed)
+                {
+                    // The message beside the box.
+                    $ageError = g2ml_words('register.error_age', 'Tick the box to confirm that you are 16 or over. You must be 16 or over to create an account.');
+                    // Add it to the list shown at the top.
+                    $fieldErrors[] = $ageError;
+                }
+
+                // Any problem: no account is made.
+                if ($fieldErrors !== [])
+                {
+                    // One message at the top of the form.
+                    $formError = implode(' ', $fieldErrors);
                 }
                 else
                 {
                     // Attempt registration
-                    $result = registerUser($email, $password, $firstName, $lastName);
+                    $result = registerUser($email, $password, $firstName, $lastName, $termsAccepted, $ageConfirmed);
 
                     if ($result['success'])
                     {
@@ -389,6 +423,70 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'required'     => true,
                                     'autocomplete' => 'new-password',
                                 ]);
+                                ?>
+
+                                <?php
+                                // The Terms link opens in a new tab, so nothing typed is lost.
+                                $termsLink = '<a href="/legal/terms" target="_blank" rel="noopener">'
+                                    . g2ml_sanitiseOutput(g2ml_words('register.terms_link', 'Terms')) . newTabNotice() . '</a>';
+                                // The Privacy Policy link, in the same way.
+                                $privacyLink = '<a href="/legal/privacy" target="_blank" rel="noopener">'
+                                    . g2ml_sanitiseOutput(g2ml_words('register.privacy_link', 'Privacy Policy')) . newTabNotice() . '</a>';
+                                // The sentence, made safe, with the two links put into it.
+                                $termsLabel = str_replace(
+                                    ['{terms}', '{privacy}'],
+                                    [$termsLink, $privacyLink],
+                                    g2ml_sanitiseOutput(g2ml_words('register.accept_terms', 'I accept the {terms} and have read the {privacy}'))
+                                );
+                                // The two boxes: name, id, label, whether ticked, and message.
+                                $consentBoxes = [
+                                    // Acceptance of the Terms.
+                                    ['accept_terms', 'reg-accept-terms', $termsLabel, $termsAccepted, $termsError],
+                                    // Confirmation of age.
+                                    ['confirm_age', 'reg-confirm-age', g2ml_sanitiseOutput(g2ml_words('register.confirm_age', 'I confirm that I am 16 or over')), $ageConfirmed, $ageError],
+                                ];
+
+                                // Draw each box. Neither is ticked unless the person ticked it.
+                                foreach ($consentBoxes as [$boxName, $boxID, $boxLabel, $boxTicked, $boxError])
+                                {
+                                    // The extra attributes of this box.
+                                    $boxState = '';
+                                    // The styling of this box.
+                                    $boxClass = 'form-check-input';
+
+                                    // Keep the person's own tick.
+                                    if ($boxTicked)
+                                    {
+                                        // Draw it ticked.
+                                        $boxState .= ' checked';
+                                    }
+
+                                    // Tie a message to its box.
+                                    if ($boxError !== '')
+                                    {
+                                        // Mark it as wrong, point to the message and move the keyboard there.
+                                        $boxState .= ' aria-invalid="true" aria-describedby="' . $boxID . '-error" autofocus';
+                                        // Show it as wrong.
+                                        $boxClass .= ' is-invalid';
+                                    }
+
+                                    // The wrapper.
+                                    echo '<div class="form-check mb-3">';
+                                    // The box itself.
+                                    echo '<input class="' . $boxClass . '" type="checkbox" value="1" id="' . $boxID . '" name="' . $boxName . '" required' . $boxState . '>';
+                                    // Its label.
+                                    echo '<label class="form-check-label" for="' . $boxID . '">' . $boxLabel . '</label>';
+
+                                    // The message under the box.
+                                    if ($boxError !== '')
+                                    {
+                                        // The summary above announces it, so this is not announced twice.
+                                        echo '<div id="' . $boxID . '-error" class="invalid-feedback">' . g2ml_sanitiseOutput($boxError) . '</div>';
+                                    }
+
+                                    // Close the wrapper.
+                                    echo '</div>';
+                                }
                                 ?>
 
                                 <?php if ($captchaType === 'turnstile') { ?>

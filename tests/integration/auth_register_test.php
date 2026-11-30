@@ -293,7 +293,7 @@ test('registerUser: succeeds against the real schema and populates a valid, uniq
 
     $plainPassword = 'Correct-Horse-9';
 
-    $firstResult = registerUser($firstEmail, $plainPassword, 'Sam', 'One');
+    $firstResult = registerUser($firstEmail, $plainPassword, 'Sam', 'One', true, true);
 
     assert_same(true, $firstResult['success'], 'Registration must succeed on a strict-mode fresh schema (this fails pre-fix because the username-less INSERT violates the NOT NULL constraint)');
     assert_same('', $firstResult['error'], 'A successful registration carries no error message');
@@ -308,7 +308,7 @@ test('registerUser: succeeds against the real schema and populates a valid, uniq
     // Second registration with the SAME email local-part but a different
     // domain: the derived username base is identical, so this only succeeds
     // with distinct usernames if the collision handling actually works.
-    $secondResult = registerUser($secondEmail, $plainPassword, 'Sam', 'Two');
+    $secondResult = registerUser($secondEmail, $plainPassword, 'Sam', 'Two', true, true);
 
     assert_same(true, $secondResult['success'], 'A second registration sharing the first email\'s local-part must also succeed');
     assert_same('', $secondResult['error'], 'A successful second registration carries no error message');

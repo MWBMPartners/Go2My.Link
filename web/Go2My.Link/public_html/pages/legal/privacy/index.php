@@ -263,6 +263,16 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_account_prefs'); } else { echo 'Account preferences and settings'; } ?></li>
                 </ul>
 
+                <p>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_account_age', 'You must be 16 or over to create an account, and we ask you to confirm this. We do not ask for or store your date of birth. When you register we also record the date and time you accepted the Terms and the version you accepted.')); // The age statement (#355, D-085). ?>
+                </p>
+                <?php if (!$hideReviewPlaceholders) { // Flagged until a lawyer has reviewed it. ?>
+                <div class="alert alert-warning" role="alert">
+                    <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
+                    <p class="mb-0 mt-2"><?php echo g2ml_sanitiseOutput(g2ml_words('legal.account_age_review', 'The minimum age of 16 for an account needs legal review, including how it fits with the other ages stated in the Terms and the Privacy Policy.')); // What needs reviewing. ?></p>
+                </div>
+                <?php } // End of the review flag. ?>
+
                 <!-- 2.2 Usage Data -->
                 <h3 class="h5 mt-4 mb-2">
                     2.2 <?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_title'); } else { echo 'Usage Data'; } ?>
