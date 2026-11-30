@@ -281,7 +281,7 @@ test('browser storage #349: test copies show their own cookie names', function (
     assert_same(['days' => 30], $list['consent']['duration'][2]); // The setting reaches the words.
 });
 
-test('browser storage #349: both policies print the shared list, and seed 111 holds its words', function (): void // The pages and the seed.
+test('browser storage #349: both policies print the shared list, and seeds 111 and 117 hold its words', function (): void // The pages and the seed.
 {
     $root = dirname(__DIR__, 2) . '/web/'; // The folder read.
     $seed = (string) file_get_contents($root . '_sql/seeds/111_cookie_list_translations.sql'); // The new words.
@@ -293,6 +293,18 @@ test('browser storage #349: both policies print the shared list, and seed 111 ho
     foreach ($rows as $row) // Each row.
     {
         $seeded[$row[1]] = str_replace('\'\'', '\'', $row[2]); // Undo the doubled quotes.
+    }
+
+    // Seed 117 (#367) replaces some of those rows and adds two.
+    $later = (string) file_get_contents($root . '_sql/seeds/117_policy_storage_words.sql'); // The newer words.
+
+    assert_true(str_contains($later, 'ON DUPLICATE KEY UPDATE `translationValue` = VALUES(`translationValue`);'), 'seed 117 must replace rows that already exist'); // Or old words stay.
+    preg_match_all('/^\(\'en-GB\', \'([a-z0-9_.]+)\', \'((?:[^\']|\'\')*)\',/m', $later, $laterRows, PREG_SET_ORDER); // Each row.
+    assert_same(5, count($laterRows)); // Three replaced and two new.
+
+    foreach ($laterRows as $row) // Each row.
+    {
+        $seeded[$row[1]] = str_replace('\'\'', '\'', $row[2]); // The newer words win.
     }
 
     $used = []; // Every key and English sentence the pages and the list use.
@@ -338,8 +350,8 @@ test('browser storage #349: both policies print the shared list, and seed 111 ho
             continue; // Not in this seed.
         }
 
-        assert_true(isset($seeded[$key]), $key . ' is not in seed 111'); // Seeded.
-        assert_same($english, $seeded[$key], $key . ' differs between the code and seed 111'); // The same words.
+        assert_true(isset($seeded[$key]), $key . ' is not in seed 111 or 117'); // Seeded.
+        assert_same($english, $seeded[$key], $key . ' differs between the code and its seed'); // The same words.
     }
 
     foreach (array_keys($seeded) as $key) // Nothing seeded for no reason.

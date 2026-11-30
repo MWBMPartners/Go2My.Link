@@ -200,7 +200,7 @@ described as being in the United Kingdom, with hosting in the United States (Dre
 
 | Name | Holds | Lasts | When set |
 | --- | --- | --- | --- |
-| `G2ML_SESSION` | A random session number. On our server it leads to the sign-in (for a signed-in person: e-mail address, name, role, organisation and more; see M6), form security tokens, the language, and a display choice made while optional cookies are not allowed (box 8) | Until the browser closes. Signing out deletes it and a new one is set at once | Every page or request on all sites, including short links and LinksPages, whatever the cookie choice |
+| `G2ML_SESSION` | A random session number. On our server it leads to the sign-in (for a signed-in person: e-mail address, name, role, organisation and more; see M6), form security tokens, the language, and a display choice: one made while optional cookies are not allowed, the account's saved choice while signed in, or the one carried on after sign-out (box 8) | Until the browser closes. Signing out deletes it and a new one is set at once | Every page or request on all sites, including short links and LinksPages, whatever the cookie choice |
 | `g2ml_consent` | The cookie answers and the policy version answered | 365 days (a setting) | When a choice is made |
 | `g2ml_locale` | Language | 30 days from the latest page visit | Only while optional cookies are allowed |
 | `g2ml_theme` | The display choice: colour scheme, contrast, colour-blind colours, reduced movement | 365 days | Only while optional cookies are allowed; main site and dashboard only |
@@ -219,7 +219,8 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   reCAPTCHA) is switched on for a form, that company's script runs in the page and may set its own
   cookies or store its own data. We have not checked which." Essential cookies "hold a random session
   number, your cookie answers or a signed age confirmation, not your name or email address"; the
-  session row says what the number leads to on our server.
+  session row says what the number leads to on our server. Since #367 that row also names the account's
+  saved display choice and the one carried on after sign-out (box 8).
 - **Review box text (both pages):** "The list of cookies and stored files, and the wording that goes
   with it, needs legal review, including which of them need consent."
 - **Owner decision:** [D-061](decisions/D-061-cookie-choice-made-real.md) (the choice really
@@ -270,16 +271,21 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   follow the device only. The account's choice is in the data download and is cleared at erasure.
   The session file on the server is not deleted when the browser closes; how long the host keeps it
   is not known (M6).
-- **Wording:** Cookie Policy, display cookie row: "Remembers your display choice: colour scheme,
-  contrast, colours and movement. If optional cookies are not allowed, the choice is kept on our
-  server until you close your browser." The session cookie row lists "a display choice made while
-  optional cookies are not allowed" among what it leads to. The Display settings page says "Saved
+- **Wording** (changed by #367, seed `117`; not yet reviewed): Cookie Policy, display cookie row:
+  "Remembers your display choice: colour scheme, contrast, colours and movement. If optional cookies
+  are not allowed, the choice is held on our server and used until you close your browser. If you
+  save a choice while signed in, it is also stored on your account, whatever your cookie choice."
+  Privacy Section 2.1 has a new line: "Your display choice (colour scheme, contrast, colours and
+  movement), if you save one on the Display settings page while signed in. It is stored on your
+  account whatever your cookie choice, including when your browser sends Do Not Track or Global
+  Privacy Control, and is used on the main website and dashboard while you are signed in, and in the
+  same browser after you sign out (until you close it, or for a year if you allow optional cookies).
+  It is kept until you change it or your account is erased." Privacy Section 2.5 now says: "While
+  they are not allowed, a display choice you make is held on our server, found through the session
+  cookie, and used until you close your browser. If you save a display choice while signed in, it is
+  also stored on your account, whatever your cookie choice." The Display settings page says "Saved
   until you close your browser." or "Saved to your account." The banner, reopened after refusing,
-  says "At the moment, remembering your language and theme is refused." **Neither legal page says
-  that a signed-in person's saved choice is stored on their account whatever their cookie choice.**
-  For them, the Cookie Policy row above and Privacy Section 2.5 ("only while optional cookies are
-  allowed, your display choice and language") read as untrue; Privacy Section 2.1 lists only
-  "Account preferences and settings".
+  says "At the moment, remembering your language and theme is refused."
 - **Owner decision:** [D-077](decisions/D-077-display-choice-storage.md) (changes D-061 in part),
   with [D-078](decisions/D-078-all-display-modes-before-launch.md),
   [D-079](decisions/D-079-short-sites-follow-the-device-only.md) and
@@ -407,11 +413,13 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   limit. Notes of choices and invitations can stay in the activity log with no limit. The e-mailed
   copy of a contact message is never deleted by the code. Saved contact messages are read by global
   administrators. The saved message itself holds no internet address, but sending the form also
-  writes an activity record (`contact_form`) that holds the sender's **internet address**, browser
-  details, referring page and, if signed in, account number, with whether a subject was given and
-  whether a copy was saved. It holds no name, e-mail address or message text. It is not made when the
-  browser sends Do Not Track or GPC, or when activity logging is off, and it has no time limit (box
-  11). Section 2.7 does not mention it.
+  writes activity records: `contact_form` and, normally, `send_email` (the e-mail to the team,
+  `web/_functions/email.php`). Between them they hold the sender's **internet address**, browser
+  details, referring page and, if signed in, account number, with whether a subject was given,
+  whether a copy was saved and whether the e-mail went. They hold no name, sender's e-mail address,
+  subject or message text. They are not made when the browser sends Do Not Track or GPC, or when
+  activity logging is off, and have no time limit (box 11). Privacy Section 2.7 says this since
+  #367.
 - **Wording:** Section 7 table rows "Fault records", "Organisation invitations", "Cookie choice
   records" and "Contact form messages", for example "An automatic clean-up deletes a saved message
   once it is older than the number of months kept (12)... The copy sent by email to our team is not
@@ -419,6 +427,20 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   Section 2.7: "When you send us a message with the contact form, we collect your name, email
   address, subject (if you give one) and message. We email it to our team and also save a copy, so
   that we can read it and reply. Our global administrators can read saved messages."
+  Section 2.7, second paragraph (added by #367, seed `117`; not yet reviewed): "When you send a
+  message that passes our checks, we also make records in our activity log: one of the message being
+  sent and, normally, one of the email to our team. They are made even if the email or the saved
+  copy then fails. Between them they hold the date and time, your internet (IP) address, your
+  browser details (and the browser, operating system and type of device worked out from them), the
+  address of the page that referred you, the address of our page that received the form, your
+  account number if you are signed in, whether you gave a subject, whether a copy of your message
+  was saved and whether the email was sent. We do not put your name, email address, subject or
+  message into these records. They are not made if activity logging is switched off, if your browser
+  sends Do Not Track or Global Privacy Control while we are set to honour those signals (our normal
+  setting), or if we are set to treat every visitor as asking not to be tracked. The
+  'Click/analytics data' and 'Activity/audit logs' rows in Section 7 say how long these records and
+  the details in them are kept." The Section 7 "Contact form messages" row still says "We do not
+  store your IP address or browser details with it", which is about the saved message only.
 - **Owner decision:** [D-062](decisions/D-062-retention-periods-configurable.md),
   [D-067](decisions/D-067-contact-messages-are-saved.md),
   [D-073](decisions/D-073-contact-messages-kept-12-months.md).

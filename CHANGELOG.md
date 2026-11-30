@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⚖️ Policy wording matched to what is stored (#367)
+
+- 📝 The Privacy Policy (Sections 2.1 and 2.5) and the Cookie Policy now say that a display choice
+  saved while signed in is stored on the account whatever the cookie choice. The cookie list's session
+  and display rows were corrected to match.
+- 📝 Privacy Policy Section 2.7 now says that sending the contact form also makes activity records
+  (`contact_form` and, normally, `send_email`) with the internet address, browser details, referring
+  page and, if signed in, account number, and when no such records are made. How long they are kept
+  is left to the Section 7 rows, which follow the settings.
+- 📝 Section 2.1 also says that an account's display choice goes on being used in the same browser
+  after sign-out.
+- ⚖️ The new wording has not been legally reviewed (D-014).
+- 🗄️ **On deploy:** apply seed `117_policy_storage_words.sql` (checklist row A75). It overwrites
+  three texts of seed `111`, including any edited by hand.
+
 ### ♿ More accessibility fixes and an accessibility statement (2026-11-30)
 
 - 🐛 Edit forms keep what was typed when a save is refused: links (edit and create), organisation

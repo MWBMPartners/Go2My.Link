@@ -102,7 +102,7 @@ function g2ml_browserStorageList(string $environment, int $consentDays): array
             ],
             'purpose'  => [
                 'legal.storage_session_purpose', // The key.
-                'Holds a random number that links your browser to information kept on our server: your sign-in, security tokens for forms, your language, and a display choice made while optional cookies are not allowed.',
+                'Holds a random number that links your browser to information kept on our server: your sign-in, security tokens for forms, your language, and a display choice (one made while optional cookies are not allowed, your account\'s saved choice while you are signed in, or the one carried on after you sign out).',
             ],
             'duration' => [
                 'legal.storage_session_duration', // The key.
@@ -166,7 +166,7 @@ function g2ml_browserStorageList(string $environment, int $consentDays): array
             'set_by'   => ['_functions/display.php|setcookie($name)' => 1], // Sets and deletes it.
             'purpose'  => [
                 'legal.storage_display_purpose', // The key.
-                'Remembers your display choice: colour scheme, contrast, colours and movement. If optional cookies are not allowed, the choice is kept on our server until you close your browser.',
+                'Remembers your display choice: colour scheme, contrast, colours and movement. If optional cookies are not allowed, the choice is held on our server and used until you close your browser. If you save a choice while signed in, it is also stored on your account, whatever your cookie choice.',
             ],
             'duration' => [
                 'legal.storage_display_duration', // The key.

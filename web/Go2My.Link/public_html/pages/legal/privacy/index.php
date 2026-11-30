@@ -263,6 +263,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_account_password'); } else { echo 'Password (stored as a one-way cryptographic hash &mdash; we never store your plaintext password)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_account_org'); } else { echo 'Organisation name (if you create or join an organisation)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_account_prefs'); } else { echo 'Account preferences and settings'; } ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_account_display', 'Your display choice (colour scheme, contrast, colours and movement), if you save one on the Display settings page while signed in. It is stored on your account whatever your cookie choice, including when your browser sends Do Not Track or Global Privacy Control, and is used on the main website and dashboard while you are signed in, and in the same browser after you sign out (until you close it, or for a year if you allow optional cookies). It is kept until you change it or your account is erased.')); // #367: stored on the account. Needs legal review (D-014). ?></li>
                 </ul>
 
                 <p>
@@ -335,7 +336,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                     2.5 <?php if (function_exists('__')) { echo __('legal.privacy_s2_cookies_title'); } else { echo 'Cookies &amp; Local Storage'; } ?>
                 </h3>
                 <p>
-                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_cookies_desc_v3', 'We use cookies for your session, your cookie answers, age confirmation on some LinksPages and, only while optional cookies are allowed, your display choice and language. The main website and dashboard also keep a few of their own files in your browser for offline use. We do not store anything in your browser\'s local storage. Security tokens for forms are kept on our server, not in cookies. For full details, see our')); ?>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_cookies_desc_v3', 'We use cookies for your session, your cookie answers and age confirmation on some LinksPages. Only while optional cookies are allowed, we also use cookies to remember your display choice and language. While they are not allowed, a display choice you make is held on our server, found through the session cookie, and used until you close your browser. If you save a display choice while signed in, it is also stored on your account, whatever your cookie choice. The main website and dashboard also keep a few of their own files in your browser for offline use. We do not store anything in your browser\'s local storage. Security tokens for forms are kept on our server, not in cookies. For full details, see our')); ?>
                     <a href="/legal/cookies"><?php if (function_exists('__')) { echo __('legal.cookie_policy_link'); } else { echo 'Cookie Policy'; } ?></a>.
                 </p>
 
@@ -354,6 +355,9 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                 </h3>
                 <p>
                     <?php if (function_exists('__')) { echo __('legal.privacy_s2_contact_desc'); } else { echo 'When you send us a message with the contact form, we collect your name, email address, subject (if you give one) and message. We email it to our team and also save a copy, so that we can read it and reply. Our global administrators can read saved messages. Section 7 says how long they are kept.'; } // What is collected. ?>
+                </p>
+                <p>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_contact_record', 'When you send a message that passes our checks, we also make records in our activity log: one of the message being sent and, normally, one of the email to our team. They are made even if the email or the saved copy then fails. Between them they hold the date and time, your internet (IP) address, your browser details (and the browser, operating system and type of device worked out from them), the address of the page that referred you, the address of our page that received the form, your account number if you are signed in, whether you gave a subject, whether a copy of your message was saved and whether the email was sent. We do not put your name, email address, subject or message into these records. They are not made if activity logging is switched off, if your browser sends Do Not Track or Global Privacy Control while we are set to honour those signals (our normal setting), or if we are set to treat every visitor as asking not to be tracked. The "Click/analytics data" and "Activity/audit logs" rows in Section 7 say how long these records and the details in them are kept.')); // #367: the activity record. Needs legal review (D-014). ?>
                 </p>
             </div>
         </div>
