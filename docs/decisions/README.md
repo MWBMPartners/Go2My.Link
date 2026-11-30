@@ -94,3 +94,7 @@ tracked on its own issue.
 | [D-076](D-076-api-keys-menu-stays-visible.md) | 2026-11-30 | The API Keys menu item stays visible to people with no organisation | In force |
 | [D-077](D-077-display-choice-storage.md) | 2026-11-30 | Display choices follow the device, then the server or profile; cookies only after acceptance | In force |
 | [D-078](D-078-all-display-modes-before-launch.md) | 2026-11-30 | All the display modes are ready before launch | In force |
+| [D-079](D-079-short-sites-follow-the-device-only.md) | 2026-11-30 | g2my.link and lnks.page follow the device settings only | In force |
+| [D-080](D-080-link-pages-keep-the-owners-colours.md) | 2026-11-30 | A LinksPage keeps its owner's colours whatever the visitor chose | In force |
+| [D-081](D-081-colour-blind-mode-changes-colours.md) | 2026-11-30 | The colour-blind-friendly mode may change brand colours | In force |
+| [D-082](D-082-account-display-choice-wins-at-sign-in.md) | 2026-11-30 | At sign-in the account's display choice wins | In force |
