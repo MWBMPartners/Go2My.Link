@@ -7,7 +7,7 @@
 
 Carry on without stopping until the first version can be installed and launched, with the old data
 moved across. Put every question to the owner as a question. Scope: essentials first (D-001),
-widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-085)
+widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-087)
 and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents.
 
 ## Where the work is
@@ -22,7 +22,7 @@ and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most
 
 ## Next, in order
 
-#348, #349, #351 · #158 steps 4–10 (plan is on the issue) · #354 steps 8–9 · #337 fix-list groups
+#348, #349, #351 · #158 steps 4–10 (plan is on the issue) · #354 steps 8–9 · #357 test sites for named people only (plan first) · #337 fix-list groups
 3–8 left over (`docs/ACCESSIBILITY_AUDIT_2.2.md`) · #321 spelling sweep (alone) · #318 install
 guide · #322 legal-review list · #341 GitHub checks · #336 convert all code (last, alone) · goals,
 requirements and plan documents and the documentation sweep (#315) · pull request, then read the

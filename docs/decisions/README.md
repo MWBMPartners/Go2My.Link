@@ -101,3 +101,5 @@ tracked on its own issue.
 | [D-083](D-083-unknown-address-sign-in-failures-keep-the-masked-form.md) | 2026-11-30 | A failed sign-in for an unknown address keeps the disguised e-mail form | In force |
 | [D-084](D-084-sign-up-requires-accepting-terms.md) | 2026-11-30 | Creating an account requires a tick box accepting the Terms | In force |
 | [D-085](D-085-minimum-age-16.md) | 2026-11-30 | The minimum age to create an account is 16 | In force |
+| [D-086](D-086-test-site-limits-are-the-stricter.md) | 2026-11-30 | On a test site, creating things obeys the stricter of the test and live limits | In force |
+| [D-087](D-087-only-named-people-use-test-sites.md) | 2026-11-30 | Only named people may use the test sites | In force |
