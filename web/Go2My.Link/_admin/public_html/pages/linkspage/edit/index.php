@@ -149,6 +149,47 @@ $itemFormSuccess = !empty($GLOBALS['_g2ml_saved']['item']);
 $itemFormSuccessIsDelete = !empty($GLOBALS['_g2ml_saved']['itemDeleted']);
 $customFormError   = '';
 $customFormSuccess = !empty($GLOBALS['_g2ml_saved']['custom']);
+// After a refused save these say which form keeps what was typed (#337, WCAG 3.3.7).
+// They are set only once the form's token has been accepted.
+$keepPageTyped   = false; // Page settings.
+$keepCustomTyped = false; // Custom HTML and CSS.
+$keptItemUID     = 0;     // The row number of the link whose edit was refused.
+// The fields of each form with typing that may be put back after a refusal or
+// a sign-in that ran out (form_refill.php, D-094). The other forms on this
+// page are single buttons with nothing typed.
+$pageRefillFields   = ['action_type', 'slug', 'page_title', 'page_description', 'avatar_path', 'template_uid', 'theme_colour', 'background_colour', 'font_family', 'show_social_icons', 'is_published', 'social'];
+$customRefillFields = ['action_type', 'custom_html', 'custom_css'];
+$addRefillFields    = ['action_type', 'item_source', 'url_uid', 'manual_url', 'item_title', 'item_description', 'item_icon', 'requires_age_gate'];
+$itemRefillFields   = ['action_type', 'item_uid', 'item_title', 'item_description', 'item_icon', 'manual_url', 'requires_age_gate'];
+// True when the "Add a Link" form was filled again on a visit (D-094).
+$addRefilledOnVisit = false;
+
+// A visit after signing in again: the one form that was being sent when the
+// sign-in ran out is filled again, once, for the same account (D-094).
+// Nothing is saved until its button is pressed again.
+if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'GET')
+{
+    if (g2ml_formRefillPosted($pageRefillFields, ['action_type' => 'update_page'])) // Page settings.
+    {
+        $keepPageTyped = true; // The boxes show what was typed.
+        $pageFormError = g2ml_formRefillNotice(); // Says what happened.
+    }
+    elseif (g2ml_formRefillPosted($customRefillFields, ['action_type' => 'save_custom_html'])) // Custom HTML and CSS.
+    {
+        $keepCustomTyped = true; // The boxes show what was typed.
+        $customFormError = g2ml_formRefillNotice(); // Says what happened.
+    }
+    elseif (g2ml_formRefillPosted($addRefillFields, ['action_type' => 'add_item'])) // Add a link.
+    {
+        $addRefilledOnVisit = true; // Read by the "Add a Link" block below.
+        $itemFormError      = g2ml_formRefillNotice(); // Says what happened.
+    }
+    elseif (g2ml_formRefillPosted($itemRefillFields, ['action_type' => 'update_item'])) // Edit one link.
+    {
+        $keptItemUID   = (int) g2ml_postedText('item_uid'); // Only matches a link on this page.
+        $itemFormError = g2ml_formRefillNotice(); // Says what happened.
+    }
+}
 
 // ============================================================================
 // Handle POST actions
@@ -213,17 +254,72 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
 
     if (!g2ml_validateCSRFToken($csrfToken, $csrfFormName))
     {
-        if ($actionType === 'add_item' || $actionType === 'update_item')
+        // The usual words, unless typing is put back below.
+        $sessionWords = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+
+        if ($actionType === 'add_item')
         {
-            $itemFormError = 'Your session has expired. Please reload the page and try again.';
+            // Put back what passes the checks in form_refill.php (D-094); the
+            // rest is removed, so the form shows nothing from another website.
+            if (g2ml_formRefillPosted($addRefillFields, ['action_type' => 'add_item']))
+            {
+                $itemFormError = g2ml_formRefillNotice(); // Says what happened.
+            }
+            else // Not put back.
+            {
+                $itemFormError = $sessionWords;
+            }
         }
-        elseif ($actionType === 'save_custom_html' || $actionType === 'upload_custom_html')
+        elseif ($actionType === 'update_item')
         {
-            $customFormError = 'Your session has expired. Please reload the page and try again.';
+            // The same for one link's edit boxes.
+            if (g2ml_formRefillPosted($itemRefillFields, ['action_type' => 'update_item']))
+            {
+                $keptItemUID   = (int) g2ml_postedText('item_uid'); // Only matches a link on this page.
+                $itemFormError = g2ml_formRefillNotice(); // Says what happened.
+            }
+            else // Not put back.
+            {
+                $itemFormError = $sessionWords;
+            }
+        }
+        elseif ($actionType === 'save_custom_html')
+        {
+            // The same for the custom HTML and CSS boxes.
+            $keepCustomTyped = g2ml_formRefillPosted($customRefillFields, ['action_type' => 'save_custom_html']);
+
+            if ($keepCustomTyped) // Put back: say so.
+            {
+                $customFormError = g2ml_formRefillNotice();
+            }
+            else // Not put back.
+            {
+                $customFormError = $sessionWords;
+            }
+        }
+        elseif ($actionType === 'upload_custom_html')
+        {
+            // A chosen file cannot be put back by any website.
+            $customFormError = $sessionWords;
+        }
+        elseif ($actionType === 'update_page')
+        {
+            // The same for the page settings.
+            $keepPageTyped = g2ml_formRefillPosted($pageRefillFields, ['action_type' => 'update_page']);
+
+            if ($keepPageTyped) // Put back: say so.
+            {
+                $pageFormError = g2ml_formRefillNotice();
+            }
+            else // Not put back.
+            {
+                $pageFormError = $sessionWords;
+            }
         }
         else
         {
-            $pageFormError = 'Your session has expired. Please reload the page and try again.';
+            // A single button: nothing was typed.
+            $pageFormError = $sessionWords;
         }
     }
     else
@@ -285,6 +381,7 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 else
                 {
                     $pageFormError = $updateResult['error'];
+                    $keepPageTyped = true; // Show what was typed.
                 }
                 break;
 
@@ -305,6 +402,7 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 else
                 {
                     $customFormError = $saveCustomResult['error'];
+                    $keepCustomTyped = true; // Show what was typed.
                 }
                 break;
 
@@ -378,6 +476,7 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 else
                 {
                     $itemFormError = $updateItemResult['error'];
+                    $keptItemUID   = $itemUIDToUpdate; // Show what was typed for this link.
                 }
                 break;
 
@@ -473,7 +572,7 @@ $postedItemFields = [
 $postedItemAgeGate = false;
 
 if ($pageData !== null
-    && $_SERVER['REQUEST_METHOD'] === 'POST'
+    && ($_SERVER['REQUEST_METHOD'] === 'POST' || $addRefilledOnVisit)
     && isset($_POST['action_type'])
     && $_POST['action_type'] === 'add_item'
     && $itemFormSuccess !== true)
@@ -590,6 +689,52 @@ if ($pageData !== null)
         $customPreviewSrcDoc   = htmlspecialchars($customPreviewDocument, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 }
+// ============================================================================
+// ✏️ What the settings boxes show after a refused save (#337, WCAG 3.3.7)
+// ============================================================================
+// $shownPage starts as the stored page. $pageData stays as stored, because the
+// public address and the preview above describe what is really saved.
+$shownPage = []; // Values for the settings form.
+
+if ($pageData !== null) // There is a page to edit.
+{
+    $shownPage = $pageData; // The stored values.
+
+    if ($keepPageTyped) // The settings were refused.
+    {
+        $shownPage['slug']             = g2ml_postedText('slug'); // As typed.
+        $shownPage['pageTitle']        = g2ml_postedText('page_title'); // As typed.
+        $shownPage['pageDescription']  = g2ml_postedText('page_description'); // As typed.
+        $shownPage['avatarPath']       = g2ml_postedText('avatar_path'); // As typed.
+        $shownPage['themeColour']      = g2ml_postedText('theme_colour'); // As chosen.
+        $shownPage['backgroundColour'] = g2ml_postedText('background_colour'); // As chosen.
+        $shownPage['fontFamily']       = g2ml_postedText('font_family'); // As typed.
+        $shownPage['templateUID']      = g2ml_postedText('template_uid'); // The design chosen.
+
+        if ($shownPage['templateUID'] === '') // The "Site Default" choice sends an empty value.
+        {
+            $shownPage['templateUID'] = null; // Matches the stored form of that choice.
+        }
+
+        $shownPage['showSocialIcons'] = (int) isset($_POST['show_social_icons']); // 1 when ticked.
+        $shownPage['isPublished']     = (int) isset($_POST['is_published']); // 1 when ticked.
+        $storedSocialLinks            = []; // Filled below with the social addresses as typed.
+
+        foreach ($socialNetworks as $networkKey => $networkLabel) // Each network the form offers.
+        {
+            if (isset($_POST['social'][$networkKey]) && is_string($_POST['social'][$networkKey])) // Typed for this one.
+            {
+                $storedSocialLinks[$networkKey] = trim($_POST['social'][$networkKey]); // As typed.
+            }
+        }
+    }
+
+    if ($keepCustomTyped) // The custom HTML or CSS was refused.
+    {
+        $customHtmlValue = g2ml_postedText('custom_html'); // As typed.
+        $customCssValue  = g2ml_postedText('custom_css'); // As typed.
+    }
+}
 ?>
 
 <link rel="stylesheet" href="/css/linkspage-picker.css">
@@ -685,7 +830,7 @@ if ($pageData !== null)
                                     'label'    => 'URL Slug',
                                     'type'     => 'text',
                                     'required' => true,
-                                    'value'    => $pageData['slug'],
+                                    'value'    => $shownPage['slug'], // Stored, or as typed (#337).
                                     'helpText' => 'Letters, numbers, hyphens, and underscores only (1-100 characters).',
                                 ]);
                                 ?>
@@ -698,14 +843,14 @@ if ($pageData !== null)
                                 'label'    => 'Page Title',
                                 'type'     => 'text',
                                 'required' => true,
-                                'value'    => $pageData['pageTitle'],
+                                'value'    => $shownPage['pageTitle'], // Stored, or as typed (#337).
                             ]);
 
                             $descriptionValue = '';
 
-                            if ($pageData['pageDescription'] !== null)
+                            if ($shownPage['pageDescription'] !== null) // Stored, or as typed (#337).
                             {
-                                $descriptionValue = $pageData['pageDescription'];
+                                $descriptionValue = $shownPage['pageDescription']; // Stored, or as typed (#337).
                             }
 
                             echo formField([
@@ -720,9 +865,9 @@ if ($pageData !== null)
 
                             $avatarValue = '';
 
-                            if ($pageData['avatarPath'] !== null)
+                            if ($shownPage['avatarPath'] !== null) // Stored, or as typed (#337).
                             {
-                                $avatarValue = $pageData['avatarPath'];
+                                $avatarValue = $shownPage['avatarPath']; // Stored, or as typed (#337).
                             }
 
                             echo formField([
@@ -748,7 +893,7 @@ if ($pageData !== null)
 
                                     <div class="col">
                                         <input type="radio" class="visually-hidden lp-picker-radio" name="template_uid" id="template-uid-edit-default" value=""
-                                            <?php if ($pageData['templateUID'] === null) { echo 'checked'; } ?>>
+                                            <?php if ($shownPage['templateUID'] === null) { echo 'checked'; } // Stored, or as left (#337). ?>>
                                         <label class="lp-picker-card" for="template-uid-edit-default">
                                             <span class="lp-picker-thumb lp-picker-thumb-placeholder" aria-hidden="true">
                                                 <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
@@ -766,7 +911,7 @@ if ($pageData !== null)
                                     ?>
                                     <div class="col">
                                         <input type="radio" class="visually-hidden lp-picker-radio" name="template_uid" id="<?php echo $pickerRadioID; ?>" value="<?php echo $pickerTemplateUID; ?>"
-                                            <?php if ((string) $pageData['templateUID'] === (string) $pickerTemplateUID) { echo 'checked'; } ?>>
+                                            <?php if ((string) $shownPage['templateUID'] === (string) $pickerTemplateUID) { echo 'checked'; } // Stored, or as left (#337). ?>>
                                         <label class="lp-picker-card" for="<?php echo $pickerRadioID; ?>">
                                             <?php echo g2ml_linkspageManageRenderTemplateCardThumbnail($templateRow); ?>
                                             <span class="lp-picker-name"><?php echo g2ml_sanitiseOutput($templateRow['templateName']); ?></span>
@@ -786,8 +931,8 @@ if ($pageData !== null)
                                         <label for="theme-colour" class="form-label">Theme Colour (Optional)</label>
                                         <input type="color" class="form-control form-control-color" id="theme-colour"
                                                name="theme_colour" value="<?php
-                                                if ($pageData['themeColour'] !== null) {
-                                                    echo g2ml_sanitiseOutput($pageData['themeColour']);
+                                                if ($shownPage['themeColour'] !== null) { // Stored, or as typed (#337).
+                                                    echo g2ml_sanitiseOutput($shownPage['themeColour']); // Stored, or as typed (#337).
                                                 } else {
                                                     echo '#1e88e5';
                                                 }
@@ -799,8 +944,8 @@ if ($pageData !== null)
                                         <label for="background-colour" class="form-label">Background Colour (Optional)</label>
                                         <input type="color" class="form-control form-control-color" id="background-colour"
                                                name="background_colour" value="<?php
-                                                if ($pageData['backgroundColour'] !== null) {
-                                                    echo g2ml_sanitiseOutput($pageData['backgroundColour']);
+                                                if ($shownPage['backgroundColour'] !== null) { // Stored, or as typed (#337).
+                                                    echo g2ml_sanitiseOutput($shownPage['backgroundColour']); // Stored, or as typed (#337).
                                                 } else {
                                                     echo '#ffffff';
                                                 }
@@ -812,9 +957,9 @@ if ($pageData !== null)
                             <?php
                             $fontFamilyValue = '';
 
-                            if ($pageData['fontFamily'] !== null)
+                            if ($shownPage['fontFamily'] !== null) // Stored, or as typed (#337).
                             {
-                                $fontFamilyValue = $pageData['fontFamily'];
+                                $fontFamilyValue = $shownPage['fontFamily']; // Stored, or as typed (#337).
                             }
 
                             echo formField([
@@ -830,7 +975,7 @@ if ($pageData !== null)
 
                             <div class="form-check form-switch mb-3">
                                 <input class="form-check-input" type="checkbox" id="show-social-icons" name="show_social_icons" value="1"
-                                    <?php if ((int) $pageData['showSocialIcons'] === 1) { echo 'checked'; } ?>>
+                                    <?php if ((int) $shownPage['showSocialIcons'] === 1) { echo 'checked'; } // Stored, or as left (#337). ?>>
                                 <label class="form-check-label" for="show-social-icons">Show social icons</label>
                             </div>
 
@@ -864,7 +1009,7 @@ if ($pageData !== null)
 
                             <div class="form-check form-switch mb-4">
                                 <input class="form-check-input" type="checkbox" id="is-published" name="is_published" value="1"
-                                    <?php if ((int) $pageData['isPublished'] === 1) { echo 'checked'; } ?>>
+                                    <?php if ((int) $shownPage['isPublished'] === 1) { echo 'checked'; } // Stored, or as left (#337). ?>>
                                 <label class="form-check-label" for="is-published">Published (publicly visible)</label>
                             </div>
 
@@ -1039,6 +1184,18 @@ if ($pageData !== null)
                         for ($itemIndex = 0; $itemIndex < $totalItemCount; $itemIndex++)
                         {
                             $itemRow = $pageItems[$itemIndex];
+                            // The edit boxes show the stored link, or what was typed if its save was refused (#337).
+                            $editRow  = $itemRow; // The stored values.
+                            $editOpen = ((int) $itemRow['itemUID'] === $keptItemUID); // This link's save was refused.
+
+                            if ($editOpen) // Put the typing back.
+                            {
+                                $editRow['itemTitle']       = g2ml_postedText('item_title'); // As typed.
+                                $editRow['itemDescription'] = g2ml_postedText('item_description'); // As typed.
+                                $editRow['itemIcon']        = g2ml_postedText('item_icon'); // As typed.
+                                $editRow['itemURL']         = g2ml_postedText('manual_url'); // As typed.
+                                $editRow['requiresAgeGate'] = (int) isset($_POST['requires_age_gate']); // 1 when ticked.
+                            }
                             ?>
                         <li class="list-group-item">
                             <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
@@ -1109,7 +1266,7 @@ if ($pageData !== null)
                                 </div>
                             </div>
 
-                            <details class="mt-2">
+                            <details class="mt-2"<?php if ($editOpen) { echo ' open="open"'; } // Opened, so the typing and the problem are seen. ?>>
                                 <summary>Edit this link</summary>
                                 <form action="/linkspage/edit?id=<?php echo (int) $pageUID; ?>" method="POST" class="mt-3" novalidate>
                                     <?php echo g2ml_csrfField('linkspage_item_edit_' . (int) $itemRow['itemUID']); ?>
@@ -1123,14 +1280,14 @@ if ($pageData !== null)
                                         'label'    => 'Title',
                                         'type'     => 'text',
                                         'required' => true,
-                                        'value'    => $itemRow['itemTitle'],
+                                        'value'    => $editRow['itemTitle'], // Stored, or as typed (#337).
                                     ]);
 
                                     $itemDescriptionValue = '';
 
-                                    if ($itemRow['itemDescription'] !== null)
+                                    if ($editRow['itemDescription'] !== null) // Stored, or as typed (#337).
                                     {
-                                        $itemDescriptionValue = $itemRow['itemDescription'];
+                                        $itemDescriptionValue = $editRow['itemDescription']; // Stored, or as typed (#337).
                                     }
 
                                     echo formField([
@@ -1145,9 +1302,9 @@ if ($pageData !== null)
 
                                     $itemIconValue = '';
 
-                                    if ($itemRow['itemIcon'] !== null)
+                                    if ($editRow['itemIcon'] !== null) // Stored, or as typed (#337).
                                     {
-                                        $itemIconValue = $itemRow['itemIcon'];
+                                        $itemIconValue = $editRow['itemIcon']; // Stored, or as typed (#337).
                                     }
 
                                     echo formField([
@@ -1168,7 +1325,7 @@ if ($pageData !== null)
                                             'label'    => 'Destination URL',
                                             'type'     => 'url',
                                             'required' => true,
-                                            'value'    => $itemRow['itemURL'],
+                                            'value'    => $editRow['itemURL'], // Stored, or as typed.
                                         ]);
                                     }
                                     else
@@ -1183,7 +1340,7 @@ if ($pageData !== null)
 
                                     <div class="form-check mb-3">
                                         <input class="form-check-input" type="checkbox" id="requires-age-gate-<?php echo (int) $itemRow['itemUID']; ?>" name="requires_age_gate" value="1"
-                                            <?php if ((int) $itemRow['requiresAgeGate'] === 1) { echo 'checked'; } ?>>
+                                            <?php if ((int) $editRow['requiresAgeGate'] === 1) { echo 'checked'; } // Stored, or as left (#337). ?>>
                                         <label class="form-check-label" for="requires-age-gate-<?php echo (int) $itemRow['itemUID']; ?>">
                                             🔞 Age-restricted (18+) — require visitors to confirm their age before this link is shown
                                         </label>

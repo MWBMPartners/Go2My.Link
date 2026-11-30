@@ -883,12 +883,12 @@ function g2ml_testGateSignInUser(int $userUID): bool
 
     $user = dbSelectOne( // The account's details.
         'SELECT `userUID`, `orgHandle`, `email`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `avatarPath`, `timezone` '
-        . 'FROM `tblUsers` WHERE `userUID` = ? AND `isActive` = 1 AND `isSuspended` = 0 AND `emailVerified` = 1 LIMIT 1',
+        . 'FROM `tblUsers` WHERE `userUID` = ? AND `isActive` = 1 AND `isSuspended` = 0 AND `emailVerified` = 1 AND `forcePasswordReset` = 0 LIMIT 1',
         'i', // A number.
         [$userUID] // Which account.
     );
 
-    if (!is_array($user)) // Gone, closed or unconfirmed.
+    if (!is_array($user)) // Gone, closed, unconfirmed or told to reset its password.
     {
         return false; // Not signed in.
     }

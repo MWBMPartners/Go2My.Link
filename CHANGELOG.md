@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ♿ More accessibility fixes and an accessibility statement (2026-11-30)
+
+- 🐛 Edit forms keep what was typed when a save is refused: links (edit and create), organisation
+  settings, profile, link page settings, custom HTML and single links, short domains, the reason on
+  account deletion and two staff timed-job forms. Passwords are never put back (#337).
+- ♿ A form now stays usable for 24 hours instead of one hour, as long as today's sign-in, and the main
+  site and dashboard keep each copy's session files in its own folder (`_sessions/`) for 25 idle hours,
+  set by the code itself; PHP's default was 24 minutes (D-093). g2my.link and lnks.page keep the
+  host's short session lifetime, so their many visitors do not leave files for a day. Not yet checked on the live server: see
+  `docs/DEPLOYMENT.md`, "Session storage". The first deploy signs everybody out once.
+- ♿ A form refused because it was open too long, or because the dashboard sign-in ran out, is filled
+  in again with what was typed, apart from passwords, tokens, card, key and secret fields, and the
+  person is asked to send it again; nothing is saved by the refusal (D-094,
+  `web/_functions/form_refill.php`). Only for a request that shows it came from our own page (Origin
+  or Sec-Fetch-Site) and only for the person the form was shown to. After a sign-in runs out the
+  typing waits in that browser's session for at most one hour, for the same account at the same
+  address. Covered: contact, register, sign in, forgot password, resend confirmation, create and edit
+  link, create link page and every typed form on the link page editor, create organisation,
+  organisation settings (both forms), invite a member, short domains, profile, account deletion, the
+  staff switch-off reason, staff timed jobs and breach response. Not covered: forms with nothing
+  typed (single buttons), passwords-only forms, the API key name (a "key" field), file uploads, and
+  the pages that send by script without reloading, which keep the text on screen anyway.
+- 🔒 The contact, register, sign-in, forgot-password, resend, create-link, create-organisation and
+  invite forms no longer show values posted from another website after a refused token.
+- ♿ Organisation, website and display-name boxes say what they are for (`autocomplete`).
+- ♿ API documentation pages: visible keyboard focus, stronger contrast, 24 pixel targets and names
+  for unnamed controls.
+- ♿ The link page preview frame shows a focus ring; the language button's name contains the
+  language shown; the faded "Always On" badge is now readable.
+- ✨ New accessibility statement at `/legal/accessibility`, saying what was and was not tested.
+- 📝 `docs/ACCESSIBILITY.md` now says WCAG 2.2 and no longer claims a timeout warning.
+- 🗄️ **On deploy:** apply seed `113_accessibility_statement_translations.sql` (checklist row A71).
+
 ### ⚖️ A list of questions for the legal review (2026-11-30)
 
 - 📝 `docs/LEGAL_REVIEW.md` sets out, for a lawyer, each decision and wording to be checked before

@@ -121,6 +121,8 @@ EXCLUDES=(
     '(^|/)_uploads/'
     '(^|/)_backups/'
     '(^|/)_logs/'
+    # Session files, made by the application in each copy (#337, D-093)
+    '(^|/)_sessions/'
     '(^|/)private_html/'
     # Everything inside .well-known/ (certificate checks live there). The folder
     # itself is not matched, so that INCLUDES can let our one file through.

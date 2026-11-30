@@ -125,6 +125,22 @@ if (function_exists('__')) {
                     </div>
                 </div>
             </div>
+            <?php // The accessibility statement (#337). ?>
+            <div class="col-md-6">
+                <div class="card h-100 border-0 shadow-sm">
+                    <div class="card-body">
+                        <h2 class="h5">
+                            <i class="fas fa-universal-access text-primary" aria-hidden="true"></i>
+                            <a href="/legal/accessibility" class="stretched-link text-decoration-none">
+                                <?php if (function_exists('__')) { echo __('accessibility.title'); } else { echo 'Accessibility Statement'; } // The page's name. ?>
+                            </a>
+                        </h2>
+                        <p class="text-body-secondary mb-0">
+                            <?php if (function_exists('__')) { echo __('accessibility.description'); } else { echo 'How accessible Go2My.Link is, what has been tested, the problems we know about and how to report one.'; } // What the page covers. ?>
+                        </p>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 </section>

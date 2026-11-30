@@ -107,6 +107,12 @@ $endDateError   = ''; // Nothing wrong with the end date yet.
 // The zone the date boxes are read in: the profile's, unless a posted form says otherwise.
 $formZone       = g2ml_userZoneName();
 $formSuccess = !empty($GLOBALS['_g2ml_saved']['saved']);
+// True when a save was refused, so the boxes keep what was typed (#337, WCAG 3.3.7).
+$keepTyped = false; // Nothing to keep.
+// The form's fields that may be put back after a refusal (D-094).
+$refillFields = ['destination_url', 'title', 'notes', 'category_id', 'start_date', 'end_date', 'is_active', 'active_switch_shown', 'date_zone'];
+// True once typed values have been put back in this request.
+$formRefilled = false;
 
 if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
 {
@@ -114,10 +120,22 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
 
     if (!g2ml_validateCSRFToken($csrfToken, 'edit_link_form'))
     {
-        $formError = 'Your session has expired. Please reload the page and try again.';
+        // Put back what passes the checks in form_refill.php; remove the rest.
+        $formRefilled = g2ml_formRefillPosted($refillFields);
+
+        if ($formRefilled) // Put back: say so.
+        {
+            $formError = g2ml_formRefillNotice();
+        }
+        else // Not put back: the usual words.
+        {
+            $formError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {
+        // The token is good, so what was sent is this person's own typing; keep it until a save works.
+        $keepTyped = true; // Switched on.
         $destinationURL = trim($_POST['destination_url'] ?? '');
         $title          = trim(g2ml_sanitiseInput($_POST['title'] ?? ''));
         $notes          = trim(g2ml_sanitiseInput($_POST['notes'] ?? ''));
@@ -282,6 +300,8 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
 
             if ($result !== false)
             {
+                // Saved, so the boxes show what is stored.
+                $keepTyped = false; // Nothing to keep.
                 // Show what is really stored: staff may have blocked the link
                 // since this page loaded it (#325).
                 $savedData = dbSelectOne($linkSQL, 'si', [$shortCode, $userUID]);
@@ -309,6 +329,66 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
             {
                 $formError = g2ml_words('errors.link_update', 'Your changes to the link were not saved. Please try again. If it keeps happening, contact us.');
             }
+        }
+    }
+}
+
+// A visit after signing in again: what was typed when the sign-in ran out is
+// put back, once, for the same account (form_refill.php, D-094). Nothing is
+// saved: the person checks it and presses Save again.
+if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'GET' && !$formSuccess)
+{
+    $formRefilled = g2ml_formRefillPosted($refillFields);
+
+    if ($formRefilled) // Put back: say so.
+    {
+        $formError = g2ml_formRefillNotice();
+    }
+}
+
+// Values put back: the boxes show them, like after a refused save.
+if ($formRefilled)
+{
+    $keepTyped = true; // The boxes show what was typed.
+    $startDate = g2ml_postedText('start_date'); // As typed.
+    $endDate   = g2ml_postedText('end_date'); // As typed.
+
+    if (g2ml_postedText('date_zone') !== '') // The zone the form was drawn with.
+    {
+        $formZone = g2ml_userFormZone(g2ml_postedText('date_zone')); // Used only if it is a real zone.
+    }
+}
+
+// ============================================================================
+// What the boxes show (#337, WCAG 3.3.7 Redundant Entry)
+// ============================================================================
+// Normally the stored link. After a refused save, what the person typed, so
+// that nothing has to be typed again. The text is passed on unescaped:
+// formField() and the template escape it once.
+$shown = []; // The values for the boxes.
+
+if ($linkData !== null) // There is a link to edit.
+{
+    $shown['destinationURL'] = (string) $linkData['destinationURL']; // The stored address.
+    $shown['title']          = (string) $linkData['title']; // An empty text when none is stored.
+    $shown['notes']          = (string) $linkData['notes']; // An empty text when none are stored.
+    $shown['categoryID']     = (string) $linkData['categoryID']; // As text, to compare with the list.
+    $shown['isActive']       = ((int) $linkData['isActive'] === 1); // Whether the switch is on.
+
+    if ($keepTyped) // A refused save.
+    {
+        $shown['destinationURL'] = g2ml_postedText('destination_url'); // As typed.
+        $shown['title']          = g2ml_postedText('title'); // As typed.
+        $shown['notes']          = g2ml_postedText('notes'); // As typed.
+
+        if (isset($_POST['category_id'])) // The list was on the form.
+        {
+            $shown['categoryID'] = g2ml_postedText('category_id'); // The choice made.
+        }
+
+        if (isset($_POST['active_switch_shown'])) // The switch could be used.
+        {
+            $shown['isActive'] = isset($_POST['is_active']); // An unticked box sends nothing.
         }
     }
 }
@@ -412,7 +492,7 @@ if (function_exists('getDefaultShortDomain')) {
                                 'type'        => 'url',
                                 'placeholder' => 'https://example.com/your-long-url',
                                 'required'    => true,
-                                'value'       => $linkData['destinationURL'],
+                                'value'       => $shown['destinationURL'], // Stored, or as typed.
                             ]);
 
                             echo formField([
@@ -422,7 +502,7 @@ if (function_exists('getDefaultShortDomain')) {
                                 'type'        => 'text',
                                 'placeholder' => 'My Link',
                                 'required'    => false,
-                                'value'       => $linkData['title'] ?? '',
+                                'value'       => $shown['title'], // Stored, or as typed.
                             ]);
 
                             echo formField([
@@ -433,7 +513,7 @@ if (function_exists('getDefaultShortDomain')) {
                                 'placeholder' => 'Internal notes about this link...',
                                 'required'    => false,
                                 'rows'        => 3,
-                                'value'       => $linkData['notes'] ?? '',
+                                'value'       => $shown['notes'], // Stored, or as typed.
                             ]);
                             ?>
 
@@ -449,7 +529,7 @@ if (function_exists('getDefaultShortDomain')) {
                                     <option value="">No category</option>
                                     <?php foreach ($categories as $cat) { ?>
                                     <option value="<?php echo g2ml_sanitiseOutput($cat['categoryID']); ?>"
-                                        <?php if (($linkData['categoryID'] === $cat['categoryID'])) { echo 'selected'; } ?>>
+                                        <?php if ($shown['categoryID'] === (string) $cat['categoryID']) { echo 'selected'; } // Stored, or as chosen. ?>>
                                         <?php echo g2ml_sanitiseOutput($cat['categoryName']); ?>
                                     </option>
                                     <?php } ?>
@@ -459,8 +539,8 @@ if (function_exists('getDefaultShortDomain')) {
 
                             <!-- Date Range -->
                             <?php
-                            // If a date was refused, both boxes show what was typed, in the zone it was typed in (#353).
-                            if ($startDateError !== '' || $endDateError !== '') { // A refused save.
+                            // After any refused save, both boxes show what was typed, in the zone it was typed in (#353, #337).
+                            if ($keepTyped) { // A refused save.
                                 $boxZone = $formZone; // The zone it was typed in.
                                 $startVal = $startDate; // As typed.
                                 $endVal   = $endDate; // As typed.
@@ -509,7 +589,7 @@ if (function_exists('getDefaultShortDomain')) {
                                 <input type="hidden" name="active_switch_shown" value="1">
                                 <?php } ?>
                                 <input class="form-check-input" type="checkbox" id="is-active" name="is_active" value="1"
-                                    <?php if ((int) $linkData['isActive']) { echo 'checked'; } ?>
+                                    <?php if ($shown['isActive']) { echo 'checked'; } // Stored, or as left. ?>
                                     <?php if (!empty($linkData['staffDisabledAt'])) { echo 'disabled="disabled" aria-describedby="staff-disabled-notice"'; } ?>>
                                 <label class="form-check-label" for="is-active">Active</label>
                             </div>

@@ -92,6 +92,9 @@ $resultOwner = 'timed_jobs:' . $staffUID;
 $actionSuccess = '';
 $actionWarning = '';
 $actionError   = '';
+// What was typed in a refused account or periods save (#337).
+$keptActorEmail = ''; // No address yet.
+$keptPeriods    = []; // No periods yet.
 $newToken      = null;
 
 // Shorter deletion periods waiting for a confirmation: every value sent, and
@@ -102,6 +105,31 @@ $pendingShortened = []; // Nothing waiting yet.
 // Only the live copy may change anything (D-058).
 $isLiveCopy      = g2ml_cleanupAllowed();
 $testCopyMessage = g2ml_timedJobsText('timed_jobs.error_test_copy', 'Nothing changed. This is not the live copy of the site, so this page can only be looked at here. Make changes on the live site.');
+
+// A visit after signing in again: the address or periods typed when the
+// sign-in ran out are put back, once, for the same account (D-094). Nothing
+// is changed until the button is pressed again.
+if ($_SERVER['REQUEST_METHOD'] === 'GET')
+{
+    $typedBack = g2ml_formTypedBack(['actor_email', 'action'], ['action' => 'actor']); // The account form.
+
+    if ($typedBack === null) // Not that form: perhaps the periods.
+    {
+        $typedBack = g2ml_formTypedBack(['period', 'action'], ['action' => 'periods']);
+    }
+
+    if ($typedBack !== null) // Put back: say so.
+    {
+        $keptActorEmail = g2ml_formRefillText($typedBack, 'actor_email'); // As typed.
+
+        if (isset($typedBack['period']) && is_array($typedBack['period'])) // The periods as typed.
+        {
+            $keptPeriods = $typedBack['period'];
+        }
+
+        $actionError = g2ml_formRefillNotice(); // Says what happened.
+    }
+}
 
 // ============================================================================
 // ✏️ A confirmed change
@@ -178,6 +206,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 }
 
                 $result = g2ml_timedJobsSetPeriods($postedPeriods, $staffUID, g2ml_postedText('understood') === '1'); // With the tick, if sent.
+            }
+
+            // A refused save shows the typed address or periods again (#337, WCAG 3.3.7).
+            if (!$result['success'] && $postedAction === 'actor') // The account form was refused.
+            {
+                $keptActorEmail = g2ml_postedText('actor_email'); // As typed.
+            }
+            elseif (!$result['success'] && $postedAction === 'periods' && isset($_POST['period']) && is_array($_POST['period'])) // The periods were refused.
+            {
+                $keptPeriods = $_POST['period']; // As typed.
             }
 
             if ($result['success'])
@@ -263,8 +301,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
             if (!is_array($outcome) || !isset($outcome['action'], $outcome['change'], $outcome['logged']))
             {
-                $outcome     = null;
-                $actionError = g2ml_timedJobsText('timed_jobs.error_session', 'Your session has expired. Please try again.');
+                $outcome   = null;
+                // Nothing was done: the address or periods typed are put
+                // back, if they pass the checks in form_refill.php (D-094).
+                $typedBack = null; // Nothing yet.
+
+                if ($postedAction === 'actor') // The account form.
+                {
+                    $typedBack = g2ml_formTypedBack(['actor_email']);
+                }
+                elseif ($postedAction === 'periods') // The periods form.
+                {
+                    $typedBack = g2ml_formTypedBack(['period']);
+                }
+
+                if ($typedBack !== null) // Put back: say so.
+                {
+                    $keptActorEmail = g2ml_formRefillText($typedBack, 'actor_email'); // As typed.
+
+                    if (isset($typedBack['period']) && is_array($typedBack['period'])) // The periods as typed.
+                    {
+                        $keptPeriods = $typedBack['period'];
+                    }
+
+                    $actionError = g2ml_formRefillNotice(); // Says what happened.
+                }
+                else // Not put back: the usual words.
+                {
+                    $actionError = g2ml_timedJobsText('timed_jobs.error_session', 'Your session has expired. Please try again.');
+                }
             }
             else
             {
@@ -1095,6 +1160,7 @@ $cancelLink  = '/staff/timed-jobs';
                     <input type="hidden" name="action" value="actor">
                     <label for="timed-jobs-actor" class="form-label fw-semibold"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.actor_label', 'E-mail address of the account recorded as carrying out erasures')); ?></label>
                     <input type="email" class="form-control mb-2" id="timed-jobs-actor" name="actor_email" maxlength="255" required="required"
+                           value="<?php echo g2ml_sanitiseOutput($keptActorEmail); // Kept after a refused save (#337). ?>"
                            autocomplete="off" spellcheck="false" aria-describedby="timed-jobs-actor-help"<?php echo $disabledAttribute; // Not usable on a test copy. ?>>
                     <div id="timed-jobs-actor-help" class="form-text mb-2"><?php
                     if ($actor !== null && !g2ml_timedJobsActorUsable($actor)) // Recorded, but switched off.
@@ -1143,7 +1209,7 @@ $cancelLink  = '/staff/timed-jobs';
                         <input type="number" class="form-control" style="max-width: 10rem;" id="<?php echo g2ml_sanitiseOutput($periodFieldID); ?>"
                                name="period[<?php echo g2ml_sanitiseOutput($periodID); ?>]" min="<?php echo (int) $period['min']; ?>" max="<?php echo (int) $period['max']; ?>"
                                step="1" required="required" inputmode="numeric" aria-describedby="<?php echo g2ml_sanitiseOutput($periodFieldID); ?>-help"
-                               value="<?php echo (int) $period['value']; ?>"<?php echo $disabledAttribute; // Not usable on a test copy. ?>>
+                               value="<?php if (isset($keptPeriods[$periodID]) && is_string($keptPeriods[$periodID])) { echo g2ml_sanitiseOutput($keptPeriods[$periodID]); } else { echo (int) $period['value']; } // As typed after a refused save, otherwise stored. ?>"<?php echo $disabledAttribute; // Not usable on a test copy. ?>>
                         <div id="<?php echo g2ml_sanitiseOutput($periodFieldID); ?>-help" class="form-text"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText($period['helpKey'], $period['help'])); ?></div>
                     </div>
                     <?php } ?>

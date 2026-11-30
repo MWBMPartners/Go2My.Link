@@ -107,6 +107,8 @@ if (function_exists('getSetting')) {
                     <li><a href="<?php echo g2ml_mainSiteURL('/legal/cookies'); ?>" class="text-body-secondary text-decoration-none"><?php if (function_exists('__')) { echo __('footer.cookies'); } else { echo 'Cookie Policy'; } ?></a></li>
                     <li><a href="<?php echo g2ml_mainSiteURL('/legal/acceptable-use'); ?>" class="text-body-secondary text-decoration-none"><?php if (function_exists('__')) { echo __('footer.aup'); } else { echo 'Acceptable Use'; } ?></a></li>
                     <li><a href="<?php echo g2ml_mainSiteURL('/legal/copyright'); ?>" class="text-body-secondary text-decoration-none"><?php if (function_exists('__')) { echo __('footer.copyright'); } else { echo 'Copyright'; } ?></a></li>
+                    <?php // The accessibility statement (#337). ?>
+                    <li><a href="<?php echo g2ml_mainSiteURL('/legal/accessibility'); // On the main site. ?>" class="text-body-secondary text-decoration-none"><?php if (function_exists('__')) { echo __('footer.accessibility'); } else { echo 'Accessibility'; } // The link's words. ?></a></li>
                 </ul>
             </div>
 

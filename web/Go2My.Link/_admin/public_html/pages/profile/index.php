@@ -57,6 +57,18 @@ if ($userData === null || $userData === false)
 
 $infoSuccess = !empty($GLOBALS['_g2ml_saved']['info']);
 $infoError   = '';
+// True when a save was refused, so the boxes keep what was typed (#337, WCAG 3.3.7).
+$keepInfo = false; // Nothing to keep.
+// The profile form's fields that may be put back after a refusal (D-094).
+$refillFields = ['first_name', 'last_name', 'display_name', 'timezone', 'form_type'];
+
+// A visit after signing in again: what was typed into the profile form when
+// the sign-in ran out is put back, once, for the same account (D-094).
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$infoSuccess && g2ml_formRefillPosted($refillFields, ['form_type' => 'profile_info']))
+{
+    $keepInfo  = true; // The boxes show what was typed.
+    $infoError = g2ml_formRefillNotice(); // Says what happened.
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'profile_info')
 {
@@ -64,10 +76,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
 
     if (!g2ml_validateCSRFToken($csrfToken, 'profile_info_form'))
     {
-        $infoError = 'Session expired. Please try again.';
+        // Put back what passes the checks in form_refill.php (D-094).
+        $keepInfo = g2ml_formRefillPosted($refillFields, ['form_type' => 'profile_info']);
+
+        if ($keepInfo) // Put back: say so.
+        {
+            $infoError = g2ml_formRefillNotice();
+        }
+        else // Not put back: the usual words.
+        {
+            $infoError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {
+        // The token is good; keep the typing until a save works.
+        $keepInfo = true; // Switched on.
         $firstName   = trim(g2ml_sanitiseInput($_POST['first_name'] ?? ''));
         $lastName    = trim(g2ml_sanitiseInput($_POST['last_name'] ?? ''));
         $displayName = trim(g2ml_sanitiseInput($_POST['display_name'] ?? ''));
@@ -112,6 +136,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                 $userData['timezone']    = $timezone;
 
                 $infoSuccess = true;
+                // Saved, so the boxes show what is stored.
+                $keepInfo = false; // Nothing to keep.
                 $GLOBALS['_g2ml_after_save'] = ['info' => true];
 
                 logActivity('update_profile', 'success', 200, ['userUID' => $userUID]);
@@ -167,6 +193,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
         }
     }
 }
+// ============================================================================
+// What the "Personal Information" boxes show (#337, WCAG 3.3.7)
+// ============================================================================
+// Normally the stored profile; after a refused save, what was typed. Passwords
+// are never put back into a page.
+$shown = [ // The stored values.
+    'firstName'   => (string) $userData['firstName'], // First name.
+    'lastName'    => (string) $userData['lastName'], // Last name.
+    'displayName' => (string) $userData['displayName'], // Display name, or empty.
+    'timezone'    => (string) $userData['timezone'], // Time zone.
+];
+
+if ($keepInfo) // A refused save.
+{
+    $shown['firstName']   = g2ml_postedText('first_name'); // As typed.
+    $shown['lastName']    = g2ml_postedText('last_name'); // As typed.
+    $shown['displayName'] = g2ml_postedText('display_name'); // As typed.
+
+    // A zone that is not in the list cannot be shown as chosen, so the stored one stays.
+    if (in_array(g2ml_postedText('timezone'), DateTimeZone::listIdentifiers(), true)) // A real zone.
+    {
+        $shown['timezone'] = g2ml_postedText('timezone'); // The choice made.
+    }
+}
 ?>
 
 <!-- ====================================================================== -->
@@ -219,7 +269,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                                         'type'         => 'text',
                                         'required'     => true,
                                         'autocomplete' => 'given-name',
-                                        'value'        => $userData['firstName'],
+                                        'value'        => $shown['firstName'], // Stored, or as typed.
                                     ]);
                                     ?>
                                 </div>
@@ -232,7 +282,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                                         'type'         => 'text',
                                         'required'     => true,
                                         'autocomplete' => 'family-name',
-                                        'value'        => $userData['lastName'],
+                                        'value'        => $shown['lastName'], // Stored, or as typed.
                                     ]);
                                     ?>
                                 </div>
@@ -243,10 +293,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                                 'id'       => 'display-name',
                                 'name'     => 'display_name',
                                 'label'    => 'Display Name',
+                                'autocomplete' => 'nickname', // What the box is for (1.3.5).
                                 'type'     => 'text',
                                 'required' => false,
                                 'helpText' => 'How your name appears to others. Defaults to First + Last name.',
-                                'value'    => $userData['displayName'],
+                                'value'    => $shown['displayName'], // Stored, or as typed.
                             ]);
                             ?>
 
@@ -272,7 +323,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
 
                                     foreach ($timezones as $tz) {
                                     ?>
-                                    <option value="<?php echo g2ml_sanitiseOutput($tz); ?>" <?php if (($storedTimezone === $tz)) { echo 'selected'; } ?>>
+                                    <option value="<?php echo g2ml_sanitiseOutput($tz); ?>" <?php if ($shown['timezone'] === $tz) { echo 'selected'; } // Stored, or as chosen. ?>>
                                         <?php echo g2ml_sanitiseOutput($tz); ?>
                                     </option>
                                     <?php } ?>

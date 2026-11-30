@@ -85,6 +85,29 @@ if (isset($_GET['q']) && is_string($_GET['q']))
 $actionSuccess = '';
 $actionWarning = '';
 $actionError   = '';
+// A confirmation put back after a refusal or a sign-in that ran out (D-094):
+// the link, the change and the reason typed. Empty when there is none.
+$refillUID    = 0; // No link.
+$refillChange = ''; // No change.
+$keptReason   = ''; // Nothing typed.
+// The confirmation form's fields that may be put back (D-094).
+$refillFields = ['url_uid', 'change', 'reason'];
+
+// A visit after signing in again: the confirmation that was being sent when
+// the sign-in ran out is shown again, once, for the same account (D-094).
+// Nothing is changed: the person must press the button again.
+if ($_SERVER['REQUEST_METHOD'] === 'GET')
+{
+    $typedBack = g2ml_formTypedBack($refillFields);
+
+    if ($typedBack !== null) // Put back.
+    {
+        $refillUID    = (int) g2ml_formRefillText($typedBack, 'url_uid'); // The link's number.
+        $refillChange = g2ml_formRefillText($typedBack, 'change'); // Checked below.
+        $keptReason   = g2ml_formRefillText($typedBack, 'reason'); // As typed.
+        $actionError  = g2ml_formRefillNotice(); // Says what happened.
+    }
+}
 
 // ============================================================================
 // ✏️ A confirmed change
@@ -158,8 +181,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
         if (!is_array($outcome) || !isset($outcome['change'], $outcome['restoredActive'], $outcome['logged']))
         {
-            $outcome     = null;
-            $actionError = g2ml_staffText('staff_links.error_session', 'Your session has expired. Please try again.');
+            $outcome   = null;
+            // Nothing was done: the confirmation and its reason are shown
+            // again, if they pass the checks in form_refill.php (D-094).
+            $typedBack = g2ml_formTypedBack($refillFields);
+
+            if ($typedBack !== null) // Put back: say so.
+            {
+                $refillUID    = (int) g2ml_formRefillText($typedBack, 'url_uid'); // The link's number.
+                $refillChange = g2ml_formRefillText($typedBack, 'change'); // Checked below.
+                $keptReason   = g2ml_formRefillText($typedBack, 'reason'); // As typed.
+                $actionError  = g2ml_formRefillNotice(); // Says what happened.
+            }
+            else // Not put back: the usual words.
+            {
+                $actionError = g2ml_staffText('staff_links.error_session', 'Your session has expired. Please try again.');
+            }
         }
     }
 
@@ -190,17 +227,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 // ============================================================================
 $confirmLink   = null;
 $confirmChange = '';
+// The link and change to confirm: from the address on an ordinary visit, or
+// from a confirmation put back above (D-094).
+$askUID    = 0; // None yet.
+$askChange = ''; // None yet.
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' && isset($_GET['link'], $_GET['change'])
-    && is_string($_GET['link']) && ($_GET['change'] === 'off' || $_GET['change'] === 'unblock'))
+if ($refillUID > 0) // A confirmation put back.
 {
-    $confirmLink = g2ml_staffGetLink((int) $_GET['link']);
+    $askUID    = $refillUID;
+    $askChange = $refillChange;
+}
+elseif ($_SERVER['REQUEST_METHOD'] !== 'POST' && isset($_GET['link'], $_GET['change']) && is_string($_GET['link']) && is_string($_GET['change'])) // An ordinary visit.
+{
+    $askUID    = (int) $_GET['link'];
+    $askChange = $_GET['change'];
+}
+
+if ($askUID > 0 && ($askChange === 'off' || $askChange === 'unblock'))
+{
+    $confirmLink = g2ml_staffGetLink($askUID);
 
     if ($confirmLink === null)
     {
         $actionError = g2ml_staffText('staff_links.error_not_found', 'That link no longer exists.');
     }
-    elseif (!empty($confirmLink['staffDisabledAt']) !== ($_GET['change'] === 'unblock'))
+    elseif (!empty($confirmLink['staffDisabledAt']) !== ($askChange === 'unblock'))
     {
         // Already blocked, or no block to remove: nothing to confirm.
         $confirmLink = null;
@@ -208,7 +259,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' && isset($_GET['link'], $_GET['change'
     }
     else
     {
-        $confirmChange = $_GET['change'];
+        $confirmChange = $askChange;
     }
 }
 
@@ -445,7 +496,7 @@ $statusLabels = [
                     <input type="hidden" name="url_uid" value="<?php echo $linkUID; ?>">
                     <input type="hidden" name="change" value="<?php echo g2ml_sanitiseOutput($confirmChange); ?>">
                     <label for="staff-link-reason" class="form-label"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.reason_label', 'Reason (optional)')); ?></label>
-                    <textarea class="form-control mb-2" id="staff-link-reason" name="reason" rows="3" maxlength="500" aria-describedby="staff-link-reason-help"></textarea>
+                    <textarea class="form-control mb-2" id="staff-link-reason" name="reason" rows="3" maxlength="500" aria-describedby="staff-link-reason-help"><?php echo g2ml_sanitiseOutput($keptReason); // Put back after a refusal (D-094). ?></textarea>
                     <div id="staff-link-reason-help" class="form-text mb-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.reason_help', 'Recorded in the activity log with your account. The owner is not shown it.')); ?></div>
                     <div class="d-flex flex-wrap gap-2">
                         <button type="submit" class="btn <?php echo $confirmClass; ?>"><?php echo g2ml_sanitiseOutput($confirmButton); ?></button>

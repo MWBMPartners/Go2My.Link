@@ -129,7 +129,7 @@ test('footer.php sends main-site pages through g2ml_mainSiteURL()', function ():
 
     $mainSitePaths = array(
         '/about', '/features', '/pricing', '/help', '/contact',
-        '/legal/terms', '/legal/privacy', '/legal/cookies', '/legal/acceptable-use', '/legal/copyright',
+        '/legal/terms', '/legal/privacy', '/legal/cookies', '/legal/acceptable-use', '/legal/copyright', '/legal/accessibility',
     );
 
     foreach ($mainSitePaths as $path)

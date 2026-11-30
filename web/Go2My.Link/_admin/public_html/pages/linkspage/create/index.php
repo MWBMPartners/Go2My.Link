@@ -134,10 +134,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET')
     }
 }
 
+// The form's fields that may be put back after a refusal (D-094).
+$refillFields = ['slug', 'page_title', 'page_description', 'avatar_path', 'template_uid', 'theme_colour', 'background_colour', 'font_family', 'show_social_icons', 'is_published', 'social'];
+// True once typed values have been put back in this request.
+$formRefilled = false;
+
+// A visit after signing in again: what was typed when the sign-in ran out is
+// put back, once, for the same account (form_refill.php, D-094). It is read
+// by the block below; nothing is made until the button is pressed again.
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$formSuccess)
+{
+    $formRefilled = g2ml_formRefillPosted($refillFields);
+
+    if ($formRefilled) // Put back: say so.
+    {
+        $formError = g2ml_formRefillNotice();
+    }
+}
+
+// The token is checked first now, so that a refused form is cut down to what
+// may be put back BEFORE the boxes are filled from it (D-094).
+$csrfIsValid = false;
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    $csrfToken   = $_POST['_csrf_token'] ?? '';
+    $csrfIsValid = g2ml_validateCSRFToken($csrfToken, 'linkspage_create_form');
 
+    if (!$csrfIsValid) // Refused: keep only what passes the checks.
+    {
+        $formRefilled = g2ml_formRefillPosted($refillFields);
+    }
+}
+
+// The boxes are filled from what was sent, or from what was put back.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' || $formRefilled)
+{
     $formSlug = trim($_POST['slug'] ?? '');
     $formPageTitle = trim($_POST['page_title'] ?? '');
     $formPageDescription = trim($_POST['page_description'] ?? '');
@@ -178,9 +210,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         }
     }
 
-    if (!g2ml_validateCSRFToken($csrfToken, 'linkspage_create_form'))
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST')
+{
+    if (!$csrfIsValid)
     {
-        $formError = 'Your session has expired. Please reload the page and try again.';
+        if ($formRefilled) // Put back: say so.
+        {
+            $formError = g2ml_formRefillNotice();
+        }
+        else // Not put back: the usual words.
+        {
+            $formError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {

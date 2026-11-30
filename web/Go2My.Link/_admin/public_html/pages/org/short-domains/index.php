@@ -66,6 +66,8 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
 
 $actionSuccess  = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $actionError    = '';
+// The domain typed in a refused add, so it need not be typed again (#337, WCAG 3.3.7).
+$keptShortDomain = ''; // Empty until an add is refused.
 $newDnsRecords  = null;
 $newDomainName  = '';
 
@@ -73,6 +75,19 @@ if (isset($GLOBALS['_g2ml_saved']['dnsRecords']))
 {
     $newDnsRecords = $GLOBALS['_g2ml_saved']['dnsRecords'];
     $newDomainName = (string) ($GLOBALS['_g2ml_saved']['domainName'] ?? '');
+}
+
+// A visit after signing in again: the domain typed into the add form when the
+// sign-in ran out is put back, once, for the same account (D-094).
+if ($_SERVER['REQUEST_METHOD'] === 'GET')
+{
+    $typedBack = g2ml_formTypedBack(['short_domain', 'action_type'], ['action_type' => 'add_short_domain']);
+
+    if ($typedBack !== null) // Put back: say so.
+    {
+        $keptShortDomain = g2ml_formRefillText($typedBack, 'short_domain'); // As typed.
+        $actionError     = g2ml_formRefillNotice(); // Says what happened.
+    }
 }
 
 // ============================================================================
@@ -117,7 +132,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
     if (!g2ml_validateCSRFToken($csrfToken, $csrfFormName))
     {
-        $actionError = 'Session expired. Please try again.';
+        // Only the add form has typing to put back (form_refill.php, D-094).
+        $typedBack = g2ml_formTypedBack(['short_domain'], ['action_type' => 'add_short_domain']);
+
+        if ($typedBack !== null) // Put back: say so.
+        {
+            $keptShortDomain = g2ml_formRefillText($typedBack, 'short_domain'); // As typed.
+            $actionError     = g2ml_formRefillNotice(); // Says what happened.
+        }
+        else // Not put back: the usual words.
+        {
+            $actionError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {
@@ -135,6 +161,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 else
                 {
                     $actionError = $result['error'];
+                    $keptShortDomain = g2ml_postedText('short_domain'); // Shown again (#337).
                 }
                 break;
 
@@ -486,7 +513,7 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
                                 'label'    => 'Short Domain',
                                 'type'     => 'text',
                                 'required' => true,
-                                'value'    => '',
+                                'value'    => $keptShortDomain, // What was typed, after a refused add (#337).
                                 'helpText' => 'e.g., mylinks.co — you will be shown DNS records to verify ownership after adding.',
                             ]);
                             ?>

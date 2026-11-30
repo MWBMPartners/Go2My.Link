@@ -8,9 +8,28 @@ of facts. No code was changed. What is still to be done belongs on the issue tra
 The sites do **not** yet meet WCAG 2.2 AA. Of the 55 level A and AA success criteria:
 **36 pass** (within the limits below), **10 fail**, **8 do not apply**, **1 not tested**.
 
-**Since the audit (#337):** fix-list groups 1 and 2 are fixed in the code. Their notes are marked
-"Fixed" below; the findings and the counts above are left as measured. 2.2.2 now has no known
-failure. 2.2.1 and 1.4.3 still fail because of the other items.
+**Since the audit (#337):** fix-list groups 1 to 7 and the documents part of group 8 are fixed in
+the code. Their notes are marked "Fixed" below; the findings and the counts above are left as
+measured. Still open: checking group 5's times on the live server, and the manual keyboard and
+screen-reader passes (rest of group 8). The fixes were checked only by script in
+headless Microsoft Edge on a local copy; see "How the later fixes were checked".
+
+## 🔁 How the later fixes were checked
+
+- Contrast, field borders, target sizes and control names were measured again in light and dark on
+  the two API pages (also with every Swagger operation opened and "Try it out" pressed), the legal
+  hub and the statement page, and on a sample of main-site and dashboard pages.
+- Each changed edit form was sent with a mistake in it and the values read back. The timed-jobs
+  forms could not be: a local copy is not the live copy, so they refuse earlier. They were read in
+  the code only.
+- Keyboard focus rings were checked with 110 Tab presses on each API page. Headless Edge did not
+  move to the preview frame with Tab, so its ring was checked by moving focus there from script.
+- Not run: screen readers, axe, WAVE, Lighthouse, Safari, Firefox, phones, touch, forced colours,
+  and the Redoc page with its sections opened one by one.
+
+Known limits of the fixes: the script still reports a 1.28:1 border on Redoc's see-through list,
+which is not drawn (the box round it now has a visible edge). The disabled switch labels without a
+badge stay faded, which WCAG allows. The names added to the API pages are in English only.
 
 ## 🔎 How this was checked, and what was not
 
@@ -50,7 +69,9 @@ Paths are relative to `web/`. "Admin" means `Go2My.Link/_admin/public_html`.
 People with low vision cannot comfortably read these (needs 4.5:1, or 3:1 for large text).
 
 **Fixed (#337):** the four landing page rows (skip link, G2My heading and links, Go2My footer link,
-Go2My gradient heading). The other rows are open.
+Go2My gradient heading). The red mark, headings, "Verified" and links in tinted boxes were fixed by
+the display colour work (#354) and measured again. The API pages and the "Always On" badge are fixed
+by the #337 overrides.
 
 | Where | Measured | Fix |
 | --- | --- | --- |
@@ -69,6 +90,8 @@ controls are exempt, but the badge carries information, so raising it is advised
 
 ### 1.4.11 Non-text contrast, AA. M. Size: small
 
+**Fixed (#354, then #337 for the API pages):** measured again on the sampled pages.
+
 Every ordinary text box, list, text area and unticked box on all pages that use Bootstrap has a border
 of 1.30:1 (light) or 1.89:1 (dark); 3:1 is needed. A person with low vision cannot see where to type.
 Fix: set a stronger `border-color` for `.form-control`, `.form-select` and `.form-check-input` in both
@@ -77,8 +100,14 @@ Fix: set a stronger `border-color` for `.form-control`, `.form-select` and `.for
 ### 2.2.1 Timing adjustable, A. C. Size: medium (one part needs an owner decision)
 
 **Fixed (#337, D-074):** the first and third items. The check page counts down from 30 seconds with a
-Stop button and does not move without JavaScript; the landing pages no longer reload. The form token
-and idle sign-out items are open.
+Stop button and does not move without JavaScript; the landing pages no longer reload.
+
+**Fixed in the code (#337, D-093, D-094), not checked on the live server:** a form token lasts 24
+hours (`g2ml_formTokenLifetime()`), and each copy keeps its session files in its own `_sessions/`
+folder for 25 idle hours with PHP's own clean-up switched on (`g2ml_sessionStorageSetUp()`). The
+sign-in itself today ends 24 hours after it starts, even while in use (D-099 will make it 30 days renewed with use; not built yet); 2.2.1's 20-hour exception
+covers that, so no warning is added. A form refused for its time, or because the sign-in ran out, is
+filled in again (see 3.3.7). `docs/ACCESSIBILITY.md` no longer claims a warning.
 
 - `G2My.Link/public_html/validating.php:327-351` (and the no-script refresh at `:150`) sends the
   visitor on after 5 seconds (setting `redirect.fallback_delay`, `:77`). There is no pause, stop or
@@ -103,6 +132,8 @@ reload and ring fixes this and part of 2.2.1.
 
 ### 2.4.7 Focus visible, AA. M. Size: small
 
+**Fixed (#337):** a solid ring on both API pages and round the preview frame.
+
 - Swagger "Schemas" buttons: screenshots before and after focus are identical (dark theme), so a
   keyboard user cannot tell where they are. Add a `:focus-visible` rule in
   `Go2My.Link/public_html/api/docs/swagger/swagger-ui-theme.css`.
@@ -114,6 +145,8 @@ reload and ring fixes this and part of 2.2.1.
 
 ### 2.5.8 Target size (minimum), AA. M. Size: small
 
+**Fixed (#354 footer links, #337 API pages):** measured again.
+
 - Footer links on every page with the shared footer (`_includes/footer.php:91` and `:104`) are 17 pixels
   high and stacked closer than 24 pixels, so the spacing exception does not apply. People with tremor or
   large fingers hit the wrong link. Fix: give them `display:inline-block` and at least 24 pixels height.
@@ -124,6 +157,14 @@ toggle them; other small links are inside sentences or have enough space around 
 
 ### 3.3.7 Redundant entry, A. C (not reproduced). Size: medium
 
+**Fixed (#337):** these forms and the others found with the same fault (see the changelog) now keep
+the typed values after a refused save. **Since D-094** a refusal for an expired or unknown security
+token, or a dashboard sign-in that ran out, also puts the typing back (one shared helper,
+`web/_functions/form_refill.php`; the changelog lists every form covered and not covered). The staff
+"switch link off" confirmation opens again with its reason. Values are put back only when the
+browser's Origin or Sec-Fetch-Site header shows the form came from the same address, and only for
+the account the form was shown to; passwords, tokens, card, key and secret fields never.
+
 When saving fails, these forms are drawn again from the database, so everything just typed is lost:
 `Admin/pages/links/edit/index.php:388-465`, `Admin/pages/org/settings/index.php:238-265` onwards, and
 `Admin/pages/profile/index.php:342-369` (name fields). Fix: on a failed post, refill from the posted
@@ -131,16 +172,23 @@ values, as the contact and create-link pages do. Check every other edit form the
 
 ### 4.1.2 Name, role, value, A. M. Size: small to medium (third-party code)
 
+**Fixed (#337):** names are added by both `init.js` files.
+
 Redoc has two unnamed drop-down lists; Swagger has an unnamed filter box and unnamed expand buttons.
 Screen readers announce only "combo box" or "button". Fix: add names from `api/docs/init.js` and
 `api/docs/swagger/init.js` after rendering, or update the libraries.
 
 ### 1.3.5 Identify input purpose, AA. M. Size: small
 
+**Fixed (#337):** `nickname`, `organization` and `url` added (also on create organisation).
+
 `Admin/pages/profile/index.php:363` Display Name has no `autocomplete` (use `nickname`). Consider
 `organization` and `url` on organisation settings.
 
 ### 2.5.3 Label in name, A. C. Size: small (not visible today)
+
+**Fixed (#337):** hidden word "Language" before the visible name; no `aria-label`. Not seen in a
+browser, because only one language is active.
 
 `_includes/language_switcher.php:68` names the button "Language" while it shows the language's own
 name, so voice control cannot open it by what is on screen. Only appears once a second language is
@@ -209,14 +257,48 @@ active. Fix: include the visible name in the label, or drop `aria-label` and use
 1. **Fixed (#337, D-074). Short-link checking page** (2.2.1): `validating.php`. The owner chose to keep the automatic move, with
    a longer countdown and a Stop button (D-074). Small.
 2. **Fixed (#337). Landing pages** (2.2.1, 2.2.2, 1.4.3): remove reload and ring, fix colours, three files. Small.
-3. **Shared styles** (1.4.11, 1.4.3, 2.5.8): borders, danger and success text, alert links, footer link
+3. **Fixed (#354, #337). Shared styles** (1.4.11, 1.4.3, 2.5.8): borders, danger and success text, alert links, footer link
    height, in both `style.css` files, with contrast tests. Medium.
-4. **Edit forms keep typed values** (3.3.7): links edit, organisation settings, profile; add
+4. **Fixed (#337). Edit forms keep typed values** (3.3.7): links edit, organisation settings, profile; add
    `autocomplete` while there (1.3.5). Medium.
-5. **Form token lifetime and idle sign-out** (2.2.1): security-sensitive; plan, then check on the
-   host. Medium.
-6. **API pages** (4.1.2, 2.4.7, 1.4.3, 2.5.8): Swagger and Redoc overrides. Medium.
-7. **Small items:** preview frame focus ring, language button name. Small.
-8. **Documents and the manual pass:** correct `docs/ACCESSIBILITY.md` (still says 2.1; claims a timeout
+5. **Fixed in the code (#337, D-093, D-094). Form token lifetime and idle sign-out** (2.2.1, 3.3.7).
+   **Still open:** checking the times on the live server (`docs/DEPLOYMENT.md`, "Session storage").
+6. **Fixed (#337). API pages** (4.1.2, 2.4.7, 1.4.3, 2.5.8): Swagger and Redoc overrides. Medium.
+7. **Fixed (#337). Small items:** preview frame focus ring, language button name. Small.
+8. **Documents fixed (#337); the passes are open. Documents and the manual pass:** correct `docs/ACCESSIBILITY.md` (still says 2.1; claims a timeout
    warning; its red passes only for large text in its own table), add the accessibility statement page
    that standard B6 requires (none found), then run keyboard and screen-reader passes. Medium.
+
+## ⏱️ Plan for group 5: form time limit and idle sign-out
+
+Built in #337 after owner decisions D-093 and D-094; see the 2.2.1 and 3.3.7 notes above. Step 1
+(measure on the host) has not been done: nothing was run against the live server. The plan as it
+was written before the decisions:
+
+What the code does today (read, not measured):
+
+- A form's security token (the hidden value that proves the form came from our site) lasts 1 hour:
+  `g2ml_generateCSRFToken()` in `_functions/security.php`. A form sent later is refused, and on most
+  forms the typed text is lost.
+- A sign-in record in the database ends a fixed time after sign-in (setting
+  `security.session_lifetime`, default 24 hours); using the site does not extend it.
+- The code sets no value for PHP's own clean-up of idle session data
+  (`session.gc_maxlifetime`; PHP's default is 24 minutes). When that data is removed the person is
+  signed out and every form token goes with it.
+- The sign-in cookie is `SameSite=Lax`, so other sites cannot send forms as a signed-in person.
+
+Steps:
+
+1. **Measure on the host** the real `session.gc_maxlifetime`, where session files are kept, and how
+   long an idle sign-in actually lasts. Nothing else should be decided first.
+2. **Decide the idle time.** WCAG 2.2.1 is met if people can extend the limit, if it is at least ten
+   times the default, or if it is 20 hours or more. Proposed: keep our sessions in our own folder
+   and let idle data live 24 hours, matching the sign-in record. Cost: a stolen cookie stays usable
+   longer on an idle account. Alternative: keep it short and add a warning with a "stay signed in"
+   button.
+3. **Decide the token time.** Proposed: tokens last as long as the session (at least 20 hours),
+   still used once. Check the limits on stored tokens still hold.
+4. **Do not lose text after a refusal.** For a signed-in person only, show the typed values again
+   with a fresh token and ask them to press Save again. Review against forged forms from our other
+   addresses on the same domain before doing it; passwords are never put back.
+5. Add tests for each time limit, update the statement page and this file, and check on the host.

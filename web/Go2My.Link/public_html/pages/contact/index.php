@@ -76,10 +76,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
     if (!g2ml_validateCSRFToken($csrfToken, 'contact_form'))
     {
-        if (function_exists('__')) {
-            $formError = __('contact.error_csrf');
-        } else {
-            $formError = 'Your session has expired. Please reload the page and try again.';
+        // Put back only what passes the checks in form_refill.php (D-094):
+        // sent from this site, to the same person.
+        $typedBack = g2ml_formTypedBack(array_keys($postedValues));
+
+        // Each field: the value put back, or empty.
+        foreach (array_keys($postedValues) as $postedKey)
+        {
+            $postedValues[$postedKey] = g2ml_formRefillText($typedBack, $postedKey);
+        }
+
+        if ($typedBack !== null) // Put back: say so.
+        {
+            $formError = g2ml_formRefillNotice();
+        }
+        else // Not put back: the usual words.
+        {
+            $formError = g2ml_words('contact.error_csrf', 'Your session has expired. Please reload the page and try again.');
         }
     }
     else

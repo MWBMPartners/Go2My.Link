@@ -134,6 +134,238 @@ function g2ml_sessionCookieDomain(string $environment, string $componentDomain):
 }
 
 // ============================================================================
+// 🗄️ Where session data is kept, and how long it lasts when idle (D-093)
+// ============================================================================
+// PHP keeps each visitor's session data (the sign-in, the form tokens) in a
+// file, and deletes files that have not been used for session.gc_maxlifetime
+// seconds. PHP's own default is 1,440 seconds: 24 minutes. Nothing in this
+// code set it before #337, so on a host using that default a person could be
+// signed out, and lose every form token, after 24 idle minutes, although
+// today's sign-in lasts 24 hours.
+//
+// On shared hosting the default folder (often /tmp) is also used by other
+// sites, and any one of them can delete files there with its own, shorter
+// time. Some systems also delete old session files with a timed job that
+// reads only the server's php.ini and ignores what the code sets.
+//
+// So the main site and the dashboard keep their sessions in the copy's own
+// folder, <copy>/_sessions/ (outside every web folder), and set the idle time
+// and PHP's own clean-up themselves. Nothing else cleans that folder, so PHP's
+// own clean-up is switched on there (about one request in a hundred).
+//
+// g2my.link and lnks.page do NOT (g2ml_sessionStorageWanted()). Only the
+// test-site hand-over signs anybody in there (#357), and they are where almost all visits land, so keeping a file for
+// 25 hours for every visitor would fill the disk. Their sessions keep the
+// host's own short lifetime and clean-up. What they hold is short-lived:
+// the LinksPage age step's one-button form (if its token is lost the visitor
+// simply presses the button again, nothing typed), a display choice made
+// without the optional cookie, and the redirect checker's 5-minute cache.
+// Not starting a session there at all was looked at and left: those three
+// uses would each need changing, and the age step would then fail closed.
+//
+// If the folder cannot be made or written, or the host does not allow the
+// code to change these settings, the host's own settings are used, every
+// setting already changed is put back, the reason is written to the server's
+// log at most once an hour (g2ml_sessionStorageLogOnce()), and the owner must
+// set them by hand (docs/DEPLOYMENT.md, "Session storage").
+// ============================================================================
+
+if (!defined('G2ML_SESSION_IDLE_MARGIN_SECONDS'))
+{
+    // Session data outlives the form tokens by one hour, so a token always
+    // runs out (with a clear message) before the data holding it is deleted.
+    define('G2ML_SESSION_IDLE_MARGIN_SECONDS', 3600);
+}
+
+if (!defined('G2ML_SESSION_SETUP_LOG_SECONDS'))
+{
+    // A set-up problem is written to the log at most once in this time: an hour.
+    define('G2ML_SESSION_SETUP_LOG_SECONDS', 3600);
+}
+
+/**
+ * How long idle session data is kept, in seconds: the form token lifetime
+ * (24 hours by default, see g2ml_formTokenLifetime()) plus one hour.
+ *
+ * @return int  Seconds
+ */
+function g2ml_sessionIdleSeconds(): int
+{
+    // The token lifetime, when security.php is loaded.
+    $tokenSeconds = 86400;
+
+    // security.php is loaded before this on every real request.
+    if (function_exists('g2ml_formTokenLifetime'))
+    {
+        $tokenSeconds = g2ml_formTokenLifetime();
+    }
+
+    // Plus the margin.
+    return $tokenSeconds + G2ML_SESSION_IDLE_MARGIN_SECONDS;
+}
+
+/**
+ * Whether a component keeps its sessions in the copy's own folder for the
+ * long idle time. Only the main site ("A") and the dashboard ("Admin"), which
+ * share the sign-in cookie and hold the forms people type into. g2my.link
+ * ("B"), lnks.page ("C") and anything unknown keep the host's settings (see
+ * the section comment above for why).
+ *
+ * @param  string $component  G2ML_COMPONENT
+ * @return bool
+ */
+function g2ml_sessionStorageWanted(string $component): bool
+{
+    // The two components with sign-ins and typed forms.
+    return in_array($component, ['A', 'Admin'], true);
+}
+
+/**
+ * Write a session set-up problem to the server's log, at most once an hour
+ * for each folder, so a lasting fault does not write a line on every
+ * request.
+ *
+ * The time of the last line is kept as the modification time of a small
+ * marker file in the system's temporary folder. If that file cannot be
+ * written either, a line is written on about one request in a thousand.
+ *
+ * @param  string   $folder   The session folder the problem is about
+ * @param  string   $message  The line to write (no personal data)
+ * @param  int|null $now      The time (Unix seconds); null means now. Tests pass one.
+ * @return bool               True if the line was written
+ */
+function g2ml_sessionStorageLogOnce(string $folder, string $message, ?int $now = null): bool
+{
+    // The current time, unless a test gave one.
+    if ($now === null)
+    {
+        $now = time();
+    }
+
+    // One marker for each folder, named by a hash so no path is shown.
+    $marker = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_session_setup_' . substr(hash('sha256', $folder), 0, 16) . '.flag';
+
+    // Written within the last hour: stay quiet.
+    // 📖 Reference: https://www.php.net/manual/en/function.filemtime.php
+    $written = 0;
+
+    // Another account on a shared server could plant a link here: ignore it.
+    // 📖 Reference: https://www.php.net/manual/en/function.is-link.php
+    if (is_file($marker) && !is_link($marker))
+    {
+        $written = (int) @filemtime($marker);
+    }
+
+    // A time in the future is not ours, so it does not silence the log.
+    if ($written > $now - G2ML_SESSION_SETUP_LOG_SECONDS && $written <= $now)
+    {
+        return false;
+    }
+
+    // Record this time; if that fails, log only now and then.
+    // 📖 Reference: https://www.php.net/manual/en/function.touch.php
+    if ((is_link($marker) || !@touch($marker, $now)) && mt_rand(1, 1000) !== 1)
+    {
+        return false;
+    }
+
+    // The line itself.
+    g2ml_serverLog($message);
+
+    // Written.
+    return true;
+}
+
+/**
+ * Point PHP's session storage at this copy's own folder and set its idle
+ * time. Call it before session_start().
+ *
+ * @param  string $folder       The folder for session files (made if missing)
+ * @param  int    $idleSeconds  How long idle data is kept
+ * @return bool                 True if every setting took effect
+ *
+ * 📖 Reference: https://www.php.net/manual/en/session.configuration.php
+ */
+function g2ml_sessionStorageSetUp(string $folder, int $idleSeconds): bool
+{
+    // The host may not allow the code to change settings at all.
+    if (!function_exists('ini_set') || !function_exists('ini_restore'))
+    {
+        // Recorded so the owner knows to set them by hand.
+        g2ml_sessionStorageLogOnce($folder, '[Go2My.Link] WARNING: session storage left at the host default: ini_set() or ini_restore() is not available (D-093).');
+
+        // Not set.
+        return false;
+    }
+
+    // Make the folder, readable only by this account, if it is missing.
+    if (!is_dir($folder))
+    {
+        // A second request making it at the same moment is not an error.
+        // 📖 Reference: https://www.php.net/manual/en/function.mkdir.php
+        if (!@mkdir($folder, 0700, true) && !is_dir($folder))
+        {
+            // Recorded without any personal data.
+            g2ml_sessionStorageLogOnce($folder, '[Go2My.Link] WARNING: session storage left at the host default: the folder _sessions could not be made (D-093).');
+
+            // Not set.
+            return false;
+        }
+    }
+
+    // A folder PHP cannot write to would lose every session.
+    if (!is_writable($folder))
+    {
+        // Recorded without any personal data.
+        g2ml_sessionStorageLogOnce($folder, '[Go2My.Link] WARNING: session storage left at the host default: the folder _sessions cannot be written (D-093).');
+
+        // Not set.
+        return false;
+    }
+
+    // The clean-up settings come first. The folder is changed last, and only
+    // when all of them worked, so session files are never moved to a folder
+    // that nothing cleans, or cleaned there with the wrong time.
+    $settings = [
+        'session.gc_maxlifetime' => (string) $idleSeconds,
+        'session.gc_probability' => '1',
+        'session.gc_divisor'     => '100',
+        'session.save_path'      => $folder,
+    ];
+
+    // The settings changed so far, to put back if a later one is refused.
+    $changed = [];
+
+    // Each one in turn.
+    foreach ($settings as $name => $value)
+    {
+        // ini_set() gives false when the host refuses the change.
+        if (ini_set($name, $value) === false)
+        {
+            // Every setting already changed goes back to the host's value,
+            // so nothing is left half changed.
+            // 📖 Reference: https://www.php.net/manual/en/function.ini-restore.php
+            foreach ($changed as $changedName)
+            {
+                ini_restore($changedName);
+            }
+
+            // Recorded so the owner knows which one to set by hand.
+            g2ml_sessionStorageLogOnce($folder, '[Go2My.Link] WARNING: the host refused the setting ' . $name . '; session storage left at the host default (D-093).');
+
+            // The rest are not tried.
+            return false;
+        }
+
+        // Remembered in case a later one is refused.
+        $changed[] = $name;
+    }
+
+    // Every setting took effect.
+    return true;
+}
+
+// ============================================================================
 // 🆕 Create User Session
 // ============================================================================
 

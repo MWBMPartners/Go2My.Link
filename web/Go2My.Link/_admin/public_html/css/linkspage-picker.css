@@ -147,3 +147,16 @@
     border-radius: 0.5rem;
     background-color: #ffffff;
 }
+
+/* A keyboard user must see when the preview frame has focus (#337, WCAG 2.4.7).
+   The second rule covers browsers that do not mark the frame itself. */
+.lp-preview-frame:focus-visible,
+.lp-preview-frame:focus {
+    outline: 3px solid var(--g2ml-focus-color); /* The same ring colour as the rest of the dashboard. */
+    outline-offset: 2px; /* Just outside the frame. */
+}
+
+.lp-preview-frame-wrapper:focus-within {
+    outline: 3px solid var(--g2ml-focus-color); /* A ring round the frame's box. */
+    outline-offset: 2px; /* Just outside the box. */
+}

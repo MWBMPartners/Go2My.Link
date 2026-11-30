@@ -49,7 +49,9 @@ function g2mlDebugTest_copy(string $from, string $to): void
 
     foreach (scandir($from) as $name)
     {
-        if ($name === '.' || $name === '..' || $name === '_uploads' || $name === '_backups')
+        // Server-made folders are never copied: a working copy's own session
+        // files and logs (#337) must not reach, or be read by, the test copy.
+        if ($name === '.' || $name === '..' || $name === '_uploads' || $name === '_backups' || $name === '_sessions' || $name === '_logs')
         {
             continue;
         }
@@ -177,7 +179,9 @@ function g2mlDebugTest_site(): array
 
     $base     = sys_get_temp_dir() . '/g2ml_debug319_' . bin2hex(random_bytes(6));
     $web      = $base . '/web';
-    $sessions = $base . '/sessions';
+    // The copy's own session folder, which page_init.php points PHP at
+    // (D-093, #337), so a session written here is the one a page reads.
+    $sessions = $web . '/_sessions';
 
     g2mlDebugTest_copy(dirname(__DIR__, 2) . '/web', $web);
     mkdir($sessions, 0700);

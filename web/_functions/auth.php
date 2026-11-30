@@ -739,6 +739,16 @@ function loginUser(string $email, string $password): array
         g2ml_csrfForgetResults();
     }
 
+    // Typed values kept when a sign-in ran out are for that account only: a
+    // different account signing in removes them (form_refill.php, D-094).
+    if (function_exists('g2ml_formStashKeepOnlyFor'))
+    {
+        g2ml_formStashKeepOnlyFor((int) $user['userUID']);
+    }
+
+    // Someone is signed in again, so no sign-in has "just run out" any more.
+    unset($_SESSION['_g2ml_signin_ended_uid']);
+
     // Create a database-backed session
     $sessionToken = createUserSession($user['userUID']);
 
@@ -922,6 +932,15 @@ function requireAuth(string $minRole = 'User'): void
 {
     if (!isAuthenticated())
     {
+        // A dashboard form sent just as the sign-in ran out: keep what was
+        // typed, for the same account only, until it signs in again
+        // (form_refill.php, D-094). Nothing is saved or done with it.
+        if (function_exists('g2ml_formStashAfterSignInEnded') && isset($_SESSION['_g2ml_signin_ended_uid']) && is_int($_SESSION['_g2ml_signin_ended_uid']))
+        {
+            // Its answer only says whether anything was kept.
+            g2ml_formStashAfterSignInEnded($_SESSION['_g2ml_signin_ended_uid']);
+        }
+
         $redirectURL = $_SERVER['REQUEST_URI'] ?? '/';
 
         // The login page lives on go2my.link, so a dashboard path on its own

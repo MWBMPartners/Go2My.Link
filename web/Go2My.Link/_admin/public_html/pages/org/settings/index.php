@@ -63,6 +63,18 @@ $isGlobalAdmin = hasMinimumRole($currentUser['role'], 'GlobalAdmin');
 
 $basicSuccess = !empty($GLOBALS['_g2ml_saved']['basic']);
 $basicError   = '';
+// True when a save was refused, so the boxes keep what was typed (#337, WCAG 3.3.7).
+$keepBasic = false; // Nothing to keep.
+// The basic form's fields that may be put back after a refusal (D-094).
+$basicRefillFields = ['org_name', 'org_url', 'org_description', 'org_fallback_url', 'form_type'];
+
+// A visit after signing in again: what was typed into the basic form when the
+// sign-in ran out is put back, once, for the same account (D-094).
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$basicSuccess && g2ml_formRefillPosted($basicRefillFields, ['form_type' => 'basic_settings']))
+{
+    $keepBasic  = true; // The boxes show what was typed.
+    $basicError = g2ml_formRefillNotice(); // Says what happened.
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'basic_settings')
 {
@@ -70,10 +82,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ba
 
     if (!g2ml_validateCSRFToken($csrfToken, 'org_basic_settings'))
     {
-        $basicError = 'Session expired. Please try again.';
+        // Put back what passes the checks in form_refill.php (D-094).
+        $keepBasic = g2ml_formRefillPosted($basicRefillFields, ['form_type' => 'basic_settings']);
+
+        if ($keepBasic) // Put back: say so.
+        {
+            $basicError = g2ml_formRefillNotice();
+        }
+        else // Not put back: the usual words.
+        {
+            $basicError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {
+        // The token is good; keep the typing until a save works.
+        $keepBasic = true; // Switched on.
         $updateData = [
             'orgName'        => trim(g2ml_sanitiseInput($_POST['org_name'] ?? '')),
             'orgURL'         => trim($_POST['org_url'] ?? ''),
@@ -103,6 +127,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ba
             if ($result['success'])
             {
                 $basicSuccess = true;
+                // Saved, so the boxes show what is stored.
+                $keepBasic = false; // Nothing to keep.
                 $GLOBALS['_g2ml_after_save'] = ['basic' => true];
                 // Refresh org data
                 $org = getOrganisation($orgHandle);
@@ -121,6 +147,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ba
 
 $adminSuccess = !empty($GLOBALS['_g2ml_saved']['admin']);
 $adminError   = '';
+// The same for the administrator's form (#337).
+$keepAdmin = false; // Nothing to keep.
+// The administrator's form fields that may be put back after a refusal (D-094).
+$adminRefillFields = ['tier_id', 'is_verified', 'is_active', 'org_notes', 'form_type'];
+
+// A visit after signing in again: the same for the administrator's form, and
+// only for a global administrator, who alone is shown it (D-094).
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$adminSuccess && $isGlobalAdmin && g2ml_formRefillPosted($adminRefillFields, ['form_type' => 'admin_settings']))
+{
+    $keepAdmin  = true; // The boxes show what was typed.
+    $adminError = g2ml_formRefillNotice(); // Says what happened.
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'admin_settings' && $isGlobalAdmin)
 {
@@ -128,10 +166,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ad
 
     if (!g2ml_validateCSRFToken($csrfToken, 'org_admin_settings'))
     {
-        $adminError = 'Session expired. Please try again.';
+        // Put back what passes the checks in form_refill.php (D-094).
+        $keepAdmin = g2ml_formRefillPosted($adminRefillFields, ['form_type' => 'admin_settings']);
+
+        if ($keepAdmin) // Put back: say so.
+        {
+            $adminError = g2ml_formRefillNotice();
+        }
+        else // Not put back: the usual words.
+        {
+            $adminError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {
+        // The token is good; keep the typing until a save works.
+        $keepAdmin = true; // Switched on.
         if (isset($_POST['is_verified'])) {
             $isVerifiedVal = 1;
         } else {
@@ -159,6 +209,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ad
         if ($result['success'])
         {
             $adminSuccess = true;
+            // Saved, so the boxes show what is stored.
+            $keepAdmin = false; // Nothing to keep.
             $GLOBALS['_g2ml_after_save'] = ['admin' => true];
             $org = getOrganisation($orgHandle);
         }
@@ -167,6 +219,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ad
             $adminError = $result['error'];
         }
     }
+}
+
+// ============================================================================
+// What the boxes show (#337, WCAG 3.3.7 Redundant Entry)
+// ============================================================================
+// Normally the stored organisation. After a refused save, what was typed in
+// that form. formField() and the template escape each value once.
+$shown = [ // The stored values.
+    'orgName'        => (string) $org['orgName'], // Name.
+    'orgURL'         => (string) $org['orgURL'], // Website, or empty.
+    'orgDescription' => (string) $org['orgDescription'], // Description, or empty.
+    'orgFallbackURL' => (string) $org['orgFallbackURL'], // Fallback address, or empty.
+    'tierID'         => (string) $org['tierID'], // Plan.
+    'isVerified'     => ((int) $org['isVerified'] === 1), // Verified box.
+    'isActive'       => ((int) $org['isActive'] === 1), // Active box.
+    'orgNotes'       => '', // Filled below when stored.
+];
+
+if (isset($org['orgNotes'])) // Notes may be missing or empty.
+{
+    $shown['orgNotes'] = (string) $org['orgNotes']; // The stored notes.
+}
+
+if ($keepBasic) // The basic form was refused.
+{
+    $shown['orgName']        = g2ml_postedText('org_name'); // As typed.
+    $shown['orgURL']         = g2ml_postedText('org_url'); // As typed.
+    $shown['orgDescription'] = g2ml_postedText('org_description'); // As typed.
+    $shown['orgFallbackURL'] = g2ml_postedText('org_fallback_url'); // As typed.
+}
+
+if ($keepAdmin) // The administrator's form was refused.
+{
+    $shown['tierID']     = g2ml_postedText('tier_id'); // The plan chosen.
+    $shown['isVerified'] = isset($_POST['is_verified']); // An unticked box sends nothing.
+    $shown['isActive']   = isset($_POST['is_active']); // An unticked box sends nothing.
+    $shown['orgNotes']   = g2ml_postedText('org_notes'); // As typed.
 }
 
 // Load subscription tiers for dropdown
@@ -239,18 +328,20 @@ if ($isGlobalAdmin)
                                 'id'       => 'org-name',
                                 'name'     => 'org_name',
                                 'label'    => 'Organisation Name',
+                                'autocomplete' => 'organization', // What the box is for (1.3.5).
                                 'type'     => 'text',
                                 'required' => true,
-                                'value'    => $org['orgName'],
+                                'value'    => $shown['orgName'], // Stored, or as typed.
                             ]);
 
                             echo formField([
                                 'id'       => 'org-url',
                                 'name'     => 'org_url',
                                 'label'    => 'Website URL',
+                                'autocomplete' => 'url', // What the box is for (1.3.5).
                                 'type'     => 'url',
                                 'required' => false,
-                                'value'    => $org['orgURL'] ?? '',
+                                'value'    => $shown['orgURL'], // Stored, or as typed.
                             ]);
 
                             echo formField([
@@ -259,7 +350,7 @@ if ($isGlobalAdmin)
                                 'label'    => 'Description',
                                 'type'     => 'textarea',
                                 'required' => false,
-                                'value'    => $org['orgDescription'] ?? '',
+                                'value'    => $shown['orgDescription'], // Stored, or as typed.
                             ]);
 
                             echo formField([
@@ -268,7 +359,7 @@ if ($isGlobalAdmin)
                                 'label'    => 'Fallback URL',
                                 'type'     => 'url',
                                 'required' => false,
-                                'value'    => $org['orgFallbackURL'] ?? '',
+                                'value'    => $shown['orgFallbackURL'], // Stored, or as typed.
                                 'helpText' => 'URL to redirect to when a short link is not found or has expired.',
                             ]);
                             ?>
@@ -318,7 +409,7 @@ if ($isGlobalAdmin)
                                 <select class="form-select" id="tier-id" name="tier_id">
                                     <?php foreach ($tiers as $tier) { ?>
                                     <option value="<?php echo g2ml_sanitiseOutput($tier['tierID']); ?>"
-                                        <?php if (($org['tierID'] === $tier['tierID'])) { echo 'selected'; } ?>>
+                                        <?php if ($shown['tierID'] === (string) $tier['tierID']) { echo 'selected'; } // Stored, or as chosen. ?>>
                                         <?php echo g2ml_sanitiseOutput($tier['tierName']); ?>
                                     </option>
                                     <?php } ?>
@@ -328,14 +419,14 @@ if ($isGlobalAdmin)
                             <!-- Verified -->
                             <div class="form-check mb-3">
                                 <input class="form-check-input" type="checkbox" id="is-verified" name="is_verified" value="1"
-                                       <?php if (((int) $org['isVerified'])) { echo 'checked'; } ?>>
+                                       <?php if ($shown['isVerified']) { echo 'checked'; } // Stored, or as left. ?>>
                                 <label class="form-check-label" for="is-verified">Verified Organisation</label>
                             </div>
 
                             <!-- Active -->
                             <div class="form-check mb-3">
                                 <input class="form-check-input" type="checkbox" id="is-active" name="is_active" value="1"
-                                       <?php if (((int) $org['isActive'])) { echo 'checked'; } ?>>
+                                       <?php if ($shown['isActive']) { echo 'checked'; } // Stored, or as left. ?>>
                                 <label class="form-check-label" for="is-active">Active</label>
                             </div>
 
@@ -346,7 +437,7 @@ if ($isGlobalAdmin)
                                 'label'    => 'Admin Notes',
                                 'type'     => 'textarea',
                                 'required' => false,
-                                'value'    => $org['orgNotes'] ?? '',
+                                'value'    => $shown['orgNotes'], // Stored, or as typed.
                                 'helpText' => 'Internal notes (not visible to org members).',
                             ]);
                             ?>

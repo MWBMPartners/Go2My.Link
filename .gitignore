@@ -282,6 +282,9 @@ error_log
 **/_backups/*
 !**/_backups/.gitkeep
 
+# Session files, made by the application on the server (#337, D-093)
+**/_sessions/
+
 # ============================================================================
 # 📚 Third-Party Libraries (Self-Hosted)
 # ============================================================================

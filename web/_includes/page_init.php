@@ -543,6 +543,20 @@ if (session_status() === PHP_SESSION_NONE)
     // Enforce strict session mode regardless of SAPI (mod_php, FPM, CGI)
     ini_set('session.use_strict_mode', '1');
 
+    // On the main site and the dashboard only: this copy's own session
+    // folder, and idle data kept as long as a form token lasts plus an hour,
+    // 25 hours by default (D-093, #337). g2my.link and lnks.page keep the
+    // host's short lifetime. See session.php → g2ml_sessionStorageWanted()
+    // and g2ml_sessionStorageSetUp() for why, and what happens when the host
+    // does not allow it. The programming interface (api/v1) asks to be left
+    // out (G2ML_NO_LONG_SESSION): nothing there uses a session, so its many
+    // calls must not each leave a file for a day.
+    if (function_exists('g2ml_sessionStorageSetUp') && defined('G2ML_COMPONENT') && g2ml_sessionStorageWanted((string) G2ML_COMPONENT) && !defined('G2ML_NO_LONG_SESSION'))
+    {
+        // The folder sits beside _uploads, outside every web folder.
+        g2ml_sessionStorageSetUp(G2ML_ROOT . DIRECTORY_SEPARATOR . '_sessions', g2ml_sessionIdleSeconds());
+    }
+
     session_set_cookie_params([
         'lifetime' => 0,                                   // Session cookie (expires when browser closes)
         'path'     => '/',
@@ -583,8 +597,16 @@ if (function_exists('g2ml_sendPrivatePageCacheHeaders'))
 // 📖 Reference: session.php → validateUserSession(), refreshUserSession()
 if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0 && getDB() !== null)
 {
+    // Read before the check below removes it.
+    $signedInBeforeCheck = (int) $_SESSION['user_uid'];
+
     if (function_exists('validateUserSession') && !validateUserSession())
     {
+        // The account whose sign-in ran out, kept in this session until the
+        // next sign-in, so a dashboard form sent later can still be kept for
+        // that account only (requireAuth() and form_refill.php, D-094).
+        $_SESSION['_g2ml_signin_ended_uid'] = $signedInBeforeCheck;
+
         // DB session is invalid/expired — clear PHP session user data
         unset($_SESSION['user_uid'], $_SESSION['user_email'], $_SESSION['user_display_name']);
         unset($_SESSION['user_first_name'], $_SESSION['user_last_name'], $_SESSION['user_role']);
@@ -604,6 +626,13 @@ if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0 && getDB() !
     {
         refreshUserSession();
     }
+}
+
+// Typed values kept after a sign-in ran out are removed once their hour is
+// up (form_refill.php, D-094).
+if (function_exists('g2ml_formStashTidy'))
+{
+    g2ml_formStashTidy();
 }
 
 // The signed-in person's time zone, read from their account on every page, so a

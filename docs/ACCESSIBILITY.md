@@ -1,16 +1,18 @@
 # Go2My.Link — Accessibility Standards
 
-> WCAG 2.1 AA compliance guide for the Go2My.Link platform.
+> The accessibility rules for the Go2My.Link platform. What passes and fails today is recorded in
+> [ACCESSIBILITY_AUDIT_2.2.md](ACCESSIBILITY_AUDIT_2.2.md); visitors see `/legal/accessibility`.
 
 ## 🎯 Compliance Target
 
-**WCAG 2.1 Level AA** — All three web properties (go2my.link, g2my.link, lnks.page) must meet this standard from Phase 2 onwards.
+**WCAG 2.2 Level AA** (owner decision D-054, before launch) for go2my.link, its dashboard, g2my.link and lnks.page.
+This is the target. The sites are **not** yet shown to meet it (#337).
 
 ## ♿ Core Principles (POUR)
 
 ### 👁️ 1. Perceivable
 
-| Requirement | How We Meet It |
+| Requirement | How we aim to meet it |
 | --- | --- |
 | **🖼️ Text Alternatives** (1.1.1) | All icons use `aria-hidden="true"` with adjacent text or `srOnly()` |
 | **🎥 Captions** (1.2) | Not applicable — no audio/video content |
@@ -19,16 +21,16 @@
 
 ### ✋ 2. Operable
 
-| Requirement | How We Meet It |
+| Requirement | How we aim to meet it |
 | --- | --- |
 | **⌨️ Keyboard** (2.1.1) | All interactive elements focusable; no keyboard traps |
-| **⏱️ Timing** (2.2) | No timed content; session timeout gives warning |
+| **⏱️ Timing** (2.2) | The short-link checking page can be stopped. A form lasts 24 hours and idle session data 25 hours, set by the code (D-093); today a sign-in ends 24 hours after it starts (owner decision D-099 will change that to 30 days renewed with use; not built yet). No warning is shown: 2.2.1 allows that at 20 hours or more. A form refused for its time, or after the sign-in ran out, is filled in again with what was typed (D-094, `web/_functions/form_refill.php`). **Not yet checked on the live server** |
 | **⚡ Seizures** (2.3) | No flashing content |
 | **🧭 Navigable** (2.4) | Skip-to-content link; descriptive page titles; focus visible |
 
 ### 🧠 3. Understandable
 
-| Requirement | How We Meet It |
+| Requirement | How we aim to meet it |
 | --- | --- |
 | **📖 Readable** (3.1) | `lang` attribute on `<html>`; language switcher |
 | **🔄 Predictable** (3.2) | Consistent navigation; no unexpected context changes |
@@ -36,7 +38,7 @@
 
 ### ⚙️ 4. Robust
 
-| Requirement | How We Meet It |
+| Requirement | How we aim to meet it |
 | --- | --- |
 | **🔌 Compatible** (4.1) | Valid HTML5; ARIA attributes; semantic markup |
 
@@ -97,9 +99,12 @@ Generates:
 | 🟢 #2E7D32 (Green) on #FFFFFF | 4.96:1 | ✅ Yes |
 | ⚪ #5A5F6A (Grey) on #FFFFFF | 5.38:1 | ✅ Yes |
 | ⬜ #FFFFFF on #1565C0 (Blue) | 5.27:1 | ✅ Yes |
-| 🔴 #E94560 (Danger) on #FFFFFF | 4.22:1 | ✅ Yes (large text) |
+| 🔴 #B02A37 (Danger text, light) on #FFFFFF | about 6.5:1 | ✅ Yes |
+| 🔴 #FF8A8A (Danger text, dark) on #212529 | about 6.8:1 | ✅ Yes |
 
 ## ✅ Testing Checklist
+
+None of these has been completed as a manual pass. An empty box means NOT RUN.
 
 - [ ] ⌨️ All pages navigable by keyboard alone (Tab, Enter, Escape, Arrow keys)
 - [ ] ⏭️ Skip-to-content link visible on first Tab press
@@ -125,5 +130,5 @@ Generates:
 
 - 📋 [Accessibility Helpers Source](../web/_includes/accessibility.php)
 - 📦 [Bootstrap Accessibility](https://getbootstrap.com/docs/5.3/getting-started/accessibility/)
-- 📜 [WCAG 2.1 Specification](https://www.w3.org/TR/WCAG21/)
+- 📜 [WCAG 2.2 Specification](https://www.w3.org/TR/WCAG22/)
 - 📜 [WAI-ARIA 1.2](https://www.w3.org/TR/wai-aria-1.2/)

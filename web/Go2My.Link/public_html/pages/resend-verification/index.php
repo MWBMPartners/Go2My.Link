@@ -50,7 +50,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
     if (!g2ml_validateCSRFToken($csrfToken, 'resend_verification_page_form'))
     {
-        $formError = g2ml_words('resend.error_csrf', 'Your session has expired. Please reload the page and try again.');
+        // Put back only what passes the checks in form_refill.php (D-094);
+        // anything else posted is removed, so the form shows nothing from
+        // another website. Passwords are never put back.
+        if (g2ml_formRefillPosted(['email']))
+        {
+            $formError = g2ml_formRefillNotice(); // Says what happened.
+        }
+        else // Not put back: the usual words.
+        {
+            $formError = g2ml_words('resend.error_csrf', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {

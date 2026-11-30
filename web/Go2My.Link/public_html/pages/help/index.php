@@ -152,6 +152,13 @@ if (function_exists('__')) {
                 </p>
 
                 <h3 class="h6 fw-bold mt-4 mb-2">
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('help.home.qa_form_time_q', 'How long can I leave a form open, and how long do I stay signed in?')); // The question (D-093, D-094). ?>
+                </h3>
+                <p>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('help.home.qa_form_time_a', 'A form stays usable for 24 hours. At present you stay signed in for 24 hours after you sign in, or until you close your browser. If a form is refused because it was open longer, or because you were signed out, we put back what you typed, apart from passwords, so you can check it and send it again. On the dashboard, sign in again within an hour for this to work.')); // The answer. ?>
+                </p>
+
+                <h3 class="h6 fw-bold mt-4 mb-2">
                     <?php if (function_exists('__')) { echo __('help.home.qa2_q'); } else { echo 'How long does a short link last?'; } ?>
                 </h3>
                 <p class="text-body-secondary">

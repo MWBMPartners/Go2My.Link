@@ -55,13 +55,34 @@ $formError   = '';
 // Handle form submission
 // ============================================================================
 
+// The form's fields that may be put back after a refusal (D-094).
+$refillFields = ['invite_email', 'invite_role'];
+
+// A visit after signing in again: what was typed when the sign-in ran out is
+// put back, once, for the same account (form_refill.php, D-094). Nothing is
+// saved: the person checks it and sends the form again.
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$formSuccess && g2ml_formRefillPosted($refillFields))
+{
+    $formError = g2ml_formRefillNotice(); // Says what happened.
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
     $csrfToken = $_POST['_csrf_token'] ?? '';
 
     if (!g2ml_validateCSRFToken($csrfToken, 'invite_member_form'))
     {
-        $formError = 'Session expired. Please try again.';
+        // Put back what passes the checks in form_refill.php (D-094); the
+        // rest of what was posted is removed, so nothing from another website
+        // is shown.
+        if (g2ml_formRefillPosted($refillFields))
+        {
+            $formError = g2ml_formRefillNotice(); // Says what happened.
+        }
+        else // Not put back: the usual words.
+        {
+            $formError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {

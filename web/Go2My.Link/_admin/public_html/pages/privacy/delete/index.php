@@ -76,9 +76,50 @@ catch (\Throwable $e)
 
 // Distinguish which POST action was submitted (cancel vs request deletion).
 $postAction = '';
+// The reason typed in a refused request (#337, WCAG 3.3.7).
+$keptReason = ''; // Empty until a request is refused.
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
     $postAction = (string) ($_POST['action'] ?? 'request');
+}
+
+// Fills the deletion form from typed values put back (D-094): the reason as
+// typed, and the two choices only when they are ones the form offers.
+$deletePageRefill = function (array $typedBack) use (&$keptReason, &$selectedLinkChoice, &$selectedOrgChoice): void
+{
+    // The reason, as typed.
+    $keptReason = g2ml_formRefillText($typedBack, 'delete_reason');
+
+    // The link choice, if it is a real one.
+    $linkChoice = g2ml_formRefillText($typedBack, 'link_choice');
+
+    if (g2ml_isValidLinkChoice($linkChoice)) // One of the offered answers.
+    {
+        $selectedLinkChoice = $linkChoice;
+    }
+
+    // The organisation choice, if it is a real one.
+    $orgChoice = g2ml_formRefillText($typedBack, 'org_choice');
+
+    if (g2ml_isValidOrgChoice($orgChoice)) // One of the offered answers.
+    {
+        $selectedOrgChoice = $orgChoice;
+    }
+};
+
+// A visit after signing in again: what was typed into the deletion request
+// when the sign-in ran out is put back, once, for the same account (D-094).
+// Nothing is sent: the password must still be typed and the button pressed.
+if ($_SERVER['REQUEST_METHOD'] === 'GET')
+{
+    $typedBack = g2ml_formTypedBack(['delete_reason', 'link_choice', 'org_choice']);
+
+    if ($typedBack !== null) // Put back: say so.
+    {
+        $deletePageRefill($typedBack);
+        $actionError = g2ml_formRefillNotice();
+    }
 }
 
 // ============================================================================
@@ -214,16 +255,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
 
     if (!g2ml_validateCSRFToken($csrfToken, 'account_delete'))
     {
-        if (function_exists('__')) {
-            $actionError = __('delete.error_csrf');
-        } else {
-            $actionError = 'Session expired. Please try again.';
+        // The choices read above came from the refused form: back to the
+        // defaults unless they pass the checks in form_refill.php (D-094).
+        $selectedLinkChoice = 'off';
+        $selectedOrgChoice  = 'remove';
+        $typedBack          = g2ml_formTypedBack(['delete_reason', 'link_choice', 'org_choice']);
+
+        if ($typedBack !== null) // Put back: say so.
+        {
+            $deletePageRefill($typedBack);
+            $actionError = g2ml_formRefillNotice();
+        }
+        else // Not put back: the usual words.
+        {
+            $actionError = g2ml_words('delete.error_csrf', 'Session expired. Please try again.');
         }
     }
     else
     {
         $password = $_POST['confirm_password'] ?? '';
         $reason   = trim(g2ml_sanitiseInput($_POST['delete_reason'] ?? ''));
+        // Put back in the box if the request is refused, for example by a wrong password (#337).
+        $keptReason = g2ml_postedText('delete_reason'); // As typed.
 
         // Validate password is provided
         if ($password === '')
@@ -627,7 +680,7 @@ foreach ($allRequests as $req)
                         <textarea class="form-control" id="delete-reason" name="delete_reason"
                                   rows="3" maxlength="1000"
                                   aria-describedby="reason-help"
-                                  placeholder="<?php if (function_exists('__')) { echo __('delete.reason_placeholder'); } else { echo 'Help us improve by sharing why you\'re leaving...'; } ?>"></textarea>
+                                  placeholder="<?php if (function_exists('__')) { echo __('delete.reason_placeholder'); } else { echo 'Help us improve by sharing why you\'re leaving...'; } ?>"><?php echo g2ml_sanitiseOutput($keptReason); // Kept after a refused request (#337). ?></textarea>
                         <div id="reason-help" class="form-text">
                             <?php if (function_exists('__')) { echo __('delete.reason_help'); } else { echo 'Your feedback is anonymous and helps us improve our service.'; } ?>
                         </div>

@@ -79,13 +79,28 @@ $formSuccess = isset($GLOBALS['_g2ml_saved']['url']);
 $resultURL   = (string) ($GLOBALS['_g2ml_saved']['url'] ?? '');
 $resultCode  = (string) ($GLOBALS['_g2ml_saved']['code'] ?? '');
 
+// The form's fields that may be put back after a refusal (D-094).
+$refillFields = ['destination_url', 'title', 'notes', 'category_id', 'custom_code', 'start_date', 'end_date', 'tags', 'is_active', 'date_zone'];
+// True once typed values have been put back in this request.
+$formRefilled = false;
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
     $csrfToken = $_POST['_csrf_token'] ?? '';
 
     if (!g2ml_validateCSRFToken($csrfToken, 'create_link_form'))
     {
-        $formError = 'Your session has expired. Please reload the page and try again.';
+        // Put back what passes the checks in form_refill.php; remove the rest.
+        $formRefilled = g2ml_formRefillPosted($refillFields);
+
+        if ($formRefilled) // Put back: say so.
+        {
+            $formError = g2ml_formRefillNotice();
+        }
+        else // Not put back: the usual words.
+        {
+            $formError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {
@@ -209,6 +224,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         {
             $formError = 'Link creation service unavailable. Please try again later.';
         }
+    }
+}
+
+// A visit after signing in again: what was typed when the sign-in ran out is
+// put back, once, for the same account (form_refill.php, D-094). Nothing is
+// saved: the person checks it and presses the button again.
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$formSuccess)
+{
+    $formRefilled = g2ml_formRefillPosted($refillFields);
+
+    if ($formRefilled) // Put back: say so.
+    {
+        $formError = g2ml_formRefillNotice();
+    }
+}
+
+// Values put back: the date boxes and the zone they were typed in, too.
+if ($formRefilled)
+{
+    $startDateShown = g2ml_postedText('start_date'); // As typed.
+    $endDateShown   = g2ml_postedText('end_date'); // As typed.
+
+    if (g2ml_postedText('date_zone') !== '') // The zone the form was drawn with.
+    {
+        $formZone = g2ml_userFormZone(g2ml_postedText('date_zone')); // Used only if it is a real zone.
     }
 }
 ?>
@@ -358,6 +398,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                 'placeholder' => 'Internal notes about this link...',
                                 'required'    => false,
                                 'rows'        => 3,
+                                'value'       => g2ml_postedText('notes'), // Kept after a refused save (#337).
                             ]);
                             ?>
 
@@ -373,7 +414,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                     <option value="">No category</option>
                                     <?php foreach ($categories as $cat) { ?>
                                     <option value="<?php echo g2ml_sanitiseOutput($cat['categoryID']); ?>"
-                                        <?php if ((isset($_POST['category_id']) && $_POST['category_id'] === $cat['categoryID'])) { echo 'selected'; } ?>>
+                                        <?php if (g2ml_postedText('category_id') === (string) $cat['categoryID']) { echo 'selected'; } // Kept after a refused save (#337). ?>>
                                         <?php echo g2ml_sanitiseOutput($cat['categoryName']); ?>
                                     </option>
                                     <?php } ?>
@@ -416,7 +457,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
                             <!-- Active Toggle -->
                             <div class="form-check form-switch mb-3">
-                                <input class="form-check-input" type="checkbox" id="is-active" name="is_active" value="1" checked>
+                                <input class="form-check-input" type="checkbox" id="is-active" name="is_active" value="1"<?php if (($_SERVER['REQUEST_METHOD'] !== 'POST' && !$formRefilled) || isset($_POST['is_active'])) { echo ' checked'; } // On at first; a refused or put-back form keeps the choice (#337). ?>>
                                 <label class="form-check-label" for="is-active">Active</label>
                             </div>
 

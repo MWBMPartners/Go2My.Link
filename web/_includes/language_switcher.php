@@ -64,9 +64,10 @@ if (count($activeLanguages) > 1) {
 ?>
 <li class="nav-item dropdown">
     <a class="nav-link dropdown-toggle" href="#" id="languageSwitcher"
-       role="button" data-bs-toggle="dropdown" aria-expanded="false"
-       aria-label="<?php if (function_exists('__')) { echo __('nav.language'); } else { echo 'Language'; } ?>">
+       role="button" data-bs-toggle="dropdown" aria-expanded="false">
         <i class="fas fa-globe" aria-hidden="true"></i>
+        <?php // Hidden words before the visible language name, so the button's spoken name contains what is on screen (#337, WCAG 2.5.3). ?>
+        <span class="visually-hidden"><?php if (function_exists('__')) { echo __('nav.language'); } else { echo 'Language'; } // The word "Language". ?>: </span>
         <span class="d-none d-lg-inline"><?php echo htmlspecialchars($currentLang['nativeName'], ENT_QUOTES, 'UTF-8'); ?></span>
     </a>
     <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="languageSwitcher">

@@ -99,6 +99,23 @@ if (!$breachAllowed) // A test copy, or a copy nothing identifies.
     $breachDisabledAttribute = ' disabled="disabled"'; // Shown, but not usable.
 }
 
+// The reason typed, put back after a refusal or a sign-in that ran out (D-094).
+// The new salt is a secret and is never put back.
+$keptBreachReason = ''; // Nothing typed.
+
+// A visit after signing in again: the reason typed when the sign-in ran out
+// is put back, once, for the same account (D-094). Nothing runs.
+if ($breachAllowed && $_SERVER['REQUEST_METHOD'] === 'GET')
+{
+    $typedBack = g2ml_formTypedBack(['breach_reason'], ['form_type' => 'breach_response']);
+
+    if ($typedBack !== null) // Put back: say so.
+    {
+        $keptBreachReason = g2ml_formRefillText($typedBack, 'breach_reason'); // As typed.
+        $formError        = g2ml_formRefillNotice(); // Says what happened.
+    }
+}
+
 // Refused before anything sent is looked at (D-075).
 if (!$breachAllowed && $_SERVER['REQUEST_METHOD'] === 'POST')
 {
@@ -111,7 +128,18 @@ elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $
 
     if (!function_exists('g2ml_validateCSRFToken') || !g2ml_validateCSRFToken($csrfToken, 'breach_response_form'))
     {
-        $formError = 'Session expired. Please try again.';
+        // Put back the reason, if it passes the checks in form_refill.php (D-094).
+        $typedBack = g2ml_formTypedBack(['breach_reason'], ['form_type' => 'breach_response']);
+
+        if ($typedBack !== null) // Put back: say so.
+        {
+            $keptBreachReason = g2ml_formRefillText($typedBack, 'breach_reason'); // As typed.
+            $formError        = g2ml_formRefillNotice(); // Says what happened.
+        }
+        else // Not put back: the usual words.
+        {
+            $formError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {
@@ -564,7 +592,7 @@ else
                                     required
                                     maxlength="500"
                                     placeholder="e.g., Suspected unauthorised access to user database..."
-                                ></textarea>
+                                ><?php echo g2ml_sanitiseOutput($keptBreachReason); // Put back after a refusal (D-094). ?></textarea>
                                 <div class="form-text">
                                     This reason will be included in the notification email sent to all users.
                                 </div>

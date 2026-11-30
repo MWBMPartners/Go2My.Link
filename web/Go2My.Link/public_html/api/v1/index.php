@@ -73,6 +73,8 @@ if (function_exists('header_remove'))
 // as part of its Layer 2 function load order).
 // ============================================================================
 define('G2ML_COMPONENT', 'A');
+// Nothing here uses a session, so do not keep session files for a day (#337).
+define('G2ML_NO_LONG_SESSION', true);
 define('G2ML_COMPONENT_NAME', 'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');
 // A 500 or 503 from here is an API error body, not a web page (#292).

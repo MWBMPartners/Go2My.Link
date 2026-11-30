@@ -126,6 +126,57 @@ require_once dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
             outline: 3px solid #ffffff;
             outline-offset: 2px;
         }
+
+        /* -----------------------------------------------------------------
+           Accessibility overrides for the third-party viewer (#337, WCAG 2.2).
+           "!important" is needed because the viewer writes its own style
+           rules into the page after this block.
+           ----------------------------------------------------------------- */
+
+        /* One mid-blue ring that shows on the white, grey and dark panels (2.4.7). */
+        #g2ml-api-docs-container *:focus-visible
+        {
+            outline: 3px solid #1e88e5 !important; /* At least 3 to 1 on each panel. */
+            outline-offset: 1px !important; /* A small gap from the control. */
+        }
+
+        /* The drop-down list is see-through, so its box shows the ring and an edge. */
+        .g2ml-dropdown-box
+        {
+            border: 1px solid #868e96 !important; /* An edge of at least 3 to 1 (1.4.11). */
+        }
+
+        .g2ml-dropdown-box:focus-within
+        {
+            outline: 3px solid #1e88e5 !important; /* The same ring as above (2.4.7). */
+            outline-offset: 1px !important; /* A small gap from the box. */
+        }
+
+        /* Small headings such as "Authorizations" were drawn half see-through (1.4.3). */
+        #g2ml-api-docs-container h5
+        {
+            color: #4f5b62 !important; /* About 7 to 1 on white. */
+        }
+
+        /* Response code tabs on the dark panel: errors in a light red (1.4.3). */
+        #g2ml-api-docs-container [role="tab"].tab-error
+        {
+            color: #ff8a80 !important; /* Light red on the dark panel. */
+        }
+
+        #g2ml-api-docs-container [role="tab"].tab-error[aria-selected="true"]
+        {
+            color: #a31515 !important; /* Dark red on the selected tab's white. */
+        }
+
+        /* The expand and collapse buttons in the examples are 24 pixels square (2.5.8). */
+        #g2ml-api-docs-container button.collapser
+        {
+            width: 24px !important; /* The smallest width allowed. */
+            height: 24px !important; /* The smallest height allowed. */
+            left: -26px !important; /* Keeps it to the left of its line. */
+            margin-top: -3px !important; /* Centres it on the line of text. */
+        }
     </style>
 </head>
 <body>

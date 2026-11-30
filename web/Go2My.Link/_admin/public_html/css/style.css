@@ -2089,6 +2089,13 @@ html .list-group {
     --bs-list-group-active-border-color: var(--g2ml-control-border); /* Its edge. */
 }
 
+/* A switch that cannot be changed fades its label. Where the label carries a
+   badge such as "Always On", the words stay at full strength so they can be
+   read (#337, 1.4.3). The faded switch still shows that it cannot be used. */
+html .form-check-input:disabled ~ .form-check-label:has(.badge) {
+    opacity: 1; /* Not faded. */
+}
+
 /* Footer links are at least 24 pixels high, so they are easy to hit (2.5.8). */
 footer ul a {
     display: inline-block; /* So that a height applies. */

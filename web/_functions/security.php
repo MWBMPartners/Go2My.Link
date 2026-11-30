@@ -60,6 +60,14 @@ if (file_exists(__DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php'))
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 }
 
+// Putting typed values back into a refused form (D-094, #337). Loaded with
+// the form tokens, so every page that checks a token can also use it.
+// Guarded like the file above: a test may load a copy of this file on its own.
+if (file_exists(__DIR__ . DIRECTORY_SEPARATOR . 'form_refill.php'))
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'form_refill.php';
+}
+
 // ============================================================================
 // 🌍 Non-English Letters In Web Addresses (url_ascii.php)
 // ============================================================================
@@ -345,7 +353,9 @@ function g2ml_passwordNeedsRehash(string $hash): bool
 //   - Each token still works once only. A successful check removes that one
 //     token, so the same form cannot be replayed. The other tokens for the
 //     same form name are left alone.
-//   - Each token expires (one hour unless the caller asks for another time).
+//   - Each token expires after g2ml_formTokenLifetime(): 24 hours (owner
+//     decision D-093, WCAG 2.2.1). Until #337 it was one hour, and a form left
+//     open longer was refused.
 //   - Tokens are compared with hash_equals(), which takes the same time
 //     whether the first character differs or the last, so the time taken
 //     gives nothing away.
@@ -383,7 +393,8 @@ if (!defined('G2ML_CSRF_MAX_STORED_TOKENS'))
     // requests the store can briefly hold the limit plus one page's worth
     // (about 4,000 tokens, roughly 540 KB). Only someone who keeps opening
     // the biggest editors gets near this; ordinary use stays at a few
-    // dozen tokens, a few kilobytes, and every token is gone within an hour.
+    // dozen tokens, a few kilobytes, and every token is gone within a day
+    // (g2ml_formTokenLifetime(); it was an hour before D-093).
     define('G2ML_CSRF_MAX_STORED_TOKENS', 3000);
 }
 
@@ -497,7 +508,7 @@ function g2ml_csrfStoreTokens(string $formName, array $tokens): void
  *
  * When the store is still over G2ML_CSRF_MAX_STORED_TOKENS after expired
  * tokens are gone, the tokens that would expire soonest are dropped first.
- * Almost every token has the same one-hour lifetime, so in practice those
+ * Almost every token has the same lifetime, so in practice those
  * are the oldest ones, from pages the visitor has most likely left.
  *
  * @param int|null $now  The current time (Unix seconds); null means now. Tests
@@ -580,6 +591,34 @@ function g2ml_pruneCSRFTokens(?int $now = null): void
     $_SESSION['_csrf_tokens'] = $liveStore;
 }
 
+if (!defined('G2ML_FORM_TOKEN_SECONDS'))
+{
+    // How long a form token lasts: 24 hours (owner decision D-093). WCAG 2.2
+    // criterion 2.2.1 accepts 20 hours or more without a warning.
+    define('G2ML_FORM_TOKEN_SECONDS', 86400);
+}
+
+/**
+ * How long a form token lasts, in seconds (owner decision D-093).
+ *
+ * A fixed 24 hours. It does not follow any sign-in setting, because sign-ins
+ * are to last longer than forms (D-099). Signed-out forms (sign in, register,
+ * contact and others) get the same time: no security reason was found to make
+ * them shorter, because the token only proves the form came from our own page
+ * in this browser.
+ *
+ * The session's own idle clean-up is set an hour longer than this (see
+ * g2ml_sessionIdleSeconds() in session.php), so a token is never lost before
+ * its time.
+ *
+ * @return int  Seconds
+ */
+function g2ml_formTokenLifetime(): int
+{
+    // The one fixed time.
+    return G2ML_FORM_TOKEN_SECONDS;
+}
+
 /**
  * Generate a CSRF token for a specific form.
  *
@@ -588,14 +627,21 @@ function g2ml_pruneCSRFTokens(?int $now = null): void
  * returns it for embedding in a hidden form field. See the section comment
  * above for the whole scheme.
  *
- * @param  string $formName   Unique form identifier (e.g., 'login', 'create_link')
- * @param  int    $lifetime   Token lifetime in seconds (default: 3600 = 1 hour)
- * @return string             The CSRF token string
+ * @param  string   $formName  Unique form identifier (e.g., 'login', 'create_link')
+ * @param  int|null $lifetime  Token lifetime in seconds; null (the default)
+ *                             means g2ml_formTokenLifetime(), 24 hours (D-093)
+ * @return string              The CSRF token string
  *
  * 📖 Reference: https://www.php.net/manual/en/function.random-bytes.php
  */
-function g2ml_generateCSRFToken(string $formName = 'default', int $lifetime = 3600): string
+function g2ml_generateCSRFToken(string $formName = 'default', ?int $lifetime = null): string
 {
+    // No time given: a form lasts as long as today's sign-in setting (D-093).
+    if ($lifetime === null)
+    {
+        $lifetime = g2ml_formTokenLifetime();
+    }
+
     // Tidy the store once per request, before the first new token (see
     // g2ml_pruneCSRFTokens() for why it is before and not after).
     // 📖 Reference: https://www.php.net/manual/en/language.variables.scope.php#language.variables.scope.static
@@ -717,9 +763,20 @@ function g2ml_csrfField(string $formName = 'default'): string
     $token = g2ml_generateCSRFToken($formName);
 
     // 📖 Reference: https://www.php.net/manual/en/function.htmlspecialchars.php
-    return '<input type="hidden" name="_csrf_token" value="'
+    $html = '<input type="hidden" name="_csrf_token" value="'
         . htmlspecialchars($token, ENT_QUOTES, 'UTF-8')
         . '">';
+
+    // The owner mark that lets typed values be put back after a refusal,
+    // only for the person the form was shown to (form_refill.php, D-094).
+    if (function_exists('g2ml_formOwnerField'))
+    {
+        // Printed after the token, which stays the first value in the text.
+        $html .= g2ml_formOwnerField();
+    }
+
+    // Both hidden fields.
+    return $html;
 }
 
 // ============================================================================

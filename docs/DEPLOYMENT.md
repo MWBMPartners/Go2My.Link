@@ -89,6 +89,7 @@ call the folder `go2mylink`.
 │   ├── _auth_keys/            <- this copy's credentials and install lock (server only)
 │   ├── _functions/  _includes/  _libraries/  _schemas/  _sql/  assets/
 │   ├── _uploads/  _logs/      <- made by the application when needed (server only)
+│   ├── _sessions/             <- this copy's session files, made by the application (server only, #337)
 │   ├── Go2My.Link/
 │   │   ├── .auth/             <- this component's credential include (server only)
 │   │   ├── _functions/
@@ -104,6 +105,50 @@ call the folder `go2mylink`.
 The code finds its shared folders by climbing up from the file that is running,
 so a copy only ever reads its own program files, credentials, uploads and
 install lock. Each copy needs its own `_auth_keys/` and `.auth/` folders.
+
+## 🗄️ Session Storage
+
+Since #337 (owner decision [D-093](decisions/D-093-forms-and-sign-in-last-24-hours.md)) a form
+stays usable for 24 hours, as long as a sign-in lasts today (D-099 will change sign-ins later). For that to be true, PHP must keep an idle
+visitor's session file for at least that long. PHP's own default deletes it after 24 minutes, and
+on shared hosting the default folder is often shared with other sites that may delete files there
+sooner.
+
+So on go2my.link and admin.go2my.link only, the code itself, before each session starts
+(`g2ml_sessionStorageSetUp()` in `web/_functions/session.php`):
+
+- keeps session files in `<copy>/_sessions/`, made with access for this account only, outside every
+  web folder, so each copy (live, alpha, beta, rc) has its own;
+- sets `session.gc_maxlifetime` to 90000 seconds (25 hours: the form token's fixed 24
+  hours, plus one hour);
+- sets `session.gc_probability` to 1 and `session.gc_divisor` to 100, so PHP itself removes old files
+  from that folder on about one request in a hundred. Nothing else cleans it.
+
+g2my.link and lnks.page are left on the host's own settings on purpose: only the test-site hand-over signs
+anybody in there and almost every visit lands there, so a 25-hour file for each visitor would fill the disk. Their
+sessions hold only short-lived things (the LinksPage age step's one-button form, a display choice,
+the redirect checker's 5-minute cache).
+
+The upload never touches `_sessions/`. The first upload with this change signs everybody out once,
+because their sessions are in the old folder.
+
+**Not checked on the live server.** If the host refuses any of these, the code leaves the host's own
+settings in place and writes a line starting `[Go2My.Link] WARNING: session storage` or
+`the host refused the setting` to the server's error log, at most once an hour, and puts back any
+setting it had already changed. Then set them by hand in the PHP settings for go2my.link and
+admin.go2my.link of that copy (on DreamHost, a `phprc` file for the PHP version in use), with the
+copy's real folder:
+
+```ini
+session.save_path = "/home/<user>/go2mylink/live/_sessions"
+session.gc_maxlifetime = 90000
+session.gc_probability = 1
+session.gc_divisor = 100
+```
+
+go2my.link and admin.go2my.link share one sign-in cookie, so both must use the same folder.
+To check it worked: sign in, leave the dashboard idle for more than an hour, then open another page.
+You should still be signed in, and no warning should be in the error log.
 
 ## 🌐 Web Directory for Each Domain
 
@@ -827,9 +872,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **22** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **72** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **73** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   forty-nine later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   fifty later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -877,12 +922,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `109_sign_up_terms_translations.sql`,
    `110_test_gate_translations.sql`,
    `111_cookie_list_translations.sql`,
-   `112_session_signout_org_link_words.sql` (see the table below for
+   `112_session_signout_org_link_words.sql`,
+   `113_accessibility_statement_translations.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 72 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 73 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 72 seeds,
+> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 73 seeds,
 > 37 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1044,9 +1090,10 @@ key names instead of words:
 | `110_test_gate_translations.sql` | 59 strings for #357: the test-site gate's sign-in page, the staff page `/staff/test-access`, the hand-over page `/test-sites`, their two menu entries and the API's answer for a key whose owner may not use a test site. Apply with migration `057`. No table change | Those places show the English written in the code, or key names in the menu |
 | `111_cookie_list_translations.sql` | 42 strings for #349: the cookie and stored-file tables on the Cookie and Privacy Policies, and sentences on those pages corrected to match the code (new legal wording, needs review). No table change | Those places show key names instead of words |
 | `112_session_signout_org_link_words.sql` | 7 strings for #351: the messages when other sessions cannot be signed out, and what the breach response page says about organisation-choice links. No table change | Those places show key names instead of words |
+| `113_accessibility_statement_translations.sql` | 26 strings for #337: the accessibility statement page and its footer link. No table change | The page and the footer link show key names instead of words |
 
-All fifty-one are safe to run more than once and safe on a database that already has them.
-Forty are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
+All fifty-two are safe to run more than once and safe on a database that already has them.
+Forty-one are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `103` replaces six Privacy Policy texts, including any edited by hand, and `107` three.
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
