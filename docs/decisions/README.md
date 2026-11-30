@@ -108,9 +108,10 @@ tracked on its own issue.
 | [D-090](D-090-named-peoples-api-keys-work-on-test-sites.md) | 2026-11-30 | API keys of named people work on test sites | In force |
 | [D-091](D-091-test-site-files-behind-a-hidden-pass.md) | 2026-11-30 | Plain files on test sites are protected by a hidden pass the web server checks | In force |
 | [D-092](D-092-breach-cancels-links-of-erased-accounts.md) | 2026-11-30 | A breach response cancels the organisation question links of erased accounts too | In force |
-| [D-093](D-093-forms-and-sign-in-last-24-hours.md) | 2026-11-30 | Forms and idle sign-ins both last 24 hours | In force |
+| [D-093](D-093-forms-and-sign-in-last-24-hours.md) | 2026-11-30 | Forms and idle sign-ins both last 24 hours | In force for forms; sign-in length superseded by D-099 |
 | [D-094](D-094-typed-text-is-put-back-after-a-refusal.md) | 2026-11-30 | Typed text is put back after a form is refused for being open too long | In force |
 | [D-095](D-095-old-accounts-accept-terms-at-next-sign-in.md) | 2026-11-30 | Accounts that never accepted the Terms are asked at their next sign-in | In force |
 | [D-096](D-096-data-download-gains-the-missing-items.md) | 2026-11-30 | The personal data download gains the items it leaves out | In force |
 | [D-097](D-097-api-manual-follows-display-modes.md) | 2026-11-30 | The API manual page follows the display modes | In force |
 | [D-098](D-098-age-screen-follows-the-visitor.md) | 2026-11-30 | The 18-or-older screen follows the visitor's display settings | In force |
+| [D-099](D-099-sign-ins-last-30-days-set-by-global-admin.md) | 2026-11-30 | Sign-ins last 30 days, renewed by use, with the length set by a global administrator | In force |

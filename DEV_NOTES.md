@@ -2,6 +2,12 @@
 
 > Working notes, decisions, gotchas, and tips for the development team.
 
+## 🔑 Planned: sign-ins last 30 days (D-099, #368)
+
+- Default 30 days, renewed by use as in iHymns; a global administrator sets the length. Also for CueRCode (#213) and SIGNula.id (#151).
+- Not built. Today a sign-in ends 24 hours after signing in. Sign-out, password change, suspension and the breach response must still end sign-ins at once.
+- PHP's own session data is short-lived, so the long sign-in has to rebuild the session from the stored sign-in token.
+
 ## 🙈 Writing to logs (#347)
 
 - Use `g2ml_serverLog()`, never `error_log()` (except the "credentials file not found" line in an entry
