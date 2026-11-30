@@ -7,7 +7,7 @@
 
 Carry on without stopping until the first version can be installed and launched, with the old data
 moved across. Put every question to the owner as a question. Scope: essentials first (D-001),
-widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-069)
+widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-073)
 and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents.
 
 ## Where the work is
@@ -54,6 +54,5 @@ mail (D-059) · legal review (D-014) · Dreamhost folder and GitHub environment 
 
 ## Unasked questions for the owner
 
-How long to keep saved contact messages (#352) · the test-site questions from the #158 plan (on the
-issue) · hide "API Keys" for people with no organisation · after refusing cookies, may the theme last
+Hide "API Keys" for people with no organisation · after refusing cookies, may the theme last
 the visit?

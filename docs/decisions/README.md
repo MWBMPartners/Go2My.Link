@@ -85,3 +85,7 @@ tracked on its own issue.
 | [D-067](D-067-contact-messages-are-saved.md) | 2026-11-30 | Contact-form messages are saved as well as e-mailed | In force |
 | [D-068](D-068-time-zone-setting-works-before-launch.md) | 2026-11-30 | The time zone setting is made to work before launch | In force |
 | [D-069](D-069-switched-off-link-allowed-at-the-limit.md) | 2026-11-30 | A switched-off link may be created at the link limit | In force |
+| [D-070](D-070-test-copies-follow-live.md) | 2026-11-30 | A test site follows live for anything it has not changed | In force |
+| [D-071](D-071-test-copy-unreadable-shows-live-with-banner.md) | 2026-11-30 | A test site that cannot read its own values shows live values with a red warning | In force |
+| [D-072](D-072-test-sign-in-offers-live-and-shared.md) | 2026-11-30 | The test sign-in setting offers three choices, including one shared sign-in | In force |
+| [D-073](D-073-contact-messages-kept-12-months.md) | 2026-11-30 | Saved contact messages are kept for 12 months | In force |
