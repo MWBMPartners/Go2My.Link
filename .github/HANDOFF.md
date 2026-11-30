@@ -7,7 +7,7 @@
 
 Carry on without stopping until the first version can be installed and launched, with the old data
 moved across. Put every question to the owner as a question. Scope: essentials first (D-001),
-widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-076)
+widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-078)
 and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents.
 
 ## Where the work is
@@ -22,7 +22,7 @@ and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most
 
 ## Next, in order
 
-#348, #349, #351 · #352 saved contact messages (seed 099, D-067, D-073) · #158 steps 4–10 · #337
+#348, #349, #351 · #354 display modes (D-077, D-078; plan first) · #352 saved contact messages (seed 099, D-067, D-073) · #158 steps 4–10 · #337
 groups 3–8 (`docs/ACCESSIBILITY_AUDIT_2.2.md`) · #321 spelling sweep (alone) · #318 install guide ·
 #322 legal-review list · #340 undo scripts · #341 GitHub checks · #336 convert all code (last,
 alone) · goals, requirements and plan documents and the documentation sweep (#315) · pull request,
@@ -52,8 +52,3 @@ The old database export (D-010) · outgoing e-mail with SPF and DKIM · security
 mail (D-059) · legal review (D-014) · Dreamhost folder and GitHub environment (`docs/DEPLOYMENT.md`,
 "Owner set-up") · CAPTCHA keys · retiring the old database user (D-015) ·
 `PRE_LAUNCH_CHECKLIST.md` rows A1 to A59 · approval for a disk clean-up (this Mac is 99% full).
-
-## Open with the owner
-
-Display choices (light, dark, high contrast, colour-blind, reduced motion) after cookies are refused:
-which to support and when (asked 2026-11-30).
