@@ -89,3 +89,4 @@ tracked on its own issue.
 | [D-071](D-071-test-copy-unreadable-shows-live-with-banner.md) | 2026-11-30 | A test site that cannot read its own values shows live values with a red warning | In force |
 | [D-072](D-072-test-sign-in-offers-live-and-shared.md) | 2026-11-30 | The test sign-in setting offers three choices, including one shared sign-in | In force |
 | [D-073](D-073-contact-messages-kept-12-months.md) | 2026-11-30 | Saved contact messages are kept for 12 months | In force |
+| [D-074](D-074-checking-page-countdown-with-pause.md) | 2026-11-30 | The short-link checking page keeps its countdown, with a way to stop it | In force |
