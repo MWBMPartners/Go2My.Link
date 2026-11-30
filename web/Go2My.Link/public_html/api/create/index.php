@@ -272,13 +272,6 @@ if ($rateCheck['outcome'] !== 'allowed')
 {
     $errorMsg = 'Rate limit exceeded. Please try again later.';
 
-    logActivity('create_link', 'rate_limited', 429, [
-        'logData' => [
-            'hourlyCount' => $rateCheck['hourlyCount'],
-            'dailyCount'  => $rateCheck['dailyCount'],
-        ],
-    ]);
-
     if ($isStructuredRequest)
     {
         header('Retry-After: 3600');

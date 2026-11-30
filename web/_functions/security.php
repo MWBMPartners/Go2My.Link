@@ -654,6 +654,7 @@ function g2ml_validateCSRFToken(string $token, string $formName = 'default'): bo
 {
     if ($token === '')
     {
+        g2ml_noteRejectedToken($formName); // Recorded as a security event (#348).
         return false;
     }
 
@@ -681,7 +682,26 @@ function g2ml_validateCSRFToken(string $token, string $formName = 'default'): bo
     // Writing back also drops any tokens for this form name that expired.
     g2ml_csrfStoreTokens($formName, $keptTokens);
 
+    if (!$isValid) // The token matched nothing.
+    {
+        g2ml_noteRejectedToken($formName); // Recorded as a security event (#348).
+    }
+
     return $isValid;
+}
+
+/**
+ * Pass a refused token to the activity log, where that is loaded.
+ *
+ * @param  string $formName  The form identifier
+ * @return void
+ */
+function g2ml_noteRejectedToken(string $formName): void
+{
+    if (function_exists('g2ml_logRejectedToken')) // activity_logger.php is loaded.
+    {
+        g2ml_logRejectedToken($formName); // It never throws.
+    }
 }
 
 /**

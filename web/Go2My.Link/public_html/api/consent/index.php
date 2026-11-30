@@ -173,13 +173,6 @@ if (!is_string($csrfToken))
 
 if (!function_exists('g2ml_validateCSRFToken') || !g2ml_validateCSRFToken($csrfToken, 'cookie_consent'))
 {
-    if (function_exists('logActivity'))
-    {
-        logActivity('csrf_failure', 'error', 403, [
-            'logData' => ['endpoint' => 'api/consent'],
-        ]);
-    }
-
     // A form sent by a browser (no JavaScript, or the script's fallback) is
     // sent back to its page rather than shown a page of raw JSON (#291).
     // Nothing is recorded. If consent is still needed there, the banner

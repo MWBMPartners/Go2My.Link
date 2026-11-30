@@ -85,7 +85,8 @@ function g2ml_activityStaffActions(): array
 }
 
 /**
- * Security records kept for a visitor who asks not to be tracked (#343).
+ * Security records. These are kept for a visitor who asks not to be tracked
+ * (#343), and when activity logging is switched off (#348).
  *
  * Each entry is an action name, then either null (keep it whatever its
  * status) or the list of statuses to keep. Successful sign-ins and sign-outs
@@ -99,10 +100,13 @@ function g2ml_activitySecurityRecords(): array
 {
     return [ // Action name => statuses to keep (null means all).
         // Sign-in: only the refused and failed attempts.
-        'login' => ['wrong_password', 'account_locked', 'locked_out', 'suspended', 'force_password_reset', 'email_unconfirmed'],
+        'login' => ['wrong_password', 'unknown_email', 'inactive', 'account_locked', 'locked_out', 'suspended', 'force_password_reset', 'email_unconfirmed'],
+        'revoke_session'            => null, // One other device was signed out.
+        'revoke_all_sessions'       => null, // All other devices were signed out.
+        'data_export_requested'     => null, // A copy of a person's data was made.
         'auth'                      => null, // A signed-in person was refused a page.
         'csrf_failure'              => null, // A form's security token was refused.
-        'rate_limited'              => null, // Too many sign-ups from one network.
+        'rate_limited'              => null, // A limit on a public form was reached.
         'cron_dispatch_denied'      => null, // Wrong token on the timed-job address.
         'change_password'           => null, // A password change, or a wrong current password.
         'password_reset_request'    => null, // Somebody asked to reset a password.
@@ -177,14 +181,151 @@ function g2ml_activityMinimalContext(string $action, array $context): array
     unset($context['regionCode']); // Location.
     unset($context['cityName']); // Location.
 
-    // These two records name the account by its number, so the e-mail address
-    // adds nothing.
+    // A sign-in or reset request for a real account names it by its number, so
+    // the e-mail address adds nothing. A sign-in for an address with no account
+    // has no number; the address is still left out, to keep no more than needed.
     if (($action === 'login' || $action === 'password_reset_request') && isset($context['logData']) && is_array($context['logData']))
     {
         unset($context['logData']['email']); // Leave the other details.
     }
 
     return $context; // The smaller context.
+}
+
+// ============================================================================
+// 🌊 Stop one stranger filling the log (#348)
+// ============================================================================
+
+/**
+ * The most records of one kind of repeatable security event written for one
+ * network address in an hour.
+ */
+const G2ML_SECURITY_LOG_MAX_PER_HOUR = 10;
+
+/**
+ * May one more record of this kind be written for this visitor's address?
+ *
+ * The count is kept in tblFormAttempts (a keyed hash of the address, rows
+ * deleted after a day), under its own keys, so it never touches the counts
+ * behind the form limits or the sign-in CAPTCHA. It limits only what is
+ * logged: nobody is refused or let in because of it.
+ *
+ * When the count cannot be taken, nothing is written: a fault must not open
+ * the log to a flood. g2ml_formRateLimitReserve() reports the fault to the
+ * server's log.
+ *
+ * @param  string     $logKey  A 'log_...' key known to form_rate_limit.php.
+ * @return array|null          Null: do not record. Otherwise details to add to
+ *                             the record's logData (the last one allowed says
+ *                             that further ones are not recorded).
+ */
+function g2ml_securityLogPlace(string $logKey): ?array
+{
+    if (!function_exists('g2ml_formRateLimitReserve')) // The counter is not loaded.
+    {
+        return null; // Nothing can be capped, so nothing is written.
+    }
+
+    $reservation = g2ml_formRateLimitReserve($logKey, [3600 => G2ML_SECURITY_LOG_MAX_PER_HOUR]); // Take a place.
+
+    if ($reservation['outcome'] !== 'allowed') // Full, or the count failed.
+    {
+        return null; // Do not record.
+    }
+
+    if ($reservation['counts'][3600] >= G2ML_SECURITY_LOG_MAX_PER_HOUR - 1) // This is the last place.
+    {
+        return ['furtherNotRecorded' => true]; // Say so in the record.
+    }
+
+    return []; // Record it as it is.
+}
+
+/**
+ * The cap that logActivity() itself applies to a record a signed-in person can
+ * repeat without end (#348). Applying it there covers every place that writes
+ * the record.
+ *
+ * @param  string      $action  The action name.
+ * @param  string|null $status  The status written with it.
+ * @return string|null          The cap's 'log_...' key, or null for no cap here.
+ */
+function g2ml_activityCappedLogKey(string $action, ?string $status): ?string
+{
+    if ($action === 'auth' && $status === 'insufficient_role') // A page refused for lack of rights.
+    {
+        return 'log_role_refused'; // Its cap.
+    }
+
+    if ($action === 'change_password' && $status === 'wrong_current') // A wrong current password.
+    {
+        return 'log_wrong_current'; // Its cap.
+    }
+
+    return null; // Not capped here.
+}
+
+/**
+ * Record that a form's security (CSRF) token was refused.
+ *
+ * The LinksPage age check is left out on purpose: a security record keeps the
+ * visitor's IP address whatever their tracking preference, and that would tie
+ * an address to an adult page.
+ *
+ * @param  string $formName  The form's name, as given to the token check.
+ * @return void
+ */
+function g2ml_logRejectedToken(string $formName): void
+{
+    if (str_starts_with($formName, 'linkspage_agegate_confirm_')) // The age check.
+    {
+        return; // Never a security record.
+    }
+
+    try
+    {
+        $details = g2ml_securityLogPlace('log_csrf'); // Under the hourly cap?
+
+        if ($details === null) // No.
+        {
+            return; // Nothing more to do.
+        }
+
+        $details['form'] = $formName; // Which form it was.
+
+        logActivity('csrf_failure', 'error', 403, ['logData' => $details]); // Write the record.
+    }
+    catch (\Throwable $e) // Recording must never change what the form does.
+    {
+        g2ml_serverLog('[Go2My.Link] ERROR: could not record a refused security token: ' . $e->getMessage()); // Report it.
+    }
+}
+
+/**
+ * Record that a public form's rate limit refused an attempt.
+ *
+ * @param  string $formKey  The limit's key, as in form_rate_limit.php.
+ * @return void
+ */
+function g2ml_logRateLimitRefusal(string $formKey): void
+{
+    try
+    {
+        $details = g2ml_securityLogPlace('log_limit_' . $formKey); // Under the hourly cap for this form?
+
+        if ($details === null) // No.
+        {
+            return; // Nothing more to do.
+        }
+
+        $details['form'] = $formKey; // Which limit it was.
+
+        logActivity('rate_limited', 'failed', 429, ['logData' => $details]); // Write the record.
+    }
+    catch (\Throwable $e) // Recording must never change what the limit does.
+    {
+        g2ml_serverLog('[Go2My.Link] ERROR: could not record a reached rate limit: ' . $e->getMessage()); // Report it.
+    }
 }
 
 // ============================================================================
@@ -227,31 +368,63 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
     // unrecorded.
     $isStaffAction = in_array($action, g2ml_activityStaffActions(), true); // Staff record?
 
-    // Check if activity logging is enabled
-    if (!$isStaffAction && function_exists('getSetting'))
-    {
-        $loggingEnabled = getSetting('analytics.log_activity', true);
+    // Security records are written whatever the logging setting and the
+    // visitor's tracking preference say (#343, #348).
+    $isSecurityRecord = g2ml_activityIsSecurityRecord($action, $status, $context); // Security record?
+    $loggingOff       = false; // Whether activity logging is switched off.
 
-        if ($loggingEnabled === false)
-        {
-            return true; // Logging disabled — silently succeed
-        }
+    // Check if activity logging is enabled
+    if (!$isStaffAction && function_exists('getSetting')) // Staff actions ignore the switch.
+    {
+        $loggingOff = (getSetting('analytics.log_activity', true) === false); // Off only when set so.
+    }
+
+    if ($loggingOff && !$isSecurityRecord) // Ordinary activity with logging off.
+    {
+        return true; // Logging disabled — silently succeed
     }
 
     // DNT/GPC check — a visitor who asks not to be tracked has only staff and
-    // security records kept, each cut down to what it needs (#343).
+    // security records kept, each cut down to what it needs (#343). With
+    // logging switched off, security records are cut down in the same way.
     // 📖 Reference: web/_functions/dnt.php
-    $keepMinimum = false; // Whether to leave out the extra details.
+    $askedNotToBeTracked = (function_exists('g2ml_shouldTrack') && !g2ml_shouldTrack()); // DNT, GPC or the setting.
 
-    if (function_exists('g2ml_shouldTrack') && !g2ml_shouldTrack()) // Asked not to be tracked.
+    if ($askedNotToBeTracked && !$isStaffAction && !$isSecurityRecord) // Ordinary activity.
     {
-        if (!$isStaffAction && !g2ml_activityIsSecurityRecord($action, $status, $context)) // Ordinary activity.
+        return true; // DNT active — skip non-critical logging
+    }
+
+    $keepMinimum = ($askedNotToBeTracked || $loggingOff); // Whether to leave out the extra details.
+
+    if ($keepMinimum) // Keep the record, but only what it needs.
+    {
+        $context = g2ml_activityMinimalContext($action, $context); // Cut the caller's details.
+    }
+
+    // Records a signed-in person can repeat without end are capped (#348).
+    $capKey = g2ml_activityCappedLogKey($action, $status); // Null for most records.
+
+    if ($capKey !== null) // This one is capped.
+    {
+        $capDetails = g2ml_securityLogPlace($capKey); // Under the hourly cap?
+
+        if ($capDetails === null) // No.
         {
-            return true; // DNT active — skip non-critical logging
+            return true; // Deliberately not written.
         }
 
-        $keepMinimum = true; // Keep it, but only what it needs.
-        $context     = g2ml_activityMinimalContext($action, $context); // Cut the caller's details.
+        if ($capDetails !== []) // The last one allowed says so.
+        {
+            $logData = []; // The caller's details, if any.
+
+            if (isset($context['logData']) && is_array($context['logData'])) // There are some.
+            {
+                $logData = $context['logData']; // Keep them.
+            }
+
+            $context['logData'] = array_merge($logData, $capDetails); // Add the note.
+        }
     }
 
     $db = getDB();
@@ -325,7 +498,7 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
     $requestUA      = $_SERVER['HTTP_USER_AGENT'] ?? null;
     $ipAddress = g2ml_clientIpOrDefault($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 
-    // A kept record from a visitor who asks not to be tracked holds no
+    // A cut-down record (see $keepMinimum above) holds no
     // referring page, no browser details and no query part of the address.
     if ($keepMinimum) // Set above.
     {

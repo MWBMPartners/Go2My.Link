@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🛡️ Security events are recorded (2026-11-30)
+
+- 🔐 Now recorded: failed sign-ins for addresses with no account or a switched-off account, refused
+  security tokens on every form, and every public form limit that is reached (#348).
+- 🔐 Security records are written even when `analytics.log_activity` is off or
+  `compliance.always_assume_dnt` is on. Signing out other devices and data export requests are now
+  kept for visitors who ask not to be tracked. Those records leave out the referring page, browser
+  details, location and query string.
+- 🙈 The log keeps a masked address only for a valid e-mail address. Anything else under an
+  address entry, such as a password typed into the e-mail box, is replaced with
+  `[not an email address]`.
+- 🌊 Refusals for lack of rights and wrong current passwords are capped in the same way as below.
+- ⏱️ Signing in to a switched-off account now checks the password too, so it takes as long as a
+  wrong password.
+- 🌊 Events a stranger can repeat are capped at 10 an hour for each network address and kind; the
+  tenth says that further ones are not recorded. Form limits, the sign-in CAPTCHA and the account
+  lock behave as before.
+- 🔄 The home-page link limit is now logged as `rate_limited` (it was `create_link` / `rate_limited`).
+- ℹ️ A bad token on the LinksPage age check is deliberately not a security record: it would tie an IP
+  address to an adult page.
+- 🗄️ **On deploy to an existing database:** seed `107_security_record_words.sql` (Privacy Policy
+  wording; needs legal review).
+
 ### ✅ More automatic checks (2026-11-30)
 
 - ✨ New checks: a scan for committed secrets, a check that a pull request updates this file, and a

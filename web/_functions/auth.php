@@ -446,6 +446,22 @@ function loginUser(string $email, string $password): array
         // PHP 8.4 is supported.
         $timingOnlyResult = g2ml_verifyPassword($password, '$argon2id$v=19$m=65536,t=4,p=1$ZHVtbXlzYWx0Zm9ydGhpcw$dummyhashvaluetopreventtimingleaksinthisproject0000');
 
+        // Record the failed sign-in (#348), a limited number per address. Only
+        // when the look-up worked and found nobody, not when the database failed.
+        if ($user === null)
+        {
+            $logDetails = g2ml_securityLogPlace('log_unknown_email'); // Under the hourly cap?
+
+            if ($logDetails !== null) // Yes.
+            {
+                $logDetails['email'] = $email; // Masked by the logger (#347).
+
+                logActivity('login', 'unknown_email', 401, [
+                    'logData' => $logDetails, // No account number: there is no account.
+                ]);
+            }
+        }
+
         return [
             'success'     => false,
             'error'       => 'Invalid email or password.',
@@ -459,10 +475,19 @@ function loginUser(string $email, string $password): array
 
     if ($lockCheck['locked'])
     {
-        logActivity('login', 'locked_out', 403, [
-            'userUID' => $user['userUID'],
-            'logData' => ['email' => $email, 'remainingSeconds' => $lockCheck['remainingSeconds']],
-        ]);
+        // A stranger can repeat this for ever, so it is capped per address (#348).
+        $logDetails = g2ml_securityLogPlace('log_refused_login'); // Under the hourly cap?
+
+        if ($logDetails !== null) // Yes.
+        {
+            $logDetails['email'] = $email; // Masked by the logger (#347).
+            $logDetails['remainingSeconds'] = $lockCheck['remainingSeconds']; // How long is left.
+
+            logActivity('login', 'locked_out', 403, [
+                'userUID' => $user['userUID'], // Which account.
+                'logData' => $logDetails, // The details.
+            ]);
+        }
 
         return [
             'success'     => false,
@@ -475,10 +500,18 @@ function loginUser(string $email, string $password): array
     // Check if account is suspended
     if ((int) $user['isSuspended'] === 1)
     {
-        logActivity('login', 'suspended', 403, [
-            'userUID' => $user['userUID'],
-            'logData' => ['email' => $email],
-        ]);
+        // A stranger can repeat this for ever, so it is capped per address (#348).
+        $logDetails = g2ml_securityLogPlace('log_refused_login'); // Under the hourly cap?
+
+        if ($logDetails !== null) // Yes.
+        {
+            $logDetails['email'] = $email; // Masked by the logger (#347).
+
+            logActivity('login', 'suspended', 403, [
+                'userUID' => $user['userUID'], // Which account.
+                'logData' => $logDetails, // The details.
+            ]);
+        }
 
         return [
             'success'     => false,
@@ -491,6 +524,23 @@ function loginUser(string $email, string $password): array
     // Check if account is active
     if ((int) $user['isActive'] !== 1)
     {
+        // Check the password and ignore the answer, so that this refusal takes
+        // as long as a wrong password and the timing gives nothing away (#348).
+        $timingOnlyResult = g2ml_verifyPassword($password, (string) $user['passwordHash']); // Time spent only.
+
+        // Record the failed sign-in (#348), capped like the other refusals.
+        $logDetails = g2ml_securityLogPlace('log_refused_login'); // Under the hourly cap?
+
+        if ($logDetails !== null) // Yes.
+        {
+            $logDetails['email'] = $email; // Masked by the logger (#347).
+
+            logActivity('login', 'inactive', 403, [
+                'userUID' => $user['userUID'], // Which account.
+                'logData' => $logDetails, // The details.
+            ]);
+        }
+
         return [
             'success'     => false,
             'error'       => 'Invalid email or password.',

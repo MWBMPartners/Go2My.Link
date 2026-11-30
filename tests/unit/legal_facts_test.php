@@ -318,6 +318,21 @@ test('retention wording (#253): seed 094 holds exactly the texts in the code', f
         $rows[$match[1]] = str_replace("''", "'", $match[2]);
     }
 
+    // Seed 107 (#348) replaces the words of the activity log rows again.
+    preg_match_all("/\\('en-GB', '(legal\\.privacy_retention_[a-z0-9_]+)', '((?:[^']|'')*)',?/", g2mlLegalUnit_read('web/_sql/seeds/107_security_record_words.sql'), $newest, PREG_SET_ORDER);
+
+    // All three of those rows.
+    assert_same(3, count($newest));
+
+    // Take each value in turn.
+    foreach ($newest as $match)
+    {
+        // It must replace a row that exists.
+        assert_true(isset($rows[$match[1]]), 'Not an earlier row: ' . $match[1]);
+        // Keep the newer words.
+        $rows[$match[1]] = str_replace("''", "'", $match[2]);
+    }
+
     // #346 replaced these two rows of seed 094; they are left there, unused.
     unset($rows['legal.privacy_retention_other_notes'], $rows['legal.privacy_retention_other_notes_api_kept']);
     // The order the texts are written in does not matter.

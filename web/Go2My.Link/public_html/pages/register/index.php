@@ -130,14 +130,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 } else {
                     $formError = 'Too many sign-ups from your network in the last hour. Please try again later.';
                 }
-
-                // 'rate_limited' is on activity_logger.php's always-log
-                // list, so this line is recorded even for a Do-Not-Track
-                // visitor — unlike the counting itself, which never reads
-                // tblActivityLog at all, this is only the audit trail.
-                logActivity('rate_limited', 'failed', 429, [
-                    'logData' => ['form' => 'register'],
-                ]);
             }
             else
             {

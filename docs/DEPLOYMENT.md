@@ -705,9 +705,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **21** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **66** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **67** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   forty-three later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   forty-four later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -749,12 +749,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `102_timed_jobs_problem_notice.sql`,
    `103_masked_log_address_words.sql`,
    `104_checking_page_countdown.sql`,
-   `106_display_settings_translations.sql` (see the table below for
+   `106_display_settings_translations.sql`,
+   `107_security_record_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 66 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 67 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 21 schema files, 2 stored procedures, 66 seeds,
+> 📝 Counts as at 2026-11-30: 21 schema files, 2 stored procedures, 67 seeds,
 > 35 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -908,11 +909,12 @@ key names instead of words:
 | `103_masked_log_address_words.sql` | #347: the Privacy Policy's retention rows for the activity log and invitations say that logs hold a shortened form of an email address. Replaces rows of `094` and `098`. No table change | The page keeps the older wording, which says the log holds the address |
 | `104_checking_page_countdown.sql` | 5 strings for #337 (D-074): the Stop button on the safety check page and its words without JavaScript. Changes the setting `redirect.fallback_delay` from 5 to 30 only where value and default are both the old 5; a chosen number is kept. No table change | An existing database keeps its old countdown, and the new words show in the English written in the code |
 | `106_display_settings_translations.sql` | 34 strings for #354: the Display settings page, its menu link and profile card, and four corrected sentences about cookies and local storage in the Cookie and Privacy Policies (new legal wording, needs the owner's review). The account column needs migration `054`. No table change | Those places show the English written in the code or key names |
+| `107_security_record_words.sql` | #348: the Privacy Policy's retention rows for the activity log now say that security events (including failed sign-ins for addresses with no account) are recorded even with activity logging off or when the browser asks not to be tracked. Replaces three rows of `103`. New legal wording, needs the owner's review. No table change | The page keeps the older wording, which does not mention these records |
 
-All forty-five are safe to run more than once and safe on a database that already has them.
-Thirty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097` and `103` write their
+All forty-six are safe to run more than once and safe on a database that already has them.
+Thirty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
-`103` replaces six Privacy Policy texts, including any edited by hand.
+`103` replaces six Privacy Policy texts, including any edited by hand, and `107` three.
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 `104` adds its texts with `INSERT IGNORE` and changes only an untouched old countdown of 5 seconds.
 

@@ -101,6 +101,20 @@ function g2ml_formRateLimitKeyIsValid(string $formKey): bool
     // 'verify_resend' (#293): asking for the address-confirmation e-mail again.
     $validFormKeys = ['register', 'contact', 'password_reset', 'login_failure', 'anonymous_link', 'org_choice', 'verify_resend'];
 
+    // The counts that cap how many security records one address can cause
+    // (#348, activity_logger.php). They refuse nobody.
+    $logKeys = ['log_unknown_email', 'log_refused_login', 'log_csrf', 'log_cron_denied', 'log_role_refused', 'log_wrong_current'];
+
+    if (in_array($formKey, $logKeys, true)) // One of the fixed record caps.
+    {
+        return true; // Known.
+    }
+
+    if (str_starts_with($formKey, 'log_limit_')) // The cap on one form's "limit reached" records.
+    {
+        return in_array(substr($formKey, strlen('log_limit_')), $validFormKeys, true); // Only for a known form.
+    }
+
     return in_array($formKey, $validFormKeys, true);
 }
 
@@ -267,10 +281,12 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows): array
         return $unavailable;
     }
 
+    $limited = false; // Whether a maximum has been reached.
+    $refused = false; // Whether the answer given is 'limited'; read after the lock is given back.
+
     try
     {
         $counts  = [];
-        $limited = false;
 
         foreach ($windows as $windowSeconds => $maximum)
         {
@@ -291,6 +307,8 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows): array
 
         if ($limited)
         {
+            $refused = true; // This, and only this, is a refusal by the limit.
+
             return ['outcome' => 'limited', 'attemptUID' => null, 'counts' => $counts];
         }
 
@@ -319,6 +337,13 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows): array
     finally
     {
         dbSelectOne('SELECT RELEASE_LOCK(?) AS `released`', 's', [$lockName]);
+
+        // Record a refusal (#348), after the lock is given back. The record
+        // caps themselves are left out, so recording cannot call itself.
+        if ($refused && !str_starts_with($formKey, 'log_') && function_exists('g2ml_logRateLimitRefusal'))
+        {
+            g2ml_logRateLimitRefusal($formKey); // It never throws.
+        }
     }
 }
 

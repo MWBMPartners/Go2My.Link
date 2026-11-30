@@ -234,9 +234,17 @@ if (g2ml_timedJobsTokenMatches($providedToken, $storedHash, $storedToken) !== tr
 {
     // The feature IS on but auth failed — log the denial (no token material
     // is ever logged), then the SAME 404.
-    logActivity('cron_dispatch_denied', 'denied', 404, [
-        'logData' => ['reason' => 'auth'],
-    ]);
+    // A stranger can repeat this for ever, so it is capped per address (#348).
+    $logDetails = g2ml_securityLogPlace('log_cron_denied'); // Under the hourly cap?
+
+    if ($logDetails !== null) // Yes.
+    {
+        $logDetails['reason'] = 'auth'; // Why it was refused.
+
+        logActivity('cron_dispatch_denied', 'denied', 404, [
+            'logData' => $logDetails, // The details.
+        ]);
+    }
 
     g2ml_cronEmitNotFound();
 }

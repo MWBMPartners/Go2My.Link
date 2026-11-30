@@ -50,19 +50,61 @@ test('log e-mail masking (#347): log details are masked at every depth, and toke
 {
     $secret = str_repeat('ab12', 16); // Looks like a reset token.
     $data   = g2ml_redactLogData([
-        'email'          => 'sam@localhost',
+        'email'          => 'sam@example.org',
         'nested'         => ['recipient' => 'bob@example.com', 'note' => 'sent /reset-password?token=' . $secret],
         'trackingParams' => ['utm_term' => 'bob@example.com'],
         'attempts'       => 2,
     ]);
     $json = (string) json_encode($data); // As text.
 
-    assert_same(g2ml_maskedEmailToken('sam@localhost'), $data['email'], 'An unusual address is masked whole'); // Field rule.
+    assert_same(g2ml_maskedEmailToken('sam@example.org'), $data['email'], 'A valid address is masked whole'); // Field rule.
     assert_same(g2ml_maskedEmailToken('bob@example.com'), $data['nested']['recipient']); // Nested.
     assert_same(g2ml_maskedEmailToken('bob@example.com'), $data['trackingParams']['utm_term']); // Campaign value.
     assert_false(str_contains($json, '@'), $json); // No address left.
     assert_false(str_contains($json, $secret), 'No token'); // No secret left.
     assert_same(2, $data['attempts']); // Numbers unchanged.
+});
+
+test('log e-mail masking (#348): nothing of a value that is not a valid address is kept under an address name', function (): void
+{
+    $typed = ['Secret-Passw0rd!', 'Pa55@word!', 'sam@localhost', 'bob@example.com and Secret-Passw0rd', 'Secret%40Passw0rd', '[email:Secret-Passw0rd']; // Typed into the wrong box.
+
+    foreach (['email', 'recipient', 'senderEmail'] as $name) // Each address name.
+    {
+        foreach ($typed as $value) // Each value.
+        {
+            $data = g2ml_redactLogData([$name => $value]); // As the logger does it.
+            assert_same('[not an email address]', $data[$name], $name . ': ' . $value); // The fixed marker only.
+            assert_same($data, g2ml_redactLogData($data), 'Cleaning twice changes nothing'); // Stable.
+        }
+    }
+
+    $token = g2ml_maskedEmailToken('bob@example.com'); // A stand-in made earlier.
+    assert_same($token, g2ml_maskLogEmailField($token)); // Kept.
+    assert_same('', g2ml_maskLogEmailField('')); // Nothing stays nothing.
+});
+
+test('form limits (#348): "limit reached" is recorded only when the answer is "limited"', function (): void
+{
+    $library = var_export(dirname(__DIR__, 2) . '/web/_functions/form_rate_limit.php', true); // The code under test.
+    // Stand-ins for the database: the first window is full, and the second count fails when asked to.
+    $standIns = 'function g2ml_getClientIP() { return "192.0.2.1"; }'
+        . 'function g2ml_logRateLimitRefusal($k) { $GLOBALS["recorded"]++; }'
+        . 'function dbSelectOne($sql, $types = "", $values = []) {'
+        . ' if (str_contains($sql, "GET_LOCK")) { return ["gotLock" => 1]; }'
+        . ' if (str_contains($sql, "RELEASE_LOCK")) { return ["released" => 1]; }'
+        . ' if ($values[2] === 60) { return ["attemptCount" => 5]; }'
+        . ' if ($GLOBALS["fail"]) { return false; }'
+        . ' return ["attemptCount" => 0]; }';
+    $run = '$GLOBALS["recorded"] = 0; $GLOBALS["fail"] = %s; $a = g2ml_formRateLimitReserve("contact", [60 => 1, 3600 => 10]);'
+        . ' echo json_encode([$a["outcome"], $GLOBALS["recorded"]]);';
+
+    foreach (['true' => ['unavailable', 0], 'false' => ['limited', 1]] as $fail => $expected) // Both answers.
+    {
+        $code   = 'define("ENCRYPTION_KEY_SECONDARY", "test"); ' . $standIns . ' require ' . $library . '; ' . sprintf($run, $fail); // A fresh process.
+        $output = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' 2>&1'); // Run it.
+        assert_same($expected, json_decode($output, true), $output); // As expected.
+    }
 });
 
 test('log e-mail masking (#347): erasure replaces this person\'s stand-in and nobody else\'s', function (): void

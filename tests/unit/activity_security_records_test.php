@@ -121,3 +121,12 @@ test('security records: reset requests are kept, and ordinary activity is not (#
     assert_false(g2ml_activityIsSecurityRecord('assign_account_type', 'success', ['userUID' => 0])); // Automatic at sign-up.
     assert_true(g2ml_activityIsSecurityRecord('assign_account_type', 'success', ['userUID' => 7])); // Given by a person.
 });
+
+test('security records: signing out devices, a data export request and the new sign-in refusals are kept (#348)', function (): void
+{
+    assert_true(g2ml_activityIsSecurityRecord('revoke_session', 'success', [])); // One device.
+    assert_true(g2ml_activityIsSecurityRecord('revoke_all_sessions', 'success', [])); // All others.
+    assert_true(g2ml_activityIsSecurityRecord('data_export_requested', 'success', [])); // A copy was made.
+    assert_true(g2ml_activityIsSecurityRecord('login', 'unknown_email', [])); // No such account.
+    assert_true(g2ml_activityIsSecurityRecord('login', 'inactive', [])); // Switched-off account.
+});

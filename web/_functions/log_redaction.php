@@ -67,6 +67,12 @@ const G2ML_LOG_EMAIL_MARK = '[email:'; // Account erasure recognises its search 
 const G2ML_LOG_EMAIL_NO_CODE = 'nocode'; // Matches nobody: erasure never searches for it.
 
 /**
+ * What a log holds when a value that should be an e-mail address is not one
+ * (#348). A password typed into the wrong box must never be kept.
+ */
+const G2ML_LOG_NOT_AN_EMAIL = '[not an email address]'; // Holds nothing of what was typed.
+
+/**
  * The value of a secret key constant, if it is fit to use (#347).
  *
  * @param  string $name  The constant's name
@@ -313,33 +319,38 @@ function g2ml_maskLogEmails(string $text): string
 }
 
 /**
- * Mask a log value that is meant to be one e-mail address (#347). Unusual
- * addresses (no dot in the domain, say) are masked whole, so that erasure can
- * still find them.
+ * Mask a log value that is meant to be one e-mail address (#347).
+ *
+ * Only a valid address is turned into a stand-in. Anything else may be
+ * something typed into the wrong box, such as a password, so none of it is
+ * kept (#348). An empty value, and a stand-in made earlier, stay as they are.
  *
  * @param  string $value
  * @return string
  */
 function g2ml_maskLogEmailField(string $value): string
 {
-    if (strpos($value, '@') === false) // No address here.
+    $trimmed = trim($value); // Spaces around it do not matter.
+
+    if ($trimmed === '') // Nothing was given.
     {
-        return g2ml_maskLogEmails($value); // It may be in the "%40" form.
+        return ''; // Nothing to keep.
     }
 
-    if (filter_var(trim($value), FILTER_VALIDATE_EMAIL) !== false) // One ordinary address.
+    if (filter_var($trimmed, FILTER_VALIDATE_EMAIL) !== false) // One valid address.
     {
-        return g2ml_maskedEmailToken($value); // Masked whole.
+        return g2ml_maskedEmailToken($trimmed); // Masked whole.
     }
 
-    $masked = g2ml_maskLogEmails($value); // Mask what can be recognised.
+    // The exact shape g2ml_maskedEmailToken() writes, so masking twice changes nothing.
+    $standIn = '/^\[email:[a-z0-9]?\*\*\*\(at\)[a-z0-9._-]{0,100}:(?:[0-9a-f]{24}|' . G2ML_LOG_EMAIL_NO_CODE . ')\]$/D';
 
-    if (strpos($masked, '@') !== false) // Something is left.
+    if (preg_match($standIn, $value) === 1) // Already masked.
     {
-        return g2ml_maskedEmailToken($value); // Mask the whole value.
+        return $value; // Keep it.
     }
 
-    return $masked; // Safe.
+    return G2ML_LOG_NOT_AN_EMAIL; // Keep none of it.
 }
 
 /**
@@ -716,7 +727,8 @@ function g2ml_redactLogSecrets(string $text): string
  * The 'trackingParams' entry keeps its campaign values, which are recorded on
  * purpose for click statistics, taken only from a fixed list of names
  * (g2ml_extractTrackingParams()); only e-mail addresses in them are masked.
- * Values named 'email', 'recipient' or 'senderEmail' are single addresses.
+ * Values named 'email', 'recipient' or 'senderEmail' are single addresses, and
+ * one that is not a valid address is not kept at all (#348).
  *
  * @param  array<mixed> $data
  * @param  bool         $emailsOnly  true to mask e-mail addresses and change nothing else
