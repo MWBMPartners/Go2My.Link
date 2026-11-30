@@ -101,6 +101,11 @@ if ($categories === false)
 $formError   = '';
 // A refused destination, shown under that field too (#293).
 $destinationError = '';
+// Problems with the two date boxes (#353).
+$startDateError = '';
+$endDateError   = ''; // Nothing wrong with the end date yet.
+// The zone the date boxes are read in: the profile's, unless a posted form says otherwise.
+$formZone       = g2ml_userZoneName();
 $formSuccess = !empty($GLOBALS['_g2ml_saved']['saved']);
 
 if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
@@ -151,6 +156,30 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
         // g2ml_validateLinkDestination() in shorturl_create.php.
         $destinationCheck = g2ml_validateLinkDestination($destinationURL);
 
+        // The zone the form was drawn with (#353).
+        if (isset($_POST['date_zone'])) { // Sent by the form's hidden box.
+            $formZone = g2ml_userFormZone($_POST['date_zone']); // Used only if it is a real zone.
+        }
+        // Typed in that zone, stored in UTC. A box left as it was keeps the stored value.
+        $startTime = g2ml_userTimeFromInput($startDate, $formZone, $linkData['startDate']); // The start, converted.
+        $endTime   = g2ml_userTimeFromInput($endDate, $formZone, $linkData['endDate']); // The end, converted.
+        // The words for a start date that cannot be used.
+        if ($startTime['problem'] === 'gap') { // The clocks skipped it.
+            // The message names the zone.
+            $startDateError = g2ml_words('links.start_time_gap', 'Start date: that time does not exist in {zone}, because the clocks go forward. Choose a different time.', ['zone' => $formZone]);
+        } elseif ($startTime['problem'] === 'invalid') { // Not a date and time at all.
+            // The message for that.
+            $startDateError = g2ml_words('links.start_time_invalid', 'Start date: that is not a date and time we can read.');
+        }
+        // The words for an end date that cannot be used.
+        if ($endTime['problem'] === 'gap') { // The clocks skipped it.
+            // The message names the zone.
+            $endDateError = g2ml_words('links.end_time_gap', 'End date: that time does not exist in {zone}, because the clocks go forward. Choose a different time.', ['zone' => $formZone]);
+        } elseif ($endTime['problem'] === 'invalid') { // Not a date and time at all.
+            // The message for that.
+            $endDateError = g2ml_words('links.end_time_invalid', 'End date: that is not a date and time we can read.');
+        }
+
         if ($destinationCheck['ok'] === false)
         {
             // errorCode is always one of 'invalid_url', 'own_domain' or
@@ -166,6 +195,11 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
             }
 
             $destinationError = $formError;
+        }
+        elseif ($startDateError !== '' || $endDateError !== '') // Either box is unusable.
+        {
+            // Nothing is saved while a date cannot be used (#353).
+            $formError = trim($startDateError . ' ' . $endDateError);
         }
         else
         {
@@ -190,16 +224,9 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
             } else {
                 $categoryIDVal = null;
             }
-            if ($startDate !== '') {
-                $startDateVal = $startDate;
-            } else {
-                $startDateVal = null;
-            }
-            if ($endDate !== '') {
-                $endDateVal = $endDate;
-            } else {
-                $endDateVal = null;
-            }
+            // The UTC values worked out above (null for an empty box).
+            $startDateVal = $startTime['utc']; // The start to store.
+            $endDateVal   = $endTime['utc']; // The end to store.
 
             // Switching a link back on needs a free place under the limit
             // (#327, link_limit.php). The switch is changed to "on" only when
@@ -431,14 +458,23 @@ if (function_exists('getDefaultShortDomain')) {
                             <?php } ?>
 
                             <!-- Date Range -->
+                            <?php
+                            // If a date was refused, both boxes show what was typed, in the zone it was typed in (#353).
+                            if ($startDateError !== '' || $endDateError !== '') { // A refused save.
+                                $boxZone = $formZone; // The zone it was typed in.
+                                $startVal = $startDate; // As typed.
+                                $endVal   = $endDate; // As typed.
+                            } else {
+                                // Otherwise the stored values, on the profile's clock.
+                                $boxZone  = g2ml_userZoneName(); // The profile's zone.
+                                $startVal = g2ml_userTimeInputValue($linkData['startDate'], $boxZone); // Empty when none is stored.
+                                $endVal   = g2ml_userTimeInputValue($linkData['endDate'], $boxZone); // Empty when none is stored.
+                            }
+                            ?>
+                            <input type="hidden" name="date_zone" value="<?php echo g2ml_sanitiseOutput($boxZone); // The zone the dates are typed in. ?>">
                             <div class="row">
                                 <div class="col-md-6">
                                     <?php
-                                    if (!empty($linkData['startDate'])) {
-                                        $startVal = date('Y-m-d\TH:i', strtotime($linkData['startDate']));
-                                    } else {
-                                        $startVal = '';
-                                    }
                                     echo formField([
                                         'id'       => 'start-date',
                                         'name'     => 'start_date',
@@ -446,16 +482,13 @@ if (function_exists('getDefaultShortDomain')) {
                                         'type'     => 'datetime-local',
                                         'required' => false,
                                         'value'    => $startVal,
+                                        'helpText' => g2ml_words('links.start_help_zone', 'Link won\'t be active before this date and time. Time zone: {zone}.', ['zone' => $boxZone]), // Says which clock (#353).
+                                        'error'    => $startDateError, // Why it could not be used.
                                     ]);
                                     ?>
                                 </div>
                                 <div class="col-md-6">
                                     <?php
-                                    if (!empty($linkData['endDate'])) {
-                                        $endVal = date('Y-m-d\TH:i', strtotime($linkData['endDate']));
-                                    } else {
-                                        $endVal = '';
-                                    }
                                     echo formField([
                                         'id'       => 'end-date',
                                         'name'     => 'end_date',
@@ -463,6 +496,8 @@ if (function_exists('getDefaultShortDomain')) {
                                         'type'     => 'datetime-local',
                                         'required' => false,
                                         'value'    => $endVal,
+                                        'helpText' => g2ml_words('links.end_help_zone', 'Link will expire after this date and time. Time zone: {zone}.', ['zone' => $boxZone]), // Says which clock (#353).
+                                        'error'    => $endDateError, // Why it could not be used.
                                     ]);
                                     ?>
                                 </div>

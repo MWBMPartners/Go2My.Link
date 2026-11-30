@@ -299,7 +299,8 @@ $sessions = listUserSessions($userUID);
                                         }
                                         else
                                         {
-                                            echo date('j M Y, H:i', $lastActive);
+                                            // In the person's time zone (#353).
+                                            echo g2ml_sanitiseOutput(g2ml_userDateTime($session['lastActivityAt']));
                                         }
                                     }
                                     else
@@ -310,7 +311,7 @@ $sessions = listUserSessions($userUID);
                                 </p>
                                 <p class="small text-body-secondary mb-0">
                                     <strong>Signed in:</strong><br>
-                                    <?php if ($session['createdAt']) { echo date('j M Y, H:i', strtotime($session['createdAt'])); } else { echo 'Unknown'; } ?>
+                                    <?php if ($session['createdAt']) { echo g2ml_sanitiseOutput(g2ml_userDateTime($session['createdAt'])); /* In the person's time zone (#353). */ } else { echo 'Unknown'; } ?>
                                 </p>
                             </div>
 

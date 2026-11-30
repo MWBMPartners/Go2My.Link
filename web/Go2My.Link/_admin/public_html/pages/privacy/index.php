@@ -262,8 +262,8 @@ function _privacyRequestStatusBadge(string $status): string
                                 <td><?php echo _privacyRequestStatusBadge($request['status'] ?? 'unknown'); ?></td>
                                 <td>
                                     <?php if (!empty($request['createdAt'])) { ?>
-                                    <time datetime="<?php echo g2ml_sanitiseOutput($request['createdAt']); ?>">
-                                        <?php echo date('j M Y, H:i', strtotime($request['createdAt'])); ?>
+                                    <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($request['createdAt'])); // UTC, marked as UTC. ?>">
+                                        <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($request['createdAt'])); // In the person's time zone (#353). ?>
                                     </time>
                                     <?php } else { ?>
                                     &mdash;
@@ -271,8 +271,8 @@ function _privacyRequestStatusBadge(string $status): string
                                 </td>
                                 <td>
                                     <?php if (!empty($request['processedAt'])) { ?>
-                                    <time datetime="<?php echo g2ml_sanitiseOutput($request['processedAt']); ?>">
-                                        <?php echo date('j M Y, H:i', strtotime($request['processedAt'])); ?>
+                                    <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($request['processedAt'])); // UTC, marked as UTC. ?>">
+                                        <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($request['processedAt'])); // In the person's time zone (#353). ?>
                                     </time>
                                     <?php } else { ?>
                                     &mdash;

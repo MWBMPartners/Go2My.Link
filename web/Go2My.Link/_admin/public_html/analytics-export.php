@@ -375,7 +375,8 @@ elseif ($exportType === 'clicks-over-time')
 {
     $clicksSeries = g2ml_analyticsClicksOverTime($orgHandle, $shortCode, $range['from'], $range['to'], $bucket, $analyticsUserScope);
 
-    $csvHeaders = [g2ml_csvHumaniseHeader('bucket'), g2ml_csvHumaniseHeader('clicks')];
+    // The periods are UTC days, weeks or months, and the column says so (#353).
+    $csvHeaders = [g2ml_words('analytics.csv_period_utc', 'Period (UTC)'), g2ml_csvHumaniseHeader('clicks')];
 
     foreach ($clicksSeries as $seriesRow)
     {

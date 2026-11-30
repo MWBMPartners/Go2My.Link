@@ -770,7 +770,7 @@ $cancelLink  = '/staff/timed-jobs';
                 <?php } else { ?>
                 <div class="table-responsive">
                     <table class="table table-sm align-middle mb-0">
-                        <caption><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.runs_caption', 'The last runs, newest first. Times are UTC.')); ?></caption>
+                        <caption><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.runs_caption_zone', 'The last runs, newest first. Start times are in your time zone: {zone}. Anything dated inside the counts is in UTC.', ['zone' => g2ml_userZoneName()])); ?></caption>
                         <thead>
                             <tr>
                                 <th scope="col"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.runs_started', 'Started')); ?></th>
@@ -817,7 +817,7 @@ $cancelLink  = '/staff/timed-jobs';
                             }
                             ?>
                             <tr>
-                                <td class="text-nowrap"><?php echo g2ml_sanitiseOutput((string) $run['startedAt']); ?></td>
+                                <td class="text-nowrap"><?php echo g2ml_sanitiseOutput(g2ml_userDateTime((string) $run['startedAt'])); // In the person's time zone (#353). ?></td>
                                 <td><?php echo g2ml_sanitiseOutput($sourceLabels[$runSource]); ?></td>
                                 <td><?php echo g2ml_sanitiseOutput($runJobText); ?></td>
                                 <td><span class="badge <?php echo $resultLabels[$runResult][0]; ?> text-wrap"><?php echo g2ml_sanitiseOutput($resultLabels[$runResult][1]); ?></span></td>
@@ -931,7 +931,7 @@ $cancelLink  = '/staff/timed-jobs';
                 <?php } elseif ($tokenState === 'legacy') { ?>
                 <p><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.token_legacy', 'A token set by hand in the database, the older way, is in use. Make a new token here to replace it: the new one is stored more safely, and the old one stops working.')); ?></p>
                 <?php } elseif (is_string($tokenCreatedAt) && $tokenCreatedAt !== '') { ?>
-                <p><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.token_screen_dated', 'A token is in place, made on {date} (UTC). Only a form of it that cannot be turned back into the token is kept, so it cannot be shown again.', ['date' => $tokenCreatedAt])); ?></p>
+                <p><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.token_screen_dated_zone', 'A token is in place, made on {date}. Only a form of it that cannot be turned back into the token is kept, so it cannot be shown again.', ['date' => g2ml_userDateTime($tokenCreatedAt)])); ?></p>
                 <?php } else { ?>
                 <p><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.token_screen', 'A token is in place. Only a form of it that cannot be turned back into the token is kept, so it cannot be shown again.')); ?></p>
                 <?php } ?>

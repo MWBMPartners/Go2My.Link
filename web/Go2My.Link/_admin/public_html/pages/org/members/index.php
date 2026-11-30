@@ -303,8 +303,8 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
                             </td>
                             <td>
                                 <?php if ($member['lastLoginAt']) { ?>
-                                <time datetime="<?php echo g2ml_sanitiseOutput($member['lastLoginAt']); ?>">
-                                    <?php echo date('j M Y', strtotime($member['lastLoginAt'])); ?>
+                                <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($member['lastLoginAt'])); // UTC, marked as UTC. ?>">
+                                    <?php echo g2ml_sanitiseOutput(g2ml_userDate($member['lastLoginAt'])); // In the person's time zone (#353). ?>
                                 </time>
                                 <?php } else { ?>
                                 <span class="text-body-secondary">Never</span>
@@ -398,8 +398,8 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
                             <td><span class="badge bg-secondary"><?php echo g2ml_sanitiseOutput($inv['role']); ?></span></td>
                             <td><?php echo g2ml_sanitiseOutput($inv['inviterName'] ?? 'Unknown'); ?></td>
                             <td>
-                                <time datetime="<?php echo g2ml_sanitiseOutput($inv['expiresAt']); ?>">
-                                    <?php echo date('j M Y', strtotime($inv['expiresAt'])); ?>
+                                <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($inv['expiresAt'])); // UTC, marked as UTC. ?>">
+                                    <?php echo g2ml_sanitiseOutput(g2ml_userDate($inv['expiresAt'])); // In the person's time zone (#353). ?>
                                 </time>
                             </td>
                             <td>

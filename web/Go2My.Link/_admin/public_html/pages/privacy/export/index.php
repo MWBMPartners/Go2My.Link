@@ -202,6 +202,7 @@ foreach ($exportRequests as $req)
                     <li><?php if (function_exists('__')) { echo __('export.includes_links_v2'); } else { echo 'All short URLs you have created (codes, destinations, dates and click counts). The counts cover the period your plan shows, which is the last 30 days on the Free plan.'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('export.includes_consent'); } else { echo 'Cookie consent records (type, decision, method, dates)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('export.includes_sessions'); } else { echo 'Login sessions (device info, dates — tokens excluded for security)'; } ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.file_times_utc', 'Dates and times inside the file are in UTC, not your profile time zone.')); // The file is not converted (#353). ?></li>
                     <?php
                         /*
                             Added for #219: the export file gained a linkspages/
@@ -244,8 +245,8 @@ foreach ($exportRequests as $req)
                     <small class="text-body-secondary">
                         <?php if (function_exists('__')) { echo __('export.requested_at'); } else { echo 'Requested'; } ?>:
                         <?php if (!empty($pendingExport['createdAt'])) { ?>
-                        <time datetime="<?php echo g2ml_sanitiseOutput($pendingExport['createdAt']); ?>">
-                            <?php echo date('j M Y, H:i', strtotime($pendingExport['createdAt'])); ?>
+                        <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($pendingExport['createdAt'])); // UTC, marked as UTC. ?>">
+                            <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($pendingExport['createdAt'])); // In the person's time zone (#353). ?>
                         </time>
                         <?php } ?>
                     </small>
@@ -268,16 +269,16 @@ foreach ($exportRequests as $req)
                         <p class="mb-1">
                             <strong><?php if (function_exists('__')) { echo __('export.generated'); } else { echo 'Generated'; } ?>:</strong>
                             <?php if (!empty($downloadableExport['processedAt'])) { ?>
-                            <time datetime="<?php echo g2ml_sanitiseOutput($downloadableExport['processedAt']); ?>">
-                                <?php echo date('j M Y, H:i', strtotime($downloadableExport['processedAt'])); ?>
+                            <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($downloadableExport['processedAt'])); // UTC, marked as UTC. ?>">
+                                <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($downloadableExport['processedAt'])); // In the person's time zone (#353). ?>
                             </time>
                             <?php } ?>
                         </p>
                         <p class="mb-0">
                             <i class="fas fa-clock" aria-hidden="true"></i>
                             <strong><?php if (function_exists('__')) { echo __('export.expires'); } else { echo 'Expires'; } ?>:</strong>
-                            <time datetime="<?php echo g2ml_sanitiseOutput($downloadableExport['exportExpiresAt']); ?>">
-                                <?php echo date('j M Y, H:i', strtotime($downloadableExport['exportExpiresAt'])); ?>
+                            <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($downloadableExport['exportExpiresAt'])); // UTC, marked as UTC. ?>">
+                                <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($downloadableExport['exportExpiresAt'])); // In the person's time zone (#353). ?>
                             </time>
                         </p>
                     </div>
@@ -359,8 +360,8 @@ foreach ($exportRequests as $req)
                                 </td>
                                 <td>
                                     <?php if (!empty($request['createdAt'])) { ?>
-                                    <time datetime="<?php echo g2ml_sanitiseOutput($request['createdAt']); ?>">
-                                        <?php echo date('j M Y, H:i', strtotime($request['createdAt'])); ?>
+                                    <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($request['createdAt'])); // UTC, marked as UTC. ?>">
+                                        <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($request['createdAt'])); // In the person's time zone (#353). ?>
                                     </time>
                                     <?php } else { ?>
                                     &mdash;
@@ -368,8 +369,8 @@ foreach ($exportRequests as $req)
                                 </td>
                                 <td>
                                     <?php if (!empty($request['processedAt'])) { ?>
-                                    <time datetime="<?php echo g2ml_sanitiseOutput($request['processedAt']); ?>">
-                                        <?php echo date('j M Y, H:i', strtotime($request['processedAt'])); ?>
+                                    <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($request['processedAt'])); // UTC, marked as UTC. ?>">
+                                        <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($request['processedAt'])); // In the person's time zone (#353). ?>
                                     </time>
                                     <?php } else { ?>
                                     &mdash;
@@ -380,9 +381,9 @@ foreach ($exportRequests as $req)
                                     <?php
                                     $isExpired = strtotime($request['exportExpiresAt']) < time();
                                     ?>
-                                    <time datetime="<?php echo g2ml_sanitiseOutput($request['exportExpiresAt']); ?>"
+                                    <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($request['exportExpiresAt'])); // UTC, marked as UTC. ?>"
                                           class="<?php if ($isExpired) { echo 'text-body-secondary text-decoration-line-through'; } ?>">
-                                        <?php echo date('j M Y, H:i', strtotime($request['exportExpiresAt'])); ?>
+                                        <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($request['exportExpiresAt'])); // In the person's time zone (#353). ?>
                                     </time>
                                     <?php if ($isExpired) { ?>
                                     <span class="badge bg-secondary ms-1"><?php if (function_exists('__')) { echo __('export.expired'); } else { echo 'Expired'; } ?></span>

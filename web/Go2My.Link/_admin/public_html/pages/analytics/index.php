@@ -493,6 +493,10 @@ if ($chartPayloadJSON === false)
                     <?php if (function_exists('__')) { echo __('analytics.range_heading'); } else { echo 'Date range'; } ?>
                 </h2>
 
+                <p class="small text-body-secondary mb-2" id="analytics-utc-days-note">
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('analytics.utc_days_note', 'Statistics are counted by UTC day, not by your profile time zone. The dates here are UTC dates, so a click near midnight may count on the day before or after the one you saw.')); // Daily figures are not shifted (#353). ?>
+                </p>
+
                 <?php if ($windowDays !== null) { ?>
                 <p class="small text-body-secondary mb-2" id="analytics-window-note">
                     <?php if (function_exists('__')) { echo g2ml_sanitiseOutput(__('analytics.window_note', ['days' => $windowDays])); } else { echo g2ml_sanitiseOutput('Your plan shows the last ' . $windowDays . ' days of statistics. This limits what you can see; it does not delete older figures.'); } ?>
@@ -520,7 +524,8 @@ if ($chartPayloadJSON === false)
                 <?php if ($range['clamped'] === true) { ?>
                 <div class="alert alert-info py-2" role="status" id="analytics-window-clamped">
                     <?php
-                    $earliestShown = date('j M Y', strtotime($range['earliestAllowed']));
+                    // A UTC day, like every statistics date (see the note above).
+                    $earliestShown = g2ml_userDate($range['earliestAllowed'], 'UTC');
                     if (function_exists('__')) { echo g2ml_sanitiseOutput(__('analytics.window_clamped', ['date' => $earliestShown])); } else { echo g2ml_sanitiseOutput('The dates you asked for go back further than your plan shows, so nothing before ' . $earliestShown . ' is included.'); }
                     ?>
                 </div>
@@ -729,7 +734,7 @@ if ($chartPayloadJSON === false)
                         <table class="table table-sm table-striped mb-0">
                             <thead>
                                 <tr>
-                                    <th scope="col"><?php if (function_exists('__')) { echo __('analytics.table_col_period'); } else { echo 'Period'; } ?></th>
+                                    <th scope="col"><?php if (function_exists('__')) { echo __('analytics.table_col_period_utc'); } else { echo 'Period (UTC)'; } ?></th>
                                     <th scope="col" class="text-end"><?php if (function_exists('__')) { echo __('analytics.table_col_clicks'); } else { echo 'Clicks'; } ?></th>
                                 </tr>
                             </thead>

@@ -261,7 +261,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                             <!-- Timezone -->
                             <div class="mb-3">
                                 <label for="timezone" class="form-label">Timezone</label>
-                                <select class="form-select" id="timezone" name="timezone">
+                                <select class="form-select" id="timezone" name="timezone" aria-describedby="timezone-help">
                                     <?php
                                     $timezones      = DateTimeZone::listIdentifiers();
                                     $storedTimezone = (string) ($userData['timezone'] ?? '');
@@ -277,6 +277,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                                     </option>
                                     <?php } ?>
                                 </select>
+                                <div id="timezone-help" class="form-text"><?php echo g2ml_sanitiseOutput(g2ml_words('profile.timezone_help', 'Used for the dates and times shown on your dashboard, and for the ones you type there. Daily statistics, downloaded files, the API and e-mails use UTC.')); // What the setting does (#353). ?></div>
                             </div>
 
                             <button type="submit" class="btn btn-primary">
@@ -373,8 +374,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                         <h3 class="h6 mb-2"><i class="fas fa-info-circle" aria-hidden="true"></i> Account Info</h3>
                         <p class="text-body-secondary small mb-1">
                             <strong>Member since:</strong>
-                            <time datetime="<?php echo g2ml_sanitiseOutput($userData['createdAt']); ?>">
-                                <?php echo date('j M Y', strtotime($userData['createdAt'])); ?>
+                            <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($userData['createdAt'])); // UTC, marked as UTC. ?>">
+                                <?php echo g2ml_sanitiseOutput(g2ml_userDate($userData['createdAt'])); // In the person's time zone (#353). ?>
                             </time>
                         </p>
                         <p class="text-body-secondary small mb-0">

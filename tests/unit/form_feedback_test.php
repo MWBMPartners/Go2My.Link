@@ -133,6 +133,8 @@ function g2mlFormFeedbackTest_childPreamble(): string
     $script  = '$root = ' . var_export(dirname(__DIR__, 2), true) . ';' . "\n";
     $script .= '$_SESSION = array();' . "\n";
     $script .= 'require $root . \'/web/_functions/security.php\';' . "\n";
+    // The page shows times in the person's zone (#353).
+    $script .= 'require $root . \'/web/_functions/user_time.php\';' . "\n";
     $script .= 'require $root . \'/web/_includes/accessibility.php\';' . "\n";
 
     return $script;

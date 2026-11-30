@@ -386,8 +386,8 @@ foreach ($allRequests as $req)
                     <li>
                         <strong><?php if (function_exists('__')) { echo __('delete.requested_on'); } else { echo 'Requested on'; } ?>:</strong>
                         <?php if (!empty($pendingDeletion['createdAt'])) { ?>
-                        <time datetime="<?php echo g2ml_sanitiseOutput($pendingDeletion['createdAt']); ?>">
-                            <?php echo date('j M Y, H:i', strtotime($pendingDeletion['createdAt'])); ?>
+                        <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($pendingDeletion['createdAt'])); // UTC, marked as UTC. ?>">
+                            <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($pendingDeletion['createdAt'])); // In the person's time zone (#353). ?>
                         </time>
                         <?php } ?>
                     </li>

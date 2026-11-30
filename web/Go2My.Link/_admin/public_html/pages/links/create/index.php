@@ -66,6 +66,14 @@ $formError   = '';
 // The same problem shown under the field it belongs to (#293).
 $destinationError = '';
 $aliasError       = '';
+// Problems with the two date boxes (#353).
+$startDateError = '';
+$endDateError   = ''; // Nothing wrong with the end date yet.
+// The zone the date boxes are read in: the profile's, unless a posted form says otherwise.
+$formZone       = g2ml_userZoneName();
+// What to put back in the date boxes when the form is shown again.
+$startDateShown = ''; // Empty on a first visit.
+$endDateShown   = ''; // Empty on a first visit.
 // Filled after the redirect that follows a link being made (#293).
 $formSuccess = isset($GLOBALS['_g2ml_saved']['url']);
 $resultURL   = (string) ($GLOBALS['_g2ml_saved']['url'] ?? '');
@@ -116,15 +124,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         } else {
             $categoryIDVal = null;
         }
-        if ($startDate !== '') {
-            $startDateVal = $startDate;
-        } else {
-            $startDateVal = null;
+        // The zone the form was drawn with (#353).
+        if (isset($_POST['date_zone'])) { // Sent by the form's hidden box.
+            $formZone = g2ml_userFormZone($_POST['date_zone']); // Used only if it is a real zone.
         }
-        if ($endDate !== '') {
-            $endDateVal = $endDate;
-        } else {
-            $endDateVal = null;
+        // Typed in that zone, stored in UTC.
+        $startTime      = g2ml_userTimeFromInput($startDate, $formZone); // The start, converted.
+        $endTime        = g2ml_userTimeFromInput($endDate, $formZone); // The end, converted.
+        $startDateVal   = $startTime['utc']; // UTC, or null for none.
+        $endDateVal     = $endTime['utc']; // UTC, or null for none.
+        // Shown back exactly as typed if the form returns.
+        $startDateShown = $startDate; // For the start box.
+        $endDateShown   = $endDate; // For the end box.
+        // The words for a start date that cannot be used.
+        if ($startTime['problem'] === 'gap') { // The clocks skipped it.
+            // The message names the zone.
+            $startDateError = g2ml_words('links.start_time_gap', 'Start date: that time does not exist in {zone}, because the clocks go forward. Choose a different time.', ['zone' => $formZone]);
+        } elseif ($startTime['problem'] === 'invalid') { // Not a date and time at all.
+            // The message for that.
+            $startDateError = g2ml_words('links.start_time_invalid', 'Start date: that is not a date and time we can read.');
+        }
+        // The words for an end date that cannot be used.
+        if ($endTime['problem'] === 'gap') { // The clocks skipped it.
+            // The message names the zone.
+            $endDateError = g2ml_words('links.end_time_gap', 'End date: that time does not exist in {zone}, because the clocks go forward. Choose a different time.', ['zone' => $formZone]);
+        } elseif ($endTime['problem'] === 'invalid') { // Not a date and time at all.
+            // The message for that.
+            $endDateError = g2ml_words('links.end_time_invalid', 'End date: that is not a date and time we can read.');
         }
         if ($customCode !== '') {
             $customCodeVal = $customCode;
@@ -145,7 +171,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             'isActive'   => $isActive,
         ];
 
-        if (function_exists('createShortURL'))
+        if ($startDateError !== '' || $endDateError !== '') // Either box is unusable.
+        {
+            // No link is made while a date cannot be used (#353).
+            $formError = trim($startDateError . ' ' . $endDateError);
+        }
+        elseif (function_exists('createShortURL')) // The dates are good: make the link.
         {
             $result = createShortURL($destinationURL, $options);
 
@@ -351,6 +382,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                             <?php } ?>
 
                             <!-- Date Range -->
+                            <input type="hidden" name="date_zone" value="<?php echo g2ml_sanitiseOutput($formZone); // The zone the dates are typed in (#353). ?>">
                             <div class="row">
                                 <div class="col-md-6">
                                     <?php
@@ -360,7 +392,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                         'label'    => 'Start Date (Optional)',
                                         'type'     => 'datetime-local',
                                         'required' => false,
-                                        'helpText' => 'Link won\'t be active before this date.',
+                                        'helpText' => g2ml_words('links.start_help_zone', 'Link won\'t be active before this date and time. Time zone: {zone}.', ['zone' => $formZone]), // Says which clock (#353).
+                                        'value'    => $startDateShown, // What was typed, if the form came back.
+                                        'error'    => $startDateError, // Why it could not be used.
                                     ]);
                                     ?>
                                 </div>
@@ -372,7 +406,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                         'label'    => 'End Date (Optional)',
                                         'type'     => 'datetime-local',
                                         'required' => false,
-                                        'helpText' => 'Link will expire after this date.',
+                                        'helpText' => g2ml_words('links.end_help_zone', 'Link will expire after this date and time. Time zone: {zone}.', ['zone' => $formZone]), // Says which clock (#353).
+                                        'value'    => $endDateShown, // What was typed, if the form came back.
+                                        'error'    => $endDateError, // Why it could not be used.
                                     ]);
                                     ?>
                                 </div>

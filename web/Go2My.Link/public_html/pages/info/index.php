@@ -531,9 +531,9 @@ if ($linkData !== null)
                                 <?php if (function_exists('__')) { echo __('info.label_created'); } else { echo 'Created'; } ?>
                             </dt>
                             <dd class="col-sm-8">
-                                <time datetime="<?php echo g2ml_sanitiseOutput($linkData['createdAt']); ?>">
+                                <time datetime="<?php /* The stored time, marked as UTC (#353). */ echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($linkData['createdAt'])); ?>">
                                     <?php echo g2ml_sanitiseOutput(
-                                        date('j M Y', strtotime($linkData['createdAt']))
+                                        g2ml_words('time.date_utc', '{date} (UTC)', ['date' => date('j M Y', strtotime($linkData['createdAt']))]) // Public pages stay in UTC (#353).
                                     ); ?>
                                 </time>
                             </dd>
@@ -555,7 +555,8 @@ if ($linkData !== null)
                                 } else {
                                     $end = '...';
                                 }
-                                echo g2ml_sanitiseOutput($start . ' — ' . $end);
+                                // Public pages stay in UTC, and say so (#353).
+                                echo g2ml_sanitiseOutput(g2ml_words('time.date_utc', '{date} (UTC)', ['date' => $start . ' — ' . $end]));
                                 ?>
                             </dd>
                             <?php } ?>

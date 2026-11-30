@@ -284,8 +284,8 @@ $unpublishConfirmAttr = htmlspecialchars('return confirm(' . $unpublishConfirmJs
                                 <span class="badge <?php echo $statusBadgeClass; ?>"><?php echo $statusLabel; ?></span>
                             </td>
                             <td>
-                                <time datetime="<?php echo g2ml_sanitiseOutput((string) $pageRow['updatedAt']); ?>">
-                                    <?php echo date('j M Y', strtotime((string) $pageRow['updatedAt'])); ?>
+                                <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute((string) $pageRow['updatedAt'])); // UTC, marked as UTC. ?>">
+                                    <?php echo g2ml_sanitiseOutput(g2ml_userDate((string) $pageRow['updatedAt'])); // In the person's time zone (#353). ?>
                                 </time>
                             </td>
                             <td class="text-end">

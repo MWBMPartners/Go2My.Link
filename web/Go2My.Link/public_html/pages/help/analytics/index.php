@@ -203,6 +203,10 @@ if (function_exists('__')) {
                     <p>
                         <?php if (function_exists('__')) { echo __('help.analytics.s4_p3'); } else { echo 'The "Clicks Over Time" chart automatically groups your figures to keep the line readable: by day for a range of up to 45 days, by week for a range of up to 180 days, and by month for anything longer. This grouping is chosen for you based on the range you picked — there is no separate setting for it.'; } ?>
                     </p>
+
+                    <p>
+                        <?php echo g2ml_words('help.analytics.s4_utc_days', 'Daily, weekly and monthly statistics are counted by UTC day, whatever time zone your profile has, and a custom range is a range of UTC dates. Downloaded files also use UTC.'); // Days are not shifted (#353). ?>
+                    </p>
                 </section>
 
                 <!-- ============================================================ -->

@@ -91,6 +91,8 @@ function _g2mlTimedJobsTestPage(string $role, string $method, array $get, array 
     $script .= 'function dbUpdate(string $sql, string $types = \'\', array $params = array()): int|false { $GLOBALS[\'writes\'][] = array($sql, $params); return 1; }' . "\n";
     $script .= 'function dbDelete(string $sql, string $types = \'\', array $params = array()): int|false { $GLOBALS[\'writes\'][] = array($sql, $params); return 1; }' . "\n";
     $script .= 'require_once ' . var_export($root . '/web/_functions/security.php', true) . ';' . "\n";
+    // The page shows times in the person's zone (#353).
+    $script .= 'require_once ' . var_export($root . '/web/_functions/user_time.php', true) . ';' . "\n";
     $script .= 'require_once ' . var_export($root . '/web/_functions/org.php', true) . ';' . "\n";
     $script .= '$_SERVER[\'REQUEST_METHOD\'] = ' . var_export($method, true) . ';' . "\n";
     $script .= '$_GET = ' . var_export($get, true) . ';' . "\n";
@@ -888,6 +890,17 @@ test('timed jobs: seed 092 holds every key the page uses, with the same English 
 
     // #346 replaced these two rows of seed 092; they are left there, unused.
     unset($rows['timed_jobs.confirm_retention_on_check'], $rows['timed_jobs.error_cleanup_not_confirmed']);
+
+    // Two sentences that no longer say "UTC" are replaced by rows in seed 100 (#353).
+    $later = (string) file_get_contents($root . '_sql/seeds/100_user_time_zone_translations.sql');
+    preg_match_all("/\\('en-GB', '(timed_jobs\\.[a-z0-9_]+)', '((?:[^']|'')*)'/", $later, $laterMatches, PREG_SET_ORDER);
+    assert_same(2, count($laterMatches), 'Seed 100 replaces two timed jobs sentences');
+    unset($rows['timed_jobs.runs_caption'], $rows['timed_jobs.token_screen_dated']);
+
+    foreach ($laterMatches as $match)
+    {
+        $rows[$match[1]] = str_replace("''", "'", $match[2]);
+    }
 
     $page = (string) file_get_contents($root . 'Go2My.Link/_admin/public_html/pages/staff/timed-jobs/index.php');
     preg_match_all('/g2ml_timedJobsText\(\s*\'(timed_jobs\.[a-z0-9_]+)\',\s*\'((?:[^\'\\\\]|\\\\.)*)\'/', $page, $used, PREG_SET_ORDER);

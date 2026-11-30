@@ -69,6 +69,7 @@ function g2mlBreachScreenTest_html(array $failedSteps, bool $waitLifted = false,
         . 'function getCurrentUser(): array { return array(\'userUID\' => 5); }'
         . 'function g2ml_breachResponse(int $u, string $r, ?string $s = null): array { return ' . var_export($answer, true) . '; }'
         . 'require_once ' . var_export($root . '/web/_functions/security.php', true) . ';'
+        . 'require_once ' . var_export($root . '/web/_functions/user_time.php', true) . ';'
         . '$_SERVER[\'REQUEST_METHOD\'] = \'POST\';'
         . '$_POST = array(\'form_type\' => \'breach_response\', \'_csrf_token\' => g2ml_generateCSRFToken(\'breach_response_form\'), \'confirm_breach\' => \'1\', \'breach_reason\' => \'test\', \'rotate_salt\' => \'1\', \'new_salt\' => ' . var_export($salt, true) . ');'
         . 'require ' . var_export($root . '/web/Go2My.Link/_admin/public_html/pages/security/breach-response.php', true) . ';';
@@ -167,6 +168,7 @@ test('#344: the new salt is saved only after every e-mail has been tried', funct
         . 'define(\'G2ML_ROOT\', ' . var_export($logRoot, true) . ');'
         . 'define(\'ENCRYPTION_SALT\', str_repeat(\'1\', 64));'
         . 'require_once ' . var_export($root . '/web/_functions/security.php', true) . ';'
+        . 'require_once ' . var_export($root . '/web/_functions/user_time.php', true) . ';'
         . '$GLOBALS[\'order\'] = array();'
         . 'function hasMinimumRole(string $a, string $b): bool { return true; }'
         . 'function getSetting(string $k, mixed $d = null): mixed { return $d; }'

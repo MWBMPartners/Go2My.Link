@@ -77,6 +77,8 @@ function _g2mlStaffTestPage(string $role, string $method, array $get, array $pos
     $script .= 'function dbSelectOne(string $sql, string $types = \'\', array $params = array()): array|null|false { $rows = dbSelect($sql, $types, $params); if (str_contains($sql, \'tblOrgShortDomains\')) { return null; } return $rows[0]; }' . "\n";
     $script .= 'function dbUpdate(string $sql, string $types = \'\', array $params = array()): int|false { $GLOBALS[\'writes\'][] = $sql; return 1; }' . "\n";
     $script .= 'require_once ' . var_export($root . '/web/_functions/security.php', true) . ';' . "\n";
+    // The page shows times in the person's zone (#353).
+    $script .= 'require_once ' . var_export($root . '/web/_functions/user_time.php', true) . ';' . "\n";
     $script .= 'require_once ' . var_export($root . '/web/_functions/org.php', true) . ';' . "\n";
     $script .= '$_SERVER[\'REQUEST_METHOD\'] = ' . var_export($method, true) . ';' . "\n";
     $script .= '$_GET = ' . var_export($get, true) . ';' . "\n";
@@ -276,6 +278,12 @@ test('staff links: seed 079 holds every new key with the same English as the cod
     }
 
     assert_contains('INSERT IGNORE INTO `tblTranslations`', $seed);
+
+    // The label that no longer says "(UTC)" is in seed 100, and the old row is no longer used (#353).
+    $later = (string) file_get_contents($root . '_sql/seeds/100_user_time_zone_translations.sql');
+    assert_contains("'staff_links.label_disabled_at_zone', 'Switched off by staff at',", $later);
+    unset($rows['staff_links.label_disabled_at']);
+    $rows['staff_links.label_disabled_at_zone'] = 'Switched off by staff at';
 
     $page = (string) file_get_contents($root . 'Go2My.Link/_admin/public_html/pages/staff/links/index.php');
     preg_match_all('/g2ml_staffText\(\s*\'(staff_links\.[a-z0-9_]+)\',\s*\'((?:[^\'\\\\]|\\\\.)*)\'/', $page, $used, PREG_SET_ORDER);

@@ -381,8 +381,8 @@ else
                         echo 'No';
                     }
                     ?></p>
-                    <p class="mb-1"><strong>Started:</strong> <?php echo g2ml_sanitiseOutput($formStats['started_at']); ?></p>
-                    <p class="mb-1"><strong>Completed:</strong> <?php echo g2ml_sanitiseOutput($formStats['completed_at']); ?></p>
+                    <p class="mb-1"><strong>Started:</strong> <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($formStats['started_at'])); // In the person's time zone (#353). ?></p>
+                    <p class="mb-1"><strong>Completed:</strong> <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($formStats['completed_at'])); // In the person's time zone (#353). ?></p>
                 </div>
             </div>
 

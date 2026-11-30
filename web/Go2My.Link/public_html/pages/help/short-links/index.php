@@ -200,6 +200,10 @@ if (function_exists('__')) {
                     <p>
                         <?php if (function_exists('__')) { echo __('help.short_links.s4_p3_v2'); } else { echo 'If somebody clicks the link before its start date, or after its end date, they do not reach your destination address. Instead they see a page saying the link is not yet active, or has expired, with a link to the Go2My.Link homepage. If your organisation has set its own fallback address, they are sent there instead.'; } ?>
                     </p>
+
+                    <p>
+                        <?php echo g2ml_words('help.short_links.s4_zone', 'When you are signed in, start and end dates are typed and shown in the time zone chosen on your profile (UTC if none is chosen). A time that does not exist, because the clocks go forward over it, is refused. A time that happens twice, because the clocks go back, means the first of the two. The public information page about a link shows UTC dates.'); // Which clock the dates use (#353). ?>
+                    </p>
                 </section>
 
                 <!-- ============================================================ -->

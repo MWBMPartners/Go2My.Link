@@ -203,6 +203,8 @@ function _g2mlOrgAccessTestBreachChild(string $role): ?array
     $script .= '    $GLOBALS[\'breachCalled\'] = true;' . "\n";
     $script .= '    return array(\'success\' => false, \'error\' => \'stand-in\');' . "\n" . '}' . "\n";
     $script .= 'require_once ' . var_export($root . '/web/_functions/security.php', true) . ';' . "\n";
+    // The page shows times in the person's zone (#353).
+    $script .= 'require_once ' . var_export($root . '/web/_functions/user_time.php', true) . ';' . "\n";
     $script .= 'require_once ' . var_export($root . '/web/_functions/org.php', true) . ';' . "\n";
     $script .= '$_SERVER[\'REQUEST_METHOD\'] = \'POST\';' . "\n";
     $script .= '$_POST = array(\'form_type\' => \'breach_response\', \'_csrf_token\' => g2ml_generateCSRFToken(\'breach_response_form\'), \'confirm_breach\' => \'1\', \'breach_reason\' => \'test\');' . "\n";

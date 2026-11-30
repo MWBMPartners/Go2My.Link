@@ -1418,9 +1418,11 @@ components:
         start_date:
           type: ["string", "null"]
           format: date-time
+          description: UTC, whatever time zone the owner's profile has.
         end_date:
           type: ["string", "null"]
           format: date-time
+          description: UTC, whatever time zone the owner's profile has.
         created_at:
           type: string
           format: date-time

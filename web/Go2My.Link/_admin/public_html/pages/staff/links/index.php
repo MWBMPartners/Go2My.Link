@@ -366,11 +366,11 @@ $statusLabels = [
                     <dd class="col-sm-9"><?php echo number_format((int) $link['clickCount']); ?></dd>
 
                     <dt class="col-sm-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.label_created', 'Created')); ?></dt>
-                    <dd class="col-sm-9"><?php echo g2ml_sanitiseOutput((string) $link['createdAt']); ?></dd>
+                    <dd class="col-sm-9"><?php echo g2ml_sanitiseOutput(g2ml_userDateTime((string) $link['createdAt'])); // In the person's time zone (#353). ?></dd>
 
                     <?php if ($linkStatus === 'staff_off') { ?>
-                    <dt class="col-sm-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.label_disabled_at', 'Switched off by staff at (UTC)')); ?></dt>
-                    <dd class="col-sm-9"><?php echo g2ml_sanitiseOutput((string) $link['staffDisabledAt']); ?></dd>
+                    <dt class="col-sm-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.label_disabled_at_zone', 'Switched off by staff at')); ?></dt>
+                    <dd class="col-sm-9"><?php echo g2ml_sanitiseOutput(g2ml_userDateTime((string) $link['staffDisabledAt'])); // In the person's time zone (#353). ?></dd>
 
                     <dt class="col-sm-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.label_disabled_by', 'Staff member')); ?></dt>
                     <dd class="col-sm-9 text-break"><?php echo g2ml_sanitiseOutput((string) $link['staffEmail']); ?></dd>

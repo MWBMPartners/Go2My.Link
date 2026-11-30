@@ -342,6 +342,9 @@ if (file_exists(G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'captcha.php'))
     require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'captcha.php';
 }
 
+// Dates and times in the person's own time zone (#353).
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'user_time.php';
+
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'api_response.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'api_auth.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'api_ratelimit.php';
@@ -584,6 +587,14 @@ if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0 && getDB() !
     {
         refreshUserSession();
     }
+}
+
+// The signed-in person's time zone, read from their account on every page, so a
+// change made on another device applies here too (#353).
+if (isset($_SESSION['user_uid']) && getDB() !== null)
+{
+    // user_time.php → g2ml_userZoneRefresh()
+    g2ml_userZoneRefresh();
 }
 
 // Probabilistic session cleanup (1% of requests). Only the live copy: test

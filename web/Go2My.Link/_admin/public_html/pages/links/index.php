@@ -411,8 +411,8 @@ if (function_exists('getDefaultShortDomain')) {
                                     <?php } ?>
                                 </td>
                                 <td>
-                                    <time datetime="<?php echo g2ml_sanitiseOutput($link['createdAt']); ?>">
-                                        <?php echo date('j M Y', strtotime($link['createdAt'])); ?>
+                                    <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($link['createdAt'])); // UTC, marked as UTC. ?>">
+                                        <?php echo g2ml_sanitiseOutput(g2ml_userDate($link['createdAt'])); // In the person's time zone (#353). ?>
                                     </time>
                                 </td>
                                 <td class="text-end">

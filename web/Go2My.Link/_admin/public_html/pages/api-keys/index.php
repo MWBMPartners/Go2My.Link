@@ -230,21 +230,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $expiresAtValue = null;
                 $expiryError    = '';
 
-                if ($expiresAtRaw !== '')
-                {
-                    $expiryDateTime = DateTime::createFromFormat('Y-m-d', $expiresAtRaw);
+                // The zone the form was drawn with (#353).
+                $postedZone = null; // Unknown until read.
 
-                    if ($expiryDateTime === false || $expiryDateTime->format('Y-m-d') !== $expiresAtRaw)
+                if (isset($_POST['date_zone'])) // The form sent it.
+                {
+                    // Sent by the form's hidden box.
+                    $postedZone = $_POST['date_zone'];
+                }
+
+                $expiryZone = g2ml_userFormZone($postedZone); // Falls back to the profile's zone.
+
+                if ($expiresAtRaw !== '') // A date was typed.
+                {
+                    // The last second of that day in the person's zone, as UTC. Null for a bad date.
+                    $expiryUtc = g2ml_userEndOfDay($expiresAtRaw, $expiryZone);
+
+                    if ($expiryUtc === null) // Unreadable.
                     {
-                        $expiryError = 'Invalid expiry date.';
+                        // Not a real date.
+                        $expiryError = g2ml_words('api_keys.expiry_invalid', 'Invalid expiry date.');
                     }
-                    elseif ($expiryDateTime->format('Y-m-d') < date('Y-m-d'))
+                    elseif ($expiresAtRaw < g2ml_userToday($expiryZone, time())) // Y-m-d texts compare in date order.
                     {
-                        $expiryError = 'Expiry date must be in the future.';
+                        // The day is already over where the person is.
+                        $expiryError = g2ml_words('api_keys.expiry_past', 'Expiry date must be in the future.');
                     }
                     else
                     {
-                        $expiresAtValue = $expiryDateTime->format('Y-m-d') . ' 23:59:59';
+                        // Stored in UTC.
+                        $expiresAtValue = $expiryUtc;
                     }
                 }
 
@@ -650,14 +665,14 @@ foreach ($apiKeys as $listedKey)
                                 ?>
                             </td>
                             <td>
-                                <time datetime="<?php echo g2ml_sanitiseOutput((string) $keyRow['createdAt']); ?>">
-                                    <?php echo date('j M Y', strtotime((string) $keyRow['createdAt'])); ?>
+                                <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute((string) $keyRow['createdAt'])); // UTC, marked as UTC. ?>">
+                                    <?php echo g2ml_sanitiseOutput(g2ml_userDate((string) $keyRow['createdAt'])); // In the person's time zone (#353). ?>
                                 </time>
                             </td>
                             <td>
                                 <?php if ($keyRow['lastUsedAt'] !== null) { ?>
-                                <time datetime="<?php echo g2ml_sanitiseOutput((string) $keyRow['lastUsedAt']); ?>">
-                                    <?php echo date('j M Y, H:i', strtotime((string) $keyRow['lastUsedAt'])); ?>
+                                <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute((string) $keyRow['lastUsedAt'])); // UTC, marked as UTC. ?>">
+                                    <?php echo g2ml_sanitiseOutput(g2ml_userDateTime((string) $keyRow['lastUsedAt'])); // In the person's time zone (#353). ?>
                                 </time>
                                 <?php } else { ?>
                                 <span class="text-body-secondary">Never</span>
@@ -665,8 +680,8 @@ foreach ($apiKeys as $listedKey)
                             </td>
                             <td>
                                 <?php if ($keyRow['expiresAt'] !== null) { ?>
-                                <time datetime="<?php echo g2ml_sanitiseOutput((string) $keyRow['expiresAt']); ?>">
-                                    <?php echo date('j M Y', strtotime((string) $keyRow['expiresAt'])); ?>
+                                <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute((string) $keyRow['expiresAt'])); // UTC, marked as UTC. ?>">
+                                    <?php echo g2ml_sanitiseOutput(g2ml_userDateTime((string) $keyRow['expiresAt'])); // In the person's time zone (#353). ?>
                                 </time>
                                 <?php } else { ?>
                                 <span class="text-body-secondary">Never</span>
@@ -775,11 +790,22 @@ foreach ($apiKeys as $listedKey)
 
                     <div class="mb-3">
                         <label for="expires-at" class="form-label">Expiry Date (Optional)</label>
+                        <?php
+                        // The zone the date will be read in: the one posted when the form is shown again, else the profile's (#353).
+                        $expiryFormZone = g2ml_userZoneName();
+
+                        if ($postedExpiresAt !== '' && isset($_POST['date_zone']))
+                        {
+                            // Keep the zone the typed date belongs to.
+                            $expiryFormZone = g2ml_userFormZone($_POST['date_zone']);
+                        }
+                        ?>
+                        <input type="hidden" name="date_zone" value="<?php echo g2ml_sanitiseOutput($expiryFormZone); // Read back on save. ?>">
                         <input type="date" class="form-control" id="expires-at" name="expires_at"
                                value="<?php echo g2ml_sanitiseOutput($postedExpiresAt); ?>"
                                aria-describedby="expires-at-help" style="max-width:250px;">
                         <div id="expires-at-help" class="form-text">
-                            Leave blank for a key that never expires.
+                            <?php echo g2ml_sanitiseOutput(g2ml_words('api_keys.expiry_help_zone', 'Leave blank for a key that never expires. A key works until the end of the chosen day in your time zone: {zone}.', ['zone' => $expiryFormZone])); // Says whose day it is. ?>
                         </div>
                     </div>
 

@@ -171,8 +171,8 @@ $isAdmin     = canManageOrg($orgHandle);
 
                             <dt class="col-sm-4">Created</dt>
                             <dd class="col-sm-8">
-                                <time datetime="<?php echo g2ml_sanitiseOutput($org['createdAt']); ?>">
-                                    <?php echo date('j M Y', strtotime($org['createdAt'])); ?>
+                                <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($org['createdAt'])); // UTC, marked as UTC. ?>">
+                                    <?php echo g2ml_sanitiseOutput(g2ml_userDate($org['createdAt'])); // In the person's time zone (#353). ?>
                                 </time>
                             </dd>
                         </dl>

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🕐 Dashboard dates use the time zone on your profile (2026-11-30)
+
+- ✨ Dates and times on the dashboard and staff pages are shown in the zone chosen on your profile;
+  an empty or unknown zone means UTC. Link start and end dates and API key expiry dates are typed in
+  that zone and stored in UTC (#353, decision D-068).
+- ✨ A time the clocks skip is refused. A time that happens twice means the first one. Saving a link
+  without touching its dates keeps the stored values exactly. A key expiry lasts to the end of the
+  chosen day in your zone.
+- 🔄 These stay in UTC, and say so: daily statistics and the Analytics date range, the clicks CSV,
+  the data export file, public link information and e-mails. The API is unchanged (UTC).
+- 🔄 No stored value is rewritten. A start or end date typed earlier was stored as typed and acted on
+  as UTC, so it now shows converted into your zone.
+- 🗄️ **On deploy to an existing database:** seed `100_user_time_zone_translations.sql`.
+
 ### ✉️ The email address must be confirmed before signing in (2026-11-29)
 
 - 🔐 Nobody can sign in until their address is confirmed (#350, D-063). After a correct password

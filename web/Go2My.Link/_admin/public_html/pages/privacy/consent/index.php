@@ -324,8 +324,8 @@ if (function_exists('g2ml_getConsentHistory')) {
                                 </td>
                                 <td>
                                     <?php if (!empty($record['createdAt'])) { ?>
-                                    <time datetime="<?php echo g2ml_sanitiseOutput($record['createdAt']); ?>">
-                                        <?php echo date('j M Y, H:i', strtotime($record['createdAt'])); ?>
+                                    <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($record['createdAt'])); // UTC, marked as UTC. ?>">
+                                        <?php echo g2ml_sanitiseOutput(g2ml_userDateTime($record['createdAt'])); // In the person's time zone (#353). ?>
                                     </time>
                                     <?php } else { ?>
                                     &mdash;

@@ -43,6 +43,8 @@ function g2mlApiPlanPageTest_render(string $access, bool $hasKeys, int $ownerBel
 
     $script  = '$_SESSION = array();' . "\n";
     $script .= 'require ' . var_export($root . '/web/_functions/security.php', true) . ';' . "\n";
+    // The page shows times in the person's zone (#353).
+    $script .= 'require ' . var_export($root . '/web/_functions/user_time.php', true) . ';' . "\n";
     $script .= 'require ' . var_export($root . '/web/_includes/accessibility.php', true) . ';' . "\n";
     $script .= 'function getCurrentUser() { return array(\'orgHandle\' => \'acme\', \'userUID\' => 7); }' . "\n";
     $script .= 'function canManageOrg($org) { return true; }' . "\n";
