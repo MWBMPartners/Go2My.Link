@@ -1063,132 +1063,13 @@ function getPendingInvitations(string $orgHandle): array
 // (verifyOrgShortDomain(), below, added by #91) plus
 // tblOrgShortDomains.linksPageUID (added by migration 015, for #46).
 //
-// DO NOT call these functions for any new feature. They remain fully
-// functional (unchanged) so the one remaining caller — the deprecated
-// org/domains/index.php admin page — can still let an org VIEW, VERIFY
-// (harmlessly), and REMOVE any row it already has; that page no longer
-// calls addOrgDomain() (its Add Domain form was removed and the
-// add_domain POST action is rejected before reaching this function). See
+// DO NOT use these functions for any new feature. The old function that added
+// a domain here was removed (#364): nothing called it, and it read a plan limit
+// of 0 as "no limit". Use addOrgShortDomain() to add a domain. What is left
+// lets an organisation view, check and remove rows it already has. See
 // web/_sql/migrations/018_deprecate_org_domains.sql for the full write-up
 // and the owner-reviewed reconciliation path for any existing rows.
 // ============================================================================
-
-/**
- * Add a custom domain to an organisation with a DNS verification token.
- *
- * ⚠️  DEPRECATED (GT-6) — see the section banner above. Kept only because
- * the deprecated org/domains/ admin page historically called it; that page
- * no longer does (its Add Domain form and add_domain POST case were both
- * removed). Do not call this for new work — use addOrgShortDomain() instead.
- *
- * @param  string $orgHandle
- * @param  string $domain     Domain name (e.g., "example.com")
- * @param  string $type       Domain type: 'primary', 'redirect', or 'linkspage'
- * @return array  ['success' => bool, 'error' => string|null, 'verificationToken' => string|null]
- */
-function addOrgDomain(string $orgHandle, string $domain, string $type = 'primary'): array
-{
-    if (!canManageOrg($orgHandle))
-    {
-        return ['success' => false, 'error' => 'You do not have permission to manage domains.'];
-    }
-
-    if (!in_array($type, ['primary', 'redirect', 'linkspage'], true))
-    {
-        return ['success' => false, 'error' => 'Invalid domain type.'];
-    }
-
-    // Basic domain validation
-    $domain = strtolower(trim($domain));
-    if (!preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/', $domain))
-    {
-        return ['success' => false, 'error' => 'Invalid domain name format.'];
-    }
-
-    // Check uniqueness
-    $existing = dbSelectOne(
-        "SELECT domainUID FROM tblOrgDomains WHERE domainName = ? LIMIT 1",
-        's',
-        [$domain]
-    );
-
-    if ($existing !== null && $existing !== false)
-    {
-        return ['success' => false, 'error' => 'This domain is already registered.'];
-    }
-
-    // Check tier limits
-    $org = getOrganisation($orgHandle);
-    $maxDomains = (int) getSetting('org.max_custom_domains', '0');
-    if ($maxDomains === 0)
-    {
-        $maxDomains = (int) ($org['maxCustomDomains'] ?? 0);
-
-        if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
-        {
-            $read = function () use ($orgHandle): int // The plan's own number; 0 means this check sets no limit.
-            {
-                $plan = getOrganisation($orgHandle); // The organisation and its plan.
-
-                if (!isset($plan['maxCustomDomains'])) // No number.
-                {
-                    return 0; // No limit.
-                }
-
-                return (int) $plan['maxCustomDomains']; // The number.
-            };
-            $ownMaxDomains  = g2ml_testCopyInView('own', $read); // This copy's.
-            $liveMaxDomains = g2ml_testCopyInView('live', $read); // Live's.
-            $maxDomains     = $ownMaxDomains; // Start from this copy's.
-
-            if ($liveMaxDomains > 0 && ($ownMaxDomains <= 0 || $liveMaxDomains < $ownMaxDomains)) // Live is tighter.
-            {
-                $maxDomains = $liveMaxDomains; // Use live's.
-            }
-        }
-    }
-
-    if ($maxDomains > 0)
-    {
-        $currentCount = dbSelectOne(
-            "SELECT COUNT(*) AS cnt FROM tblOrgDomains WHERE orgHandle = ? AND isActive = 1",
-            's',
-            [$orgHandle]
-        );
-        if ((int) ($currentCount['cnt'] ?? 0) >= $maxDomains)
-        {
-            if (isset($ownMaxDomains) && $maxDomains !== $ownMaxDomains && ($ownMaxDomains <= 0 || (int) $currentCount['cnt'] < $ownMaxDomains)) // Only live refused.
-            {
-                g2ml_testCopyNoteLiveRefusal('maxCustomDomains'); // Say so (D-086).
-            }
-
-            return ['success' => false, 'error' => "Your plan allows a maximum of {$maxDomains} custom domains." . g2ml_testCopyLiveNote('maxCustomDomains')];
-        }
-    }
-
-    // Generate verification token
-    $verifyToken = g2ml_generateToken(16);
-
-    $insertResult = dbInsert(
-        "INSERT INTO tblOrgDomains (orgHandle, domainName, domainType, verificationToken, verificationStatus)
-         VALUES (?, ?, ?, ?, 'pending')",
-        'ssss',
-        [$orgHandle, $domain, $type, $verifyToken]
-    );
-
-    if ($insertResult === false)
-    {
-        return ['success' => false, 'error' => g2ml_words('errors.domain_add', 'The domain was not added. Please try again. If it keeps happening, contact us.')];
-    }
-
-    $currentUser = getCurrentUser();
-    logActivity('add_org_domain', 'success', 201, [
-        'userUID' => $currentUser['userUID'],
-        'logData' => ['orgHandle' => $orgHandle, 'domain' => $domain, 'type' => $type],
-    ]);
-
-    return ['success' => true, 'verificationToken' => $verifyToken];
-}
 
 /**
  * Look up TXT records for a DNS host.

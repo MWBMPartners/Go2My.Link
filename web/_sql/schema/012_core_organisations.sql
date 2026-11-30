@@ -102,7 +102,7 @@ CREATE TABLE IF NOT EXISTS `tblOrganisations` (
 --     organisations.sql`) only ever populates `tblOrgShortDomains`, never
 --     this table; no seed populates it; no integration test exercises it.
 --     Its only consumers are its own CRUD functions in `web/_functions/
---     org.php` (`addOrgDomain()`, `verifyDomain()`, `removeOrgDomain()`,
+--     org.php` (`verifyDomain()`, `removeOrgDomain()`,
 --     `getOrgDomains()`) and its own admin page (`org/domains/index.php`),
 --     which as of GT-6 no longer accepts new rows — see that page and
 --     `web/_sql/migrations/018_deprecate_org_domains.sql` for the full

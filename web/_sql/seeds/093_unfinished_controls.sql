@@ -54,7 +54,6 @@ VALUES
 ('en-GB', 'errors.data_export', 'Your data export was not made. Please try again later. If it keeps happening, contact us.', 'Error messages', 1),
 ('en-GB', 'errors.deletion_cancel', 'Your deletion request was not cancelled. Please try again now. If it keeps happening, contact us before the date it is due.', 'Error messages', 1),
 ('en-GB', 'errors.deletion_submit', 'Your deletion request was not submitted. Please try again later. If it keeps happening, contact us.', 'Error messages', 1),
-('en-GB', 'errors.domain_add', 'The domain was not added. Please try again. If it keeps happening, contact us.', 'Error messages', 1),
 ('en-GB', 'errors.field_email', 'Enter an email address, for example name@example.com.', 'Error messages', 1),
 ('en-GB', 'errors.field_required', 'Please fill in this field.', 'Error messages', 1),
 ('en-GB', 'errors.invitation_create', 'The invitation was not created or sent. Please try again. If it keeps happening, contact us.', 'Error messages', 1),

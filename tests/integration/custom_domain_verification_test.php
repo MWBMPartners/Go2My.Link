@@ -706,6 +706,24 @@ test('addOrgShortDomain (#146): a tighter TIER cap than the setting is enforced'
     g2ml_clearOrgTierCache('cdvtestorg');
 });
 
+// A plan limit of 0 means "no custom domains", never "no limit" (#364). The
+// setting's 0 is different: it means the setting adds no limit of its own.
+test('addOrgShortDomain (#364): a plan limit of 0 allows no domain at all', function () use ($db): void
+{
+    g2ml_cdv_exec($db, "DELETE FROM `tblOrgShortDomains` WHERE `orgHandle` = 'cdvtestorg'"); // Start with none.
+    g2ml_cdv_login_as($db, 'cdvtestorg'); // Act as the organisation's manager.
+    g2ml_cdv_exec($db, "UPDATE `tblSubscriptionTiers` SET `maxCustomDomains` = 0 WHERE `tierID` = 'cdvunlimited'"); // The plan allows none.
+    g2ml_cdv_set_setting($db, 'org.max_short_domains', '0'); // The setting adds nothing.
+    g2ml_clearOrgTierCache('cdvtestorg'); // Read the plan again.
+
+    $result = addOrgShortDomain('cdvtestorg', 'cdv-zero-limit.test'); // Try to add the first one.
+    assert_false($result['success'], 'A plan limit of 0 refuses even the first domain');
+    assert_contains('maximum', $result['error'] ?? '', 'The refusal explains the plan limit');
+
+    g2ml_cdv_exec($db, "UPDATE `tblSubscriptionTiers` SET `maxCustomDomains` = NULL WHERE `tierID` = 'cdvunlimited'"); // Restore.
+    g2ml_clearOrgTierCache('cdvtestorg'); // Forget the cached plan.
+});
+
 test('addOrgShortDomain (#146): a tighter SETTING cap than the tier is enforced', function () use ($db): void
 {
     g2ml_cdv_exec($db, "DELETE FROM `tblOrgShortDomains` WHERE `orgHandle` = 'cdvtestorg'");

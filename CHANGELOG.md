@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🐛 Custom domain limit of 0 (2026-11-30)
+
+- **A plan limit of 0 custom domains now always means none (#364).** An old, unused function that read it as "no limit" has been removed.
+
 ### 🔒 Gaps around passwords, links and API keys (2026-11-30)
 
 - 🔒 A forced password reset no longer puts its token in the page address when the form is sent.
