@@ -66,8 +66,8 @@
  * That case seeds one page and one item via raw INSERTs against the real
  * schema (mirroring tests/integration/linkspage_manage_test.php's own
  * fixtures), proves both appear in the exported JSON with the columns the
- * fix actually SELECTs (and that the large customHTML/customCSS columns are
- * left out in favour of plain hasCustomHTML/hasCustomCSS flags), then proves
+ * fix actually SELECTs (including, since #366, the page's own customHTML and
+ * customCSS beside the hasCustomHTML/hasCustomCSS flags), then proves
  * the page row — and its item, via the schema's own FK_item_page ON DELETE
  * CASCADE — is gone after g2ml_anonymiseUserData() runs.
  *
@@ -771,11 +771,12 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     assert_same($marker . '-page', $matchedPage['slug'], 'The export must carry the page\'s real slug — an acceptance criterion of #219');
     assert_same('Data Export Test Page', $matchedPage['pageTitle'], 'The export must carry the page\'s real title');
     assert_same(1, (int) $matchedPage['isPublished'], 'The seeded isPublished value round-trips through the export');
-    assert_false(array_key_exists('customHTML', $matchedPage), 'The raw customHTML column is left out of the export (size trade-off, see g2ml_requestDataExport()); hasCustomHTML stands in for it');
-    assert_true(array_key_exists('hasCustomHTML', $matchedPage), 'A hasCustomHTML flag must stand in for the omitted customHTML column');
+    assert_true(array_key_exists('customHTML', $matchedPage), 'The page\'s own HTML is in the export (#366)');
+    assert_same(null, $matchedPage['customHTML'], 'None was set on the seeded page');
+    assert_true(array_key_exists('hasCustomHTML', $matchedPage), 'The hasCustomHTML flag is still there');
     assert_same(0, (int) $matchedPage['hasCustomHTML'], 'No custom HTML was set on the seeded page, so the flag must read false');
-    assert_false(array_key_exists('customCSS', $matchedPage), 'The raw customCSS column is left out of the export too, for the same size reason as customHTML (see g2ml_requestDataExport())');
-    assert_true(array_key_exists('hasCustomCSS', $matchedPage), 'A hasCustomCSS flag must stand in for the omitted customCSS column (review round 1 — this was missing even though hasCustomHTML existed)');
+    assert_true(array_key_exists('customCSS', $matchedPage), 'The page\'s own CSS is in the export (#366)');
+    assert_true(array_key_exists('hasCustomCSS', $matchedPage), 'The hasCustomCSS flag is still there');
     assert_same(0, (int) $matchedPage['hasCustomCSS'], 'No custom CSS was set on the seeded page, so the flag must read false');
 
     // ---- Isolation (review round 1 — #219): the SECOND user's page must
@@ -937,68 +938,45 @@ function g2ml_dataexport_test_assert_not_ready(mysqli $db, int $userUID, array $
     assert_same(0, g2ml_dataexport_test_count($db, "SELECT COUNT(*) FROM `tblActivityLog` WHERE `userUID` = ? AND `logAction` = 'data_export_requested' AND `logStatus` = 'success'", $userUID), 'No success is recorded in the activity log');
 }
 
-test('g2ml_requestDataExport (#311): a full disk gives an error, leaves no file or row, and a retry works', function () use ($db): void
+test('g2ml_requestDataExport (#311): a failure part way through writing gives an error, leaves no file or row, and a retry works', function () use ($db): void
 {
-    // /dev/full is a Linux device on which every write fails with "no space
-    // left on device", so this is a real failed write, even when run as root.
-    assert_true(file_exists('/dev/full'), 'This test needs /dev/full (the Linux test containers have it)');
-
-    $marker    = 'dataexport311a_' . substr(hash('sha256', (string) microtime(true)), 0, 12);
-    $userUID   = g2ml_dataexport_test_insert_user($db, '[default]', $marker);
-    $exportDir = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports';
-
-    if (!is_dir($exportDir))
-    {
-        mkdir($exportDir, 0750, true);
-    }
-
-    // The file name holds the time, so cover the next few seconds.
-    $links = array();
-    $now   = time();
-
-    for ($offset = 0; $offset <= 15; $offset++)
-    {
-        $link = $exportDir . DIRECTORY_SEPARATOR . 'export_' . $userUID . '_' . date('Ymd_His', $now + $offset) . '.json';
-        symlink('/dev/full', $link);
-        $links[] = $link;
-    }
+    // The tags table is read while the file is being written, so taking it away
+    // fails the export after the file has been started. (A short write itself is
+    // covered by tests/unit/data_export_write_test.php.)
+    $marker  = 'dataexport311a_' . substr(hash('sha256', (string) microtime(true)), 0, 12); // A fresh marker.
+    $userUID = g2ml_dataexport_test_insert_user($db, '[default]', $marker); // An account.
+    g2ml_dataexport_test_insert_shorturl($db, $userUID, '[default]', $marker); // With a link, so tags are read.
+    $pattern = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports' . DIRECTORY_SEPARATOR . 'export_' . $userUID . '_*'; // Any file of theirs.
+    $db->query('RENAME TABLE `tblShortURLTags` TO `tblShortURLTags_g2ml366`'); // Take it away.
 
     try
     {
-        $result = g2ml_requestDataExport($userUID);
+        $result = g2ml_requestDataExport($userUID); // Try.
 
-        g2ml_dataexport_test_assert_not_ready($db, $userUID, $result);
-
-        $left = 0;
-
-        foreach ($links as $link)
-        {
-            clearstatcache();
-
-            if (is_link($link))
-            {
-                $left++;
-            }
-        }
-
-        assert_same(count($links) - 1, $left, 'The one file that could not be written is removed');
+        assert_false($result['success'], 'A failed export does not report success'); // An error.
+        assert_same(0, g2ml_dataexport_test_count($db, 'SELECT COUNT(*) FROM `tblDataDeletionRequests` WHERE `userUID` = ?', $userUID), 'No request row'); // So a retry is not blocked.
+        assert_same([], glob($pattern), 'No file or part file is left'); // Nothing on disk.
     }
     finally
     {
-        foreach ($links as $link)
-        {
-            if (is_link($link))
-            {
-                unlink($link);
-            }
-        }
+        $db->query('RENAME TABLE `tblShortURLTags_g2ml366` TO `tblShortURLTags`'); // Put it back.
     }
 
-    $retry = g2ml_requestDataExport($userUID);
+    $retry = g2ml_requestDataExport($userUID); // Again.
+    assert_true($retry['success'], 'Once the fault is gone, the same person can retry'); // It works.
+    $second = g2ml_requestDataExport($userUID); // At once, most likely in the same second.
+    assert_true($second['success'], 'A second request works too'); // It works.
 
-    assert_true($retry['success'], 'Once there is room again, the same person can retry');
+    $files = glob($pattern); // What is on disk.
+    assert_same(2, count($files), 'Two requests make two files'); // Never shared.
+    assert_same(0600, fileperms($files[0]) & 0777, 'Readable by its owner only'); // Private.
 
-    g2ml_dataexport_test_cleanup($db, $userUID);
+    foreach ($files as $file) // Both.
+    {
+        unlink($file); // Remove it.
+    }
+
+    g2ml_dataexport_test_cleanup($db, $userUID); // Tidy up.
 });
 
 test('g2ml_requestDataExport (#311): an unusable exports folder gives an error and no request row', function () use ($db): void
@@ -1033,5 +1011,200 @@ test('g2ml_requestDataExport (#311): an unusable exports folder gives an error a
         }
 
         g2ml_dataexport_test_cleanup($db, $userUID);
+    }
+});
+
+// ============================================================================
+// 📋 #366 (D-096): the items added to the download, and what stays out
+// ============================================================================
+
+/**
+ * Insert one row from a column => value list and return its row number. Table
+ * and column names come only from this file.
+ *
+ * @param  mysqli                $db
+ * @param  string                $table
+ * @param  array<string, mixed>  $values
+ * @return int
+ */
+function g2ml_dataexport_test_row(mysqli $db, string $table, array $values): int
+{
+    $columns   = '`' . implode('`, `', array_keys($values)) . '`'; // The column list.
+    $marks     = implode(', ', array_fill(0, count($values), '?')); // One "?" each.
+    $statement = $db->prepare('INSERT INTO `' . $table . '` (' . $columns . ') VALUES (' . $marks . ')'); // Prepare it.
+
+    if ($statement === false) // A setup fault.
+    {
+        throw new RuntimeException('Prepare failed for ' . $table . ': ' . $db->error); // Stop loudly.
+    }
+
+    $list = array_values($values); // The values in order.
+
+    if (!$statement->bind_param(str_repeat('s', count($list)), ...$list) || !$statement->execute()) // Run it.
+    {
+        throw new RuntimeException('Insert failed for ' . $table . ': ' . $statement->error); // Stop loudly.
+    }
+
+    $rowNumber = (int) $statement->insert_id; // The new number.
+    $statement->close(); // Release it.
+
+    return $rowNumber; // Hand it back.
+}
+
+/**
+ * Make an export and return [decoded file, its raw text]; the file is removed.
+ *
+ * @param  mysqli $db
+ * @param  int    $userUID
+ * @return array{0: array<string, mixed>, 1: string}
+ */
+function g2ml_dataexport_test_make(mysqli $db, int $userUID): array
+{
+    $result = g2ml_requestDataExport($userUID); // The real function.
+    assert_true($result['success'], 'The export is made: ' . json_encode($result)); // It worked.
+
+    $row  = $db->query('SELECT `exportFilePath` FROM `tblDataDeletionRequests` WHERE `requestUID` = ' . (int) $result['requestUID'])->fetch_assoc(); // Where it is.
+    $text = (string) file_get_contents($row['exportFilePath']); // Read it.
+    unlink($row['exportFilePath']); // Remove the file.
+    $data = json_decode($text, true); // Decode it.
+    assert_true(is_array($data), 'The file is valid JSON'); // Whole and correct.
+
+    return [$data, $text]; // Both forms.
+}
+
+test('g2ml_requestDataExport (#366): holds the added items, in large numbers too, and no secret, staff note or other person', function () use ($db): void // The case.
+{
+    $m      = 'x366' . substr(hash('sha256', (string) microtime(true)), 0, 10); // A fresh marker.
+    $org    = $m . 'org'; // An organisation of one.
+    $secret = 'NEVEREXPORT' . $m; // Every secret and every other person's detail holds this.
+    $uids   = []; // Accounts made here.
+
+    try // Clean up whatever happens.
+    {
+        g2ml_dataexport_test_row($db, 'tblOrganisations', ['orgHandle' => $org, 'orgName' => 'Sole Org ' . $m, 'orgDescription' => 'about ' . $m, 'orgNotes' => $secret . 'orgnotes', 'tierID' => 'free']); // A row in tblOrganisations.
+
+        $other = g2ml_dataexport_test_row($db, 'tblUsers', ['orgHandle' => '[default]', 'username' => $secret . 'staff', 'email' => $secret . '@staff366.test', 'passwordHash' => 'x', 'firstName' => $secret . 'name', 'lastName' => 'Staff']); // A row in tblUsers.
+        $uids[] = $other; // Remember.
+
+        $me = g2ml_dataexport_test_row($db, 'tblUsers', [ // A row in tblUsers.
+            'orgHandle' => $org, 'username' => $m . 'user', 'email' => $m . '@export366.test', 'emailVerified' => 1, // More values for this row.
+            'firstName' => 'Me', 'lastName' => 'Person', 'locale' => 'cy-GB', 'avatarPath' => 'https://example.com/' . $m . '.png', // More values for this row.
+            'lastLoginIP' => '203.0.113.66', 'lastLoginAt' => '2026-01-02 03:04:05', 'twoFactorEnabled' => 1, // More values for this row.
+            'passwordHash' => $secret . 'hash', 'emailVerifyToken' => $secret . 'verify', 'passwordResetToken' => $secret . 'reset', // More values for this row.
+            'twoFactorSecret' => $secret . '2fa', 'twoFactorRecoveryCodes' => $secret . 'codes', // More values for this row.
+            'isSuspended' => 1, 'suspendedReason' => $secret . 'why', 'userNotes' => $secret . 'usernotes', // More values for this row.
+        ]);
+        $uids[] = $me; // Remember.
+
+        // More links than one read holds, so batching is exercised.
+        $linkCount = G2ML_EXPORT_ROWS_PER_READ + 5; // Set up for the check.
+        $first     = 0; // The first link's number.
+
+        for ($n = 0; $n < $linkCount; $n++) // Make them.
+        {
+            $urlUID = g2ml_dataexport_test_row($db, 'tblShortURLs', ['orgHandle' => $org, 'shortCode' => $m . 'c' . $n, 'destinationURL' => 'https://example.com/' . $n, 'createdByUserUID' => $me]); // A row in tblShortURLs.
+
+            if ($n === 0) // Keep the first.
+            {
+                $first = $urlUID; // Set up for the check.
+            }
+        }
+
+        $db->query("UPDATE `tblShortURLs` SET `urlNotes` = 'my private note', `utmSource` = 'src366', `utmMedium` = 'med366', `utmCampaign` = 'camp366', `utmTerm` = 'term366', `utmContent` = 'cont366', `categoryID` = 'cat366', `isActive` = 0, `staffPreviousIsActive` = 1, `staffDisabledAt` = '2026-02-03 04:05:06', `staffDisableReason` = '" . $secret . "block', `staffDisabledByUserUID` = " . $other . ' WHERE `urlUID` = ' . $first); // Change the rows.
+        g2ml_dataexport_test_row($db, 'tblCategories', ['orgHandle' => $org, 'categoryID' => 'cat366', 'categoryName' => 'Category ' . $m]); // A row in tblCategories.
+        $tag = g2ml_dataexport_test_row($db, 'tblTags', ['orgHandle' => $org, 'tagName' => 'Tag ' . $m, 'tagSlug' => 'tag-' . $m]); // A row in tblTags.
+        g2ml_dataexport_test_row($db, 'tblShortURLTags', ['urlUID' => $first, 'tagUID' => $tag]); // A row in tblShortURLTags.
+        g2ml_dataexport_test_row($db, 'tblShortURLs', ['orgHandle' => '[default]', 'shortCode' => $m . 'oth', 'destinationURL' => 'https://example.com/' . $secret, 'createdByUserUID' => $other, 'urlNotes' => $secret . 'note']); // A row in tblShortURLs.
+
+        // More pages than one read holds; the first has its own code.
+        $pageCount = G2ML_EXPORT_PAGES_PER_READ + 3; // Set up for the check.
+
+        for ($n = 0; $n < $pageCount; $n++) // Make them.
+        {
+            $page = g2ml_dataexport_test_row($db, 'tblLinksPages', ['userUID' => $me, 'slug' => $m . 'p' . $n, 'pageTitle' => 'Page ' . $n, 'customHTML' => '<p>mine ' . $n . '</p>', 'customCSS' => 'p { color: red; }']); // A row in tblLinksPages.
+            g2ml_dataexport_test_row($db, 'tblLinksPageItems', ['pageUID' => $page, 'itemTitle' => 'Item ' . $n, 'itemURL' => 'https://example.com/i' . $n]); // A row in tblLinksPageItems.
+        }
+
+        g2ml_dataexport_test_row($db, 'tblConsentRecords', ['userUID' => $me, 'sessionID' => $secret . 'sid', 'consentType' => 'analytics', 'consentGiven' => 1, 'ipAddress' => '203.0.113.67', 'userAgent' => 'ConsentAgent366']); // A row in tblConsentRecords.
+        g2ml_dataexport_test_row($db, 'tblUserSessions', ['userUID' => $me, 'sessionToken' => $secret . 'session', 'userAgent' => 'SessionAgent366', 'expiresAt' => '2099-01-01 00:00:00']); // A row in tblUserSessions.
+        g2ml_dataexport_test_row($db, 'tblAPIKeys', ['userUID' => $me, 'orgHandle' => $org, 'apiKey' => $secret . 'keyhash', 'apiKeyPrefix' => 'NEVER366', 'keyName' => 'My key ' . $m]); // A row in tblAPIKeys.
+        g2ml_dataexport_test_row($db, 'tblDataDeletionRequests', ['userUID' => $me, 'requestType' => 'deletion', 'status' => 'rejected', 'requestReason' => 'my reason 366', 'adminNotes' => $secret . 'admin', 'orgChoiceTokenHash' => str_pad($secret, 64, 'z'), 'processedByUserUID' => $other]); // A row in tblDataDeletionRequests.
+        g2ml_dataexport_test_row($db, 'tblUserAccountTypes', ['userUID' => $me, 'orgHandle' => $org, 'accountTypeID' => 'user', 'grantedByUserUID' => $other]); // A row in tblUserAccountTypes.
+        g2ml_dataexport_test_row($db, 'tblOrgShortDomains', ['orgHandle' => $org, 'shortDomain' => $m . '.example', 'verificationToken' => $secret . 'dns']); // A row in tblOrgShortDomains.
+        // One invitation to them, and one they sent to somebody else.
+        g2ml_dataexport_test_row($db, 'tblOrgInvitations', ['orgHandle' => $org, 'email' => $m . '@export366.test', 'invitationToken' => $secret . 'invite', 'invitedByUserUID' => $other, 'status' => 'cancelled', 'expiresAt' => '2099-01-01 00:00:00']); // A row in tblOrgInvitations.
+        g2ml_dataexport_test_row($db, 'tblOrgInvitations', ['orgHandle' => $org, 'email' => $secret . '@invitee366.test', 'invitationToken' => $secret . 'invite2', 'invitedByUserUID' => $me, 'expiresAt' => '2099-01-01 00:00:00']); // A row in tblOrgInvitations.
+
+        [$export, $text] = g2ml_dataexport_test_make($db, $me); // Make it.
+        $data            = $export['data']; // The sections.
+
+        assert_same(false, stripos($text, 'NEVEREXPORT'), 'No secret, staff note or other person is in the file'); // The main safety check.
+        assert_same(false, strpos($text, 'NEVER366'), 'Not even the start of an API key'); // The prefix.
+        assert_same('1.1', $export['export_version']); // The new shape.
+
+        $profile = $data['profile']; // The account.
+        assert_same($m . 'user', $profile['username']); // Check it.
+        assert_same('cy-GB', $profile['locale']); // Check it.
+        assert_same('https://example.com/' . $m . '.png', $profile['avatarPath']); // Check it.
+        assert_same('203.0.113.66', $profile['lastLoginIP']); // Check it.
+        assert_same($org, $profile['orgHandle']); // Check it.
+        assert_same(1, (int) $profile['isSuspended']); // Check it.
+        assert_same(1, (int) $profile['twoFactorEnabled']); // Their own two-step setting.
+
+        assert_same($linkCount, count($data['short_urls']), 'Every link, across more than one read'); // All of them.
+        assert_same($linkCount, count(array_unique(array_column($data['short_urls'], 'shortCode'))), 'None twice'); // Once each.
+        $link = $data['short_urls'][0]; // The first made.
+        assert_same('my private note', $link['urlNotes']); // Check it.
+        assert_same(['src366', 'med366', 'camp366', 'term366', 'cont366'], [$link['utmSource'], $link['utmMedium'], $link['utmCampaign'], $link['utmTerm'], $link['utmContent']]); // Check it.
+        assert_same(['Tag ' . $m], $link['tags']); // Check it.
+        assert_same('Category ' . $m, $link['categoryName']); // Check it.
+        assert_same('2026-02-03 04:05:06', $link['blockedByStaffAt']); // Check it.
+        assert_same([], $data['short_urls'][1]['tags'], 'A link with no tags has an empty list'); // Check it.
+
+        assert_same($pageCount, count($data['linkspages']), 'Every page'); // Across reads.
+        assert_same('<p>mine 0</p>', $data['linkspages'][0]['customHTML']); // Check it.
+        assert_same('p { color: red; }', $data['linkspages'][0]['customCSS']); // Check it.
+        assert_same($pageCount, count($data['linkspage_items']), 'Every page link'); // All.
+
+        assert_same('203.0.113.67', $data['consent_records'][0]['ipAddress']); // Check it.
+        assert_same('ConsentAgent366', $data['consent_records'][0]['userAgent']); // Check it.
+        assert_same('SessionAgent366', $data['sessions'][0]['userAgent']); // Check it.
+        assert_same('My key ' . $m, $data['api_keys'][0]['keyName']); // Check it.
+        assert_same('my reason 366', $data['rights_requests'][0]['requestReason']); // Check it.
+        assert_same('user', $data['account_types'][0]['accountTypeID']); // Check it.
+        assert_true($data['organisation']['onlyMember'], 'They are the only member'); // So details are theirs.
+        assert_same('about ' . $m, $data['organisation']['details']['orgDescription']); // Check it.
+        assert_same($m . '.example', $data['organisation']['shortDomains'][0]['shortDomain']); // Check it.
+        assert_same(1, count($data['invitations_received']), 'Only the one sent to them'); // Not the one they sent.
+        assert_same('cancelled', $data['invitations_received'][0]['status']); // Check it.
+
+        // A second active member makes it a team's, and an unconfirmed address proves nothing.
+        $db->query("UPDATE `tblUsers` SET `orgHandle` = '" . $org . "', `isActive` = 1 WHERE `userUID` = " . $other); // Change the rows.
+        $db->query('UPDATE `tblUsers` SET `emailVerified` = 0 WHERE `userUID` = ' . $me); // Change the rows.
+
+        [$export, $text] = g2ml_dataexport_test_make($db, $me); // Again.
+
+        assert_same(['orgHandle', 'orgName', 'onlyMember'], array_keys($export['data']['organisation']), 'A team organisation gives its handle and name only'); // Check it.
+        assert_false($export['data']['organisation']['onlyMember']); // Check it.
+        assert_same([], $export['data']['invitations_received'], 'No invitations for an unconfirmed address'); // Check it.
+        assert_same(false, stripos($text, 'NEVEREXPORT'), 'Still nothing secret'); // Safety again.
+    }
+    finally // Always tidy up.
+    {
+        $db->query("DELETE FROM `tblShortURLTags` WHERE `urlUID` IN (SELECT `urlUID` FROM `tblShortURLs` WHERE `shortCode` LIKE '" . $m . "%')"); // Tag links.
+        $db->query("DELETE FROM `tblTags` WHERE `orgHandle` = '" . $org . "'"); // The tag.
+        $db->query("DELETE FROM `tblCategories` WHERE `orgHandle` = '" . $org . "'"); // The category.
+        $db->query("DELETE FROM `tblOrgShortDomains` WHERE `orgHandle` = '" . $org . "'"); // The web address.
+        $db->query("DELETE FROM `tblOrgInvitations` WHERE `orgHandle` = '" . $org . "'"); // Invitations.
+        $db->query("DELETE FROM `tblShortURLs` WHERE `shortCode` LIKE '" . $m . "%'"); // Links (their tags go too).
+
+        foreach ($uids as $uid) // Each account.
+        {
+            $db->query('DELETE FROM `tblDataDeletionRequests` WHERE `userUID` = ' . $uid); // Requests.
+            $db->query('DELETE FROM `tblLinksPages` WHERE `userUID` = ' . $uid); // Pages.
+            $db->query('DELETE FROM `tblUsers` WHERE `userUID` = ' . $uid); // The account.
+        }
+
+        $db->query("DELETE FROM `tblOrganisations` WHERE `orgHandle` = '" . $org . "'"); // The organisation.
     }
 });

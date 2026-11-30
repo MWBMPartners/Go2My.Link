@@ -180,7 +180,7 @@ function _privacyRequestStatusBadge(string $status): string
                             <?php if (function_exists('__')) { echo __('privacy.export_title'); } else { echo 'Data Export'; } ?>
                         </h2>
                         <p class="text-body-secondary small mb-3">
-                            <?php if (function_exists('__')) { echo __('privacy.export_desc'); } else { echo 'You have the right to receive a copy of all personal data we hold about you. Request an export in a machine-readable JSON format.'; } ?>
+                            <?php echo g2ml_sanitiseOutput(g2ml_words('privacy.export_desc_v2', 'Download a copy of your account data, links, LinksPages and other records as a JSON file. Some records are left out; the export page lists them.')); // Not "all" (#366). ?>
                         </p>
                         <a href="/privacy/export" class="btn btn-outline-primary btn-sm">
                             <?php if (function_exists('__')) { echo __('privacy.request_export'); } else { echo 'Request Export'; } ?>

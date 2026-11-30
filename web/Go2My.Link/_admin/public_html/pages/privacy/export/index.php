@@ -12,9 +12,9 @@
  * 🔒 Go2My.Link — Data Export (Admin Dashboard)
  * ============================================================================
  *
- * Allows the user to request a portable export of all personal data held
- * by Go2My.Link, as provided under GDPR Article 20 (Right to Data
- * Portability) and CCPA (Right to Know).
+ * Allows the user to request a portable copy of their data, as provided under
+ * GDPR Articles 15 and 20 and CCPA (Right to Know). The page lists what the
+ * file holds and what it leaves out (#366, D-096).
  *
  * The export is generated as a JSON file and made available for download
  * for a limited time (default 48 hours).
@@ -166,7 +166,7 @@ foreach ($exportRequests as $req)
         </h1>
 
         <p class="text-body-secondary mb-4">
-            <?php if (function_exists('__')) { echo __('export.intro'); } else { echo 'Under data protection regulations such as GDPR (Article 20) and CCPA, you have the right to receive a copy of all personal data we hold about you in a structured, commonly used, and machine-readable format.'; } ?>
+            <?php echo g2ml_sanitiseOutput(g2ml_words('export.intro_v2', 'Under data protection laws such as GDPR and CCPA, you can ask for a copy of the personal data held about you. This page makes a JSON file, a format other programs can read, holding the items listed below. It does not hold everything: what is left out is listed under "What\'s Not Included".')); ?>
         </p>
 
         <!-- Alerts -->
@@ -197,30 +197,50 @@ foreach ($exportRequests as $req)
                 </h2>
             </div>
             <div class="card-body">
+                <?php /* #366: keep this list, and the one below it, in step with g2ml_requestDataExport(). */ ?>
                 <ul class="mb-0">
-                    <li><?php if (function_exists('__')) { echo __('export.includes_profile'); } else { echo 'Your profile information (name, email, timezone, account dates)'; } ?></li>
-                    <li><?php if (function_exists('__')) { echo __('export.includes_links_v2'); } else { echo 'All short URLs you have created (codes, destinations, dates and click counts). The counts cover the period your plan shows, which is the last 30 days on the Free plan.'; } ?></li>
-                    <li><?php if (function_exists('__')) { echo __('export.includes_consent'); } else { echo 'Cookie consent records (type, decision, method, dates)'; } ?></li>
-                    <li><?php if (function_exists('__')) { echo __('export.includes_sessions'); } else { echo 'Login sessions (device info, dates — tokens excluded for security)'; } ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.includes_account', 'Your account: user name, name and display name, email address and when it was confirmed, picture address, language, time zone, display choice, role, organisation handle, whether the account is active or suspended, when you accepted the Terms and which version, when you last changed your password, whether two-step sign-in is switched on, your last sign-in time and internet (IP) address, and account dates.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.includes_links_v3', 'Every short link you created: code, destination, title, your private notes, category, tags, campaign tags (UTM), QR code references, settings, whether it is on, the date of any block by our staff, start, end and other dates, and click counts. The counts cover the period your plan shows, which is the last 30 days on the Free plan.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.includes_linkspages_v2', 'Your LinksPages, including your own HTML and CSS code, and the links on them (title, bio, avatar address, colours, font, social links, and each link\'s title, address, description, icon, order and age check).')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.includes_consent_v2', 'Your cookie choices (type, decision, method, region, version, dates, internet address and browser details).')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.includes_sessions_v2', 'Your sign-in records that are still stored: device and browser details, internet addresses and dates. Sign-in codes are left out.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.includes_account_records', 'Your earlier download and deletion requests (with any reason you gave), your API keys (name, permissions and dates, never the key itself) and your account types.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.includes_organisation', 'Your organisation\'s name and handle. If you are its only active member, also its details, web addresses and link categories.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.includes_messages', 'If your email address is confirmed: contact form messages sent from it, and organisation invitations sent to it.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.includes_test_sites', 'The test sites you are named for, and when you were added.')); ?></li>
                     <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.file_times_utc', 'Dates and times inside the file are in UTC, not your profile time zone.')); // The file is not converted (#353). ?></li>
-                    <?php
-                        /*
-                            Added for #219: the export file gained a linkspages/
-                            linkspage_items section in web/_functions/data_rights.php,
-                            but this list — the page's own description of what the
-                            download contains — had not been updated to say so, so
-                            someone reading this page would not know the file also
-                            includes their LinksPage content. This explanation is a PHP
-                            comment, not an HTML one, so it never reaches the browser of
-                            any signed-in user who views this page's source.
-                        */
-                    ?>
-                    <li><?php if (function_exists('__')) { echo __('export.includes_linkspages'); } else { echo 'Your LinksPages and the links on them (title, bio, avatar address, colours, font, social links, and each link\'s title, address and description)'; } ?></li>
                 </ul>
                 <p class="text-body-secondary small mt-2 mb-0">
                     <i class="fas fa-info-circle" aria-hidden="true"></i>
                     <?php if (function_exists('__')) { echo __('export.format_note'); } else { echo 'The export is provided as a JSON file. Download links expire after 48 hours for security.'; } ?>
                 </p>
+            </div>
+        </div>
+
+        <!-- ============================================================== -->
+        <!-- What's Not Included (#366)                                      -->
+        <!-- ============================================================== -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header">
+                <h2 class="h5 mb-0">
+                    <i class="fas fa-ban" aria-hidden="true"></i>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_heading', 'What\'s Not Included')); ?>
+                </h2>
+            </div>
+            <div class="card-body">
+                <p><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_intro', 'The file does not hold everything kept about you or your account. These are left out:')); ?></p>
+                <ul>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_secrets', 'Secrets that protect your account: your password, the codes that keep you signed in, confirm your email address, reset your password or carry an invitation, any two-step sign-in secrets, and your API keys themselves.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_security', 'Security details: counts of failed sign-ins, account locks, forced password changes, domain checking codes, where download files are stored on our server, the short-lived records that limit repeated use of forms, and the one-time records that carry a sign-in between test site addresses.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_logs', 'Activity records (such as sign-ins, changes, emails sent to you and links you opened while signed in), error records, and the records of requests made with API keys. These can include internet addresses and browser details.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_statistics', 'Visitor statistics about your links and pages: the record of each visit, the time of the last click, daily totals, and clicks older than the period your plan shows.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_staff', 'Notes and reasons written by our staff, such as why an account was suspended or a link blocked, and which staff member did something.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_others', 'Details about other people, such as other members of your organisation, links they created, invitations you sent, and records of changes you made to other accounts, including as staff.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_organisation', 'Organisation records beyond those listed above: its settings, links and pages your account did not create, special plan arrangements, subscriptions and payments, and, if others are active in it, everything except its name and handle.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_unconfirmed', 'Contact form messages and invitations for an email address that is not confirmed on this account, including any other address you use.')); ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_elsewhere', 'Copies kept outside this account\'s records: emails already sent or received, web server records, backups, other download files, and anything still held by our previous service.')); ?></li>
+                </ul>
+                <p class="mb-0"><a href="<?php echo g2ml_sanitiseOutput(g2ml_mainSiteURL('/contact')); ?>"><?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_ask', 'To ask about anything left out, contact us.')); ?></a></p>
             </div>
         </div>
 
@@ -301,7 +321,7 @@ foreach ($exportRequests as $req)
                 <?php } else { ?>
                 <!-- No export — show request button -->
                 <p class="mb-3">
-                    <?php if (function_exists('__')) { echo __('export.no_export_message'); } else { echo 'You have not requested a data export yet. Click the button below to generate a copy of all your data.'; } ?>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('export.no_export_message_v2', 'You have not requested a data export yet. Click the button below to make a copy of the items listed above.')); ?>
                 </p>
                 <form action="/privacy/export" method="POST">
                     <?php echo g2ml_csrfField('data_export'); ?>

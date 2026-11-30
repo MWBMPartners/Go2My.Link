@@ -83,6 +83,10 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
 // How retention settings are limited, shared with the Privacy Policy (#253).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'retention_numbers.php';
 
+// How old a half-written export file, or one no request row points at, must be
+// before the clean-up removes it (#366). Far longer than any export takes.
+const G2ML_RETENTION_STRAY_EXPORT_HOURS = 3; // Hours.
+
 // ============================================================================
 // 🔑 Auth / Parsing Helpers (PURE unless noted)
 // ============================================================================
@@ -759,17 +763,22 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
 
     if ($enforcementEnabled !== true)
     {
+        // Stray export files (#366) go whatever the switch says too: nobody can
+        // download them. With the switch on, the exports sweep below does this.
+        $strayReport = g2ml_retentionSweepStrayExportFiles($deadline);
+
         // Only the sweeps that always run.
         $report = [
             'enabled' => false,
-            'partial' => ($formsReport['partial'] || $erasureReport['partial'] || !empty($handOversReport['partial'])),
+            'partial' => ($formsReport['partial'] || $erasureReport['partial'] || !empty($handOversReport['partial']) || $strayReport['partial']),
             'forms'   => $formsReport,
             'erasure' => $erasureReport,
             'testHandOvers' => $handOversReport, // The test sites' hand-overs (#357).
+            'strayExports'  => $strayReport, // Stray export files (#366).
         ];
 
         // A failed delete is counted here too (#342).
-        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport]);
+        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport, $strayReport]);
     }
 
     // 0 means never, which is the default: nothing is removed by age (D-065).
@@ -1523,10 +1532,7 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
  * kept as an audit trail). A path that fails confinement is NEVER unlinked —
  * only logged — and its DB path is left untouched for investigation.
  *
- * Also sweeps orphaned export_*.json files with no matching DB row at all
- * (covers files left behind by any pre-#162-era code path), once they are
- * older than the configured export-expiry window
- * (compliance.data_export_expiry_hours).
+ * Then removes stray export files (g2ml_retentionSweepStrayExportFiles()).
  *
  * @param  float $deadline  microtime(true) value to stop looping by.
  * @return array            {swept, orphansSwept, partial}
@@ -1542,12 +1548,12 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
     $queryFailed = false;
 
     $expiredRows = dbSelect(
-        "SELECT requestUID, exportFilePath
-           FROM tblDataDeletionRequests
-          WHERE requestType = 'export'
-            AND exportFilePath IS NOT NULL
-            AND exportExpiresAt IS NOT NULL
-            AND exportExpiresAt < NOW()
+        "SELECT `requestUID`, `exportFilePath`
+           FROM `tblDataDeletionRequests`
+          WHERE `requestType` = 'export'
+            AND `exportFilePath` IS NOT NULL
+            AND `exportExpiresAt` IS NOT NULL
+            AND `exportExpiresAt` < NOW()
           LIMIT 50",
         '',
         []
@@ -1592,7 +1598,7 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
         }
 
         $cleared = dbUpdate( // Forget the path of the removed file.
-            "UPDATE tblDataDeletionRequests SET exportFilePath = NULL WHERE requestUID = ?",
+            "UPDATE `tblDataDeletionRequests` SET `exportFilePath` = NULL WHERE `requestUID` = ?",
             'i',
             [$requestUID]
         );
@@ -1606,65 +1612,23 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
         $swept = $swept + 1;
     }
 
-    // ------------------------------------------------------------------------
-    // Orphan sweep — files on disk with no matching DB row at all.
-    // ------------------------------------------------------------------------
-    $orphansSwept = 0;
+    // Files on disk that no request row points at, and half-written ones.
+    $strayReport = g2ml_retentionSweepStrayExportFiles($deadline);
 
-    // The same limits as the Privacy Policy and the export itself (#253).
-    $expiryHours = g2ml_retentionExportHours(getSetting('compliance.data_export_expiry_hours', 48));
-    $expirySeconds = $expiryHours * 3600;
-
-    if ($realExportsDir !== false && is_dir($realExportsDir))
+    // Either part may have run out of time.
+    if ($strayReport['partial'])
     {
-        $entries = scandir($realExportsDir);
+        $partial = true; // Say so.
+    }
 
-        if ($entries !== false)
-        {
-            foreach ($entries as $entry)
-            {
-                if (microtime(true) >= $deadline)
-                {
-                    $partial = true;
-                    break;
-                }
-
-                if (preg_match('/^export_.*\.json$/', $entry) !== 1)
-                {
-                    continue;
-                }
-
-                $entryPath = $realExportsDir . DIRECTORY_SEPARATOR . $entry;
-
-                if (!is_file($entryPath))
-                {
-                    continue;
-                }
-
-                $existingRow = dbSelectOne(
-                    "SELECT requestUID FROM tblDataDeletionRequests WHERE exportFilePath = ? LIMIT 1",
-                    's',
-                    [$entryPath]
-                );
-
-                if ($existingRow !== null && $existingRow !== false)
-                {
-                    continue;
-                }
-
-                $mtime = filemtime($entryPath);
-
-                if ($mtime !== false && $mtime < (time() - $expirySeconds))
-                {
-                    unlink($entryPath);
-                    $orphansSwept = $orphansSwept + 1;
-                }
-            }
-        }
+    // Either part may have failed to read the database.
+    if (isset($strayReport['error']))
+    {
+        $queryFailed = true; // Say so.
     }
 
     // What was done.
-    $report = ['swept' => $swept, 'orphansSwept' => $orphansSwept, 'partial' => $partial];
+    $report = ['swept' => $swept, 'orphansSwept' => $strayReport['orphansSwept'], 'partial' => $partial];
 
     // A failure is added to it.
     if ($queryFailed)
@@ -1673,6 +1637,121 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
     }
 
     return $report; // The finished report.
+}
+
+/**
+ * Remove stray data-export files (#366): half-written ones (export_*.json.part,
+ * left when a request was killed) and finished ones that no request row points
+ * at, once they are G2ML_RETENTION_STRAY_EXPORT_HOURS old. Nobody can download
+ * either, and both hold personal data.
+ *
+ * A finished file is matched to its row by file name, so a row that stored the
+ * same folder by another path still protects its file. When the database cannot
+ * be read, the file is kept.
+ *
+ * @param  float $deadline  microtime(true) value to stop looping by.
+ * @return array            {orphansSwept, partial}, with 'error' on a failure.
+ */
+function g2ml_retentionSweepStrayExportFiles(float $deadline): array
+{
+    // Nothing done yet.
+    $report = ['orphansSwept' => 0, 'partial' => false];
+
+    // A script without the page start-up has no uploads folder to look in.
+    if (!defined('G2ML_UPLOADS'))
+    {
+        return $report; // Nothing to do.
+    }
+
+    // The folder export files are saved in.
+    $exportsDir = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports';
+
+    // No folder means no files.
+    if (!is_dir($exportsDir))
+    {
+        return $report; // Nothing to do.
+    }
+
+    // Every name in it: https://www.php.net/manual/en/function.scandir.php
+    $entries = scandir($exportsDir);
+
+    // false means it could not be listed.
+    if ($entries === false)
+    {
+        $report['error'] = 'folder_unreadable'; // Counted by the retention job.
+
+        return $report; // Stop.
+    }
+
+    // A file changed after this moment is too new to touch.
+    $oldest = time() - (G2ML_RETENTION_STRAY_EXPORT_HOURS * 3600);
+
+    // One name at a time.
+    foreach ($entries as $entry)
+    {
+        // Out of time for this run.
+        if (microtime(true) >= $deadline)
+        {
+            $report['partial'] = true; // More may be left.
+            break; // Stop.
+        }
+
+        // Only export files, finished or part written.
+        if (preg_match('/^export_.*\.json(\.part)?$/', $entry) !== 1)
+        {
+            continue; // Something else.
+        }
+
+        // Its full path.
+        $entryPath = $exportsDir . DIRECTORY_SEPARATOR . $entry;
+
+        // Only an ordinary file, or a link.
+        if (!is_file($entryPath) && !is_link($entryPath))
+        {
+            continue; // A folder.
+        }
+
+        // When it was last written to; a link's own time, not its target's.
+        $details = @lstat($entryPath);
+
+        // Gone meanwhile, or still new.
+        if ($details === false || $details['mtime'] >= $oldest)
+        {
+            continue; // Leave it.
+        }
+
+        // A finished file may belong to a request; a part file never does.
+        if (!str_ends_with($entry, '.part'))
+        {
+            // Is any row pointing at a file of this name?
+            $existingRow = dbSelectOne(
+                "SELECT `requestUID` FROM `tblDataDeletionRequests` WHERE SUBSTRING_INDEX(`exportFilePath`, '/', -1) = ? LIMIT 1",
+                's',
+                [$entry]
+            );
+
+            // false means the question could not be asked.
+            if ($existingRow === false)
+            {
+                $report['error'] = 'query_failed'; // Say so.
+                continue; // Keep the file.
+            }
+
+            // It belongs to a request.
+            if ($existingRow !== null)
+            {
+                continue; // The expiry sweep looks after it.
+            }
+        }
+
+        // Remove it, and count it only if it went.
+        if (@unlink($entryPath))
+        {
+            $report['orphansSwept'] = $report['orphansSwept'] + 1; // One more.
+        }
+    }
+
+    return $report; // What happened.
 }
 
 /**
@@ -1864,6 +1943,7 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
         g2ml_retentionPurgeFormAttempts($offBatchSize, $offDeadline);
         g2ml_retentionPurgeTestHandOvers($offBatchSize, $offDeadline); // The test sites' hand-overs (#357).
         g2ml_retentionErasureFollowUps($offDeadline);
+        g2ml_retentionSweepStrayExportFiles($offDeadline); // Half-written or unrecorded export files (#366).
 
         return;
     }

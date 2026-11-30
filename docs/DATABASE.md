@@ -281,12 +281,9 @@ Schema files are located in `web/_sql/schema/`.
 > still showing their real name, bio, avatar and links — because nothing ever
 > removed it (a GDPR Article 17 gap). The export now includes a
 > `linkspages` section (slug, title, bio, avatar, colours, font, social
-> links, published state, and plain `hasCustomHTML`/`hasCustomCSS` flags —
-> the raw custom HTML and CSS columns are left out of the export itself as a
-> size trade-off, since both are content the user wrote but are also capped
-> in size, see `web/_functions/html_sanitiser.php`; whether to include the
-> actual content despite that trade-off is an open follow-up, tracked as
-> **#245**) and a `linkspage_items` section (each
+> links, published state, the `hasCustomHTML`/`hasCustomCSS` flags and, since
+> **#366** (decision D-096), the person's own `customHTML` and `customCSS`) and a
+> `linkspage_items` section (each
 > link's title, URL, description, icon, age-gate flag and sort order), both
 > scoped to the requesting user's own pages only. Deletion now removes the
 > user's `tblLinksPages` rows inside the same transaction as the rest of the

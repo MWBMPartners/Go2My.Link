@@ -69,7 +69,7 @@ described as being in the United Kingdom, with hosting in the United States (Dre
 | 3 | "Generating aggregate, anonymised usage statistics" | Detailed records with internet addresses are kept (box 11) |
 | 5 | The table of service providers lists only DreamHost; a paragraph under it names companies the visitor's browser contacts directly | Whether that is complete is box 3 |
 | 7 | Data is kept "only for as long as necessary to fulfil the purposes for which it was collected, or as required by law" | Several kinds have no time limit (boxes 11 to 15) |
-| 8.4 | In the dashboard you can "download, modify, or delete your data" | The download is partial (box 18), no screen for changing the e-mail address was found, and erasure needs a job that is off (boxes 16 and 17) |
+| 8.4 | In the dashboard you can "download, modify, or delete your data" | The download does not hold everything (box 18), no screen for changing the e-mail address was found, and erasure needs a job that is off (boxes 16 and 17) |
 | 12 | With a "do not track" signal we "Disable non-essential analytics collection" and "Do not record detailed click metadata beyond what is necessary for the redirect service" | Security records, fault records and cookie-choice records are still made, with the internet address. Section 2.6 now says so; Section 12 does not (box 23) |
 
   Five statements listed here at `093e804` have since been corrected in the pages (#349, commit
@@ -590,32 +590,43 @@ described as being in the United Kingdom, with hosting in the United States (Dre
 ### 18. The data download (right of access)
 
 - **Question:** What must the download contain, and may Free users get only 30 days of click counts?
-- **Today:** It holds: the profile (account number, e-mail address, names, time zone, role, whether
-  the account is active and confirmed, account dates, the display choice, and the date and version
-  of accepting the Terms); links (code, destination, title, on or off, dates and click counts);
-  cookie choices; sessions with internet addresses and device details; LinksPages and the links on
-  them; contact messages sent from the confirmed address; and the test sites the person is named
-  for. It leaves out: activity and fault records, API keys and request records, the organisation and
-  invitations, user name, language, picture address, last sign-in time and address, rights-request
-  history, private notes and campaign tags on links, and the content of a LinksPage's own code (only
-  whether there is some, #245). A Free user's click counts cover 30 days although older figures are
-  stored. The link expires after 48 hours; the file is deleted only if the clean-up is on, or at
-  erasure.
-- **Wording:** Export page: "Under data protection regulations such as GDPR (Article 20) and CCPA,
-  you have the right to receive a copy of all personal data we hold about you..." and "Click the
-  button below to generate a copy of all your data." Privacy dashboard: "You have the right to
-  receive a copy of all personal data we hold about you. Request an export in a machine-readable JSON
-  format." The e-mail sent when it is ready: "This file contains all personal data we hold about your
-  account in JSON format." **Today these "all" statements are not true**: the file leaves out the
-  items listed above. The export page's own "What's Included" list names the profile, links, cookie
-  choices, sessions ("device info, dates") and LinksPages; it does not mention the contact messages,
-  the test sites, or that sessions include internet addresses.
-  The links item in that "What's Included" list: "...The counts cover the period your plan shows,
-  which is the last 30 days on the Free plan."
+- **Today:** It holds: the account (account number, organisation handle, user name, e-mail address,
+  names, picture address, time zone, language, role, active and suspended flags, confirmation,
+  password-change and account dates, whether two-step sign-in is on, last sign-in time and internet address, the display choice,
+  and the date and version of accepting the Terms); every link the account created, with private
+  notes, category, tags, campaign tags, settings, any staff block date and click counts; cookie
+  choices and sessions with internet addresses and browser details; earlier download and deletion
+  requests; API keys (name, permissions and dates, never the key); account types; the
+  organisation's handle and name, and for its only active member also its details, web addresses
+  and categories; invitations and contact messages for the confirmed address; the test sites the
+  person is named for; and their LinksPages, including their own HTML and CSS, with the links on
+  them. It leaves out, and the page names: secrets; security details (failed sign-ins, locks,
+  forced resets, checking codes, file locations, short-lived records); activity, error and API
+  request records, including the person's own with their internet addresses; visitor statistics
+  (each visit, last click time, daily totals, counts older than the plan's period); staff notes,
+  reasons and who acted; other people's details, including invitations the person sent and changes
+  they made to other accounts; other organisation records; messages and invitations for
+  unconfirmed or other addresses; and copies outside the database (e-mails, server records,
+  backups, old files, the old service). The field-by-field list is in the data inventory,
+  section 5.1. A Free user's click counts cover 30 days although older figures are stored. The link
+  expires after 48 hours; the file is deleted only if the clean-up is on, or at erasure.
+  (A half-written file, or one no request points at, goes once 3 hours old when any clean-up runs.)
+- **To confirm:** May activity, error and API request records, and staff notes about the person, be
+  left out of an access request? May the answer to a request for them be given by hand?
+- **Wording:** Export page: "Under data protection laws such as GDPR and CCPA, you can ask for a
+  copy of the personal data held about you. This page makes a JSON file... holding the items listed
+  below. It does not hold everything..." followed by the lists "What's Included" and "What's Not
+  Included", ending "To ask about anything left out, contact us." Privacy dashboard: "Download a
+  copy of your account data, links, LinksPages and other records as a JSON file. Some records are
+  left out; the export page lists them." The e-mail sent when it is ready: "...It does not hold
+  everything: the export page lists what is left out." The full words are in
+  `web/_sql/seeds/115_data_export_contents_words.sql`. The links item says: "...The counts cover the
+  period your plan shows, which is the last 30 days on the Free plan."
 - **Owner decision:** [D-048](decisions/D-048-export-click-counts-30-days-on-free.md) (asks for this
-  review).
+  review), [D-096](decisions/D-096-data-download-gains-the-missing-items.md) (add the missing
+  items, name what is left out, a lawyer confirms).
 - **Risk if wrong:** An incomplete answer to an access request, presented as complete.
-- **For the developer:** `data_rights.php` (`g2ml_requestDataExport()`),
+- **For the developer:** `data_rights.php` (`g2ml_requestDataExport()`), `data_export.php`,
   `_admin/public_html/pages/privacy/export/`, `_includes/email_templates/data_export_ready.php`.
 - **Answer:**
 

@@ -40,6 +40,16 @@ if (!isset($currentYear))
     $currentYear = date('Y');
 }
 $preheader   = $preheader ?? '';
+
+// What the file holds, in plain words; it must not promise "all" (#366, D-096).
+$contentsText = 'Your data export has been generated and is ready for download. It is a JSON file holding your account data, links and other records. It does not hold everything: the export page lists what is left out.';
+
+// The translated sentence, when the word lookup is loaded (it is on every site page).
+if (function_exists('g2ml_words'))
+{
+    // Look it up, with the English above as the fallback.
+    $contentsText = g2ml_words('email.export_ready_contents', $contentsText);
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -102,8 +112,7 @@ $preheader   = $preheader ?? '';
                             </p>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
-                                Your data export has been generated and is ready for download. This file contains
-                                all personal data we hold about your account in JSON format.
+                                <?php echo htmlspecialchars($contentsText, ENT_QUOTES, 'UTF-8'); // What the file holds (#366). ?>
                             </p>
 
                             <!-- CTA Button -->

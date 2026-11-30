@@ -881,9 +881,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **22** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **75** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **76** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   fifty-two later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   fifty-three later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -934,12 +934,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `112_session_signout_org_link_words.sql`,
    `113_accessibility_statement_translations.sql`,
    `114_display_help_words.sql`,
+   `115_data_export_contents_words.sql`,
    `117_policy_storage_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 75 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 76 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 75 seeds,
+> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 76 seeds,
 > 37 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1103,10 +1104,11 @@ key names instead of words:
 | `112_session_signout_org_link_words.sql` | 7 strings for #351: the messages when other sessions cannot be signed out, and what the breach response page says about organisation-choice links. No table change | Those places show key names instead of words |
 | `113_accessibility_statement_translations.sql` | 26 strings for #337: the accessibility statement page and its footer link. No table change | The page and the footer link show key names instead of words |
 | `114_display_help_words.sql` | 2 strings for #354: the Help page's question and answer about display settings. No table change | That place shows key names instead of words |
+| `115_data_export_contents_words.sql` | 25 strings for #366: what the data download holds and leaves out, on the Export page, the privacy dashboard and the "export ready" e-mail. No table change | Those places show key names instead of words |
 | `117_policy_storage_words.sql` | 5 strings for #367: the Privacy and Cookie Policies say that a display choice saved while signed in is stored on the account whatever the cookie choice, and that sending the contact form makes activity records. Replaces three rows of `111`, including any edited by hand. New legal wording, needs the owner's review. No table change | Three places keep the older wording and the two new paragraphs show key names |
 
-All fifty-four are safe to run more than once and safe on a database that already has them.
-Forty-two are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107` and `117` use
+All fifty-five are safe to run more than once and safe on a database that already has them.
+Forty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.

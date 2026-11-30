@@ -138,13 +138,37 @@ Since #337 ([D-093](../decisions/D-093-forms-and-sign-in-last-24-hours.md)) the 
 | --- | --- | --- | --- | --- |
 | Service e-mails (confirm, reset, password changed, new sign-in with **IP and device**, invitation, export ready, deletion, organisation question, breach) | Name, address, links; basis C / LI / LO | PHP `mail()` through the host, then the recipient's provider | Mail logs and mailboxes: outside the code | Not reachable |
 | Contact form | Name, e-mail, subject, message; basis LI / C | E-mailed to `contact.email_recipient` (default `support@go2my.link`) and saved in `tblContactMessages`; activity records without those four are also made (`contact_form`, `send_email`) (section 3.4, #352, #367) | **Nothing in code deletes the mailbox copy** | Mailbox copy not reachable; saved copy deleted (confirmed address only) |
-| Data export (JSON): profile (with the display choice), links, consents, sessions with IPs, LinksPages, contact messages from the confirmed address | Basis LO | `web/_uploads/exports/`, outside web roots; download needs sign-in | Link expires after 48 hours; **file deleted only if retention is on**, or at erasure | Deleted |
+| Data export (JSON): what section 5.1 lists | Basis LO | `web/_uploads/exports/`, outside web roots; download needs sign-in | Link expires after 48 hours; **file deleted only if retention is on**, or at erasure (half-written and unrecorded files: after 3 hours by any clean-up run, section 5.1) | Deleted |
 | Analytics CSV and API results | Totals, referrers, countries | Downloaded by the user; not saved on the server | User's copy | Not reachable |
 | Breach tool log | Admin account, **IP**, reason, counts | `web/_logs/breach_response.log` and server error log | **Nothing** | Not touched |
 | Server PHP error log and web access logs | IPs, addresses (can include one-off tokens and `?token=`); the application's own lines mask e-mails (#347) | Host | Host settings: **not checked** | Not touched |
 | Backups | Everything | I found no backup code; `web/_backups/` is only a folder | **Unknown** | Unknown |
 
-**What the export leaves out:** activity and error logs, API keys and request log, organisation and invitations, username, language, last sign-in IP, request history. A person without an account has no self-service route.
+### 5.1 What the data download holds and leaves out (#366, [D-096](../decisions/D-096-data-download-gains-the-missing-items.md))
+
+The code is `web/_functions/data_export.php` and `g2ml_requestDataExport()`; the words shown to the person are in seed `115`. The file is written as `export_*.json.part`, readable by its owner only (0600), and renamed when whole; a failed or stopped request removes it. The timed clean-up and the page-visit clean-up remove part files, and files no request points at, once 3 hours old, **whether or not retention is switched on**. A byte that is not valid text is replaced by the unknown-character mark. Change all of them with this table. Needs legal review (box 18).
+
+| Table | In the file | Left out |
+| --- | --- | --- |
+| `tblUsers` | Whether two-step sign-in is on, account number, organisation handle, user name, e-mail, names, picture address, time zone, language, role, active and suspended flags, e-mail confirmed and when, password changed date, last sign-in time and IP, account dates, display choice, Terms date and version | Password hash, e-mail and reset codes and expiry, two-step secrets, recovery codes and verification date, forced-reset flag, failed sign-in count, lock time, suspension reason, staff notes |
+| `tblShortURLs`, `tblCategories`, `tblTags` | Every link the account created: code, organisation, destination and type, title, private notes, category, tags, UTM tags, how created, QR references, link settings, on or off, staff block date, click count (plan window, [D-048](../decisions/D-048-export-click-counts-30-days-on-free.md)), dates | Last click time, block reason and who blocked, internal row numbers and key numbers, links others created |
+| `tblLinksPages`, `tblLinksPageItems` | Own pages including custom HTML and CSS, and their links | Pages with no owner account (organisation pages) |
+| `tblConsentRecords` | Category, answer, method, region, version, IP, browser, dates | Session ID |
+| `tblUserSessions` | Row number, device, browser, IP, active flag, dates | Session token |
+| `tblDataDeletionRequests` | Earlier requests: type, status, reason, choices, dates | The request making this file, staff notes, who processed it, file path, answer-link fingerprint |
+| `tblAPIKeys` | Name, organisation, permissions, rate override, on or off, dates | Key hash and prefix |
+| `tblUserAccountTypes` | Type, organisation, dates, active | Who granted it |
+| `tblOrganisations`, `tblOrgShortDomains`, `tblOrgDomains`, `tblCategories` | Handle and name; for the only active member also addresses, description, logo path, plan, flags, dates, web addresses and categories | Staff notes, domain checking codes, settings; everything but handle and name where others are active |
+| `tblOrgInvitations` | Those sent to the confirmed address: address, organisation, role, status, dates | Code, who sent it; invitations the person sent (they name others) |
+| `tblContactMessages` | Messages from the confirmed address | Who marked it handled; other or unconfirmed addresses |
+| `tblTestCopyAccess` | Test sites and dates | Who added the name |
+| `tblActivityLog`, `tblErrorLog`, `tblAPIRequestLog` | **Nothing** | Everything: rows can name other people, hold security detail and (moved rows) old keys. Owner and lawyer to decide |
+| `tblDailyClickCounts`, `tblFormAttempts`, `tblTestCopyHandOvers` | Nothing | Totals; short-lived security records |
+| Pricing, subscription and payment tables; "who did it" numbers in other tables; organisation settings | Nothing | Not built, about the organisation, or records of staff actions on others |
+| `tblUserSocialLogins`, `tblUserPassKeys`, link schedule, device, country and age-rule tables | Nothing | I found no code that writes them |
+| E-mails, server logs, backups, old files, old database | Nothing | Outside the account's records |
+
+A person without an account has no self-service route.
 
 **Correction:** the profile page changes name, display name, time zone and password, **not e-mail address**.
 
@@ -187,7 +211,7 @@ Compared with the English text built into the two pages and the seeded settings-
 | 3 | §12 and Cookie Policy §5: GPC is treated as an opt-out of "any data sharing" and of sale | The signal stops optional cookies and detailed click records; content delivery networks are still contacted |
 | 7 | §5.1: providers act only on our instructions; only DreamHost is in the table | #349 added a sentence naming those the browser contacts directly. Whether they are processors, and the safeguards, is not decided |
 | 11 | §4: consent covers analytics and non-essential cookies | Click logging does not wait for consent |
-| 12 | §8.4: download, modify or delete in the privacy dashboard | Export is partial; e-mail cannot be changed; deletion needs the job |
+| 12 | §8.4: download, modify or delete in the privacy dashboard | Export does not hold everything (section 5.1); e-mail cannot be changed; deletion needs the job |
 | 13 | §6, §10.2: Standard Contractual Clauses, extra measures, regular reviews, incident procedures | Cannot be shown from code; section 10 is all that exists |
 | 14 | §9: nothing knowingly from under-13s; under-16s only with parental consent; data deleted on discovery | Sign-up requires confirming 16 or over (#355). Visitors are asked nothing |
 | 15 | Lawful basis and retention not listed for: sign-in IP, API request log, sign-in alert IP, old imported data | |

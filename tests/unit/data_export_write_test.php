@@ -53,6 +53,12 @@ class G2mlShortWriteStream
 
     public function url_stat(string $path, int $flags): array|false
     {
+        // Only the part file is there; the finished name does not exist yet.
+        if (!str_ends_with($path, '.part'))
+        {
+            return false;
+        }
+
         // 0100000 marks an ordinary file.
         return array('mode' => 0100600, 'size' => 0);
     }
@@ -98,7 +104,7 @@ test('data export write #311: a write that stops part way is a failure, and the 
     }
 
     assert_false($saved, 'Four of seventeen bytes is not a saved export');
-    assert_same(array('g2mlshort://export.json'), G2mlShortWriteStream::$removed, 'The part file is removed');
+    assert_same(array('g2mlshort://export.json.part'), G2mlShortWriteStream::$removed, 'The part file is removed'); // Written under the part name (#366).
 });
 
 test('data export write #311: a whole write succeeds, and content that could not be built fails', function (): void

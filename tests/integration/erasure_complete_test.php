@@ -606,6 +606,10 @@ function g2ml_erase247_build(mysqli $db, array &$world): array
     file_put_contents($leftover, json_encode(['email' => $email]));
     $world['files'][] = $exportPath;
     $world['files'][] = $leftover;
+    // A half-written file a stopped request left (#366).
+    $leftoverPart = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports' . DIRECTORY_SEPARATOR . 'export_' . $person . '_20970101_000000_0a1b.json.part';
+    file_put_contents($leftoverPart, $email); // Their details.
+    $world['files'][] = $leftoverPart; // Tidied up afterwards.
     $export = g2ml_erase247_insert($db, 'tblDataDeletionRequests', [
         'userUID' => $person, 'requestType' => 'export', 'status' => 'completed', 'exportFilePath' => $exportPath, 'exportExpiresAt' => '2099-01-01 00:00:00',
     ]);
@@ -614,7 +618,7 @@ function g2ml_erase247_build(mysqli $db, array &$world): array
         'team' => $team, 'person' => $person, 'mate' => $mate, 'other' => $other, 'actor' => $actor, 'email' => $email,
         'page' => $page, 'otherPage' => $otherPage, 'logs' => $logs, 'errors' => $errors, 'consent' => $consent,
         'key' => $key, 'teamKey' => $teamKey, 'mateKey' => $mateKey, 'apiLog' => $apiLog, 'teamLog' => $teamLog, 'mateLog' => $mateLog,
-        'inviteTo' => $inviteTo, 'inviteBy' => $inviteBy, 'exportPath' => $exportPath, 'leftover' => $leftover, 'export' => $export,
+        'inviteTo' => $inviteTo, 'inviteBy' => $inviteBy, 'exportPath' => $exportPath, 'leftover' => $leftover, 'leftoverPart' => $leftoverPart, 'export' => $export,
     ];
 }
 
@@ -865,6 +869,7 @@ test('erasure (#247): sessions, sign-in methods and own API keys go; a team key 
         assert_same(null, $export['exportFilePath'], 'The export path is cleared');
         assert_false(is_file($ids['exportPath']), 'The export file is deleted');
         assert_false(is_file($ids['leftover']), 'A leftover export file of theirs is deleted');
+        assert_false(is_file($ids['leftoverPart']), 'So is a half-written one (#366)'); // The part file.
 
         $team = g2ml_erase247_row($db, 'SELECT `orgName` FROM `tblOrganisations` WHERE `orgHandle` = ?', [$ids['team']]);
         assert_same('Team', $team['orgName'], 'A team with another active member is not touched (D-022)');

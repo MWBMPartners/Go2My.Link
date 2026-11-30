@@ -459,12 +459,10 @@ test('retention numbers (#253): API record days and export hours are limited in 
     // The acting code and the page use the shared functions.
     assert_contains("g2ml_retentionApiLogDays(getSetting('api.request_log_retention_days'", g2mlLegalUnit_read('web/_functions/api_ratelimit.php'));
 
-    // The two places that act on the export hours.
-    foreach (['web/_functions/data_rights.php', 'web/_functions/cron.php'] as $file)
-    {
-        // Each calls the shared function.
-        assert_contains("g2ml_retentionExportHours(getSetting('compliance.data_export_expiry_hours'", g2mlLegalUnit_read($file));
-    }
+    // The place that acts on the export hours calls the shared function. The
+    // clean-up goes by each row's stored expiry time; stray files with no row
+    // have their own fixed age (#366).
+    assert_contains("g2ml_retentionExportHours(getSetting('compliance.data_export_expiry_hours'", g2mlLegalUnit_read('web/_functions/data_rights.php'));
 
     // The page's reader does too.
     $facts = g2mlLegalUnit_read('web/_functions/legal_facts.php');

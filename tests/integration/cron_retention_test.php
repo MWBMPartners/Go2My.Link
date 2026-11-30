@@ -728,3 +728,70 @@ test('cron retention (#167): the advisory lock blocks a concurrent acquire and r
 
     g2ml_cronReleaseLock();
 });
+
+// ============================================================================
+// Stray export files (#366): half-written, or with no request row
+// ============================================================================
+
+test('cron retention (#366): old part files and unrecorded export files go, new and recorded ones stay, even with the clean-up switched off', function () use ($db): void
+{
+    $marker  = 'cronret366_' . substr(hash('sha256', (string) microtime(true)), 0, 12); // A fresh marker.
+    $userUID = g2ml_cronret_test_insert_user($db, $marker); // An account.
+    $folder  = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports' . DIRECTORY_SEPARATOR; // Where exports go.
+    $old     = time() - (G2ML_RETENTION_STRAY_EXPORT_HOURS * 3600) - 600; // Old enough.
+    $recent  = time() - 600; // Ten minutes old.
+    $files   = [ // Name ending => [changed at, whether it should stay].
+        'old.json.part'    => [$old, false],    // A killed request's half file.
+        'new.json.part'    => [$recent, true],  // Perhaps still being written.
+        'old.json'         => [$old, false],    // No request row.
+        'new.json'         => [$recent, true],  // Its row may be about to be stored.
+        'recorded.json'    => [$old, true],     // A request points at it.
+        'elsewhere.json'   => [$old, true],     // The row stored the folder by another path.
+    ];
+
+    $saved = getSetting('retention.enforcement_enabled', false); // The setting now.
+
+    try
+    {
+        foreach ($files as $ending => $file) // Make each.
+        {
+            $path = $folder . 'export_' . $marker . '_' . $ending; // Its path.
+            file_put_contents($path, '{}'); // Some content.
+            touch($path, $file[0]); // Its age.
+        }
+
+        g2ml_cronret_test_insert_export_request($db, $userUID, $folder . 'export_' . $marker . '_recorded.json', 48); // Recorded.
+        g2ml_cronret_test_insert_export_request($db, $userUID, '/another/path/export_' . $marker . '_elsewhere.json', 48); // Same name.
+
+        setSetting('retention.enforcement_enabled', false, 'System'); // Switched off.
+        $report = g2ml_cronRunRetentionJob(30, 500, false); // The timed job.
+        clearstatcache(); // Look afresh.
+
+        assert_true($report['strayExports']['orphansSwept'] >= 2, 'Both strays are counted'); // Reported.
+
+        foreach ($files as $ending => $file) // Each file.
+        {
+            assert_same($file[1], is_file($folder . 'export_' . $marker . '_' . $ending), $ending); // As expected.
+        }
+
+        // With the switch on, the exports sweep does the same job.
+        $path = $folder . 'export_' . $marker . '_later.json.part'; // Another half file.
+        file_put_contents($path, '{'); // Some content.
+        touch($path, $old); // Old.
+        assert_true(g2ml_retentionPurgeExpiredExports(microtime(true) + 30)['orphansSwept'] >= 1); // Swept.
+        clearstatcache(); // Look afresh.
+        assert_false(is_file($path)); // Gone.
+    }
+    finally
+    {
+        setSetting('retention.enforcement_enabled', $saved, 'System'); // Put the switch back.
+
+        foreach (glob($folder . 'export_' . $marker . '_*') as $path) // Anything left.
+        {
+            unlink($path); // Remove it.
+        }
+
+        $db->query('DELETE FROM `tblDataDeletionRequests` WHERE `userUID` = ' . $userUID); // Its requests.
+        $db->query('DELETE FROM `tblUsers` WHERE `userUID` = ' . $userUID); // The account.
+    }
+});

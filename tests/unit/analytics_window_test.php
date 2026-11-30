@@ -239,6 +239,7 @@ test('statistics window (#259): every seed 086 text is used, matches the code, u
     // them. Each is still checked for the other rules below.
     $replaced = [
         'help.analytics.s4_window' => 'help.analytics.s4_window_v2, seed 090 (#256): such visits are now counted',
+        'export.includes_links_v2' => 'export.includes_links_v3, seed 115 (#366): the file now holds more about each link',
     ];
 
     foreach (glob(dirname(__DIR__, 2) . '/web/_sql/seeds/*.sql') as $path)

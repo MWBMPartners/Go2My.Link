@@ -19,7 +19,7 @@
  *   - Consent history
  *
  * Dependencies: db_connect.php, db_query.php, settings.php, email.php,
- *               security.php, auth.php; the data export's click counts also
+ *               security.php, auth.php, data_export.php; the data export's click counts also
  *               need analytics.php and entitlements.php (without the plan code
  *               every plan gets the 30-day count)
  *
@@ -66,21 +66,30 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 // Who may use the test copies (#357): exported and erased with the account.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_gate.php'; // Used by export and erasure.
 
+// What goes into the data download, section by section (#366).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'data_export.php'; // Used by export.
+
+// The ending of an export file that is still being written.
+const G2ML_EXPORT_PART_ENDING = '.part'; // Renamed away once the file is whole.
+
 // ============================================================================
 // 📦 Request Data Export
 // ============================================================================
 
 /**
- * Gather all user data and create a downloadable JSON export file.
+ * Gather the person's data and create a downloadable JSON export file.
  *
- * Collects data from: tblUsers, tblShortURLs, tblConsentRecords,
- * tblUserSessions, tblContactMessages (messages sent from the account's
- * confirmed e-mail address, #352), tblTestCopyAccess (the test sites the
- * person is named for, #357), tblActivityLog (user's own entries), tblLinksPages and
- * tblLinksPageItems (the user's own LinksPage profile pages and the links on
- * them — added for #219; before this, a subject-access export left out a
- * whole category of the person's own content, which is itself a GDPR
- * Article 20 gap).
+ * Holds data from: tblUsers, tblShortURLs (with tblCategories and tblTags),
+ * tblConsentRecords, tblUserSessions, tblDataDeletionRequests, tblAPIKeys,
+ * tblUserAccountTypes, tblOrganisations (more for an only member, with
+ * tblOrgShortDomains and tblOrgDomains), tblOrgInvitations and
+ * tblContactMessages (both only for the account's confirmed e-mail address,
+ * #352), tblTestCopyAccess (#357), tblLinksPages and tblLinksPageItems (#219).
+ *
+ * It does NOT hold everything: secrets, staff notes, other people's details,
+ * security counters, the activity, error and API request logs and detailed
+ * visitor statistics are left out (#366, D-096). The Export page names them.
+ * Change that list when this function changes.
  *
  * @param  int   $userUID  The user requesting the export
  * @return array           ['success' => bool, 'requestUID' => int|null, 'error' => string|null]
@@ -95,9 +104,9 @@ function g2ml_requestDataExport(int $userUID): array
     }
 
     // Check for pending/processing export request
-    $sql  = "SELECT requestUID FROM tblDataDeletionRequests
-             WHERE userUID = ? AND requestType = 'export'
-               AND status IN ('pending', 'processing')
+    $sql  = "SELECT `requestUID` FROM `tblDataDeletionRequests`
+             WHERE `userUID` = ? AND `requestType` = 'export'
+               AND `status` IN ('pending', 'processing')
              LIMIT 1";
     $stmt = $db->prepare($sql);
     $stmt->bind_param('i', $userUID);
@@ -110,14 +119,22 @@ function g2ml_requestDataExport(int $userUID): array
         return ['success' => false, 'error' => 'An export request is already in progress'];
     }
 
+    // The finished export file while no request row points at it yet.
+    $unrecordedFile = null;
+
     try
     {
         // Gather user profile data
         $userData = [];
 
-        $sql  = "SELECT userUID, email, firstName, lastName, displayName, timezone,
-                        role, isActive, emailVerified, createdAt, updatedAt
-                 FROM tblUsers WHERE userUID = ?";
+        // Every column named: never the password hash, codes, two-step secrets,
+        // failed sign-in counts, locks or staff notes (#366). Whether two-step
+        // sign-in is on is the person's own setting, so it is included.
+        $sql  = "SELECT `userUID`, `orgHandle`, `username`, `email`, `firstName`, `lastName`, `displayName`,
+                        `avatarPath`, `timezone`, `locale`, `role`, `isActive`, `isSuspended`,
+                        `emailVerified`, `emailVerifiedAt`, `passwordChangedAt`, `twoFactorEnabled`,
+                        `lastLoginAt`, `lastLoginIP`, `createdAt`, `updatedAt`
+                 FROM `tblUsers` WHERE `userUID` = ?";
         $stmt = $db->prepare($sql);
         $stmt->bind_param('i', $userUID);
         $stmt->execute();
@@ -161,61 +178,40 @@ function g2ml_requestDataExport(int $userUID): array
         // Add both to the profile.
         $userData['profile'] = array_merge((array) $userData['profile'], $acceptance);
 
-        // Gather short URLs
-        $sql  = "SELECT urlUID, shortCode, destinationURL, title, isActive, clickCount,
-                        createdAt, updatedAt, startDate, endDate
-                 FROM tblShortURLs WHERE createdByUserUID = ?";
-        $stmt = $db->prepare($sql);
-        $stmt->bind_param('i', $userUID);
-        $stmt->execute();
-        $userData['short_urls'] = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-        $stmt->close();
-
-        // Click counts follow the person's statistics window (#259, decision
-        // D-048; legal review still to confirm it). clickCountSince says from
-        // when a count runs; null means it is the all-time one. Every link and
-        // every other field is still exported.
+        // Short links. Click counts follow the person's statistics window
+        // (#259, decision D-048; legal review still to confirm it). Every link
+        // is still exported; they are read a few at a time as the file is
+        // written (data_export.php).
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_query.php';
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'analytics.php';
 
-        $sql  = "SELECT orgHandle FROM tblUsers WHERE userUID = ?";
+        $sql  = "SELECT `orgHandle` FROM `tblUsers` WHERE `userUID` = ?";
         $stmt = $db->prepare($sql);
         $stmt->bind_param('i', $userUID);
         $stmt->execute();
         $orgRow = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
-        $windowDays   = g2ml_analyticsWindowDays((string) ($orgRow['orgHandle'] ?? '[default]'), $userUID);
-        $clicksSince  = g2ml_analyticsEarliestAllowed($windowDays, time());
-        $windowCounts = [];
+        // The organisation decides the plan; none means the shared default one.
+        $planOrgHandle = '[default]';
 
-        if ($clicksSince !== null)
+        // isset() checks both that the row came back and that it names one.
+        if (isset($orgRow['orgHandle']))
         {
-            $windowCounts = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($userData['short_urls'], 'urlUID')), $clicksSince);
-
-            if ($windowCounts === null)
-            {
-                throw new RuntimeException('The click counts could not be read.');
-            }
+            // Their organisation.
+            $planOrgHandle = (string) $orgRow['orgHandle'];
         }
 
-        foreach (array_keys($userData['short_urls']) as $urlIndex)
-        {
-            if ($clicksSince !== null)
-            {
-                $urlUID = (int) $userData['short_urls'][$urlIndex]['urlUID'];
+        $windowDays  = g2ml_analyticsWindowDays($planOrgHandle, $userUID);
+        $clicksSince = g2ml_analyticsEarliestAllowed($windowDays, time());
 
-                $userData['short_urls'][$urlIndex]['clickCount'] = $windowCounts[$urlUID] ?? 0;
-            }
-
-            $userData['short_urls'][$urlIndex]['clickCountSince'] = $clicksSince;
-            unset($userData['short_urls'][$urlIndex]['urlUID']);
-        }
+        $userData['short_urls'] = g2ml_exportShortLinks($db, $userUID, $clicksSince);
 
         // Gather consent records
-        $sql  = "SELECT consentType, consentGiven, consentMethod, jurisdiction,
-                        consentVersion, createdAt, expiresAt
-                 FROM tblConsentRecords WHERE userUID = ? ORDER BY createdAt DESC";
+        // The session ID stored with a choice is left out.
+        $sql  = "SELECT `consentType`, `consentGiven`, `consentMethod`, `jurisdiction`,
+                        `consentVersion`, `ipAddress`, `userAgent`, `createdAt`, `expiresAt`
+                 FROM `tblConsentRecords` WHERE `userUID` = ? ORDER BY `createdAt` DESC";
         $stmt = $db->prepare($sql);
         $stmt->bind_param('i', $userUID);
         $stmt->execute();
@@ -223,9 +219,9 @@ function g2ml_requestDataExport(int $userUID): array
         $stmt->close();
 
         // Gather sessions (exclude tokens for security)
-        $sql  = "SELECT sessionUID, deviceInfo, ipAddress,
-                        isActive, createdAt, lastActivityAt, expiresAt
-                 FROM tblUserSessions WHERE userUID = ? ORDER BY createdAt DESC";
+        $sql  = "SELECT `sessionUID`, `deviceInfo`, `ipAddress`, `userAgent`,
+                        `isActive`, `createdAt`, `lastActivityAt`, `expiresAt`
+                 FROM `tblUserSessions` WHERE `userUID` = ? ORDER BY `createdAt` DESC";
         $stmt = $db->prepare($sql);
         $stmt->bind_param('i', $userUID);
         $stmt->execute();
@@ -252,7 +248,8 @@ function g2ml_requestDataExport(int $userUID): array
             // The address to look for.
             $accountEmail = (string) $accountRow['email'];
             // The database narrows the search; the exact test follows.
-            $sql  = "SELECT `senderName`, `senderEmail`, `subject`, `messageText`, `receivedAt`, `handledAt`
+            $sql  = "SELECT `senderName`, `senderEmail`, `subject`, `messageText`, `emailStatus`, `sourceCopy`,
+                            `receivedAt`, `handledAt`
                      FROM `tblContactMessages` WHERE `senderEmail` = ? ORDER BY `receivedAt`, `messageUID`";
 
             // This try holds the one query on this table, nothing else.
@@ -290,61 +287,27 @@ function g2ml_requestDataExport(int $userUID): array
         // The test sites the person is named for (#357); none without the table.
         $userData['test_site_access'] = g2ml_testAccessExport($db, $userUID); // Copy names and dates.
 
-        // Gather LinksPages (#219). A LinksPage is the person's own public
-        // profile page (page title, bio, avatar, colours, font, social
-        // links), so it belongs in a subject-access export exactly like
-        // their short URLs above.
-        //
-        // customHTML and customCSS are deliberately left OUT, and a plain
-        // hasCustomHTML/hasCustomCSS flag stands in for each instead.
-        //
-        // The reason is size, not that the content is unimportant: both are
-        // content the user wrote themselves, and a right-of-access export is
-        // meant to cover exactly that. customHTML is capped at
-        // G2ML_CUSTOM_HTML_MAX_BYTES (100 KB, see
-        // web/_functions/html_sanitiser.php) and customCSS at
-        // G2ML_CUSTOM_CSS_MAX_BYTES (50 KB), and the export is one JSON blob
-        // meant to stay readable at a glance, so including either raw column
-        // would work against that. This is NOT because the content is
-        // "already visible on the rendered page" — that would only be true
-        // while the page is published AND its organisation is currently
-        // allowed the custom-HTML feature, and neither is guaranteed (an
-        // unpublished page's custom HTML is shown to nobody, and the
-        // custom-HTML kill switch ships OFF, so today it is never rendered
-        // for anyone at all).
-        //
-        // Whether the actual content should be added to the export despite
-        // the size trade-off is an open product decision, tracked as #245.
-        // Cite that issue here and in docs/DATABASE.md if this changes.
-        $sql  = "SELECT pageUID, slug, pageTitle, pageDescription, avatarPath,
-                        templateUID, themeColour, backgroundColour, fontFamily,
-                        showSocialIcons, socialLinks, isPublished, isActive,
-                        (customHTML IS NOT NULL) AS hasCustomHTML,
-                        (customCSS IS NOT NULL) AS hasCustomCSS,
-                        createdAt, updatedAt
-                 FROM tblLinksPages WHERE userUID = ?";
-        $stmt = $db->prepare($sql);
-        $stmt->bind_param('i', $userUID);
-        $stmt->execute();
-        $userData['linkspages'] = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-        $stmt->close();
+        // Privacy requests, API keys (never the key), account types and the
+        // organisation (#366).
+        $userData['rights_requests'] = g2ml_exportRightsRequests($db, $userUID);
+        $userData['api_keys']        = g2ml_exportAPIKeys($db, $userUID);
+        $userData['account_types']   = g2ml_exportAccountTypes($db, $userUID);
+        $userData['organisation']    = g2ml_exportOrganisation($db, $userUID);
 
-        // Gather LinksPage items (the individual links placed on each of the
-        // user's own pages). Joined through tblLinksPages rather than
-        // filtered by a userUID column of its own — tblLinksPageItems has no
-        // such column, only pageUID — so this stays scoped to the SAME
-        // user's pages only, never anyone else's items.
-        $sql  = "SELECT i.pageUID, i.itemTitle, i.itemURL, i.itemDescription,
-                        i.itemIcon, i.requiresAgeGate, i.sortOrder, i.isActive,
-                        i.createdAt, i.updatedAt
-                 FROM tblLinksPageItems i
-                 INNER JOIN tblLinksPages p ON i.pageUID = p.pageUID
-                 WHERE p.userUID = ?";
-        $stmt = $db->prepare($sql);
-        $stmt->bind_param('i', $userUID);
-        $stmt->execute();
-        $userData['linkspage_items'] = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-        $stmt->close();
+        // Invitations sent to them, found only by a confirmed address.
+        $userData['invitations_received'] = [];
+
+        // The account exists and its address is confirmed.
+        if ($accountRow !== null && (int) $accountRow['emailVerified'] === 1)
+        {
+            // Look them up.
+            $userData['invitations_received'] = g2ml_exportInvitationsReceived($db, (string) $accountRow['email']);
+        }
+
+        // LinksPages (#219) with the person's own HTML and CSS (#366), and the
+        // links on them. Read a few at a time as the file is written.
+        $userData['linkspages']      = g2ml_exportLinksPages($db, $userUID);
+        $userData['linkspage_items'] = g2ml_exportLinksPageItems($db, $userUID);
 
         // Write JSON export
         $exportDir = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports';
@@ -355,16 +318,19 @@ function g2ml_requestDataExport(int $userUID): array
             @mkdir($exportDir, 0750, true);
         }
 
-        $filename = 'export_' . $userUID . '_' . date('Ymd_His') . '.json';
+        // A random ending, so two requests in the same second never share a
+        // file: https://www.php.net/manual/en/function.random-bytes.php
+        $filename = 'export_' . $userUID . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.json';
         $filepath = $exportDir . DIRECTORY_SEPARATOR . $filename;
 
-        $jsonContent = json_encode([
+        // Made a piece at a time, as the writer below asks for it (#366).
+        $jsonContent = g2ml_exportJSONPieces([
             'export_date'    => date('Y-m-d\TH:i:s\Z'),
-            'export_version' => '1.0',
+            'export_version' => '1.1',
             'service'        => 'Go2My.Link',
             'user_uid'       => $userUID,
             'data'           => $userData,
-        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        ]);
 
         // No request row, e-mail or "ready" message unless the whole file was
         // saved (#311). With no row stored, the person can simply try again.
@@ -377,6 +343,9 @@ function g2ml_requestDataExport(int $userUID): array
 
             return ['success' => false, 'error' => 'Your export file could not be saved, so it is not ready. Please try again. If this keeps happening, please contact us.'];
         }
+
+        // Until its request row is stored, a failure must take the file away.
+        $unrecordedFile = $filepath;
 
         // Calculate expiry
         if (function_exists('getSetting'))
@@ -393,8 +362,8 @@ function g2ml_requestDataExport(int $userUID): array
         $expiresAt   = date('Y-m-d H:i:s', strtotime("+{$expiryHours} hours"));
 
         // Create request record
-        $sql = "INSERT INTO tblDataDeletionRequests
-                (userUID, requestType, status, exportFilePath, exportExpiresAt)
+        $sql = "INSERT INTO `tblDataDeletionRequests`
+                (`userUID`, `requestType`, `status`, `exportFilePath`, `exportExpiresAt`)
                 VALUES (?, 'export', 'completed', ?, ?)";
         $stmt = $db->prepare($sql);
         $stmt->bind_param('iss', $userUID, $filepath, $expiresAt);
@@ -402,9 +371,12 @@ function g2ml_requestDataExport(int $userUID): array
         $requestUID = $stmt->insert_id;
         $stmt->close();
 
+        // The row now points at the file, so the usual clean-up covers it.
+        $unrecordedFile = null;
+
         // Update processedAt
-        $sql = "UPDATE tblDataDeletionRequests SET processedAt = NOW(), status = 'completed'
-                WHERE requestUID = ?";
+        $sql = "UPDATE `tblDataDeletionRequests` SET `processedAt` = NOW(), `status` = 'completed'
+                WHERE `requestUID` = ?";
         $stmt = $db->prepare($sql);
         $stmt->bind_param('i', $requestUID);
         $stmt->execute();
@@ -434,6 +406,14 @@ function g2ml_requestDataExport(int $userUID): array
     catch (\Throwable $e)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_requestDataExport failed: ' . $e->getMessage());
+
+        // A finished file that no request row points at is removed.
+        if ($unrecordedFile !== null)
+        {
+            // Take it away.
+            g2ml_removeExportFile($unrecordedFile);
+        }
+
         return ['success' => false, 'error' => 'Export failed. Please try again later.'];
     }
 }
@@ -441,40 +421,189 @@ function g2ml_requestDataExport(int $userUID): array
 /**
  * Save the export file, and say whether ALL of it was saved (#311).
  *
- * A write can fail outright (no permission, no folder) or stop part way (disk
- * full). Either way the partly written file is removed: it holds personal data
- * and no request row would point at it, so the clean-up job would never find
- * it.
+ * The text is written to "<file>.part", readable by the web server's own user
+ * only (0600), and renamed to its real name once every byte is in. So a file
+ * with the real name is always whole.
  *
- * @param  string       $filepath  Where to save the file.
- * @param  string|false $content   The file's text; false if it could not be built.
- * @return bool                    True only when every byte was written.
+ * A write can fail outright (no permission, no folder) or stop part way (disk
+ * full), and making the content can fail part way too (a database read, or a
+ * value that cannot be turned into JSON). The part file is then removed. It is
+ * removed too if PHP stops with a fatal error while writing (a shutdown
+ * function). If the process is killed outright nothing in it can run, and the
+ * timed clean-up removes the part file a few hours later
+ * (g2ml_retentionSweepStrayExportFiles() in cron.php).
+ *
+ * An existing file or part file is never written over or removed.
+ *
+ * @param  string                $filepath  Where to save the finished file.
+ * @param  string|false|iterable $content   The file's text, whole or in pieces
+ *                                          (g2ml_exportJSONPieces()); false, as
+ *                                          the whole or as a piece, if it could
+ *                                          not be built.
+ * @return bool                  True only when every byte was written and the
+ *                               file has its real name.
+ * @throws \Throwable            Whatever making a piece threw, after the part
+ *                               file has been removed.
  */
-function g2ml_writeExportFile(string $filepath, string|false $content): bool
+function g2ml_writeExportFile(string $filepath, string|false|iterable $content): bool
 {
+    // Content that could not be built at all.
     if ($content === false)
     {
+        // Say why.
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_writeExportFile — the export could not be turned into JSON: ' . json_last_error_msg());
         return false;
     }
 
-    // @ keeps PHP's own warning (which names the full path) off the page; the
-    // failure is logged just below.
-    $bytesWritten = @file_put_contents($filepath, $content);
-
-    if ($bytesWritten === strlen($content))
+    // One piece of text is written the same way as many.
+    if (is_string($content))
     {
+        // A list of one.
+        $content = [$content];
+    }
+
+    // Somebody else's finished file is left alone.
+    if (file_exists($filepath))
+    {
+        // Say which (its name only).
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_writeExportFile — the export file already exists: ' . basename($filepath));
+        return false;
+    }
+
+    // Where the text goes until it is complete.
+    $partPath = $filepath . G2ML_EXPORT_PART_ENDING;
+
+    // New files are made without any access for other users from the first
+    // moment: https://www.php.net/manual/en/function.umask.php
+    $previousMask = umask(0077);
+    // 'x' fails if the file is already there, so two writers never share one.
+    // @ keeps PHP's own warning (which names the full path) off the page; the
+    // failure is logged just below. https://www.php.net/manual/en/function.fopen.php
+    $handle = @fopen($partPath, 'xb');
+    // Put the process's own setting back.
+    umask($previousMask);
+
+    // It could not be made: no folder, no permission, or it is already there.
+    if ($handle === false)
+    {
+        // Nothing was made here, so nothing is removed.
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_writeExportFile — the export file could not be created: ' . basename($filepath));
+        return false;
+    }
+
+    // Remember that this part file is being written, until this function is
+    // done with it.
+    $GLOBALS['_g2ml_export_parts'][$partPath] = true;
+    // Runs even after a fatal error; it does nothing once the file is finished
+    // with. https://www.php.net/manual/en/function.register-shutdown-function.php
+    register_shutdown_function('g2ml_removeAbandonedExportPart', $partPath);
+
+    // Owner read and write only, whatever the folder's own defaults say. A file
+    // system that cannot change this still has the mask above.
+    @chmod($partPath, 0600);
+
+    // Nothing has gone wrong yet.
+    $complete = true;
+
+    // Making a piece may throw (a database read).
+    try
+    {
+        // One piece at a time.
+        foreach ($content as $piece)
+        {
+            // This piece could not be built.
+            if ($piece === false)
+            {
+                // Say why.
+                g2ml_serverLog('[Go2My.Link] ERROR: g2ml_writeExportFile — the export could not be turned into JSON: ' . json_last_error_msg());
+                // The file is not whole.
+                $complete = false;
+                // Stop writing.
+                break;
+            }
+
+            // Fewer bytes than asked for means the write failed.
+            if (@fwrite($handle, $piece) !== strlen($piece))
+            {
+                // The file is not whole.
+                $complete = false;
+                // Stop writing.
+                break;
+            }
+        }
+    }
+    catch (\Throwable $fault) // Making the content failed.
+    {
+        // Close the part file.
+        fclose($handle);
+        // Take it away.
+        g2ml_removeExportFile($partPath);
+        // Nothing is left for the shutdown function.
+        unset($GLOBALS['_g2ml_export_parts'][$partPath]);
+        // The caller reports the failure.
+        throw $fault;
+    }
+
+    // A failed close can also mean unsaved bytes.
+    if (!fclose($handle))
+    {
+        // Treat it as not saved.
+        $complete = false;
+    }
+
+    // Give a whole file its real name: https://www.php.net/manual/en/function.rename.php
+    if ($complete && @rename($partPath, $filepath))
+    {
+        // Nothing is left for the shutdown function.
+        unset($GLOBALS['_g2ml_export_parts'][$partPath]);
         return true;
     }
 
+    // Say which file (its name only).
     g2ml_serverLog('[Go2My.Link] ERROR: g2ml_writeExportFile — the export file could not be written in full: ' . basename($filepath));
 
-    if (is_file($filepath) || is_link($filepath))
-    {
-        @unlink($filepath);
-    }
+    // Take the part file away.
+    g2ml_removeExportFile($partPath);
+    // Nothing is left for the shutdown function.
+    unset($GLOBALS['_g2ml_export_parts'][$partPath]);
 
     return false;
+}
+
+/**
+ * Shutdown function: remove a part file that g2ml_writeExportFile() was still
+ * writing when PHP stopped (a fatal error, or the time limit).
+ *
+ * @param  string $partPath  The part file.
+ * @return void
+ */
+function g2ml_removeAbandonedExportPart(string $partPath): void
+{
+    // Only a file still being written; a finished one is already dealt with.
+    if (isset($GLOBALS['_g2ml_export_parts'][$partPath]))
+    {
+        // Take it away.
+        g2ml_removeExportFile($partPath);
+    }
+}
+
+/**
+ * Remove an export file that is not wanted, if anything is there.
+ *
+ * @param  string $filepath  The file.
+ * @return void
+ */
+function g2ml_removeExportFile(string $filepath): void
+{
+    // Ask the file system again, not PHP's memory of it.
+    clearstatcache(true, $filepath);
+
+    // Only a file or a link, never a folder.
+    if (is_file($filepath) || is_link($filepath))
+    {
+        // Remove it.
+        @unlink($filepath);
+    }
 }
 
 // ============================================================================
@@ -648,9 +777,11 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
         return;
     }
 
-    $jsonContent = file_get_contents($realFilePath);
+    // Opened, not read into memory: a large export is sent a piece at a time.
+    $exportHandle = @fopen($realFilePath, 'rb');
 
-    if ($jsonContent === false)
+    // The file could not be opened.
+    if ($exportHandle === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_streamExportDownload — could not read export file for requestUID ' . $requestUID);
         g2ml_redirectExportDownloadError();
@@ -669,7 +800,7 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
 
     header('Content-Type: application/json; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $downloadFilename . '"');
-    header('Content-Length: ' . (string) strlen($jsonContent));
+    header('Content-Length: ' . (string) filesize($realFilePath));
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: no-store, private');
 
@@ -679,7 +810,10 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
         g2ml_stopOutputGuard();
     }
 
-    echo $jsonContent;
+    // Send the file from disk to the browser: https://www.php.net/manual/en/function.fpassthru.php
+    fpassthru($exportHandle);
+    // Close the file.
+    fclose($exportHandle);
 
     exit;
 }
@@ -3844,11 +3978,21 @@ function g2ml_eraseExportFiles(mysqli $db, int $userUID): void
         return;
     }
 
-    $leftoverFiles = glob($realExportsDirectory . DIRECTORY_SEPARATOR . 'export_' . $userUID . '_*.json');
+    // Finished files, and part files a stopped request may have left (#366).
+    $leftoverFiles = [];
 
-    if ($leftoverFiles === false)
+    // Both endings.
+    foreach (['*.json', '*.json' . G2ML_EXPORT_PART_ENDING] as $ending)
     {
-        return;
+        // This person's files with that ending.
+        $matches = glob($realExportsDirectory . DIRECTORY_SEPARATOR . 'export_' . $userUID . '_' . $ending);
+
+        // false means the folder could not be searched.
+        if ($matches !== false)
+        {
+            // Add what was found.
+            $leftoverFiles = array_merge($leftoverFiles, $matches);
+        }
     }
 
     foreach ($leftoverFiles as $leftoverFile)

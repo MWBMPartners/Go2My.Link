@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📦 The personal data download holds more, and says what it leaves out (#366, D-096)
+
+- ✨ The download now also holds: user name, language, picture address, last sign-in time and
+  address and other account dates; private notes, category, tags, campaign tags and other details of
+  short links; your own LinksPage HTML and CSS; browser details on sign-in and cookie-choice
+  records; earlier download and deletion requests; API keys (name, permissions and dates, never the
+  key); account types; your organisation (more detail only if you are its only active member); and
+  invitations sent to your confirmed address. The file's version is now 1.1.
+- 📝 The export page, the privacy dashboard and the "export ready" e-mail no longer say the file
+  holds all personal data. The export page lists what is left out. A lawyer still has to confirm
+  the contents (`docs/LEGAL_REVIEW.md`, box 18).
+- ⚡ Large accounts: links and LinksPages are read and written a few at a time, and the file is sent
+  to the browser from disk, so memory use no longer grows with them.
+- 🔒 Download files are readable by the web server's own user only, get a random ending, and are
+  written under a `.part` name until whole. Half-written files, and files no request points at, are
+  removed after 3 hours by the clean-up, even with retention switched off (before: unrecorded files
+  waited for the download's expiry period and only with retention on). Account erasure removes both.
+- 🐛 One byte of invalid text no longer blocks a download.
+- 🗄️ **On deploy to an existing database:** apply seed `115_data_export_contents_words.sql`
+  (checklist row A73). No table change.
+
 ### ⚖️ Policy wording matched to what is stored (#367)
 
 - 📝 The Privacy Policy (Sections 2.1 and 2.5) and the Cookie Policy now say that a display choice
