@@ -7,30 +7,33 @@
 
 Carry on without stopping until the first version can be installed and launched, with the old data
 moved across. Put every question to the owner as a question. Scope: essentials first (D-001),
-widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-099)
+widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-105)
 and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents.
 
 ## Where the work is
 
 - **Working branch:** `feat/2026-09-21-linkspage-and-sweep` (push finished pieces, D-005). One pull
-  request to `alpha` when everything below is done (D-016). Last code commit: `d3b95fb` (#364). Landed today: #357, #349, #351, #364, #322.
-- **Done:** see the closed and commented issues and `CHANGELOG.md` → Unreleased.
+  request to `alpha` when everything below is done (D-016; ask the owner first). Last code commit:
+  `98b2a12` (#366). Landed 2026-11-30: #357, #349, #351, #364, #322, #337, #354, #367, #366.
 - **In flight** (`.claude/worktrees/`, nothing committed there):
-  `w337b` (#337 remaining groups, D-093, D-094; seed 113, row A71; review fixes being made) ·
-  `w354b` (#354 steps 8–9, D-097, D-098; seed 114, row A72; review fixes being made) ·
-  `w366` (#366 data download, D-096; seed 115, row A73; review fixes being made).
+  `w368` 30-day sign-ins (D-099 to D-101; seed 116, migration 058, row A74; fixing an Opus review
+  and the three findings of Codex run 1, including: calling `/api/v1` signs a browser out, and test
+  site e-mails lead to a page testers cannot pass) ·
+  `w318` install guide (#318, D-102 to D-105; second review round being fixed) ·
+  `w374` anti-robot settings page (#374; seed 118, row A76).
   Each needs: fixes checked by an Opus reviewer, merge, full tests, commit, push, issue comment.
-  When #354 lands, correct the old theme-button text in `.claude/memory/patterns.md` and `MEMORY.md`.
-- **Next free numbers:** seed 116, migration 058, checklist A74, decision D-100.
+- **Codex catch-up:** run 1 (security) done; run 2 (data, migrations, test copies) running.
+  Findings go to issues or fixes.
+- **Next free numbers:** seed 119, migration 059, checklist A77, decision D-106.
 
 ## Next, in order
 
-#368 30-day sign-in set by a global administrator (D-099; plan with Opus first) · #365 old accounts
-accept the Terms at next sign-in (D-095) · #158 staff page and sign-in setting (D-057, D-072) ·
-#367 privacy wording mismatches · #356 erasure wording · #321 spelling sweep (alone) · #318 install
-guide · #341 missing checks · #351 point 1 (leaked passwords) · #336 convert all code (last, alone) ·
-goals, requirements and plan documents and the documentation sweep (#315) · pull request (ask the
-owner first), then read the first GitHub run · rehearsal with the owner's old-database export.
+#365 old accounts accept the Terms at next sign-in (D-095; after #368) · #158 staff edit/reset page
+and sign-in setting (D-057, D-072) · #356 erasure wording · #371 test-copy export files · #373,
+#369, #370, #372 small follow-ups · #321 spelling sweep (alone) · #341 missing checks · #351 point 1
+(leaked passwords) · #336 convert all code (last, alone) · goals, requirements and plan documents and
+the documentation sweep (#315) · pull request, then read the first GitHub run · rehearsal with the
+owner's old-database export.
 
 ## How to work
 
@@ -43,16 +46,16 @@ owner first), then read the first GitHub run · rehearsal with the owner's old-d
 - Then `sh scripts/sync-ai-context.sh`, CHANGELOG, commit (`G2ML_ALLOW_COMMIT=1`), push
   (`G2ML_ALLOW_PUSH=1`), comment on the issue.
 - Review each change with an Opus reviewer; after 5 unclean rounds, ask. **Codex catch-up owed** for
-  everything since #319; its allowance returns after 2026-11-30 23:15 (run it then).
+  everything since #319; run with `codex exec -s read-only -c model="gpt-6-astra"`.
 
 ## Last verified
 
-1489 unit and 612 database tests, PHP 8.4, 8.5 and 8.6, MySQL 8.4 and MariaDB 11.4: all passed
-(#364). On GitHub only the lint and database-import checks run on pushes. No page has been checked in the owner's browser.
+1551 unit and 616 database tests, PHP 8.4, 8.5 and 8.6, MySQL 8.4 and MariaDB 11.4: all passed
+(#366). On GitHub only the lint and database-import checks run on pushes. No page has been checked in the owner's browser.
 
 ## Waiting on the owner
 
 The old database export (D-010) · outgoing e-mail with SPF and DKIM · security@go2my.link receiving
 mail (D-059) · legal review (D-014) · Dreamhost folder and GitHub environment (`docs/DEPLOYMENT.md`,
 "Owner set-up") · CAPTCHA keys · retiring the old database user (D-015) ·
-`PRE_LAUNCH_CHECKLIST.md` rows A1 to A70 · a disk clean-up (about 87 GB free; about 50 old worktrees under `.claude/worktrees/`).
+`PRE_LAUNCH_CHECKLIST.md` rows A1 to A75 · a disk clean-up (free space swung between 5 and 57 GB on 2026-11-30; about 50 old worktrees under `.claude/worktrees/`).
