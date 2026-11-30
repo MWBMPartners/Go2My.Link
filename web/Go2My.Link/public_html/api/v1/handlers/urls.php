@@ -375,7 +375,7 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
     {
         if (getSetting('cuercode.integration_enabled', false) !== true)
         {
-            throw new G2mlApiHandlerException(403, 'The CueRCode integration is currently disabled.');
+            throw new G2mlApiHandlerException(403, 'The CueRCode integration is currently disabled.' . g2ml_testCopyLiveNote('cuercode.integration_enabled'));
         }
 
         if (g2ml_apiKeyHasScope($keyRow, 'qr:link') !== true)

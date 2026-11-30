@@ -280,6 +280,7 @@ unset($g2mlGuardScriptPath);
 
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own values (#158).
 
 // ============================================================================
 // 📋 Constants
@@ -615,6 +616,18 @@ function g2ml_linkspageManageValidateSocialLinks(array $rawSocialLinks): array
  */
 function g2ml_linkspageManageListSystemTemplates(): array
 {
+    if (g2ml_testCopyHasDifferences('linkspage_design')) // Only a test copy that changed a design (#158).
+    {
+        $rows = g2ml_testCopySystemTemplates(); // Overlaid, filtered and sorted.
+
+        if ($rows === false) // The query failed.
+        {
+            return []; // As below.
+        }
+
+        return $rows; // This copy's designs.
+    }
+
     $rows = dbSelect(
         "SELECT templateUID, templateName, templateDescription, templateHTML, templateCSS, templateThumbnail
          FROM tblLinksPageTemplates
@@ -638,6 +651,28 @@ function g2ml_linkspageManageListSystemTemplates(): array
  */
 function g2ml_linkspageManageIsValidSystemTemplate(int $templateUID): bool
 {
+    if (g2ml_testCopyHasDifferences('linkspage_design')) // A test copy may have switched a design on or off (#158).
+    {
+        if (!in_array($templateUID, array_map('intval', array_column(g2ml_linkspageManageListSystemTemplates(), 'templateUID')), true)) // Not offered here.
+        {
+            return false; // Refused by this copy.
+        }
+
+        $liveRow = dbSelectOne( // Live must offer it too (D-086).
+            'SELECT `templateUID` FROM `tblLinksPageTemplates` WHERE `templateUID` = ? AND `isSystem` = 1 AND `isActive` = 1 LIMIT 1',
+            'i',
+            [$templateUID]
+        );
+
+        if ($liveRow === null || $liveRow === false) // Live does not.
+        {
+            g2ml_testCopyNoteLiveRefusal('design'); // Say that live refused.
+            return false; // Refused.
+        }
+
+        return true; // Both offer it.
+    }
+
     $row = dbSelectOne(
         "SELECT templateUID FROM tblLinksPageTemplates WHERE templateUID = ? AND isSystem = 1 AND isActive = 1 LIMIT 1",
         'i',
@@ -1118,6 +1153,8 @@ function _g2ml_linkspageManageValidateFields(array $input): array
                 $templateInvalidError = 'Please choose a valid template.';
             }
 
+            $templateInvalidError .= g2ml_testCopyLiveNote('design'); // A test copy says when live refused (D-086).
+
             return [
                 'ok'        => false,
                 'error'     => $templateInvalidError,
@@ -1369,6 +1406,8 @@ function g2ml_linkspageManageCreatePage(int $userUID, string $orgHandle, array $
                 $limitMessage = 'You have reached your plan\'s LinksPage limit. To make room, delete a LinksPage you no longer need. Paid plans are coming and cannot be bought yet.';
             }
         }
+
+        $limitMessage .= g2ml_testCopyLiveNote('maxLinksPages'); // A test copy says when live refused (D-086).
 
         return [
             'success'   => false,
@@ -2957,6 +2996,8 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
             {
                 $customHTMLUnavailableError = 'Custom HTML is not available on your current plan, or has been disabled by the administrator.';
             }
+
+            $customHTMLUnavailableError .= g2ml_testCopyLiveNote('hasCustomHTML', 'linkspage.custom_html_enabled'); // A test copy says when live refused (D-086).
 
             return [
                 'success'    => false,

@@ -57,6 +57,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'retention_numbers.php';
 
 // Removes secrets in web addresses from everything logged here (#323)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's stricter limits (D-086).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
 
 // Makes values fit their database columns, so a row is never refused (#331)
@@ -65,6 +66,28 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
 // ============================================================================
 // 🚦 Rate limit check
 // ============================================================================
+
+/**
+ * The daily limit for a key with no limit of its own: the plan's, or the
+ * default setting when the plan has none.
+ *
+ * @param  string $orgHandle  The key's organisation.
+ * @return int
+ */
+function _g2ml_apiDailyLimitForOrg(string $orgHandle): int
+{
+    if (function_exists('g2ml_getOrgTier')) // Plans are loaded.
+    {
+        $tier = g2ml_getOrgTier($orgHandle); // The plan.
+
+        if (isset($tier['maxAPIRequestsPerDay'])) // It has a daily limit.
+        {
+            return (int) $tier['maxAPIRequestsPerDay']; // Use it.
+        }
+    }
+
+    return (int) getSetting('api.default_daily_limit', 5000); // The default.
+}
 
 /**
  * Check a verified key against its daily and per-minute (burst) rate limits.
@@ -135,21 +158,18 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         // missing/blank orgHandle on the key row falls back to '[default]',
         // which g2ml_getOrgTier() always resolves as unlimited, exactly
         // preserving the pre-#146 "use the setting" behaviour for such rows.
-        $tierDailyLimit = null;
-
-        if (function_exists('g2ml_getOrgTier'))
+        if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
         {
-            $tier           = g2ml_getOrgTier($keyOrgHandle);
-            $tierDailyLimit = $tier['maxAPIRequestsPerDay'] ?? null;
+            $read = function () use ($keyOrgHandle): int // The whole daily limit, plan or setting.
+            {
+                return _g2ml_apiDailyLimitForOrg($keyOrgHandle); // Inside one view.
+            };
+            $ownDailyLimit = g2ml_testCopyInView('own', $read); // This copy's.
+            $dailyLimit    = min($ownDailyLimit, g2ml_testCopyInView('live', $read)); // The tighter of the two.
         }
-
-        if ($tierDailyLimit !== null)
+        else // Live, unmarked, or nothing changed.
         {
-            $dailyLimit = (int) $tierDailyLimit;
-        }
-        else
-        {
-            $dailyLimit = (int) getSetting('api.default_daily_limit', 5000);
+            $dailyLimit = _g2ml_apiDailyLimitForOrg($keyOrgHandle); // Once.
         }
     }
 
@@ -219,6 +239,11 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
 
     if ($dailyExceeded)
     {
+        if (isset($ownDailyLimit) && $dailyCount < $ownDailyLimit) // Only live's limit refused.
+        {
+            g2ml_testCopyNoteLiveRefusal('api_daily'); // Say so (D-086).
+        }
+
         return [
             'allowed'    => false,
             'limit'      => $dailyLimit,
@@ -230,6 +255,8 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
 
     if ($burstExceeded)
     {
+        g2ml_testCopyNoteSettingRefusal('api.default_per_minute', $burstCount); // A test copy says when live refused (D-086).
+
         return [
             'allowed'    => false,
             'limit'      => $burstLimit,
@@ -320,6 +347,8 @@ function g2ml_apiCheckPreAuthBackoff(string $ipAddress): array
 
     if ($failCount >= $failLimit)
     {
+        g2ml_testCopyNoteSettingRefusal('api.preauth_fail_per_minute', $failCount); // A test copy says when live refused (D-086).
+
         return [
             'allowed'    => false,
             'retryAfter' => 60,

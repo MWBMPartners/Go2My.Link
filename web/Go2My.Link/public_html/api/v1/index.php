@@ -244,7 +244,7 @@ $g2mlApiPublicEnabled = getSetting('api.public_enabled', true);
 if ($g2mlApiPublicEnabled === false)
 {
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(503, 'The public API is temporarily unavailable.'),
+        g2ml_apiErrorBody(503, 'The public API is temporarily unavailable.' . g2ml_testCopyLiveNote('api.public_enabled')),
         503,
         null,
         $g2mlApiEndpointForLog,
@@ -270,7 +270,7 @@ $g2mlApiPreAuthBackoff = g2ml_apiCheckPreAuthBackoff($g2mlApiClientIP);
 if ($g2mlApiPreAuthBackoff['allowed'] === false)
 {
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(429, 'Too many failed authentication attempts from this address. Try again shortly.'),
+        g2ml_apiErrorBody(429, 'Too many failed authentication attempts from this address. Try again shortly.' . g2ml_testCopyLiveNote('api.preauth_fail_per_minute')),
         429,
         null,
         $g2mlApiEndpointForLog,
@@ -367,7 +367,7 @@ $g2mlApiRateLimit = g2ml_apiCheckRateLimit($g2mlApiKeyRow);
 if ($g2mlApiRateLimit['allowed'] === false)
 {
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(429, 'Rate limit exceeded.'),
+        g2ml_apiErrorBody(429, 'Rate limit exceeded.' . g2ml_testCopyLiveNote('api_daily', 'api.default_per_minute')),
         429,
         $g2mlApiKeyUID,
         $g2mlApiEndpointForLog,

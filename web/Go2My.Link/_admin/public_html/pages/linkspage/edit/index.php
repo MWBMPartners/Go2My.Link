@@ -908,6 +908,7 @@ if ($pageData !== null)
                         <div class="alert alert-info mb-0" role="note">
                             <i class="fas fa-lock" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('linkspage.custom_html_unavailable'); } else { echo 'Custom HTML/CSS is a premium feature and is not available on your current plan (or has been disabled by the administrator). Your page uses one of the safe built-in templates.'; } ?>
+                            <?php if (function_exists('g2ml_testCopyLiveNote')) { echo g2ml_sanitiseOutput(g2ml_testCopyLiveNote('hasCustomHTML', 'linkspage.custom_html_enabled')); } // A test copy says when live refused (D-086). ?>
                         </div>
                         <?php } else { ?>
 

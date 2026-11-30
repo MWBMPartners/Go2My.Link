@@ -104,6 +104,12 @@ function loadSettingsCache(): void
         return;
     }
 
+    // A test copy compares some limits and switches with live's (D-086).
+    if (g2ml_testCopyName() !== null) // Only a test copy needs live's values kept.
+    {
+        _g2ml_keepLiveGateSettings($rows); // Before the copy's changes go on top.
+    }
+
     // On a test copy, lay its own changes over the live rows (#158). The live
     // copy gets the rows back untouched, without another query.
     $rows = g2ml_testCopyOverlaySettings($rows);
@@ -136,6 +142,37 @@ function loadSettingsCache(): void
 
     $GLOBALS['_g2ml_settings_loaded']['Default'] = true;
     $GLOBALS['_g2ml_settings_loaded']['System']  = true;
+}
+
+/**
+ * Keep live's values of the settings a test copy compares with (D-086). None of
+ * them is secret, so nothing needs decrypting.
+ *
+ * @param  array $rows  The live Default and System rows.
+ * @return void
+ */
+function _g2ml_keepLiveGateSettings(array $rows): void
+{
+    $GLOBALS['_g2ml_settings_live'] = []; // Start empty.
+
+    foreach ($rows as $row) // Each live row.
+    {
+        $name = (string) $row['settingID']; // The setting.
+
+        if (!isset(G2ML_TEST_COPY_GATE_SETTINGS[$name]) && !in_array($name, G2ML_TEST_COPY_LIVE_VIEW_SETTINGS, true)) // Not compared.
+        {
+            continue; // Skip it.
+        }
+
+        $value = $row['settingValue']; // Live's value.
+
+        if ($value === null) // None set.
+        {
+            $value = $row['settingDefault']; // Its default.
+        }
+
+        $GLOBALS['_g2ml_settings_live'][$row['settingScope']][$name] = _g2ml_castSettingValue($value, $row['settingDataType']); // Keep it.
+    }
 }
 
 /**
@@ -266,6 +303,17 @@ function _g2ml_loadUserSettings(int $userUID): void
  */
 function getSetting(string $settingID, mixed $default = null, ?string $orgHandle = null, ?int $userUID = null): mixed
 {
+    // A test copy uses the stricter of its own and live's limits and switches (D-086).
+    if (isset(G2ML_TEST_COPY_GATE_SETTINGS[$settingID]) && g2ml_testCopyHasDifferences('setting') && g2ml_testCopyCurrentView() === '') // Only then.
+    {
+        $read = function () use ($settingID, $default, $orgHandle, $userUID): mixed // The same question again.
+        {
+            return getSetting($settingID, $default, $orgHandle, $userUID); // Answered inside one view.
+        };
+
+        return g2ml_testCopyStricterSetting($settingID, g2ml_testCopyInView('own', $read), g2ml_testCopyInView('live', $read)); // The stricter.
+    }
+
     // Check User scope first (highest priority)
     if ($userUID !== null)
     {
@@ -288,6 +336,20 @@ function getSetting(string $settingID, mixed $default = null, ?string $orgHandle
         {
             return $GLOBALS['_g2ml_settings_cache'][$cacheKey][$settingID];
         }
+    }
+
+    // Live's view of a test copy reads the kept live values instead (D-086).
+    if (g2ml_testCopyCurrentView() === 'live' && (isset(G2ML_TEST_COPY_GATE_SETTINGS[$settingID]) || in_array($settingID, G2ML_TEST_COPY_LIVE_VIEW_SETTINGS, true))) // Only these.
+    {
+        foreach (['System', 'Default'] as $liveScope) // In the usual order.
+        {
+            if (isset($GLOBALS['_g2ml_settings_live'][$liveScope][$settingID])) // Live has it.
+            {
+                return $GLOBALS['_g2ml_settings_live'][$liveScope][$settingID]; // Live's value.
+            }
+        }
+
+        return $default; // Live has none.
     }
 
     // Check System scope

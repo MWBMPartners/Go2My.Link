@@ -221,6 +221,7 @@ $unpublishConfirmAttr = htmlspecialchars('return confirm(' . $unpublishConfirmJs
         <div class="alert alert-warning" role="status">
             <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
             <?php if (function_exists('__')) { echo __('linkspage.limit_reached_v2'); } else { echo 'You have reached your plan\'s LinksPage limit. To make room, delete a LinksPage you no longer need. Paid plans are coming and cannot be bought yet.'; } ?>
+            <?php if (function_exists('g2ml_testCopyLiveNote')) { echo g2ml_sanitiseOutput(g2ml_testCopyLiveNote('maxLinksPages')); } // A test copy says when live refused (D-086). ?>
         </div>
         <?php } ?>
 

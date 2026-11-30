@@ -81,6 +81,7 @@ unset($g2mlGuardScriptPath);
 
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's stricter limits (D-086).
 
 // ============================================================================
 // 🔢 Key-format invariants — shared between generation and verification
@@ -199,6 +200,28 @@ function _g2ml_apiGeneratePrefix(): string
 #[\NoDiscard('the answer says whether API access may be used; ignoring it skips the check')]
 function g2ml_apiPlanAccess(int $userUID, string $orgHandle): string
 {
+    if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
+    {
+        $read = function () use ($userUID, $orgHandle): string // The same check.
+        {
+            return g2ml_apiPlanAccess($userUID, $orgHandle); // Inside one view.
+        };
+        $own  = g2ml_testCopyInView('own', $read); // This copy's answer.
+        $live = g2ml_testCopyInView('live', $read); // Live's answer.
+
+        if ($own !== 'allowed') // This copy refuses already.
+        {
+            return $own; // Its reason.
+        }
+
+        if ($live !== 'allowed') // Only live refuses.
+        {
+            g2ml_testCopyNoteLiveRefusal('api_access'); // Say so.
+        }
+
+        return $live; // Allowed only when both allow.
+    }
+
     try
     {
         $ownerRow = dbSelectOne(
@@ -298,11 +321,11 @@ function g2ml_apiPlanMessage(string $access): string
 
         if ($translated !== $translationKey)
         {
-            return $translated;
+            return $translated . g2ml_testCopyLiveNote('api_access'); // A test copy says when live refused (D-086).
         }
     }
 
-    return $english;
+    return $english . g2ml_testCopyLiveNote('api_access'); // A test copy says when live refused (D-086).
 }
 
 // ============================================================================

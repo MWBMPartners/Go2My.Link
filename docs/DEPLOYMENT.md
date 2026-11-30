@@ -570,6 +570,9 @@ settings:
 Needs `web/_sql/migrations/053_test_copy_values.sql` on an existing database
 (safe to run twice). On alpha, beta and release-candidate:
 
+- The same table can hold a copy's own page wording, plans, features, plan
+  values and LinksPage designs (see below). Anything it has not changed follows
+  live.
 - A site-wide setting saved there goes only into `tblTestCopyValues`. Every other
   setting follows live ([D-070](decisions/D-070-test-copies-follow-live.md)).
   Saving the live value again removes the copy's own one.
@@ -590,8 +593,9 @@ Needs `web/_sql/migrations/053_test_copy_values.sql` on an existing database
   site. Local development with `php -S`, or with `web/.g2ml-channel` containing
   `live`, can still use it (local database only).
 - If the table cannot be read, live values are shown and saving is refused
-  ([D-071](decisions/D-071-test-copy-unreadable-shows-live-with-banner.md)). The
-  warning banner is **not built yet**.
+  ([D-071](decisions/D-071-test-copy-unreadable-shows-live-with-banner.md)). A
+  signed-in global administrator sees a red warning at the top of the main site's
+  and the dashboard's pages. The g2my.link and lnks.page pages show no warning.
 - The installer writes live settings, so it must never be run for a test copy.
 - Only the folder name or `.g2ml-channel` makes a copy a test copy; the web
   address never does. A copy marked `live` never reads the table.
@@ -602,6 +606,35 @@ Needs `web/_sql/migrations/053_test_copy_values.sql` on an existing database
   `live` (local database only), or use PHP's built-in server (`php -S`), which
   may save without it. The installer does not save settings this way and works
   as before.
+
+**Limits.** A test copy shows its own values. When something is created or
+switched on there (links, LinksPages, custom domains, API keys and requests,
+custom HTML, a design, rate limits and feature switches), the stricter of its
+own limit and the live one applies (owner decision D-086). A refusal caused by
+the live limit says so. Statistics history and country figures use the same
+stricter plan values.
+
+**Wording, plans and LinksPage designs.** There is no screen for changing these
+on a test copy yet: a row is added to `tblTestCopyValues` by hand.
+`changedColumns` is a JSON object holding only the columns that differ.
+
+| `dataKind` | `rowKey` (spelled exactly as live spells it) | Columns that may differ |
+| --- | --- | --- |
+| `wording` | `locale\|key`, such as `en-GB\|home.hero.title` | `translationValue` (a new key may be added) |
+| `plan` | `tierID` | `tierName`, the `max…` limits, the `has…` switches, `sortOrder`, `isActive` |
+| `feature` | `featureSlug` | `featureName`, `valueUnit`, `quotaPeriod`, the `default…` values, `category`, `isMeterable`, `sortOrder`, `isActive` |
+| `plan_feature` | `tierID\|featureSlug` | `valueBoolean`, `valueInt`, `valueString`, `valueJSON`, `isUnlimited` (live need not have a row) |
+| `linkspage_design` | `templateSlug` | `templateName`, `templateDescription`, `templateHTML`, `templateCSS`, `templateThumbnail`, `sortOrder`, `isActive` |
+
+A test copy cannot add a new plan, feature or design this way, because shared
+records point at the live row's number. Other columns, and values of the wrong
+sort, are ignored. A damaged row makes that whole kind show live values.
+
+⚠️ **Rule for a test branch: it never changes an existing live row.** Code and SQL
+files on `alpha`, `beta` or `release-candidate` must not update, delete or
+replace a row that live uses, because the database is shared. They may add new
+rows and new tables. To show something different, store it in
+`tblTestCopyValues`. Nothing enforces this: check each SQL file before applying it.
 
 There is no screen for putting a test copy back to live yet. Run the line for the
 copy you want to reset:
@@ -705,9 +738,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **21** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **68** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **69** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   forty-five later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   forty-six later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -751,12 +784,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `104_checking_page_countdown.sql`,
    `106_display_settings_translations.sql`,
    `107_security_record_words.sql`,
+   `108_test_copy_warning.sql`,
    `109_sign_up_terms_translations.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 68 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 69 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 21 schema files, 2 stored procedures, 68 seeds,
+> 📝 Counts as at 2026-11-30: 21 schema files, 2 stored procedures, 69 seeds,
 > 36 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -911,10 +945,11 @@ key names instead of words:
 | `104_checking_page_countdown.sql` | 5 strings for #337 (D-074): the Stop button on the safety check page and its words without JavaScript. Changes the setting `redirect.fallback_delay` from 5 to 30 only where value and default are both the old 5; a chosen number is kept. No table change | An existing database keeps its old countdown, and the new words show in the English written in the code |
 | `106_display_settings_translations.sql` | 34 strings for #354: the Display settings page, its menu link and profile card, and four corrected sentences about cookies and local storage in the Cookie and Privacy Policies (new legal wording, needs the owner's review). The account column needs migration `054`. No table change | Those places show the English written in the code or key names |
 | `107_security_record_words.sql` | #348: the Privacy Policy's retention rows for the activity log now say that security events (including failed sign-ins for addresses with no account) are recorded even with activity logging off or when the browser asks not to be tracked. Replaces three rows of `103`. New legal wording, needs the owner's review. No table change | The page keeps the older wording, which does not mention these records |
+| `108_test_copy_warning.sql` | 2 strings for #158 (D-071): the red warning a global administrator sees when a test copy cannot read its own values. No table change | The warning shows in the English written in the code |
 | `109_sign_up_terms_translations.sql` | 9 strings for #355: the two sign-up boxes and their messages, and the age statements in the Terms and Privacy Policy (new legal wording, needs review) |
 
-All forty-seven are safe to run more than once and safe on a database that already has them.
-Thirty-six are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
+All forty-eight are safe to run more than once and safe on a database that already has them.
+Thirty-seven are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `103` replaces six Privacy Policy texts, including any edited by hand, and `107` three.
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
@@ -1236,7 +1271,7 @@ See owner action **A44** in
 
 `web/_sql/migrations/053_test_copy_values.sql` creates `tblTestCopyValues`. Safe
 to run more than once. The live site does not use it; without it, a test copy
-shows live settings and refuses to save site-wide ones.
+shows live values and refuses to save site-wide settings.
 
 #### 🗓️ Migration `050` — daily click counts (needed on an EXISTING database)
 

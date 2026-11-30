@@ -271,6 +271,9 @@ if ($rateCheck['outcome'] === 'unavailable')
 if ($rateCheck['outcome'] !== 'allowed')
 {
     $errorMsg = 'Rate limit exceeded. Please try again later.';
+    g2ml_testCopyNoteSettingRefusal('ratelimit.anonymous_per_hour', (int) $rateCheck['hourlyCount']); // A test copy says when live refused (D-086).
+    g2ml_testCopyNoteSettingRefusal('ratelimit.anonymous_per_day', (int) $rateCheck['dailyCount']); // The daily limit too.
+    $errorMsg .= g2ml_testCopyLiveNote('ratelimit.anonymous_per_hour', 'ratelimit.anonymous_per_day'); // '' on live.
 
     if ($isStructuredRequest)
     {

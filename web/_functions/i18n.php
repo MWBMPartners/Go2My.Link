@@ -49,6 +49,8 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own values (#158).
+
 // ============================================================================
 // 💾 Translation Cache & State
 // ============================================================================
@@ -448,6 +450,8 @@ function _g2ml_loadTranslations(string $locale): void
     {
         $translations[$row['translationKey']] = $row['translationValue'];
     }
+
+    $translations = g2ml_testCopyOverlayWording($locale, $translations); // A test copy's own words (#158).
 
     $GLOBALS['_g2ml_translations'][$locale] = $translations;
     $GLOBALS['_g2ml_translations_loaded'][$locale] = true;

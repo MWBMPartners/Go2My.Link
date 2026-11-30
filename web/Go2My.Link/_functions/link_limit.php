@@ -378,10 +378,17 @@ function g2ml_linkLimitMessage(array $gate, string $action): string
         $english = 'You have reached your plan\'s link limit. To make room, turn off a link that is no longer needed (a link past its end date still counts until it is turned off). Paid plans are coming and cannot be bought yet.';
     }
 
-    if (function_exists('__'))
+    $liveNote = ''; // Extra words for a test copy.
+
+    if ($gate['reason'] === 'limit' && function_exists('g2ml_testCopyLiveNote')) // A limit refused.
     {
-        return __($key, $replacements);
+        $liveNote = g2ml_testCopyLiveNote('maxLinks'); // Said when it was live's (D-086).
     }
 
-    return str_replace('{limit}', $replacements['limit'], $english);
+    if (function_exists('__'))
+    {
+        return __($key, $replacements) . $liveNote;
+    }
+
+    return str_replace('{limit}', $replacements['limit'], $english) . $liveNote;
 }

@@ -141,6 +141,7 @@ unset($g2mlGuardScriptPath);
 
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own designs (#158).
 
 // ============================================================================
 // 🔤 Slug validation
@@ -315,6 +316,11 @@ function g2ml_linkspageDefaultTemplateSlug(): string
  */
 function g2ml_linkspageLoadSystemTemplate(int $templateUID): ?array
 {
+    if (g2ml_testCopyHasDifferences('linkspage_design')) // Only a test copy that changed a design (#158).
+    {
+        return _g2ml_linkspageTestCopyTemplate('templateUID', (string) $templateUID); // From this copy's view.
+    }
+
     $row = dbSelectOne(
         "SELECT templateUID, templateSlug, templateName, templateHTML, templateCSS
          FROM tblLinksPageTemplates
@@ -333,6 +339,33 @@ function g2ml_linkspageLoadSystemTemplate(int $templateUID): ?array
 }
 
 /**
+ * One design as a test copy that changed designs sees it (#158).
+ *
+ * @param  string|null $column  Column to match, or null for the first in order.
+ * @param  string      $value   Value to match, ignoring capitals as the database does.
+ * @return array|null           The same columns the live queries return.
+ */
+function _g2ml_linkspageTestCopyTemplate(?string $column, string $value): ?array
+{
+    $rows = g2ml_testCopySystemTemplates(); // Overlaid, filtered and sorted.
+
+    if ($rows === false) // The query failed.
+    {
+        return null; // As the live queries do.
+    }
+
+    foreach ($rows as $row) // In display order.
+    {
+        if ($column === null || strcasecmp((string) $row[$column], $value) === 0) // A match.
+        {
+            return array_intersect_key($row, array_flip(['templateUID', 'templateSlug', 'templateName', 'templateHTML', 'templateCSS'])); // Those columns.
+        }
+    }
+
+    return null; // None.
+}
+
+/**
  * Load the operator-configured default SYSTEM template by slug, falling back
  * to the FIRST active system template (by sortOrder) if even the configured
  * default slug cannot be found — so a render is always possible as long as at
@@ -343,6 +376,18 @@ function g2ml_linkspageLoadSystemTemplate(int $templateUID): ?array
 function g2ml_linkspageLoadDefaultSystemTemplate(): ?array
 {
     $defaultSlug = g2ml_linkspageDefaultTemplateSlug();
+
+    if (g2ml_testCopyHasDifferences('linkspage_design')) // Only a test copy that changed a design (#158).
+    {
+        $chosen = _g2ml_linkspageTestCopyTemplate('templateSlug', $defaultSlug); // The configured default.
+
+        if ($chosen === null) // Not there or switched off.
+        {
+            $chosen = _g2ml_linkspageTestCopyTemplate(null, ''); // The first switched-on design.
+        }
+
+        return $chosen; // May still be null.
+    }
 
     $row = dbSelectOne(
         "SELECT templateUID, templateSlug, templateName, templateHTML, templateCSS

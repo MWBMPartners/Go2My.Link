@@ -55,6 +55,7 @@ unset($g2mlGuardScriptPath);
 
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own values (#158).
 
 // ============================================================================
 // 🔒 Permission Check
@@ -368,7 +369,7 @@ function createOrganisation(string $name, string $handle, array $options = []): 
  */
 function getOrganisation(string $orgHandle): ?array
 {
-    return dbSelectOne(
+    $org = dbSelectOne(
         "SELECT o.*, t.tierName, t.maxLinks, t.maxCustomDomains, t.maxLinksPages
          FROM tblOrganisations o
          LEFT JOIN tblSubscriptionTiers t ON o.tierID = t.tierID
@@ -377,6 +378,14 @@ function getOrganisation(string $orgHandle): ?array
         's',
         [$orgHandle]
     );
+
+    if (is_array($org) && isset($org['tierName'])) // The organisation has a plan.
+    {
+        // A test copy's own plan values (#158). Only the plan's columns: the rest are the organisation's.
+        $org = g2ml_testCopyOverlayRow('plan', (string) $org['tierID'], $org, ['tierName', 'maxLinks', 'maxCustomDomains', 'maxLinksPages']);
+    }
+
+    return $org; // As before.
 }
 
 /**
@@ -1114,6 +1123,29 @@ function addOrgDomain(string $orgHandle, string $domain, string $type = 'primary
     if ($maxDomains === 0)
     {
         $maxDomains = (int) ($org['maxCustomDomains'] ?? 0);
+
+        if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
+        {
+            $read = function () use ($orgHandle): int // The plan's own number; 0 means this check sets no limit.
+            {
+                $plan = getOrganisation($orgHandle); // The organisation and its plan.
+
+                if (!isset($plan['maxCustomDomains'])) // No number.
+                {
+                    return 0; // No limit.
+                }
+
+                return (int) $plan['maxCustomDomains']; // The number.
+            };
+            $ownMaxDomains  = g2ml_testCopyInView('own', $read); // This copy's.
+            $liveMaxDomains = g2ml_testCopyInView('live', $read); // Live's.
+            $maxDomains     = $ownMaxDomains; // Start from this copy's.
+
+            if ($liveMaxDomains > 0 && ($ownMaxDomains <= 0 || $liveMaxDomains < $ownMaxDomains)) // Live is tighter.
+            {
+                $maxDomains = $liveMaxDomains; // Use live's.
+            }
+        }
     }
 
     if ($maxDomains > 0)
@@ -1125,7 +1157,12 @@ function addOrgDomain(string $orgHandle, string $domain, string $type = 'primary
         );
         if ((int) ($currentCount['cnt'] ?? 0) >= $maxDomains)
         {
-            return ['success' => false, 'error' => "Your plan allows a maximum of {$maxDomains} custom domains."];
+            if (isset($ownMaxDomains) && $maxDomains !== $ownMaxDomains && ($ownMaxDomains <= 0 || (int) $currentCount['cnt'] < $ownMaxDomains)) // Only live refused.
+            {
+                g2ml_testCopyNoteLiveRefusal('maxCustomDomains'); // Say so (D-086).
+            }
+
+            return ['success' => false, 'error' => "Your plan allows a maximum of {$maxDomains} custom domains." . g2ml_testCopyLiveNote('maxCustomDomains')];
         }
     }
 
@@ -1450,7 +1487,12 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
 
     if ($effectiveMaxCustomDomains !== null && $existingDomainCount >= $effectiveMaxCustomDomains)
     {
-        return ['success' => false, 'error' => "Your plan allows a maximum of {$effectiveMaxCustomDomains} short domains."];
+        if (isset($orgTier)) // The plan was read.
+        {
+            g2ml_testCopyNoteTierRefusal($orgTier, 'maxCustomDomains', $existingDomainCount); // A test copy says when live refused (D-086).
+        }
+
+        return ['success' => false, 'error' => "Your plan allows a maximum of {$effectiveMaxCustomDomains} short domains." . g2ml_testCopyLiveNote('maxCustomDomains')];
     }
 
     if ($existingDomainCount === 0)

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧪 Test sites keep their own wording, plans and LinksPage designs (2026-11-30)
+
+- ✨ A test copy's own page wording, plans, features, plan values and LinksPage designs are now laid
+  over the live ones when the pages read them. Anything not changed follows live. There is no screen
+  for making these changes yet (#158, D-056, D-070).
+- 🚨 A global administrator sees a red warning on the main site and dashboard when a test copy
+  cannot read its own values (D-071). The short-link and LinksPage sites show no warning.
+- 🔒 The live site and unmarked copies run the same database queries as before.
+- 📝 Rule: a test branch never changes an existing live row.
+- 🗄️ **On deploy:** apply seed `108_test_copy_warning.sql`.
+- 🔒 When something is created or switched on on a test site, the stricter of the test and live
+  limits applies (D-086).
+
 ### ✅ Sign-up requires accepting the Terms and being 16 or over (2026-11-30)
 
 - ✨ Two unticked boxes on the sign-up page: "I accept the Terms and have read the Privacy Policy"
@@ -126,8 +139,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🚨 The breach response is refused on every copy but the live one (local development excepted):
   the page can be looked at, its form is disabled, and nothing runs (D-075).
 - 🚨 A breach response that cannot save the time of the run now says it failed.
-- 🚧 Not built yet: the warning banner, the reset screen, and copies of wording, plans and
-  LinksPage designs.
+- 🚧 Not built yet in this first part: the reset screen. (The warning banner and the other copies
+  are in the entry above.)
 - 🗄️ **On deploy to an existing database:** migration `053_test_copy_values.sql` (checklist row A58).
 
 ### ♿ The safety check page can be stopped, and the landing pages no longer reload (2026-11-30)

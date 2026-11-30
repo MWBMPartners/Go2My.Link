@@ -335,6 +335,12 @@ if (defined('G2ML_COMPONENT')) {
 // Skip to content link (first focusable element)
 echo skipToContent();
 
+// A red warning for staff when a test copy cannot read its own values (#158, D-071).
+if (function_exists('g2ml_testCopyHeaderWarning')) // Loaded with the settings.
+{
+    echo g2ml_testCopyHeaderWarning(); // On live this prints nothing and checks nobody's sign-in.
+}
+
 // 🍪 Cookie consent banner. It is printed here, straight after the skip link
 // and before the navigation, so a keyboard or screen-reader user reaches it
 // first instead of after the whole page and the footer (#287). It still

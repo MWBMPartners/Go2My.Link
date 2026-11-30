@@ -123,6 +123,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own values (#158).
+
 // ============================================================================
 // 🔑 Constants
 // ============================================================================
@@ -155,6 +157,22 @@ function _g2ml_pricingFetchFeatures(): array|false
         $override = $GLOBALS['g2ml_pricing_features_override'];
 
         return $override();
+    }
+
+    if (g2ml_testCopyHasDifferences('feature')) // Only a test copy that changed a feature.
+    {
+        $rows = dbSelect( // Every feature: this copy may have changed which are switched on, or their order.
+            'SELECT `featureUID`, `featureSlug`, `featureName`, `valueType`, `valueUnit`, `quotaPeriod`, '
+            . '`defaultValueBoolean`, `defaultValueInt`, `defaultValueString`, `defaultValueJSON`, `defaultIsUnlimited`, '
+            . '`category`, `isMeterable`, `legacyColumn`, `sortOrder`, `isActive` FROM `tblFeatures`'
+        );
+
+        if ($rows === false) // The query failed.
+        {
+            return false; // A system error, as below.
+        }
+
+        return g2ml_testCopyActiveInOrder(g2ml_testCopyOverlayRows('feature', $rows, 'featureSlug'), 'featureUID'); // Overlay, filter, sort.
     }
 
     return dbSelect(
@@ -749,6 +767,8 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
         }
 
         $tierFeatureByFeatureUID = _g2ml_pricingReduceLatestEffective($tierFeatureRows);
+        // A test copy's own plan values, laid over the row chosen for each feature (#158).
+        $tierFeatureByFeatureUID = g2ml_testCopyOverlayTierFeatures($tierFeatureByFeatureUID, $resolvedTierID, $features);
 
         // ---------------------------------------------------------------
         // 4. Load the org's ACTIVE, currently-effective overrides.
@@ -919,6 +939,23 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
  */
 function g2ml_pricingCanUse(string $orgHandle, string $featureSlug): bool
 {
+    if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
+    {
+        $read = function () use ($orgHandle, $featureSlug): bool // The same check.
+        {
+            return g2ml_pricingCanUse($orgHandle, $featureSlug); // Inside one view.
+        };
+        $own  = g2ml_testCopyInView('own', $read); // This copy's answer.
+        $live = g2ml_testCopyInView('live', $read); // Live's answer.
+
+        if ($own && !$live) // Only live refused.
+        {
+            g2ml_testCopyNoteLiveRefusal($featureSlug); // Say so.
+        }
+
+        return ($own && $live); // Both must allow.
+    }
+
     if (g2ml_pricingEngineEnabled() !== true)
     {
         return false;
@@ -962,6 +999,28 @@ function g2ml_pricingCanUse(string $orgHandle, string $featureSlug): bool
  */
 function g2ml_pricingGetLimit(string $orgHandle, string $featureSlug, int $currentCount): array
 {
+    if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
+    {
+        $read = function () use ($orgHandle, $featureSlug, $currentCount): array // The same check.
+        {
+            return g2ml_pricingGetLimit($orgHandle, $featureSlug, $currentCount); // Inside one view.
+        };
+        $own  = g2ml_testCopyInView('own', $read); // This copy's answer.
+        $live = g2ml_testCopyInView('live', $read); // Live's answer.
+
+        if ($live['limit'] !== null && g2ml_testCopyLowerLimit($own['limit'], $live['limit']) !== $own['limit']) // Live is tighter.
+        {
+            if ($own['allowed'] && !$live['allowed']) // Only live refused.
+            {
+                g2ml_testCopyNoteLiveRefusal($featureSlug); // Say so.
+            }
+
+            return $live; // The tighter answer.
+        }
+
+        return $own; // This copy's is as tight.
+    }
+
     $failOpen = [
         'allowed'   => true,
         'limit'     => null,

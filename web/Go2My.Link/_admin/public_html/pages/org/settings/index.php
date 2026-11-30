@@ -175,7 +175,7 @@ if ($isGlobalAdmin)
 {
     $result = dbSelect("SELECT tierID, tierName FROM tblSubscriptionTiers ORDER BY tierUID ASC", '', []);
     if ($result) {
-        $tiers = $result;
+        $tiers = g2ml_testCopyOverlayRows('plan', $result, 'tierID'); // A test copy's own plan names (#158).
     } else {
         $tiers = [];
     }

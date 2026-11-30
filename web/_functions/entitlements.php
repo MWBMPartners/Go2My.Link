@@ -131,6 +131,8 @@ unset($g2mlGuardScriptPath);
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own values (#158).
+
 // ============================================================================
 // 📋 Whitelists — the ONLY column names g2ml_canUseFeature()/g2ml_checkLimit()
 // will ever interpolate into a lookup. Any other value is rejected.
@@ -185,7 +187,7 @@ function _g2ml_fetchOrgTierRow(string $orgHandle): array|null|false
         return $override($orgHandle);
     }
 
-    return dbSelectOne(
+    $row = dbSelectOne(
         "SELECT t.tierID, t.tierName, t.maxLinks, t.maxCustomDomains,
                 t.maxAPIRequestsPerDay, t.maxLinksPages, t.hasAdvancedRedirects,
                 t.hasAnalytics, t.hasQRCodes, t.hasAPIAccess, t.hasPrioritySupport,
@@ -197,6 +199,13 @@ function _g2ml_fetchOrgTierRow(string $orgHandle): array|null|false
         's',
         [$orgHandle]
     );
+
+    if (is_array($row)) // A plan was found.
+    {
+        $row = g2ml_testCopyOverlayRow('plan', (string) $row['tierID'], $row); // A test copy's own plan values (#158).
+    }
+
+    return $row; // The row, null or false.
 }
 
 /**
@@ -218,6 +227,31 @@ function _g2ml_fetchFallbackTierRow(): array|null|false
         $override = $GLOBALS['g2ml_entitlements_fallback_lookup_override'];
 
         return $override();
+    }
+
+    if (g2ml_testCopyHasDifferences('plan')) // Only a test copy that changed a plan.
+    {
+        $rows = dbSelect( // Every plan: this copy may have changed which are switched on, or their order.
+            'SELECT `tierUID`, `sortOrder`, `tierID`, `tierName`, `maxLinks`, `maxCustomDomains`, `maxAPIRequestsPerDay`, '
+            . '`maxLinksPages`, `hasAdvancedRedirects`, `hasAnalytics`, `hasQRCodes`, `hasAPIAccess`, '
+            . '`hasPrioritySupport`, `hasCustomHTML`, `isActive` FROM `tblSubscriptionTiers`'
+        );
+
+        if ($rows === false) // The query failed.
+        {
+            return false; // A system error, as below.
+        }
+
+        $rows = g2ml_testCopyActiveInOrder(g2ml_testCopyOverlayRows('plan', $rows, 'tierID'), 'tierUID'); // Overlay, filter, sort.
+
+        if (count($rows) === 0) // No plan is switched on.
+        {
+            return null; // As below.
+        }
+
+        unset($rows[0]['tierUID'], $rows[0]['sortOrder']); // Only the columns the live query returns.
+
+        return $rows[0]; // The first in order.
     }
 
     return dbSelectOne(
@@ -497,7 +531,19 @@ function g2ml_getOrgTier(string $orgHandle): array
         return $GLOBALS['g2ml_entitlements_org_tier_cache'][$orgHandle];
     }
 
-    $tier = _g2ml_resolveOrgTier($orgHandle);
+    if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
+    {
+        $read = function () use ($orgHandle): array // The ordinary resolution.
+        {
+            return _g2ml_resolveOrgTier($orgHandle); // Inside one view.
+        };
+
+        $tier = g2ml_testCopyStricterTier(g2ml_testCopyInView('own', $read), g2ml_testCopyInView('live', $read)); // Both must allow.
+    }
+    else // Live, unmarked, or nothing changed.
+    {
+        $tier = _g2ml_resolveOrgTier($orgHandle); // Once.
+    }
 
     $GLOBALS['g2ml_entitlements_org_tier_cache'][$orgHandle] = $tier;
 
@@ -592,6 +638,8 @@ function g2ml_canUseFeature(string $orgHandle, string $flag): bool
         return true;
     }
 
+    g2ml_testCopyNoteTierRefusal($tier, $flag); // A test copy says when live refused (D-086).
+
     return false;
 }
 
@@ -664,6 +712,7 @@ function g2ml_checkLimit(string $orgHandle, string $limit, int $currentCount): a
     else
     {
         $allowed = false;
+        g2ml_testCopyNoteTierRefusal($tier, $limit, $currentCountSafe); // A test copy says when live refused (D-086).
     }
 
     $remaining = $limitValueInt - $currentCountSafe;
@@ -884,7 +933,19 @@ function _g2ml_resolveFeatureValues(string $orgHandle): array|false
         return $GLOBALS['g2ml_feature_values_cache'][$orgHandle];
     }
 
-    $featureValues = _g2ml_resolveFeatureValuesUncached($orgHandle);
+    if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
+    {
+        $read = function () use ($orgHandle): array|false // The ordinary resolution.
+        {
+            return _g2ml_resolveFeatureValuesUncached($orgHandle); // Inside one view.
+        };
+
+        $featureValues = g2ml_testCopyStricterFeatures(g2ml_testCopyInView('own', $read), g2ml_testCopyInView('live', $read)); // Both must allow.
+    }
+    else // Live, unmarked, or nothing changed.
+    {
+        $featureValues = _g2ml_resolveFeatureValuesUncached($orgHandle); // Once.
+    }
 
     $GLOBALS['g2ml_feature_values_cache'][$orgHandle] = $featureValues;
 
@@ -974,6 +1035,11 @@ function g2ml_featureAllowed(string $orgHandle, string $featureSlug): bool
     if ($featureValue === true)
     {
         return true;
+    }
+
+    if (isset($featureValues['copyFeatures'][$featureSlug]) && $featureValues['copyFeatures'][$featureSlug] === true) // Only live refused.
+    {
+        g2ml_testCopyNoteLiveRefusal($featureSlug); // Say so (D-086).
     }
 
     return false;
@@ -1086,6 +1152,16 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
     else
     {
         $allowed = false;
+
+        if (isset($featureValues['copyFeatures']) && array_key_exists($featureSlug, $featureValues['copyFeatures'])) // A test copy's own value is known.
+        {
+            $ownLimit = $featureValues['copyFeatures'][$featureSlug]; // What this copy alone allows.
+
+            if ($ownLimit === null || $currentCountSafe < $ownLimit) // Only live refused.
+            {
+                g2ml_testCopyNoteLiveRefusal($featureSlug); // Say so (D-086).
+            }
+        }
     }
 
     $remaining = $limitValueInt - $currentCountSafe;
