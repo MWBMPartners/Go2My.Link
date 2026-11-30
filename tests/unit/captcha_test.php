@@ -278,6 +278,7 @@ test('captcha (#334): every page with a box uses the shared check and policy', f
         'Go2My.Link/public_html/pages/login/index.php',
         'Go2My.Link/public_html/pages/register/index.php',
         'Go2My.Link/public_html/pages/resend-verification/index.php',
+        '_functions/test_gate.php',
     ), $boxes, 'a new page with a box needs adding here and to the integration tests');
 
     // The home page's box is checked by the address its form posts to.

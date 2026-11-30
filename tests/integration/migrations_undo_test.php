@@ -342,10 +342,10 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     assert_true($import['ok'], $last['file']);
 });
 
-test('undo (#340) 042, 043, 045 to 056: undo and run again, newest first', function (): void
+test('undo (#340) 042, 043, 045 to 057: undo and run again, newest first', function (): void
 {
     // Empty tables and untouched columns.
-    foreach (['056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
+    foreach (['057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
     {
         // The full circle.
         g2ml_undo_round_trip($number);
@@ -429,6 +429,8 @@ test('undo (#340): an undo refuses, and changes nothing, when information would 
     g2ml_undo_refuses('056', "INSERT INTO `tblUsers` (`email`, `username`, `passwordHash`, `termsVersion`) VALUES ('undo-056@example.invalid', 'undo-056', 'x', '1.0')", "SELECT COUNT(*) FROM `tblUsers` WHERE `username` = 'undo-056' AND `termsVersion` IS NOT NULL", "DELETE FROM `tblUsers` WHERE `username` = 'undo-056'");
     // A saved display choice.
     g2ml_undo_refuses('054', "INSERT INTO `tblUsers` (`email`, `username`, `passwordHash`, `displayPrefs`) VALUES ('undo-054@example.invalid', 'undo-054', 'x', 'dark.auto.standard.auto')", "SELECT COUNT(*) FROM `tblUsers` WHERE `username` = 'undo-054' AND `displayPrefs` IS NOT NULL", "DELETE FROM `tblUsers` WHERE `username` = 'undo-054'");
+    // A person named for a test site (#357).
+    g2ml_undo_refuses('057', "INSERT INTO `tblTestCopyAccess` (`userUID`, `copyName`) VALUES (1, 'alpha')", 'SELECT COUNT(*) FROM `tblTestCopyAccess`', 'DELETE FROM `tblTestCopyAccess`');
     // A test copy difference.
     g2ml_undo_refuses('053', "INSERT INTO `tblTestCopyValues` (`copyName`, `dataKind`, `rowKey`, `changedColumns`) VALUES ('alpha', 'setting', 'System|invented', '{}')", 'SELECT COUNT(*) FROM `tblTestCopyValues`', 'DELETE FROM `tblTestCopyValues`');
     // An edited feature stops the whole pricing undo.

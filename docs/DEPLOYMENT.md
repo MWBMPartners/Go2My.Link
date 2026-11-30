@@ -507,7 +507,7 @@ up the same way).
   the old folders.
 
 **Then the test copies (alpha, beta, rc), by copying.** ⚠️ **Never run the installer for a test
-copy.** It would work on the shared live database and make new encryption keys,
+copy** (it refuses there, #357). It would work on the shared live database and make new encryption keys,
 so the copy could not read the live encrypted data. Instead:
 
 1. Copy the shared `auth_creds.php` to `<copy>/_auth_keys/`, and each
@@ -527,8 +527,10 @@ settings:
 
 - **Never point a timer (scheduled job) at a test copy.** The timed-job switch
   (`cron.enabled`) and token (`cron.dispatch_token_hash`, or the older
-  `cron.dispatch_token`) are the same in every copy. A test copy answers "not
-  found" to `/cron` and runs none of the automatic clean-ups. Its staff page
+  `cron.dispatch_token`) are the same in every copy. A test copy answers `/cron`
+  with a 403 and the single line `Forbidden` (the test-site gate, #357), or "not
+  found" when a copy marked live is reached by a test address, and runs none of
+  the automatic clean-ups. Its staff page
   `/staff/timed-jobs` can only be looked at: every change there, including
   making or removing the token, is refused, the controls are hidden or
   disabled, and the page says so
@@ -546,9 +548,11 @@ settings:
   ([D-056](decisions/D-056-test-copies-of-four-kinds-of-data.md)) are **not built
   yet** (#158). Do not apply a test branch's database change without thinking
   about what the live code will do with it.
-- **Signing in to the dashboard still goes through the live site.** The page
+- **Signing in to the dashboard still goes through the live site** for anyone
+  already let in by the test-site gate (below). The page
   shown after signing in, and the dashboard's "please sign in" redirect, name
-  the live addresses. Menus, links between our sites and the links in e-mails
+  the live addresses. Use the gate's own sign-in form on each test address, or
+  the one-time hand-over at `/test-sites` on the copy's main address (#357). Menus, links between our sites and the links in e-mails
   use the test copy's own addresses (#294). The sign-in handoff cannot follow
   until the owner decides how the two test addresses share a sign-in: today a
   test copy's cookie belongs to one host name only, so pointing the redirects
@@ -559,11 +563,95 @@ settings:
   (`G2ML_SESSION_ALPHA`, `_BETA`, `_RC`) and ignores it, but code running on a
   test copy could still read it. Whether the copies share PHP's session storage
   on the server has not been checked.
-- Search engines are not told to skip test copies; they get the same pages and
-  `robots.txt` as the live site.
+- Search engines are told not to index test copies: every answer from a gated
+  copy carries `X-Robots-Tag: noindex, nofollow` (#357). `robots.txt` is the
+  live one, and on a test copy it needs the hidden pass like any other file.
 - One server user can write to every copy. The separation comes from the
   workflow, so anyone who can change the workflow on `alpha`, `beta` or
   `release-candidate` could reach the live files.
+
+#### 🚧 Only named people may use a test copy (#357, D-087)
+
+Alpha, beta and release-candidate work on live data, so only these people may
+use them: every **global administrator**, and anyone a global administrator
+names for that copy on the live dashboard page **`/staff/test-access`** (by the
+e-mail address of their account). On a test copy that page can only be looked
+at. Every change is written to the activity log. Needs migration `057` (below).
+
+What decides which copy is gated (the code is `web/_functions/test_gate.php`):
+
+| Copy (folder or `.g2ml-channel`) | Address | Gated? |
+| --- | --- | --- |
+| `live` | any | ❌ Never |
+| `alpha`, `beta` or `rc` | any, including a live or custom one | ✅ As that copy |
+| `alpha`, `beta` or `rc`, run with `php -S` | `localhost`, `127.0.0.1`, `*.local`, `*.localhost` | ❌ Local development only |
+| nothing identifies it | a test address on go2my.link, g2my.link or lnks.page | ✅ As the copy the address names |
+| nothing identifies it | any other address, including custom domains and local ones | ❌ |
+
+What a person who is not let in gets:
+
+- **A web page:** a private sign-in page (401), or for a signed-in person not
+  named for the copy a 403 that says so. Never stored by the browser, never
+  indexed. Its sign-in form follows the same form-token, attempt-limit and
+  CAPTCHA rules as the normal sign-in page.
+- **The API (`/api/v1`):** JSON 401. A key works on a test copy only when its
+  owner may use that copy; otherwise the answer says the key cannot be used on
+  this test site.
+- **The timed-job address:** 403 and the line `Forbidden`.
+- **The installer:** a 403 on any test copy or test address, for everyone.
+
+It fails closed: if the database cannot be reached, nobody is let in (503); if
+`tblTestCopyAccess` is missing, only global administrators are. A command run
+on the server itself (`php` on the command line) is not gated.
+
+**One sign-in, handed over.** Each test address has its own sign-in cookie.
+After signing in on `https://<copy>.go2my.link`, open **`/test-sites`** there
+(also in the account menu) and choose the dashboard, short-link or LinksPage
+address. The sign-in is handed over by a one-time form post: it works once,
+for about a minute, only on that address, carries no password, and is checked
+against the database again when used. The gate's sign-in form also works on
+every test address.
+
+**Static files (pictures, styles, scripts).** Apache sends these without PHP,
+so for test copies only the upload (`scripts/sftp-deploy.sh`, through
+`scripts/test-copy-pass.sh`) replaces the marker line `# G2ML-TEST-PASS-RULE`
+in each web root's `.htaccess` with a rule that refuses any file other than
+PHP unless the browser sends the cookie `G2ML_TEST_PASS_<COPY>` with that
+upload's random code. The same code is uploaded first, as `.g2ml-static-pass`
+at the top of the copy, and PHP gives the cookie to everyone it lets in. A new
+code is made on every upload, so after an upload the next page view renews
+it. Everything under `.well-known/` (the security contact and certificate
+renewal) stays open. The live copy keeps the marker as a comment and never gets
+the rule; if writing the rule or the code fails, the upload stops before
+anything is sent. The rule was checked with Apache 2.4 locally; it has not run
+on the Dreamhost server yet.
+
+⚠️ **Only the upload script protects plain files.** A test copy put on the
+server any other way (an FTP or SFTP program, `rsync`, `git`, a copy in the
+hosting panel, or editing a `.htaccess` by hand) **leaves its pictures, styles
+and scripts open to anyone**, and can undo an earlier upload's rule. PHP pages
+are still gated. Upload test copies with the script only. Global administrators
+see a warning on `/test-sites` and `/staff/test-access` on a test copy when the
+rule or its code is missing from one of the four web roots' `.htaccess` files.
+That check only reads the files: it cannot tell whether the web server obeys
+them. The `public_html_landing` and `public_html_redir` folders have no rule at
+all, so a plain file in them (today the icons) is open.
+
+**Pages that do not start the application** (the API reference under
+`/api/docs/` and the three holding pages) start it on a test copy only, and are
+checked against the list like any other page, so a removed person is refused at
+once. With the database unreachable they answer 503 there. The live copy serves
+them as before. Apache's plain files are different: a removed person's browser
+can still fetch them with the pass it holds until the next upload changes the
+code, or the browser is closed.
+
+**The hand-over is accepted only from the copy's main address.** The address it
+is posted to checks the browser's `Origin` header is exactly
+`https://<copy>.go2my.link`, and refuses the post otherwise, including when the
+header is missing, without using the hand-over up. Refusals are written to the
+server's log without the hand-over. Used and expired hand-overs are deleted by
+the timed clean-up job a day after they expire, whether or not
+`retention.enforcement_enabled` is on.
 
 #### 🧪 Settings a test copy keeps for itself
 
@@ -674,6 +762,7 @@ Never uploaded and never removed, in every copy:
 | `error_log`, `php_errors.log` | Server error logs |
 | `.g2ml-service-folder` | The marker file |
 | `.g2ml-channel` | Names the copy; the upload writes it separately and never removes it |
+| `.g2ml-static-pass` | A test copy's hidden-pass code (#357); the upload writes a new one for test copies only, before any code, and never removes it |
 | `*.mmdb` | The country database is uploaded on its own, with no removals, and only when a run downloaded it |
 | `.git/`, `.github/`, `.vscode/`, `.idea/`, `.gitignore`, `.gitkeep`, `.gitattributes`, `README.md`, `DEV_NOTES.md`, `CLAUDE.md`, `.DS_Store`, `Thumbs.db` | Repository clutter |
 
@@ -735,12 +824,12 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 
 1. 🗄️ Create the MySQL database: `mwtools_Go2MyLink`
 2. 🚨 **Check its collation before importing anything** — see below
-3. 📋 Import all **21** schema files from `web/_sql/schema/`, in filename order
+3. 📋 Import all **22** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **70** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **71** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   forty-seven later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   forty-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -786,13 +875,14 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `107_security_record_words.sql`,
    `108_test_copy_warning.sql`,
    `109_sign_up_terms_translations.sql`,
+   `110_test_gate_translations.sql`,
    `111_cookie_list_translations.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 70 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 71 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 21 schema files, 2 stored procedures, 70 seeds,
-> 36 migrations. Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 71 seeds,
+> 37 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -829,6 +919,8 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 > record of runs, were added for #178.
 >
 > Schema `055` and migration `053`, what each test copy has changed, were added for #158.
+>
+> Schema `057`, migration `057` and seed `110`, who may use each test copy, were added for #357.
 
 #### 🚨 The collation check — do this first, every time
 
@@ -948,10 +1040,11 @@ key names instead of words:
 | `107_security_record_words.sql` | #348: the Privacy Policy's retention rows for the activity log now say that security events (including failed sign-ins for addresses with no account) are recorded even with activity logging off or when the browser asks not to be tracked. Replaces three rows of `103`. New legal wording, needs the owner's review. No table change | The page keeps the older wording, which does not mention these records |
 | `108_test_copy_warning.sql` | 2 strings for #158 (D-071): the red warning a global administrator sees when a test copy cannot read its own values. No table change | The warning shows in the English written in the code |
 | `109_sign_up_terms_translations.sql` | 9 strings for #355: the two sign-up boxes and their messages, and the age statements in the Terms and Privacy Policy (new legal wording, needs review) |
+| `110_test_gate_translations.sql` | 59 strings for #357: the test-site gate's sign-in page, the staff page `/staff/test-access`, the hand-over page `/test-sites`, their two menu entries and the API's answer for a key whose owner may not use a test site. Apply with migration `057`. No table change | Those places show the English written in the code, or key names in the menu |
 | `111_cookie_list_translations.sql` | 42 strings for #349: the cookie and stored-file tables on the Cookie and Privacy Policies, and sentences on those pages corrected to match the code (new legal wording, needs review). No table change | Those places show key names instead of words |
 
-All forty-nine are safe to run more than once and safe on a database that already has them.
-Thirty-eight are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
+All fifty are safe to run more than once and safe on a database that already has them.
+Thirty-nine are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `103` replaces six Privacy Policy texts, including any edited by hand, and `107` three.
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
@@ -1438,6 +1531,17 @@ and seed `099_contact_messages.sql`, **before** the new code is used. Both are
 safe to run more than once. Without the table the contact form still emails
 messages but saves none; account data export and account erasure carry on,
 treating it as no messages. See owner action **A62** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
+
+#### 🚧 Migration `057` — who may use each test copy (needed on an EXISTING database)
+
+`web/_sql/migrations/057_test_copy_access.sql` creates `tblTestCopyAccess` and
+`tblTestCopyHandOvers` (#357). A new database gets them from schema
+`057_test_copy_access.sql`. Run it, and seed `110_test_gate_translations.sql`,
+**before** the new code reaches a test copy. Both are safe to run more than
+once. Without the table only global administrators can use the test copies, and
+`/staff/test-access` says the list cannot be read. The live site does not use
+either table. See owner action **A68** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
 ### ⏪ Undoing a migration (#340)

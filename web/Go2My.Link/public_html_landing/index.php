@@ -7,8 +7,18 @@
  * Unauthorised copying, modification, or distribution is strictly prohibited.
  */
 
-// This static "coming soon" page has no app bootstrap (no page_init.php,
-// no i18n) — $siteName is the logo's accessible alt text, matching the
+// ============================================================================
+// 🚧 Only named people may use a test copy (#357, D-087)
+// ============================================================================
+// This holding page does not start the application. On a test copy this does, so
+// that only someone allowed to use that copy gets the page: a removed person
+// is refused at once. On the live copy it does nothing.
+// ============================================================================
+$g2mlGateSite = 'main'; // Which site this page belongs to.
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'test_gate_standalone.php'; // The check.
+
+// On the live copy this static "coming soon" page has no app bootstrap (no
+// page_init.php, no i18n) — $siteName is the logo's accessible alt text, matching the
 // brand name used elsewhere on this page (<title>, og:title, tagline).
 $siteName = 'Go2My.link';
 ?>

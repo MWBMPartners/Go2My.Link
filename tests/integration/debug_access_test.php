@@ -425,7 +425,15 @@ test('debug output (#319): a visitor who is not signed in sees no panel on any h
     {
         $response = g2mlDebugTest_get('main', $host, '/index.php?route=about&debug=true');
 
-        assert_contains('200', $response['status'], $host);
+        // A test address shows the test-site gate to anyone not signed in (#357).
+        $expected = '200';
+
+        if (g2ml_isTestEnvironment(g2ml_environmentForHost($host)))
+        {
+            $expected = '401';
+        }
+
+        assert_contains($expected, $response['status'], $host);
         assert_contains('</html>', $response['body'], $host);
         g2mlDebugTest_assertNothingLeaked($response, $host);
     }
@@ -441,7 +449,15 @@ test('debug output (#319): signed-in users and organisation admins see no panel'
         {
             $response = g2mlDebugTest_get('main', $host, '/index.php?route=about&debug=true', $sessionID);
 
-            assert_contains('200', $response['status']);
+            // On a test address someone not named for it is refused by the gate (#357).
+            $expected = '200';
+
+            if ($host === 'alpha.go2my.link')
+            {
+                $expected = '403';
+            }
+
+            assert_contains($expected, $response['status']);
             g2mlDebugTest_assertNothingLeaked($response, $role . ' on ' . $host);
         }
 
@@ -514,7 +530,8 @@ test('debug output (#319): errors show no details to others, and do to a global 
         }
     }
 
-    $response = g2mlDebugTest_get('main', 'alpha.go2my.link', '/index.php?route=zzthrow', $userSession);
+    // A local address, because a test address refuses this account at the gate (#357).
+    $response = g2mlDebugTest_get('main', 'localhost', '/index.php?route=zzthrow', $userSession);
     assert_contains('500', $response['status']);
     assert_contains('Something went wrong', $response['body']);
 

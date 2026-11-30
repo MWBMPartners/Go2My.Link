@@ -107,7 +107,15 @@ test('test copies (#158): a visit to an alpha, beta or rc address runs no clean-
             {
                 $response = g2mlDebugTest_get('main', $host, '/index.php?route=about');
 
-                assert_contains('200', $response['status'], $host);
+                // A copy marked as a test copy shows the gate to anyone not signed in (#357).
+                $expected = '200';
+
+                if ($channel !== '')
+                {
+                    $expected = '401';
+                }
+
+                assert_contains($expected, $response['status'], $host);
                 assert_same(1, g2mlTestCopies_countAttempts($db, $marker), 'mark "' . $channel . '" on ' . $host);
             }
         }
@@ -188,14 +196,16 @@ test('test copies (#158): the timed-job address refuses a correct token on a tes
 
         $path = '/cron.php?job=retention&token=' . $token;
 
-        foreach (array('', 'beta') as $channel)
-        {
-            g2mlTestCopies_mark($channel);
+        // Unmarked: the timed-job address's own refusal.
+        g2mlTestCopies_mark('');
+        $response = g2mlDebugTest_get('admin', 'admin.go2my.link', $path);
+        assert_contains('404', $response['status'], 'unmarked');
 
-            $response = g2mlDebugTest_get('admin', 'admin.go2my.link', $path);
-
-            assert_contains('404', $response['status'], 'mark "' . $channel . '"');
-        }
+        // Marked beta: the test-site gate answers first, with a line of text (#357).
+        g2mlTestCopies_mark('beta');
+        $response = g2mlDebugTest_get('admin', 'admin.go2my.link', $path);
+        assert_contains('403', $response['status'], 'mark "beta"');
+        assert_same('Forbidden', $response['body'], 'mark "beta"');
 
         g2mlTestCopies_mark('live');
 
@@ -282,11 +292,14 @@ test('test copies (#158): a live address on an unmarked copy is recorded in the 
     }
 });
 
-test('test copies (#158): the cookie policy page names the session cookie in use', function (): void
+test('test copies (#158): the cookie policy page names the session cookie in use', function () use ($db): void
 {
+    // A global administrator, who may use every test copy (#357).
+    $admin = g2mlDebugTest_signIn($db, 'GlobalAdmin', 'GlobalAdmin');
+
     foreach (array('go2my.link' => 'G2ML_SESSION', 'rc.go2my.link' => 'G2ML_SESSION_RC', 'beta.go2my.link' => 'G2ML_SESSION_BETA') as $host => $name)
     {
-        $response = g2mlDebugTest_get('main', $host, '/index.php?route=legal/cookies');
+        $response = g2mlDebugTest_get('main', $host, '/index.php?route=legal/cookies', $admin);
 
         assert_contains('200', $response['status'], $host);
         assert_contains('<code>' . $name . '</code>', $response['body'], $host);

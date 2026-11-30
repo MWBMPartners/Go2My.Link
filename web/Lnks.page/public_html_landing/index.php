@@ -6,6 +6,16 @@
  * This source code is proprietary and confidential.
  * Unauthorised copying, modification, or distribution is strictly prohibited.
  */
+
+// ============================================================================
+// 🚧 Only named people may use a test copy (#357, D-087)
+// ============================================================================
+// This holding page does not start the application. On a test copy this does, so
+// that only someone allowed to use that copy gets the page: a removed person
+// is refused at once. On the live copy it does nothing.
+// ============================================================================
+$g2mlGateSite = 'links'; // Which site this page belongs to.
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'test_gate_standalone.php'; // The check.
 ?>
 <!DOCTYPE html>
 <html lang="en-GB" dir="ltr">

@@ -20,7 +20,7 @@
  * (see the next paragraph and .htaccess in this directory); the page works
  * without it.
  *
- * This page is deliberately a plain PHP file with no dynamic behaviour (no
+ * On the live copy this page is deliberately a plain PHP file with no dynamic behaviour (no
  * database access, no session, no user input processed) — it is pure static
  * markup, kept as .php only for consistency with the rest of the component's
  * clean-URL routing (DirectoryIndex serves this for a request to /api/docs/).
@@ -55,6 +55,16 @@
  *     - Sister page:   web/Go2My.Link/public_html/api/docs/swagger/index.php
  * ============================================================================
  */
+
+// ============================================================================
+// 🚧 Only named people may use a test copy (#357, D-087)
+// ============================================================================
+// This page does not start the application. On a test copy this does, so
+// that only someone allowed to use that copy gets the page: a removed person
+// is refused at once. On the live copy it does nothing.
+// ============================================================================
+$g2mlGateSite = 'main'; // Which site this page belongs to.
+require_once dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'test_gate_standalone.php'; // The check.
 ?>
 <!DOCTYPE html>
 <html lang="en-GB">

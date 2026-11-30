@@ -202,8 +202,16 @@ function g2ml_browserStorageList(string $environment, int $consentDays): array
                 $optionalWords,
             ],
         ],
-        // #357: the test-site pass cookie goes here, with its 'set_by' entry
-        // and its words in that change's seed file.
+        // Not public: only people allowed into a test copy ever receive it, and
+        // the live site never sets it (#357, D-091).
+        'test_pass' => [
+            'name'     => 'G2ML_TEST_PASS_ALPHA', // Also _BETA and _RC: one per test copy.
+            'kind'     => 'cookie', // A cookie.
+            'category' => 'essential', // Needed to use a test copy.
+            'public'   => false, // Test copies only.
+            'set_by'   => ['_functions/test_gate.php|setcookie($name)' => 2], // Gives and removes it.
+            'note'     => 'Test copies only; never set on the live site.', // Why it is left out.
+        ],
 
         // The main site's stored files: web/Go2My.Link/public_html/sw.js.
         'cache_main' => [

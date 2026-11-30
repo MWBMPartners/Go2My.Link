@@ -83,6 +83,9 @@ unset($g2mlGuardScriptPath);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's stricter limits (D-086).
 
+// Who may use a test copy, which also decides whose keys work there (#357).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_gate.php';
+
 // ============================================================================
 // 🔢 Key-format invariants — shared between generation and verification
 // ============================================================================
@@ -665,7 +668,9 @@ function g2ml_apiKeyUnconfirmedMessage(): string
  *                             paused: 'email_unconfirmed' until its owner
  *                             confirms their e-mail address (#350, D-063),
  *                             'password_reset' until its owner sets a new
- *                             password (#344, D-060); otherwise null.
+ *                             password (#344, D-060), 'test_copy' when the
+ *                             owner may not use this test copy (#357);
+ *                             otherwise null.
  * @return array|null          The key row (permissions decoded to an array),
  *                             or null if the key is invalid or paused.
  */
@@ -828,6 +833,19 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null): ?
     {
         // Tell the caller why this key was refused.
         $refusalReason = 'password_reset';
+
+        // Refuse the key.
+        return null;
+    }
+
+    // On a test copy a key works only when its owner may use that copy: a
+    // global administrator, or someone named for it (#357, D-087). Checked
+    // last, so the reason is only given for a key that would otherwise work.
+    // Nothing changes on the live copy.
+    if (!g2ml_testGateApiKeyAllowed((int) $row['userUID']))
+    {
+        // Tell the caller why this key was refused.
+        $refusalReason = 'test_copy';
 
         // Refuse the key.
         return null;

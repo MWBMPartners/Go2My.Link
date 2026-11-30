@@ -81,6 +81,8 @@ function g2ml_activityStaffActions(): array
         'timed_jobs_periods_changed', // Staff changed how long things are kept.
         'contact_message_handled',    // Staff marked a contact message handled (#352).
         'contact_message_deleted',    // Staff deleted a contact message (#352).
+        'test_access_granted',        // Staff named someone for a test site (#357).
+        'test_access_removed',        // Staff removed someone from a test site (#357).
     ];
 }
 

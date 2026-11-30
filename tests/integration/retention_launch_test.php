@@ -243,10 +243,10 @@ test('retention (#253): the Privacy Policy page follows the settings', function 
     $actorUID = (int) mysqli_insert_id($db);
 
     // The page's text as a visitor reads it.
-    $page = function (): string
+    $page = function (string $host = 'go2my.link', string $sessionID = ''): string
     {
         // Set $response for the checks below.
-        $response = g2mlDebugTest_get('main', 'go2my.link', '/index.php?route=legal/privacy');
+        $response = g2mlDebugTest_get('main', $host, '/index.php?route=legal/privacy', $sessionID);
         // This text must be present.
         assert_contains('200', $response['status']);
         // This must not be so.
@@ -341,8 +341,8 @@ test('retention (#253): the Privacy Policy page follows the settings', function 
 
         // A copy that is not the live one words the page the same way.
         file_put_contents($channelFile, 'alpha');
-        // Its page.
-        $testCopy = $page();
+        // Its page, as a global administrator, who may use a test copy (#357).
+        $testCopy = $page('alpha.go2my.link', g2mlDebugTest_signIn($db, 'GlobalAdmin', 'GlobalAdmin'));
         // The live copy cleans the shared database, and the page says so.
         assert_contains('Once a click record is more than 61 days old', $testCopy);
         // The clean-up is not denied.

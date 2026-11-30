@@ -316,6 +316,22 @@ if (function_exists('getCurrentRoute')) {
                         </a></li>
                         <?php } // End of the staff entry. ?>
 
+                        <?php // Staff only: who may use the test sites (#357) ?>
+                        <?php if (function_exists('hasMinimumRole') && isset($_SESSION['user_role']) && hasMinimumRole($_SESSION['user_role'], 'GlobalAdmin')) { ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/test-access'); ?>">
+                            <i class="fas fa-user-lock fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.staff_test_access'); } else { echo 'Staff: who may use the test sites'; } // The menu words. ?>
+                        </a></li>
+                        <?php } // End of the staff entry. ?>
+
+                        <?php // On a test site only: carry the sign-in to its other addresses (#357) ?>
+                        <?php if (function_exists('g2ml_testGateCurrentCopy') && g2ml_testGateCurrentCopy() !== null) { ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('main', '/test-sites'); ?>">
+                            <i class="fas fa-right-left fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.test_sites'); } else { echo 'Other addresses of this test site'; } // The menu words. ?>
+                        </a></li>
+                        <?php } // End of the test-site entry. ?>
+
                         <?php // API Keys ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/api-keys'); ?>">
                             <i class="fas fa-key fa-fw" aria-hidden="true"></i>

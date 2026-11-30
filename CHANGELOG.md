@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🚧 Only named people may use the test sites (#357, decision D-087)
+
+- ✨ The alpha, beta and release-candidate copies now let in only global administrators and the
+  people a global administrator names for that copy. Everyone else gets a private sign-in page
+  (web pages), a JSON refusal (the API) or the line "Forbidden" (the timed-job address). The live
+  site is never affected. If the database cannot be reached nobody is let in; until migration 057
+  is applied only global administrators are.
+- ✨ The new dashboard page `/staff/test-access` lists the names for each copy and adds or removes
+  them; it can only be looked at on a test copy. Every change goes in the activity log.
+- ✨ A test site's main address offers a one-time hand-over of the sign-in to its dashboard,
+  short-link and LinksPage addresses (`/test-sites`): it works once, for about a minute, on one
+  address only, only when posted from the main address, and carries no password. The timed clean-up
+  deletes hand-overs a day after they expire.
+- ✨ API keys work on a test copy only when their owner may use it.
+- 🔒 Pictures, styles and scripts on a test copy need a hidden pass cookie: the upload writes a rule
+  with a new random code into each `.htaccess` for test copies only (`scripts/test-copy-pass.sh`).
+  Only the upload script writes that rule; administrators are warned when it is missing. The API
+  reference pages and the holding pages run the full check on a test copy. The installer refuses to run
+  on a test copy. Test copies now also tell search engines not to index them.
+- 🗄️ New tables `tblTestCopyAccess` and `tblTestCopyHandOvers` (schema `057`, migration `057`, undo
+  file, seed `110`). Account export lists the copies a person is named for; account erasure removes
+  their names and hand-overs.
+
 ### 🍪 The cookie lists match the code (2026-11-30)
 
 - 🔒 The Cookie Policy and the Privacy Policy now print their cookie tables from one list in the code,

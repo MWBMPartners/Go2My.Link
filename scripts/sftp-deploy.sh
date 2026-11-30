@@ -32,6 +32,15 @@
 #   copy only ever reads its own shared code, credentials, uploads and
 #   installer lock.
 #
+# TEST COPIES ARE PRIVATE (#357, D-087)
+#
+#   For alpha, beta and release-candidate only, the upload is made from a
+#   private copy of web/ in which scripts/test-copy-pass.sh has written the
+#   "hidden pass" rule into each web root's .htaccess, with a new random code
+#   for every upload. The same code goes to the server as .g2ml-static-pass,
+#   before any program file. If either step fails, nothing is uploaded. The
+#   live copy is uploaded straight from web/ and never gets the rule.
+#
 # WHAT IT WILL NOT DO
 #
 #   * It will not connect to a server whose identity is not listed in
@@ -123,6 +132,8 @@ EXCLUDES=(
     '(^|/)\.g2ml-service-folder$'
     # Written by this script itself, one per copy
     '(^|/)\.g2ml-channel$'
+    # A test copy's hidden pass, written by this script itself (#357)
+    '(^|/)\.g2ml-static-pass$'
     # The migration undo files (#340) are run by hand and stay off the server.
     # The pattern covers both uploads that can see them: all of web/ and the
     # owned folder _sql.
@@ -396,6 +407,32 @@ do
     fi
 done
 
+# -----------------------------------------------------------------------------
+# A test copy is uploaded from a private copy of web/ carrying the hidden-pass
+# rule (#357). The live copy is uploaded straight from web/, untouched.
+# -----------------------------------------------------------------------------
+SOURCE="web"
+PASS_FILE=""
+
+if [[ "${CHANNEL}" != "live" ]]
+then
+    # -p keeps each file's permissions and times, so unchanged files are not
+    # uploaded again and nothing ends up private on the server.
+    if ! (umask 022 && cp -Rp web "${WORK}/web")
+    then
+        fail "Could not make the private copy of web/ for the ${CHANNEL} test copy. Nothing was uploaded or removed."
+    fi
+
+    PASS_FILE="${WORK}/static-pass"
+
+    if ! sh scripts/test-copy-pass.sh "${CHANNEL}" "${WORK}/web" "${PASS_FILE}"
+    then
+        fail "Could not write the hidden-pass rule for the ${CHANNEL} test copy, so it would be left open. Nothing was uploaded or removed."
+    fi
+
+    SOURCE="${WORK}/web"
+fi
+
 write_header "${WORK}/deploy.lftp"
 
 # The file that tells the application which copy it is. Only a copy marked
@@ -409,6 +446,13 @@ chmod 644 "${WORK}/channel"
         echo "mkdir -p -f \"${TARGET}\""
         # Before any code, so that new code never runs without it.
         echo "put \"${WORK}/channel\" -o \"${TARGET}/.g2ml-channel\""
+
+        # A test copy's hidden pass, also before any code (#357). A failed put
+        # stops the run here (cmd:fail-exit), before anything else is sent.
+        if [[ -n "${PASS_FILE}" ]]
+        then
+            echo "put \"${PASS_FILE}\" -o \"${TARGET}/.g2ml-static-pass\""
+        fi
     fi
 
     # Step 1: add and update everything under web/. Removes nothing.
@@ -417,7 +461,7 @@ chmod 644 "${WORK}/channel"
     then
         ROOT_FLAGS="${ROOT_FLAGS} --exclude '^Go2My\\.Link/public_html/install/'"
     fi
-    echo "mirror --reverse --verbose ${DRY} --no-empty-dirs ${ROOT_FLAGS} \"web/\" \"${TARGET}\""
+    echo "mirror --reverse --verbose ${DRY} --no-empty-dirs ${ROOT_FLAGS} \"${SOURCE}/\" \"${TARGET}\""
 
     # Step 2: in the owned folders only, remove what the repository no longer has.
     for folder in "${OWNED_FOLDERS[@]}"
@@ -427,7 +471,7 @@ chmod 644 "${WORK}/channel"
         then
             FOLDER_FLAGS="${FOLDER_FLAGS} --exclude '^install/'"
         fi
-        echo "mirror --reverse --delete --verbose ${DRY} --no-empty-dirs ${FOLDER_FLAGS} \"web/${folder}/\" \"${TARGET}/${folder}\""
+        echo "mirror --reverse --delete --verbose ${DRY} --no-empty-dirs ${FOLDER_FLAGS} \"${SOURCE}/${folder}/\" \"${TARGET}/${folder}\""
     done
 
     # The GeoIP database (#43): only when this run fetched one, and never with
@@ -448,6 +492,11 @@ fi
 if [[ -n "${DRY}" ]]
 then
     echo "A real run also writes ${CHANNEL}/.g2ml-channel containing '${CHANNEL}'."
+
+    if [[ -n "${PASS_FILE}" ]]
+    then
+        echo "A real run also writes ${CHANNEL}/.g2ml-static-pass, the hidden pass for static files."
+    fi
 fi
 
 # From here on, new files on the server must be readable by the web server:

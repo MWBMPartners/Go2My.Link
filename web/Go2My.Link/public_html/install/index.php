@@ -134,6 +134,34 @@ if (file_exists($g2mlInputFile))
     g2ml_normaliseRequestInput();
 }
 
+// ============================================================================
+// 🚧 Never on a test copy (#357, D-087)
+// ============================================================================
+// A test copy works on the live database and must never be installed (see
+// docs/DEPLOYMENT.md). The installer cannot check who is asking, because no
+// account exists yet, so on a test copy, or at a test address, it refuses
+// everyone with a plain 403 before anything else happens. The same rule as
+// the gate for every other page: web/_functions/test_gate.php.
+// ============================================================================
+require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'test_gate.php'; // The rule.
+
+$g2mlInstallHost = ''; // The address asked for, once read.
+
+if (isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST'])) // An address was sent.
+{
+    $g2mlInstallHost = $_SERVER['HTTP_HOST']; // Read it.
+}
+
+if (g2ml_testGateCopyFor(g2ml_copyChannel($g2mlWebRoot), $g2mlInstallHost, PHP_SAPI) !== null) // A gated test copy.
+{
+    http_response_code(403); // Refused.
+    header('Content-Type: text/plain; charset=UTF-8'); // A line of text.
+    header('Cache-Control: no-store, private'); // Never stored.
+    header('X-Robots-Tag: noindex, nofollow'); // Never indexed.
+    echo 'The installer does not run on a test copy.'; // Why.
+    exit; // Nothing else runs.
+}
+
 $g2mlAuthDir   = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_auth_keys';
 $g2mlCredsFile = $g2mlAuthDir . DIRECTORY_SEPARATOR . 'auth_creds.php';
 $g2mlLockFile  = $g2mlAuthDir . DIRECTORY_SEPARATOR . '.installed';

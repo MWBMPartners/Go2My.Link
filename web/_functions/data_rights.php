@@ -63,6 +63,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'contact_messages.php'; // Used by 
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 
+// Who may use the test copies (#357): exported and erased with the account.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_gate.php'; // Used by export and erasure.
+
 // ============================================================================
 // 📦 Request Data Export
 // ============================================================================
@@ -72,7 +75,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
  *
  * Collects data from: tblUsers, tblShortURLs, tblConsentRecords,
  * tblUserSessions, tblContactMessages (messages sent from the account's
- * confirmed e-mail address, #352), tblActivityLog (user's own entries), tblLinksPages and
+ * confirmed e-mail address, #352), tblTestCopyAccess (the test sites the
+ * person is named for, #357), tblActivityLog (user's own entries), tblLinksPages and
  * tblLinksPageItems (the user's own LinksPage profile pages and the links on
  * them — added for #219; before this, a subject-access export left out a
  * whole category of the person's own content, which is itself a GDPR
@@ -282,6 +286,9 @@ function g2ml_requestDataExport(int $userUID): array
                 }
             }
         }
+
+        // The test sites the person is named for (#357); none without the table.
+        $userData['test_site_access'] = g2ml_testAccessExport($db, $userUID); // Copy names and dates.
 
         // Gather LinksPages (#219). A LinksPage is the person's own public
         // profile page (page title, bio, avatar, colours, font, social
@@ -3819,6 +3826,9 @@ function g2ml_erasureFreeValue(mysqli $db, int $userUID, string $column, string 
  *   - tblUserSessions, tblUserSocialLogins, tblUserPassKeys: their rows are
  *     DELETED.
  *   - tblAPIKeys and tblAPIRequestLog: see g2ml_eraseAPIKeys().
+ *   - tblTestCopyAccess and tblTestCopyHandOvers: their names on the test
+ *     sites and their hand-overs are DELETED; where they named someone else,
+ *     that name stays without their account number (#357).
  *   - tblActivityLog: see g2ml_eraseActivityLog().
  *   - tblErrorLog: see g2ml_eraseErrorLog().
  *   - tblConsentRecords: IP address, browser string and session ID cleared.
@@ -4030,6 +4040,9 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
         g2ml_erasureRun($db, "DELETE FROM `tblUserPassKeys` WHERE `userUID` = ?", 'i', [$userUID]);
 
         g2ml_eraseAPIKeys($db, $userUID);
+
+        // Their names on the test sites, and their hand-overs (#357).
+        g2ml_testAccessErase($db, $userUID); // In the same transaction.
 
         // Consent records: keep what shows consent was asked for, nothing more.
         g2ml_erasureRun(

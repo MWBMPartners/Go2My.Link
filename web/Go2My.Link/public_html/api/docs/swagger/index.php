@@ -97,9 +97,19 @@
  */
 
 // ============================================================================
+// 🚧 Only named people may use a test copy (#357, D-087)
+// ============================================================================
+// This page does not start the application. On a test copy this does, so
+// that only someone allowed to use that copy gets the page: a removed person
+// is refused at once. On the live copy it does nothing.
+// ============================================================================
+$g2mlGateSite = 'main'; // Which site this page belongs to.
+require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'test_gate_standalone.php'; // The check.
+
+// ============================================================================
 // 🎨 Theme preference — the shared display reading, server-side
 // ============================================================================
-// This page does not start the whole application (no database connection and no
+// On the live copy this page does not start the whole application (no database connection and no
 // settings lookup), so it stays renderable when the database is down. It loads
 // only the functions needed to read the display choice, and reads the session
 // without changing it. Without settings, a consent given under a newer policy

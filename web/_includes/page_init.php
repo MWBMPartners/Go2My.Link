@@ -27,6 +27,7 @@
  *   8. Load settings cache (Default + System)
  *   9. Detect and set locale
  *  10. Record start time/memory for debug panel
+ *  9.5 (run last). Only named people may use a test copy (#357)
  *
  * Dependencies: auth_creds.php constants must be defined before including this file.
  *               Component constants (G2ML_COMPONENT, etc.) must be defined before including.
@@ -366,6 +367,11 @@ require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'email.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'session.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'auth.php';
 
+// Only named people may use the test copies (#357, D-087). Not guarded: a test
+// copy without this file must fail rather than open, so a missing file stops
+// the request with the 500 page.
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'test_gate.php';
+
 // Who may see debug output (#319). Guarded: on a partly-deployed tree missing
 // this file the page still loads, and debug output stays off for everyone.
 if (file_exists(G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'debug_access.php'))
@@ -693,6 +699,20 @@ if (function_exists('g2ml_displayTidyCookies'))
 {
     g2ml_displayTidyCookies(); // Does nothing for most requests.
 }
+
+// ============================================================================
+// 🚧 Step 9.5: Only Named People May Use a Test Copy (#357, D-087)
+// ============================================================================
+// Runs last, so the session, the settings and the words are all ready. On the
+// live copy, an organisation's own domain and local development it does
+// nothing. On a test copy it lets through a global administrator or someone
+// named for that copy, and answers everyone else with the gate: a sign-in page
+// for a web page, JSON for the API, a line of text for a timed-job call. It
+// fails closed: with the database down nobody is let in. The rules are in
+// _functions/test_gate.php.
+// ============================================================================
+
+g2ml_testGateEnforce(); // Returns only when the request may carry on.
 
 // ============================================================================
 // 📋 Step 10 (continued): Debug Info Collection

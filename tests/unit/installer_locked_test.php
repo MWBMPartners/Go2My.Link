@@ -135,6 +135,14 @@ function _g2mlInstallerLockedRun(bool $withLockFile, bool $withAuthFolder = true
 
     file_put_contents($installDir . '/index.php', _g2mlInstallerLockedSource());
 
+    // The installer's first check refuses test copies (#357), using these.
+    mkdir($base . '/web/_functions', 0777, true);
+
+    foreach (array('test_gate.php', 'environment.php', 'log_redaction.php') as $needed)
+    {
+        copy(dirname(__DIR__, 2) . '/web/_functions/' . $needed, $base . '/web/_functions/' . $needed);
+    }
+
     if ($withLockFile)
     {
         file_put_contents($authDir . '/.installed', "Installed test\n");

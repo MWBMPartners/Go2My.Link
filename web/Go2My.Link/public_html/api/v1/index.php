@@ -345,6 +345,13 @@ if ($g2mlApiKeyRow === null)
         $g2mlApiRefusalMessage = g2ml_apiKeyPausedMessage();
     }
 
+    // A key whose owner may not use this test copy says so (#357).
+    if ($g2mlApiRefusalReason === 'test_copy')
+    {
+        // The sentence about the test copy.
+        $g2mlApiRefusalMessage = g2ml_testGateText('api.error_key_test_copy', 'This API key cannot be used on this test site. Its owner is not named for it.');
+    }
+
     // Answer 401, which also counts towards the failed-attempt guard.
     g2mlApiV1FinishRequest(
         g2ml_apiErrorBody(401, $g2mlApiRefusalMessage),

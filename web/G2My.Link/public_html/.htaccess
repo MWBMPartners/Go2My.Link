@@ -33,6 +33,18 @@ RewriteCond %{HTTPS} off
 RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
 # =============================================================================
+# Test copies only: static files need the hidden pass (#357, D-087)
+# On alpha, beta and release-candidate, scripts/test-copy-pass.sh replaces the
+# marker line below with a rule that refuses any file served without PHP
+# (pictures, styles, scripts) unless the browser sends the copy's pass cookie,
+# which PHP gives only to someone allowed to use that copy. .well-known/ (the
+# security contact and certificate renewal) stays open. On the live copy the
+# marker stays a comment and does nothing. Keep it here, after the HTTPS
+# redirect and before every other rule, and keep it the only such line.
+# =============================================================================
+# G2ML-TEST-PASS-RULE
+
+# =============================================================================
 # Security Headers
 # =============================================================================
 <IfModule mod_headers.c>

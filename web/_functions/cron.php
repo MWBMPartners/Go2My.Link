@@ -751,20 +751,25 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
     // erasures that were promised, rather than cleaning up old data.
     $erasureReport = g2ml_retentionErasureFollowUps($deadline);
 
+    // The test sites' hand-overs (#357) are cleared whatever the switch says:
+    // the data inventory states how long they are kept.
+    $handOversReport = g2ml_retentionPurgeTestHandOvers($batchSize, $deadline); // A day after expiry.
+
     $enforcementEnabled = getSetting('retention.enforcement_enabled', false);
 
     if ($enforcementEnabled !== true)
     {
-        // Only the two sweeps that always run.
+        // Only the sweeps that always run.
         $report = [
             'enabled' => false,
-            'partial' => ($formsReport['partial'] || $erasureReport['partial']),
+            'partial' => ($formsReport['partial'] || $erasureReport['partial'] || !empty($handOversReport['partial'])),
             'forms'   => $formsReport,
             'erasure' => $erasureReport,
+            'testHandOvers' => $handOversReport, // The test sites' hand-overs (#357).
         ];
 
         // A failed delete is counted here too (#342).
-        return g2ml_retentionAddFailureCount($report, [$formsReport]);
+        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport]);
     }
 
     // 0 means never, which is the default: nothing is removed by age (D-065).
@@ -819,7 +824,7 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
 
     $partial = false;
 
-    $partialCandidates = [$messagesReport, $anonymiseReport, $purgeReport, $exportReport, $formsReport, $erasureReport, $errorRecordsReport, $invitationsReport, $consentReport]; // Any of these may have run out of time.
+    $partialCandidates = [$messagesReport, $anonymiseReport, $purgeReport, $exportReport, $formsReport, $erasureReport, $errorRecordsReport, $invitationsReport, $consentReport, $handOversReport]; // Any of these may have run out of time.
 
     foreach ($partialCandidates as $subReport)
     {
@@ -845,11 +850,13 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         'consentRecords' => $consentReport,
         // The contact-form messages (#352).
         'contactMessages' => $messagesReport, // What was deleted.
+        // The test sites' hand-overs (#357).
+        'testHandOvers' => $handOversReport, // What was deleted.
     ];
 
     // Count every sweep that could not do its work, so that the run's record
     // and the address's answer say so (#342).
-    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport]); // A failed delete is counted.
+    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport, $handOversReport]); // A failed delete is counted.
 }
 
 /**
@@ -1077,6 +1084,27 @@ function g2ml_retentionErasureFollowUps(float $deadline): array
         'domains'    => $domains,
         'partial'    => ($orgChoices['partial'] || $domains['partial']),
     ];
+}
+
+/**
+ * Delete the test sites' sign-in hand-overs (#357) a day after they expired,
+ * the period docs/privacy/data-inventory.md states. A database without the
+ * table (migration 057 not applied) has none, and that is not a fault.
+ *
+ * @param  int   $batchSize  LIMIT per DELETE chunk.
+ * @param  float $deadline   microtime(true) value to stop looping by.
+ * @return array             As g2ml_retentionDeleteInBatches(), or {skipped} without the table.
+ */
+function g2ml_retentionPurgeTestHandOvers(int $batchSize, float $deadline): array
+{
+    $found = dbSelect("SELECT 1 AS `found` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblTestCopyHandOvers' LIMIT 1"); // Is the table there?
+
+    if (is_array($found) && count($found) === 0) // Certainly not there.
+    {
+        return ['skipped' => 'no_table']; // Nothing to delete.
+    }
+
+    return g2ml_retentionDeleteInBatches('DELETE FROM `tblTestCopyHandOvers` WHERE `expiresAt` < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT ?', 1, $batchSize, $deadline, 'test-site hand-overs'); // A day after expiry.
 }
 
 /**
@@ -1834,6 +1862,7 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
         $offDeadline = microtime(true) + $offTimeBudget;
 
         g2ml_retentionPurgeFormAttempts($offBatchSize, $offDeadline);
+        g2ml_retentionPurgeTestHandOvers($offBatchSize, $offDeadline); // The test sites' hand-overs (#357).
         g2ml_retentionErasureFollowUps($offDeadline);
 
         return;
