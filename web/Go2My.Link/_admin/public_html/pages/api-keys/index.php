@@ -66,6 +66,9 @@
  * ============================================================================
  */
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
+require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Loaded here too.
+
 if (function_exists('__')) {
     $pageTitle = __('apikeys.title');
 } else {
@@ -312,7 +315,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
                             if (!$rememberedStored)
                             {
-                                error_log('[Go2My.Link] WARNING: could not remember a new API key result for a repeated form (#291).');
+                                g2ml_serverLog('[Go2My.Link] WARNING: could not remember a new API key result for a repeated form (#291).');
                             }
                         }
                     }

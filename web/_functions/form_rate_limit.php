@@ -72,6 +72,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
 
 // ============================================================================
@@ -171,7 +174,7 @@ function g2ml_formRateLimitIpHash(): string
 
     if ($secret === '' && !$loggedMissingSecret)
     {
-        error_log('[Go2My.Link] ERROR: ENCRYPTION_KEY_SECONDARY is missing or empty, so the stored form-attempt hashes are not secret until it is set.');
+        g2ml_serverLog('[Go2My.Link] ERROR: ENCRYPTION_KEY_SECONDARY is missing or empty, so the stored form-attempt hashes are not secret until it is set.');
         $loggedMissingSecret = true;
     }
 
@@ -247,7 +250,7 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows): array
 
     if (!g2ml_formRateLimitKeyIsValid($formKey))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_formRateLimitReserve() called with an unrecognised formKey "' . $formKey . '".');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_formRateLimitReserve() called with an unrecognised formKey "' . $formKey . '".');
 
         return $unavailable;
     }
@@ -259,7 +262,7 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows): array
 
     if (!is_array($lockRow) || (int) $lockRow['gotLock'] !== 1)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_formRateLimitReserve() could not get its database lock for "' . $formKey . '".');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_formRateLimitReserve() could not get its database lock for "' . $formKey . '".');
 
         return $unavailable;
     }
@@ -338,7 +341,7 @@ function g2ml_formRateLimitRelease(?int $attemptUID): void
 
     if ($deleted === false)
     {
-        error_log('[Go2My.Link] WARNING: g2ml_formRateLimitRelease() could not remove an attempt record.');
+        g2ml_serverLog('[Go2My.Link] WARNING: g2ml_formRateLimitRelease() could not remove an attempt record.');
     }
 }
 
@@ -363,7 +366,7 @@ function g2ml_formRateLimitTake(string $formKey, int $maxPerHour): string
 {
     if (!g2ml_formRateLimitKeyIsValid($formKey))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_formRateLimitTake() called with an unrecognised formKey "' . $formKey . '".');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_formRateLimitTake() called with an unrecognised formKey "' . $formKey . '".');
 
         return 'unavailable';
     }

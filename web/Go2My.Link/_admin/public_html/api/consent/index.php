@@ -65,6 +65,7 @@ $mainSiteConsentEndpoint = dirname(__DIR__, 4)
 
 if (!file_exists($mainSiteConsentEndpoint))
 {
+    // Plain error_log(): the application is not loaded yet, and the line holds no personal data (#347).
     error_log('[Go2My.Link] Cookie consent endpoint not found at: ' . $mainSiteConsentEndpoint);
     http_response_code(500);
     header('Cache-Control: no-store, private');

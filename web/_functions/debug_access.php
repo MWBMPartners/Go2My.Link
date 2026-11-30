@@ -45,6 +45,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
 
 /**
@@ -97,7 +100,7 @@ function g2ml_signedInGlobalAdminUID(): int
     }
     catch (\Throwable $e)
     {
-        error_log('[Go2My.Link] WARNING: could not check for a global administrator, so debug output stays off: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] WARNING: could not check for a global administrator, so debug output stays off: ' . $e->getMessage());
         return 0;
     }
 

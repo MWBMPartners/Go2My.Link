@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🙈 E-mail addresses are masked in the logs (2026-11-30)
+
+- 🔐 The activity log, the error log table and the server error log no longer receive whole email
+  addresses. Each is written as `[email:<first letter or digit>***(at)<domain>:<code>]` (#347). The code
+  is a keyed hash, so account erasure finds that person's records and nobody else's. Tokens are
+  still removed completely.
+- 🔄 Records already written are not rewritten. Erasure finds both the old and the new form.
+- 🔄 Every server log line now goes through `g2ml_serverLog()`; a test fails on a direct
+  `error_log()` call. The exceptions are the installer's one line inside the file it generates, and the
+  "credentials file not found" line in nine entry points, written before the application loads.
+- ⚠️ Without a usable `ENCRYPTION_KEY_SECONDARY` the code is `nocode`. Erasure still cleans records
+  it finds by account number, but not a signed-out record naming a person only by address.
+- ⚠️ If `ENCRYPTION_KEY_SECONDARY` is changed, define `G2ML_LOG_KEY_PREVIOUS` with the old value,
+  or erasure cannot find records masked before the change.
+- ⚠️ The API request log's stored request body is unchanged.
+- 🗄️ **On deploy to an existing database:** seed `103_masked_log_address_words.sql` (Privacy
+  Policy wording; needs legal review with the rest).
+
 ### 🧪 Test sites keep their own settings (2026-11-30)
 
 - ✨ A site-wide setting saved on alpha, beta or release-candidate now stays on that copy; all other

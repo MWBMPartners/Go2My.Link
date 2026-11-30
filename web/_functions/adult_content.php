@@ -99,6 +99,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // ============================================================================
 // 📋 Constants
 // ============================================================================
@@ -280,7 +283,7 @@ function _g2ml_ageGateSigningKey(): string
         return ENCRYPTION_KEY_SECONDARY;
     }
 
-    error_log('[Go2My.Link] WARNING: ENCRYPTION_KEY_SECONDARY is not configured — age-gate cookie signing is weakened.');
+    g2ml_serverLog('[Go2My.Link] WARNING: ENCRYPTION_KEY_SECONDARY is not configured — age-gate cookie signing is weakened.');
 
     return '';
 }
@@ -422,7 +425,7 @@ function g2ml_ageGateSetConfirmedCookie(): bool
 {
     if (headers_sent())
     {
-        error_log('[Go2My.Link] ERROR: g2ml_ageGateSetConfirmedCookie() called after headers were already sent.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_ageGateSetConfirmedCookie() called after headers were already sent.');
         return false;
     }
 

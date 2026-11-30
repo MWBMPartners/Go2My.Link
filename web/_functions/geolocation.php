@@ -132,6 +132,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // ============================================================================
 // ⚙️ Settings — enabled flag + configured database path
 // ============================================================================
@@ -243,7 +246,7 @@ function _g2ml_geoipLogErrorOnce(string $message): void
 
     $GLOBALS['_g2ml_geoip_error_logged'] = true;
 
-    error_log('[Go2My.Link] WARNING: geolocation — ' . $message);
+    g2ml_serverLog('[Go2My.Link] WARNING: geolocation — ' . $message);
 }
 
 // ============================================================================

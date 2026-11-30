@@ -195,6 +195,13 @@ if (!defined('ENCRYPTION_SALT'))
  * Secondary encryption key used for additional layers of encryption
  * (e.g., session tokens, CSRF tokens).
  *
+ * It also keys the code kept beside a masked e-mail address in the logs
+ * (#347), which account erasure uses to find a person's records. If you change
+ * it, add define('G2ML_LOG_KEY_PREVIOUS', '<the old value>'); so that erasure
+ * can still find records made before the change. While this is unset, blank or
+ * still the example text, no code is kept, and erasure cannot find a
+ * signed-out record that names a person only by their address.
+ *
  * @var string
  */
 if (!defined('ENCRYPTION_KEY_SECONDARY'))

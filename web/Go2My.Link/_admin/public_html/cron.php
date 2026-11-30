@@ -140,6 +140,7 @@ if (file_exists($componentAuthPath))
 }
 else
 {
+    // Plain error_log(): the application is not loaded yet, and the line holds no personal data (#347).
     error_log('[Go2My.Link] CRITICAL: Component A auth_creds.php not found at: ' . $componentAuthPath);
 }
 
@@ -173,7 +174,7 @@ if (!g2ml_cleanupAllowed())
 {
     if (g2ml_currentCopyChannel() === 'unknown')
     {
-        error_log('[Go2My.Link] WARNING: timed jobs refused because this copy is not marked as live. See .g2ml-channel in docs/DEPLOYMENT.md.');
+        g2ml_serverLog('[Go2My.Link] WARNING: timed jobs refused because this copy is not marked as live. See .g2ml-channel in docs/DEPLOYMENT.md.');
     }
 
     g2ml_cronEmitNotFound();
@@ -217,7 +218,7 @@ $timedJobsLibrary = G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'timed_jobs.php';
 
 if (!file_exists($timedJobsLibrary))
 {
-    error_log('[Go2My.Link] ERROR: timed jobs refused because _functions/timed_jobs.php is missing. Upload web/_functions in full.');
+    g2ml_serverLog('[Go2My.Link] ERROR: timed jobs refused because _functions/timed_jobs.php is missing. Upload web/_functions in full.');
     g2ml_cronEmitNotFound();
 }
 
@@ -342,7 +343,7 @@ if ($runResult === 'error') // A job reported a problem.
     }
     catch (\Throwable $emailError) // Any fault from the e-mail code.
     {
-        error_log('[Go2My.Link] ERROR: timed jobs could not e-mail the administrators: ' . get_class($emailError)); // The fault's kind only.
+        g2ml_serverLog('[Go2My.Link] ERROR: timed jobs could not e-mail the administrators: ' . get_class($emailError)); // The fault's kind only.
     }
 }
 

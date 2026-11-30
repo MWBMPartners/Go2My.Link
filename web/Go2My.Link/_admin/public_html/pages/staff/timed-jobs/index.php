@@ -54,6 +54,9 @@ requireAuth('User');
 
 require_once dirname(__DIR__, 6) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'timed_jobs.php';
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
+require_once dirname(__DIR__, 6) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Loaded here too.
+
 // 🔒 GlobalAdmin only, refused inside the dashboard's own page with a 403, like
 // the other staff pages. Nothing below this block runs for anyone else.
 $timedJobsUserRole = $_SESSION['user_role'] ?? 'User';
@@ -191,7 +194,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 // token itself is never remembered.
                 if (!g2ml_csrfRememberResult($csrfToken, $csrfFormName, $resultOwner, (string) json_encode($outcome)))
                 {
-                    error_log('[Go2My.Link] WARNING: could not remember a timed jobs change for a repeated form (#178).');
+                    g2ml_serverLog('[Go2My.Link] WARNING: could not remember a timed jobs change for a repeated form (#178).');
                 }
             }
             elseif ($result['errorCode'] === 'no_change')

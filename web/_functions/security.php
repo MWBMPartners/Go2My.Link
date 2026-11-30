@@ -49,6 +49,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // The addresses of our own sites on the copy that is running (#294). Loaded
 // here because pages that link to another of our sites always load this file.
 // Guarded: a test loads a copy of this file on its own.
@@ -105,7 +108,7 @@ function g2ml_encrypt(string $plaintext, ?string $key = null): string|false
     if ($encryptionKey === '' || $encryptionKey === 'CHANGE_ME_TO_A_64_CHAR_HEX_STRING_GENERATED_WITH_RANDOM_BYTES_32')
     {
         // 📖 Reference: https://www.php.net/manual/en/function.error-log.php
-        error_log('[Go2My.Link] CRITICAL: ENCRYPTION_SALT is not configured. Cannot encrypt.');
+        g2ml_serverLog('[Go2My.Link] CRITICAL: ENCRYPTION_SALT is not configured. Cannot encrypt.');
         return false;
     }
 
@@ -133,7 +136,7 @@ function g2ml_encrypt(string $plaintext, ?string $key = null): string|false
 
     if ($ciphertext === false)
     {
-        error_log('[Go2My.Link] ERROR: openssl_encrypt failed: ' . openssl_error_string());
+        g2ml_serverLog('[Go2My.Link] ERROR: openssl_encrypt failed: ' . openssl_error_string());
         return false;
     }
 
@@ -166,7 +169,7 @@ function g2ml_decrypt(string $encrypted, ?string $key = null): string|false
 
     if ($encryptionKey === '' || $encryptionKey === 'CHANGE_ME_TO_A_64_CHAR_HEX_STRING_GENERATED_WITH_RANDOM_BYTES_32')
     {
-        error_log('[Go2My.Link] CRITICAL: ENCRYPTION_SALT is not configured. Cannot decrypt.');
+        g2ml_serverLog('[Go2My.Link] CRITICAL: ENCRYPTION_SALT is not configured. Cannot decrypt.');
         return false;
     }
 
@@ -179,7 +182,7 @@ function g2ml_decrypt(string $encrypted, ?string $key = null): string|false
 
     if ($raw === false || strlen($raw) < 28) // 12 (IV) + 16 (tag) minimum
     {
-        error_log('[Go2My.Link] ERROR: g2ml_decrypt received invalid encrypted data.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_decrypt received invalid encrypted data.');
         return false;
     }
 
@@ -202,14 +205,16 @@ function g2ml_decrypt(string $encrypted, ?string $key = null): string|false
 
     if ($plaintext === false)
     {
-        error_log('[Go2My.Link] ERROR: openssl_decrypt failed (wrong key or tampered data): ' . openssl_error_string());
+        g2ml_serverLog('[Go2My.Link] ERROR: openssl_decrypt failed (wrong key or tampered data): ' . openssl_error_string());
 
         // FALLBACK (key-rotation support): when the caller used the default
         // primary key (ENCRYPTION_SALT, i.e. $key was not explicitly
         // supplied) and a secondary key is configured, retry decryption with
         // it before giving up. This lets values encrypted before an
         // ENCRYPTION_SALT rotation keep decrypting, as long as the retired
-        // key is kept around as ENCRYPTION_KEY_SECONDARY.
+        // key is kept around as ENCRYPTION_KEY_SECONDARY. That constant also keys the
+        // codes that stand for e-mail addresses in the logs (#347): when it changes,
+        // put its old value in G2ML_LOG_KEY_PREVIOUS so erasure still finds them.
         if ($key === null && defined('ENCRYPTION_KEY_SECONDARY'))
         {
             $secondaryKey = ENCRYPTION_KEY_SECONDARY;

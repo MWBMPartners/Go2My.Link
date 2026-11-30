@@ -122,6 +122,7 @@ require_once $g2mlErase247FunctionsDir . '/db_query.php';
 require_once $g2mlErase247FunctionsDir . '/security.php';
 require_once $g2mlErase247FunctionsDir . '/settings.php';
 require_once $g2mlErase247FunctionsDir . '/activity_logger.php';
+require_once $g2mlErase247FunctionsDir . '/error_handler.php';
 require_once $g2mlErase247FunctionsDir . '/data_rights.php';
 require_once $g2mlErase247FunctionsDir . '/session.php';
 require_once $g2mlErase247FunctionsDir . '/cron.php';
@@ -694,6 +695,76 @@ g2ml_erase247_run(
     . "VALUES ('[default]', 'Default Test Org', 'https://go2my.link/fallback', 'free', 1) "
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
+
+// ============================================================================
+// (0) Rows written masked (#347): the real writers, then erasure.
+// ============================================================================
+test('erasure (#347): rows written with a masked address are found and cleaned, and a look-alike address is not', function () use ($db): void
+{
+    $world = g2ml_erase247_world(); // Fresh names.
+
+    try
+    {
+        $person = g2ml_erase247_user($db, $world, 'p'); // The person erased.
+        $actor  = g2ml_erase247_user($db, $world, 'a'); // Who carries it out.
+        $email  = g2ml_erase247_email($world, 'p'); // Their address.
+        $marker = $world['marker']; // For finding and cleaning rows.
+
+        unset($_SESSION['user_uid'], $_SERVER['HTTP_DNT'], $_SERVER['HTTP_SEC_GPC']); // Signed out, tracking allowed.
+        $_SERVER['REMOTE_ADDR']     = '203.0.113.47'; // Their connection.
+        $_SERVER['HTTP_USER_AGENT'] = 'Agent'; // Their browser.
+        $_SERVER['REQUEST_METHOD']  = 'POST'; // A form.
+        $_SERVER['REQUEST_URI']     = '/login?email=' . rawurlencode($email); // The address in the page address.
+        $_SERVER['HTTP_REFERER']    = 'https://example.com/u/' . $email; // And in the referring page.
+
+        // Write the rows the way the application does.
+        $cases = ['own' => ['login', ['email' => $email]], 'sent' => ['send_email', ['recipient' => $email]], 'near' => ['login', ['email' => 'jim' . $email]]];
+        $logs  = []; // Row numbers.
+
+        foreach ($cases as $name => $case) // Each row.
+        {
+            if ($name === 'near') // Somebody else's page addresses name nobody.
+            {
+                $_SERVER['REQUEST_URI']  = '/login'; // Plain.
+                $_SERVER['HTTP_REFERER'] = 'https://example.com/'; // Plain.
+            }
+
+            assert_true(logActivity($case[0], 'failure', 401, ['shortCode' => $marker . $name, 'logData' => $case[1]]), 'Written'); // Real writer.
+            $row = g2ml_erase247_row($db, 'SELECT `logUID`, CONCAT_WS(\' \', CAST(`logData` AS CHAR), `requestPath`, `requestReferer`) AS `all` FROM `tblActivityLog` WHERE `shortCode` = ?', [$marker . $name]); // Read back.
+            assert_false(str_contains((string) $row['all'], '@erasure247.test'), 'Activity row holds no address: ' . $row['all']); // Masked.
+            assert_false(str_contains((string) $row['all'], '%40erasure247.test'), 'Nor the encoded form'); // Masked.
+            $logs[$name] = (int) $row['logUID']; // Keep.
+            $GLOBALS['g2ml_erase247_logUIDs'][] = (int) $row['logUID']; // Clean up later.
+        }
+
+        $_SERVER['REQUEST_URI'] = '/register'; // Their own signed-out page.
+        g2ml_logError('error', 1, $marker . ' duplicate', "Duplicate entry '" . $email . "' for key 'UQ_email'"); // Real writer.
+        $error = g2ml_erase247_row($db, 'SELECT * FROM `tblErrorLog` WHERE `errorTitle` = ?', [$marker . ' duplicate']); // Read back.
+        assert_false(str_contains((string) $error['errorDetail'], $email), 'Error row holds no address'); // Masked.
+        assert_true(str_contains((string) $error['errorDetail'], g2ml_maskedEmailToken($email)), 'It holds the stand-in'); // Findable.
+
+        assert_true(g2ml_erase247_erase($person, $actor), 'The erasure succeeds'); // Erase.
+
+        $own = g2ml_erase247_fetch_log($db, $logs['own']); // Their sign-in.
+        assert_same(['email' => '[erased]'], g2ml_erase247_data($own), 'Stand-in removed'); // Gone.
+        assert_same('0.0.0.0', $own['ipAddress'], 'Their connection removed'); // Their own action.
+        assert_false(str_contains((string) $own['requestPath'], '[email:'), 'Removed from the page address'); // Gone.
+        $sent = g2ml_erase247_fetch_log($db, $logs['sent']); // An e-mail to them.
+        assert_same(['recipient' => '[erased]'], g2ml_erase247_data($sent), 'Recipient removed'); // Gone.
+        assert_same('0.0.0.0', $sent['ipAddress'], 'Connection removed'); // Their own.
+        $near = g2ml_erase247_fetch_log($db, $logs['near']); // The look-alike.
+        assert_same(['email' => g2ml_maskedEmailToken('jim' . $email)], g2ml_erase247_data($near), 'Somebody else is untouched'); // Same.
+        assert_same('203.0.113.47', $near['ipAddress'], 'And keeps their connection'); // Same.
+
+        $after = g2ml_erase247_row($db, 'SELECT * FROM `tblErrorLog` WHERE `errorUID` = ?', [(int) $error['errorUID']]); // Error row.
+        assert_true(str_contains((string) $after['errorDetail'], "'[erased]'"), 'Stand-in removed from the error: ' . $after['errorDetail']); // Gone.
+        assert_same(null, $after['ipAddress'], 'Their signed-out page: connection removed'); // Cleared.
+    }
+    finally
+    {
+        g2ml_erase247_cleanup($db, $world);
+    }
+});
 
 // ============================================================================
 // (1) The account row.

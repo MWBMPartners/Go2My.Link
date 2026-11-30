@@ -77,6 +77,7 @@ if (file_exists($componentAuthPath))
 }
 else
 {
+    // Plain error_log(): the application is not loaded yet, and the line holds no personal data (#347).
     error_log('[Go2My.Link] CRITICAL: Component B auth_creds.php not found at: ' . $componentAuthPath);
 }
 
@@ -368,13 +369,13 @@ if ($status === 'success' && $destination !== null && $destination !== '')
     catch (\Throwable $checkError)
     {
         // The reason only. The address may hold a token.
-        error_log('[Go2My.Link] WARNING: the link check failed to run (' . get_class($checkError) . ').');
+        g2ml_serverLog('[Go2My.Link] WARNING: the link check failed to run (' . get_class($checkError) . ').');
     }
 
     if ($destinationCheck['problem'] !== '')
     {
         // The short code (percent-encoded) and the reason only.
-        error_log(g2ml_destinationCheckLogLine($shortCode, $destinationCheck['problem']));
+        g2ml_serverLog(g2ml_destinationCheckLogLine($shortCode, $destinationCheck['problem']));
     }
 
     if ($destinationCheck['refuse'])

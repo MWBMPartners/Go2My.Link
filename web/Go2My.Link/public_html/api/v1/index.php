@@ -89,6 +89,7 @@ if (file_exists($g2mlApiAuthCredsPath))
 }
 else
 {
+    // Plain error_log(): the application is not loaded yet, and the line holds no personal data (#347).
     error_log('[Go2My.Link] CRITICAL: api/v1 auth_creds.php not found');
 }
 
@@ -660,7 +661,7 @@ catch (G2mlApiHandlerException $g2mlApiHandlerException)
 catch (Throwable $g2mlApiHandlerError)
 {
     // Never leak the underlying cause to the client — log it server-side only.
-    error_log('[Go2My.Link] API v1 handler exception on ' . $g2mlApiEndpointForLog . ': ' . g2ml_redactLogText($g2mlApiHandlerError->getMessage()));
+    g2ml_serverLog('[Go2My.Link] API v1 handler exception on ' . $g2mlApiEndpointForLog . ': ' . g2ml_redactLogText($g2mlApiHandlerError->getMessage()));
 
     g2mlApiV1FinishRequest(
         g2ml_apiErrorBody(500, 'An unexpected error occurred.'),

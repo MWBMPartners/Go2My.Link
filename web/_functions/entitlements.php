@@ -128,6 +128,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // ============================================================================
 // 📋 Whitelists — the ONLY column names g2ml_canUseFeature()/g2ml_checkLimit()
 // will ever interpolate into a lookup. Any other value is rejected.
@@ -401,7 +404,7 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
         if ($row === false)
         {
             // A DB/query SYSTEM error must never block a legitimate action.
-            error_log(
+            g2ml_serverLog(
                 '[Go2My.Link] ERROR: entitlements — org tier lookup failed for org "'
                 . $orgHandle . '" — failing OPEN (unlimited) so create/redirect/login are never blocked by this system.'
             );
@@ -420,7 +423,7 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
 
         if ($fallbackRow === false)
         {
-            error_log(
+            g2ml_serverLog(
                 '[Go2My.Link] ERROR: entitlements — fallback Free-tier lookup failed (resolving org "'
                 . $orgHandle . '") — failing OPEN (unlimited).'
             );
@@ -432,7 +435,7 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
         {
             // No active tier exists at all — a misconfigured install, not a
             // legitimate "over limit" state. Fail OPEN.
-            error_log(
+            g2ml_serverLog(
                 '[Go2My.Link] ERROR: entitlements — no active subscription tier exists (misconfigured tblSubscriptionTiers) '
                 . 'resolving org "' . $orgHandle . '" — failing OPEN (unlimited).'
             );
@@ -446,7 +449,7 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
     {
         // Belt-and-braces: an entitlement bug must NEVER be able to break
         // create/redirect/login. Any unforeseen exception also fails OPEN.
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] ERROR: entitlements — unexpected exception resolving tier for org "'
             . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — failing OPEN (unlimited).'
         );
@@ -574,7 +577,7 @@ function g2ml_canUseFeature(string $orgHandle, string $flag): bool
 {
     if (!in_array($flag, G2ML_ENTITLEMENT_FEATURE_FLAGS, true))
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] WARNING: entitlements — g2ml_canUseFeature() called with an unrecognised flag "'
             . $flag . '" — denying.'
         );
@@ -619,7 +622,7 @@ function g2ml_checkLimit(string $orgHandle, string $limit, int $currentCount): a
 {
     if (!in_array($limit, G2ML_ENTITLEMENT_LIMIT_FIELDS, true))
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] WARNING: entitlements — g2ml_checkLimit() called with an unrecognised limit field "'
             . $limit . '" — failing OPEN (allowed, unlimited).'
         );
@@ -791,7 +794,7 @@ function _g2ml_resolveFeatureValuesUncached(string $orgHandle): array|false
             // ---------------------------------------------------------------
             if (str_starts_with($tierSource, 'fail_open') === false)
             {
-                error_log(
+                g2ml_serverLog(
                     '[Go2My.Link] ERROR: entitlements — feature gate got an unrecognised unlimited tier source "'
                     . $tierSource . '" for org "' . $orgHandle . '" — treating it as a system error.'
                 );
@@ -820,7 +823,7 @@ function _g2ml_resolveFeatureValuesUncached(string $orgHandle): array|false
         // -------------------------------------------------------------------
         if (!function_exists('g2ml_pricingResolveOrgTier'))
         {
-            error_log(
+            g2ml_serverLog(
                 '[Go2My.Link] ERROR: entitlements — web/_functions/pricing.php is not loaded, so the feature registry cannot be read for org "'
                 . $orgHandle . '" — treating it as a system error.'
             );
@@ -846,7 +849,7 @@ function _g2ml_resolveFeatureValuesUncached(string $orgHandle): array|false
     }
     catch (Throwable $unexpectedError)
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] ERROR: entitlements — unexpected exception reading the feature registry for org "'
             . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — treating it as a system error.'
         );
@@ -931,7 +934,7 @@ function g2ml_featureAllowed(string $orgHandle, string $featureSlug): bool
 
     if ($featureValues === false)
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] ERROR: entitlements — g2ml_featureAllowed() could not work out the features for org "'
             . $orgHandle . '" while checking "' . $featureSlug
             . '" (a system error; see the earlier log line for the cause) — denying. Fail closed: this can only hide an optional extra.'
@@ -947,7 +950,7 @@ function g2ml_featureAllowed(string $orgHandle, string $featureSlug): bool
 
     if (!array_key_exists($featureSlug, $featureValues['features']))
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] WARNING: entitlements — g2ml_featureAllowed() called with an unrecognised or inactive feature slug "'
             . $featureSlug . '" for org "' . $orgHandle
             . '" — denying. Check the name against tblFeatures (web/_sql/seeds/023_linkspage_feature_registry.sql).'
@@ -960,7 +963,7 @@ function g2ml_featureAllowed(string $orgHandle, string $featureSlug): bool
 
     if (!is_bool($featureValue))
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] WARNING: entitlements — g2ml_featureAllowed() called with "' . $featureSlug
             . '", which is not a yes/no feature (use g2ml_featureLimit() for limits), for org "' . $orgHandle . '" — denying.'
         );
@@ -1019,7 +1022,7 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
 
     if ($featureValues === false)
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] ERROR: entitlements — g2ml_featureLimit() could not work out the features for org "'
             . $orgHandle . '" while checking "' . $featureSlug
             . '" (a system error; see the earlier log line for the cause) — failing OPEN (allowed, unlimited).'
@@ -1035,7 +1038,7 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
 
     if (!array_key_exists($featureSlug, $featureValues['features']))
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] WARNING: entitlements — g2ml_featureLimit() called with an unrecognised or inactive feature slug "'
             . $featureSlug . '" for org "' . $orgHandle
             . '" — failing OPEN (allowed, unlimited). Check the name against tblFeatures (web/_sql/seeds/023_linkspage_feature_registry.sql).'
@@ -1054,7 +1057,7 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
 
     if (!is_int($limitValue))
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] WARNING: entitlements — g2ml_featureLimit() called with "' . $featureSlug
             . '", which is not a limit (use g2ml_featureAllowed() for yes/no features), for org "' . $orgHandle
             . '" — failing OPEN (allowed, unlimited).'
@@ -1135,7 +1138,7 @@ function g2ml_featureLimitOrFallback(string $orgHandle, string $featureSlug, int
         }
     }
 
-    error_log(
+    g2ml_serverLog(
         '[Go2My.Link] ERROR: entitlements — could not read "' . $featureSlug . '" for org "' . $orgHandle
         . '" — using ' . $whenUnreadable . '.'
     );

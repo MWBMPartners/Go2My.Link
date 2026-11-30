@@ -79,6 +79,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // ============================================================================
 // 🔢 Key-format invariants — shared between generation and verification
 // ============================================================================
@@ -206,7 +209,7 @@ function g2ml_apiPlanAccess(int $userUID, string $orgHandle): string
 
         if ($ownerRow === false || $ownerRow === null)
         {
-            error_log('[Go2My.Link] ERROR: API plan check - could not read user ' . $userUID . ' for org "' . $orgHandle . '" - refusing.');
+            g2ml_serverLog('[Go2My.Link] ERROR: API plan check - could not read user ' . $userUID . ' for org "' . $orgHandle . '" - refusing.');
 
             return 'check_failed';
         }
@@ -222,7 +225,7 @@ function g2ml_apiPlanAccess(int $userUID, string $orgHandle): string
 
             if (!is_array($engineTier))
             {
-                error_log('[Go2My.Link] ERROR: API plan check - the pricing engine could not resolve org "' . $orgHandle . '" - refusing.');
+                g2ml_serverLog('[Go2My.Link] ERROR: API plan check - the pricing engine could not resolve org "' . $orgHandle . '" - refusing.');
 
                 return 'check_failed';
             }
@@ -244,7 +247,7 @@ function g2ml_apiPlanAccess(int $userUID, string $orgHandle): string
 
         if ($planRow === false || $planRow === null)
         {
-            error_log('[Go2My.Link] ERROR: API plan check - no plan could be read for org "' . $orgHandle . '" - refusing.');
+            g2ml_serverLog('[Go2My.Link] ERROR: API plan check - no plan could be read for org "' . $orgHandle . '" - refusing.');
 
             return 'check_failed';
         }
@@ -258,7 +261,7 @@ function g2ml_apiPlanAccess(int $userUID, string $orgHandle): string
     }
     catch (Throwable $unexpectedError)
     {
-        error_log('[Go2My.Link] ERROR: API plan check - unexpected exception for org "' . $orgHandle . '": ' . $unexpectedError->getMessage() . ' - refusing.');
+        g2ml_serverLog('[Go2My.Link] ERROR: API plan check - unexpected exception for org "' . $orgHandle . '": ' . $unexpectedError->getMessage() . ' - refusing.');
 
         return 'check_failed';
     }
@@ -443,11 +446,11 @@ function g2ml_apiGenerateKey(int $userUID, string $orgHandle, string $keyName, a
 
         if (dbLastErrno() === $duplicateKeyErrno)
         {
-            error_log('[Go2My.Link] WARNING: API key generation collision (1062) — user: ' . $userUID . ', org: ' . $orgHandle . ', attempt ' . $attempt . ' of ' . $maxAttempts);
+            g2ml_serverLog('[Go2My.Link] WARNING: API key generation collision (1062) — user: ' . $userUID . ', org: ' . $orgHandle . ', attempt ' . $attempt . ' of ' . $maxAttempts);
             continue;
         }
 
-        error_log('[Go2My.Link] ERROR: Failed to insert API key (non-duplicate) — user: ' . $userUID . ', org: ' . $orgHandle);
+        g2ml_serverLog('[Go2My.Link] ERROR: Failed to insert API key (non-duplicate) — user: ' . $userUID . ', org: ' . $orgHandle);
         break;
     }
 

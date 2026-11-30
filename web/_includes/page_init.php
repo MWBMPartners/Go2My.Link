@@ -175,6 +175,11 @@ if (function_exists('ini_set'))
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions'
     . DIRECTORY_SEPARATOR . 'request_input.php';
 
+// Loaded early: everything written to the server's log goes through its
+// g2ml_serverLog(), which masks e-mail addresses (#347).
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions'
+    . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 g2ml_normaliseRequestInput();
 
 // ============================================================================

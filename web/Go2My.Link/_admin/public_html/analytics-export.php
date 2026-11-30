@@ -121,6 +121,7 @@ if (file_exists($componentAuthPath))
 }
 else
 {
+    // Plain error_log(): the application is not loaded yet, and the line holds no personal data (#347).
     error_log('[Go2My.Link] CRITICAL: Component A auth_creds.php not found at: ' . $componentAuthPath);
 }
 

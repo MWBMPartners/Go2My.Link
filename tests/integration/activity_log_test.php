@@ -473,7 +473,8 @@ test('logActivity: (#330) logData holding bytes that are not valid UTF-8 still w
     $row = g2ml_activitylog_test_fetch($db, $marker);
 
     // The bad byte becomes U+FFFD, the Unicode replacement character.
-    assert_json_same(array('email' => "bad\u{FFFD}@example.com"), $row['logData'], 'logData keeps the address, with the bad byte replaced');
+    // The address is masked (#347); the row is still written despite the bad byte.
+    assert_json_same(array('email' => g2ml_maskedEmailToken("bad\xFF@example.com")), $row['logData'], 'logData holds the masked address');
 
     $cleanup = mysqli_prepare($db, 'DELETE FROM `tblActivityLog` WHERE `shortCode` = ?');
     mysqli_stmt_bind_param($cleanup, 's', $marker);

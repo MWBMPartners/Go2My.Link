@@ -51,6 +51,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 
@@ -99,7 +102,7 @@ function g2ml_sendEmail(
     // 🛡️ Validate recipient (prevent header injection via CRLF)
     if (preg_match('/[\r\n]/', $to) || filter_var($to, FILTER_VALIDATE_EMAIL) === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_sendEmail rejected invalid recipient.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_sendEmail rejected invalid recipient.');
         return false;
     }
 
@@ -109,7 +112,7 @@ function g2ml_sendEmail(
     // 🛡️ Validate template name (prevent path traversal)
     if (!preg_match('/^[a-zA-Z0-9_-]+$/', $template))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_sendEmail rejected invalid template name.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_sendEmail rejected invalid template name.');
         return false;
     }
 
@@ -124,7 +127,7 @@ function g2ml_sendEmail(
 
     if ($htmlBody === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_sendEmail failed — template "' . $template . '" could not be rendered.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_sendEmail failed — template "' . $template . '" could not be rendered.');
         return false;
     }
 
@@ -201,7 +204,7 @@ function g2ml_sendEmail(
         }
         else
         {
-            error_log('[Go2My.Link] WARNING: g2ml_sendEmail rejected an invalid Reply-To override; keeping the default Reply-To.');
+            g2ml_serverLog('[Go2My.Link] WARNING: g2ml_sendEmail rejected an invalid Reply-To override; keeping the default Reply-To.');
         }
 
         // Removed whether it was valid or not, so the generic extraHeaders
@@ -246,7 +249,7 @@ function g2ml_sendEmail(
         // 🛡️ Block dangerous headers that could enable relay abuse
         if (in_array(strtolower($headerName), $blockedHeaders, true))
         {
-            error_log('[Go2My.Link] WARNING: Blocked extraHeader "' . $headerName . '" in g2ml_sendEmail.');
+            g2ml_serverLog('[Go2My.Link] WARNING: Blocked extraHeader "' . $headerName . '" in g2ml_sendEmail.');
             continue;
         }
 
@@ -311,7 +314,7 @@ function g2ml_sendEmail(
         // The address itself is not written here: this line is repeated on
         // every retry, and the server's log is not something erasure can
         // reach (#247).
-        error_log('[Go2My.Link] ERROR: mail() failed | template: ' . $template);
+        g2ml_serverLog('[Go2My.Link] ERROR: mail() failed | template: ' . $template);
     }
 
     return $sent;
@@ -348,7 +351,7 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
     // 🛡️ Validate template name (prevent path traversal)
     if (!preg_match('/^[a-zA-Z0-9_-]+$/', $template))
     {
-        error_log('[Go2My.Link] ERROR: Invalid email template name: ' . substr($template, 0, 50));
+        g2ml_serverLog('[Go2My.Link] ERROR: Invalid email template name: ' . substr($template, 0, 50));
         return false;
     }
 
@@ -365,7 +368,7 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
     // 📖 Reference: https://www.php.net/manual/en/function.file-exists.php
     if (!file_exists($templateFile))
     {
-        error_log('[Go2My.Link] ERROR: Email template not found: ' . $templateFile);
+        g2ml_serverLog('[Go2My.Link] ERROR: Email template not found: ' . $templateFile);
         return false;
     }
 
@@ -396,7 +399,7 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
     catch (\Throwable $e)
     {
         ob_end_clean();
-        error_log('[Go2My.Link] ERROR: Email template render failed: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] ERROR: Email template render failed: ' . $e->getMessage());
         return false;
     }
 
@@ -466,7 +469,7 @@ function g2ml_renderAmpTemplate(string $template, array $data = []): string|fals
     catch (\Throwable $e)
     {
         ob_end_clean();
-        error_log('[Go2My.Link] ERROR: AMP email template render failed: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] ERROR: AMP email template render failed: ' . $e->getMessage());
         return false;
     }
 

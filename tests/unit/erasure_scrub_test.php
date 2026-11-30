@@ -49,8 +49,9 @@ function g2ml_erasureUnitTest_read(string $relativePath): string
 
 test('erasure (#247): the search terms are the address and its web-address form, in lower case', function (): void
 {
+    // The two written forms, then the masked stand-ins newer logs hold (#347).
     assert_same(
-        ['salem874+links@example.com', 'salem874%2blinks%40example.com'],
+        array_merge(['salem874+links@example.com', 'salem874%2blinks%40example.com'], g2ml_logEmailTokens('salem874+links@example.com')),
         g2ml_erasureSearchTerms('  Salem874+Links@Example.COM ')
     );
 });

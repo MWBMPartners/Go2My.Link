@@ -256,7 +256,7 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
 
     if ($db === null)
     {
-        error_log('[Go2My.Link] WARNING: logActivity failed — no database connection.');
+        g2ml_serverLog('[Go2My.Link] WARNING: logActivity failed — no database connection.');
         return false;
     }
 
@@ -339,6 +339,28 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
     // Parse User-Agent for structured fields
     $uaParsed = _g2ml_parseUserAgent($requestUA);
 
+    // No full e-mail address is written in any of the other columns that take
+    // outside text (#347). The page addresses and logData were done above.
+    if ($destinationURL !== null) // There is a destination.
+    {
+        $destinationURL = g2ml_maskLogEmails((string) $destinationURL); // Mask only; the rest is the link itself.
+    }
+
+    if ($requestUA !== null) // There is a browser string.
+    {
+        $requestUA = g2ml_maskLogEmails((string) $requestUA); // Some robots put an address in it.
+    }
+
+    if ($requestDomain !== null) // There is a host name.
+    {
+        $requestDomain = g2ml_maskLogEmails((string) $requestDomain); // It comes from the request.
+    }
+
+    if ($shortCode !== null) // There is a short code.
+    {
+        $shortCode = g2ml_maskLogEmails((string) $shortCode); // It comes from the request; a real code is unchanged.
+    }
+
     // Make every text value valid UTF-8 and cut it to its column's size, on a
     // character boundary (#331). The database refuses the whole row otherwise,
     // and rows here are what the failed-login CAPTCHA and the anonymous link
@@ -397,7 +419,7 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
 
         if ($stmt === false)
         {
-            error_log('[Go2My.Link] ERROR: logActivity prepare failed: ' . $db->error);
+            g2ml_serverLog('[Go2My.Link] ERROR: logActivity prepare failed: ' . $db->error);
             return false;
         }
 
@@ -469,7 +491,7 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
     catch (\Throwable $e)
     {
         // Don't let activity logging failures break the application
-        error_log('[Go2My.Link] ERROR: logActivity exception: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] ERROR: logActivity exception: ' . $e->getMessage());
         return false;
     }
 }

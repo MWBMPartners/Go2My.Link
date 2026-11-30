@@ -122,7 +122,7 @@ function resolveShortCode(string $domain, string $code): array
     // Handle SP call failure (database error, connection issue, etc.)
     if ($result === false)
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] ERROR: sp_lookupShortURL call failed'
             . ' — domain: ' . $domain
             . ', code: ' . g2ml_redactLogURL($code)
@@ -833,7 +833,7 @@ function buildRedirectResponse(string $destination, int $statusCode = 302): void
     // 📖 Reference: https://www.php.net/manual/en/function.headers-sent.php
     if (headers_sent($file, $line))
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] WARNING: Headers already sent in '
             . $file . ':' . $line
             . ' — cannot redirect to: ' . g2ml_redactLogURL($destination)
@@ -845,7 +845,7 @@ function buildRedirectResponse(string $destination, int $statusCode = 302): void
     // Prevents javascript: or data: URLs from being issued as redirect headers
     if (!preg_match('/^https?:\/\//i', $destination))
     {
-        error_log('[Go2My.Link] WARNING: Rejected redirect to non-HTTP URL: ' . g2ml_redactLogURL($destination));
+        g2ml_serverLog('[Go2My.Link] WARNING: Rejected redirect to non-HTTP URL: ' . g2ml_redactLogURL($destination));
         http_response_code(404);
         return;
     }

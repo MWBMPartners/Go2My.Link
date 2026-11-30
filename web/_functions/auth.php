@@ -52,6 +52,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 
@@ -198,7 +201,7 @@ function g2ml_generateUniqueUsername(string $email): string
             // Return the candidate as a best effort — the INSERT's own
             // UQ_username constraint, and registerUser()'s retry loop, are
             // the authoritative guard against a real collision.
-            error_log('[Go2My.Link] WARNING: g2ml_generateUniqueUsername — availability check failed for candidate: ' . $candidate);
+            g2ml_serverLog('[Go2My.Link] WARNING: g2ml_generateUniqueUsername — availability check failed for candidate: ' . $candidate);
 
             return $candidate;
         }
@@ -355,17 +358,17 @@ function registerUser(string $email, string $password, string $firstName, string
 
         if (dbLastErrno() === $duplicateKeyErrno)
         {
-            error_log('[Go2My.Link] WARNING: registerUser — username collision (1062) — username: ' . $username . ', attempt ' . $attempt . ' of ' . $maxUsernameAttempts);
+            g2ml_serverLog('[Go2My.Link] WARNING: registerUser — username collision (1062) — username: ' . $username . ', attempt ' . $attempt . ' of ' . $maxUsernameAttempts);
             continue;
         }
 
-        error_log('[Go2My.Link] ERROR: registerUser — failed to insert user (non-duplicate) for email: ' . $email);
+        g2ml_serverLog('[Go2My.Link] ERROR: registerUser — failed to insert user (non-duplicate) for email: ' . $email);
         break;
     }
 
     if ($userUID === false)
     {
-        error_log('[Go2My.Link] ERROR: registerUser — failed to insert user for email: ' . $email);
+        g2ml_serverLog('[Go2My.Link] ERROR: registerUser — failed to insert user for email: ' . $email);
 
         return [
             'success' => false,
@@ -650,7 +653,7 @@ function loginUser(string $email, string $password): array
 
     if ($sessionToken === false)
     {
-        error_log('[Go2My.Link] ERROR: loginUser — createUserSession failed for userUID: ' . $user['userUID']);
+        g2ml_serverLog('[Go2My.Link] ERROR: loginUser — createUserSession failed for userUID: ' . $user['userUID']);
 
         return [
             'success'     => false,
@@ -1180,7 +1183,7 @@ function g2ml_resendVerification(string $email): string
 
     if ($token === false || !g2ml_sendVerificationEmail((string) $user['email'], (string) $user['firstName'], $token))
     {
-        error_log('[Go2My.Link] ERROR: could not send a new verification e-mail for userUID ' . (int) $user['userUID']);
+        g2ml_serverLog('[Go2My.Link] ERROR: could not send a new verification e-mail for userUID ' . (int) $user['userUID']);
 
         return 'failed';
     }
@@ -1495,7 +1498,7 @@ function resetPassword(string $token, string $newPassword): array
     if ($saved !== 1)
     {
         // Write it to the server's error log.
-        error_log('[Go2My.Link] ERROR: resetPassword could not save the new password for userUID=' . $userUID);
+        g2ml_serverLog('[Go2My.Link] ERROR: resetPassword could not save the new password for userUID=' . $userUID);
 
         // Write it to the activity log.
         logActivity('password_reset', 'save_failed', 500, [
@@ -1617,7 +1620,7 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
     if ($saved !== 1)
     {
         // Write it to the server's error log.
-        error_log('[Go2My.Link] ERROR: changePassword could not save the new password for userUID=' . $userUID);
+        g2ml_serverLog('[Go2My.Link] ERROR: changePassword could not save the new password for userUID=' . $userUID);
 
         // Write it to the activity log.
         logActivity('change_password', 'save_failed', 500, [

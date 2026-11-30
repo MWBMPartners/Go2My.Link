@@ -2,6 +2,16 @@
 
 > Working notes, decisions, gotchas, and tips for the development team.
 
+## 🙈 Writing to logs (#347)
+
+- Use `g2ml_serverLog()`, never `error_log()` (except the "credentials file not found" line in an entry
+  point, written before anything is loaded). A file that calls it must `require_once` `log_redaction.php`
+  or `page_init.php` above the first call.
+- Only `ENCRYPTION_KEY_SECONDARY` makes new codes; without it they read `nocode`. `logActivity()` and `g2ml_logError()` mask by themselves.
+- A new log value that is one email address goes under the key `email`, `recipient` or `senderEmail`.
+- Code that searches logs for a person must also search for `g2ml_logEmailTokens($email)`
+  (account erasure does this in `g2ml_erasureSearchTerms()`).
+
 ## 🖥️ Environment
 
 - **Primary OS:** macOS (Windows occasionally)

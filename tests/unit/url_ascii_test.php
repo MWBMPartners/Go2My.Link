@@ -794,6 +794,8 @@ test('url_ascii: with url_ascii.php missing, non-English input and spaces are re
     try
     {
         copy(dirname(__DIR__, 2) . '/web/_functions/security.php', $copy);
+        // security.php needs the server-log writer beside it (#347).
+        copy(dirname(__DIR__, 2) . '/web/_functions/log_redaction.php', $folder . DIRECTORY_SEPARATOR . 'log_redaction.php');
 
         $script  = 'require ' . var_export($copy, true) . ';' . "\n";
         $script .= 'echo json_encode(array(' . "\n";
@@ -814,6 +816,12 @@ test('url_ascii: with url_ascii.php missing, non-English input and spaces are re
         if (file_exists($copy))
         {
             unlink($copy);
+        }
+
+        // The second copy made above (#347).
+        if (file_exists($folder . DIRECTORY_SEPARATOR . 'log_redaction.php'))
+        {
+            unlink($folder . DIRECTORY_SEPARATOR . 'log_redaction.php');
         }
 
         rmdir($folder);

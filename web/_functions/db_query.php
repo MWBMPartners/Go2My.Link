@@ -47,6 +47,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // ============================================================================
 // 🔍 Debug Query Log
 // ============================================================================
@@ -131,7 +134,7 @@ function dbSelect(string $sql, string $types = '', array $params = []): array|fa
 
     if ($db === null)
     {
-        error_log('[Go2My.Link] ERROR: dbSelect failed — no database connection.');
+        g2ml_serverLog('[Go2My.Link] ERROR: dbSelect failed — no database connection.');
         return false;
     }
 
@@ -145,7 +148,7 @@ function dbSelect(string $sql, string $types = '', array $params = []): array|fa
 
         if ($stmt === false)
         {
-            error_log('[Go2My.Link] ERROR: dbSelect prepare failed: ' . $db->error . ' | SQL: ' . $sql);
+            g2ml_serverLog('[Go2My.Link] ERROR: dbSelect prepare failed: ' . $db->error . ' | SQL: ' . $sql);
             _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
             return false;
         }
@@ -167,7 +170,7 @@ function dbSelect(string $sql, string $types = '', array $params = []): array|fa
 
         if ($result === false)
         {
-            error_log('[Go2My.Link] ERROR: dbSelect get_result failed: ' . $stmt->error . ' | SQL: ' . $sql);
+            g2ml_serverLog('[Go2My.Link] ERROR: dbSelect get_result failed: ' . $stmt->error . ' | SQL: ' . $sql);
             _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
             $stmt->close();
             return false;
@@ -186,7 +189,7 @@ function dbSelect(string $sql, string $types = '', array $params = []): array|fa
     }
     catch (mysqli_sql_exception $e)
     {
-        error_log('[Go2My.Link] ERROR: dbSelect exception: ' . $e->getMessage() . ' | SQL: ' . $sql);
+        g2ml_serverLog('[Go2My.Link] ERROR: dbSelect exception: ' . $e->getMessage() . ' | SQL: ' . $sql);
         _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
         return false;
     }
@@ -256,7 +259,7 @@ function dbInsert(string $sql, string $types = '', array $params = []): int|bool
 
     if ($db === null)
     {
-        error_log('[Go2My.Link] ERROR: dbInsert failed — no database connection.');
+        g2ml_serverLog('[Go2My.Link] ERROR: dbInsert failed — no database connection.');
         return false;
     }
 
@@ -272,7 +275,7 @@ function dbInsert(string $sql, string $types = '', array $params = []): int|bool
         if ($stmt === false)
         {
             $GLOBALS['_g2ml_last_errno'] = (int) $db->errno;
-            error_log('[Go2My.Link] ERROR: dbInsert prepare failed: ' . $db->error . ' | SQL: ' . $sql);
+            g2ml_serverLog('[Go2My.Link] ERROR: dbInsert prepare failed: ' . $db->error . ' | SQL: ' . $sql);
             _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
             return false;
         }
@@ -299,7 +302,7 @@ function dbInsert(string $sql, string $types = '', array $params = []): int|bool
     catch (mysqli_sql_exception $e)
     {
         $GLOBALS['_g2ml_last_errno'] = (int) $e->getCode();
-        error_log('[Go2My.Link] ERROR: dbInsert exception: ' . $e->getMessage() . ' | SQL: ' . $sql);
+        g2ml_serverLog('[Go2My.Link] ERROR: dbInsert exception: ' . $e->getMessage() . ' | SQL: ' . $sql);
         _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
         return false;
     }
@@ -335,7 +338,7 @@ function dbUpdate(string $sql, string $types = '', array $params = []): int|fals
 
     if ($db === null)
     {
-        error_log('[Go2My.Link] ERROR: dbUpdate failed — no database connection.');
+        g2ml_serverLog('[Go2My.Link] ERROR: dbUpdate failed — no database connection.');
         return false;
     }
 
@@ -347,7 +350,7 @@ function dbUpdate(string $sql, string $types = '', array $params = []): int|fals
 
         if ($stmt === false)
         {
-            error_log('[Go2My.Link] ERROR: dbUpdate prepare failed: ' . $db->error . ' | SQL: ' . $sql);
+            g2ml_serverLog('[Go2My.Link] ERROR: dbUpdate prepare failed: ' . $db->error . ' | SQL: ' . $sql);
             _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
             return false;
         }
@@ -368,7 +371,7 @@ function dbUpdate(string $sql, string $types = '', array $params = []): int|fals
     }
     catch (mysqli_sql_exception $e)
     {
-        error_log('[Go2My.Link] ERROR: dbUpdate exception: ' . $e->getMessage() . ' | SQL: ' . $sql);
+        g2ml_serverLog('[Go2My.Link] ERROR: dbUpdate exception: ' . $e->getMessage() . ' | SQL: ' . $sql);
         _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
         return false;
     }
@@ -437,7 +440,7 @@ function dbCallProcedure(string $procedureName, array $inParams = [], string $in
 
     if ($db === null)
     {
-        error_log('[Go2My.Link] ERROR: dbCallProcedure failed — no database connection.');
+        g2ml_serverLog('[Go2My.Link] ERROR: dbCallProcedure failed — no database connection.');
         return false;
     }
 
@@ -460,7 +463,7 @@ function dbCallProcedure(string $procedureName, array $inParams = [], string $in
             // Validate OUT parameter names follow MySQL session variable naming convention
             if (!preg_match('/^@[a-zA-Z_][a-zA-Z0-9_]*$/', $outParam))
             {
-                error_log('[Go2My.Link] ERROR: Invalid OUT parameter name: ' . $outParam);
+                g2ml_serverLog('[Go2My.Link] ERROR: Invalid OUT parameter name: ' . $outParam);
                 return false;
             }
 
@@ -470,7 +473,7 @@ function dbCallProcedure(string $procedureName, array $inParams = [], string $in
         // Validate procedure name to prevent SQL injection via dynamic names
         if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $procedureName))
         {
-            error_log('[Go2My.Link] ERROR: Invalid procedure name rejected: ' . $procedureName);
+            g2ml_serverLog('[Go2My.Link] ERROR: Invalid procedure name rejected: ' . $procedureName);
             return false;
         }
 
@@ -480,7 +483,7 @@ function dbCallProcedure(string $procedureName, array $inParams = [], string $in
 
         if ($stmt === false)
         {
-            error_log('[Go2My.Link] ERROR: dbCallProcedure prepare failed: ' . $db->error . ' | CALL: ' . $procedureName);
+            g2ml_serverLog('[Go2My.Link] ERROR: dbCallProcedure prepare failed: ' . $db->error . ' | CALL: ' . $procedureName);
             _g2ml_logQuery($sql, $inParams, (microtime(true) - $startTime) * 1000, false);
             return false;
         }
@@ -499,7 +502,7 @@ function dbCallProcedure(string $procedureName, array $inParams = [], string $in
         // treats a failed execute() as a successful one (#197).
         if ($stmt->execute() === false)
         {
-            error_log('[Go2My.Link] ERROR: dbCallProcedure execute failed: ' . $stmt->error . ' | CALL: ' . $procedureName);
+            g2ml_serverLog('[Go2My.Link] ERROR: dbCallProcedure execute failed: ' . $stmt->error . ' | CALL: ' . $procedureName);
             _g2ml_logQuery('CALL ' . $procedureName, $inParams, (microtime(true) - $startTime) * 1000, false);
             $stmt->close();
             return false;
@@ -533,7 +536,7 @@ function dbCallProcedure(string $procedureName, array $inParams = [], string $in
             }
             else
             {
-                error_log('[Go2My.Link] WARNING: dbCallProcedure OUT param SELECT failed: ' . $db->error);
+                g2ml_serverLog('[Go2My.Link] WARNING: dbCallProcedure OUT param SELECT failed: ' . $db->error);
             }
         }
 
@@ -543,7 +546,7 @@ function dbCallProcedure(string $procedureName, array $inParams = [], string $in
     }
     catch (mysqli_sql_exception $e)
     {
-        error_log('[Go2My.Link] ERROR: dbCallProcedure exception: ' . $e->getMessage() . ' | CALL: ' . $procedureName);
+        g2ml_serverLog('[Go2My.Link] ERROR: dbCallProcedure exception: ' . $e->getMessage() . ' | CALL: ' . $procedureName);
         _g2ml_logQuery('CALL ' . $procedureName, $inParams, (microtime(true) - $startTime) * 1000, false);
         return false;
     }
@@ -566,7 +569,7 @@ function dbRawQuery(string $sql): mysqli_result|bool
 
     if ($db === null)
     {
-        error_log('[Go2My.Link] ERROR: dbRawQuery failed — no database connection.');
+        g2ml_serverLog('[Go2My.Link] ERROR: dbRawQuery failed — no database connection.');
         return false;
     }
 
@@ -580,7 +583,7 @@ function dbRawQuery(string $sql): mysqli_result|bool
     }
     catch (mysqli_sql_exception $e)
     {
-        error_log('[Go2My.Link] ERROR: dbRawQuery exception: ' . $e->getMessage() . ' | SQL: ' . $sql);
+        g2ml_serverLog('[Go2My.Link] ERROR: dbRawQuery exception: ' . $e->getMessage() . ' | SQL: ' . $sql);
         _g2ml_logQuery($sql, [], (microtime(true) - $startTime) * 1000, false);
         return false;
     }

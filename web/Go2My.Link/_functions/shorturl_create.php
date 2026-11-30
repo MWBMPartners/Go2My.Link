@@ -50,6 +50,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // The limit on switched-on links (#327), used by createShortURL() and by the
 // dashboard's edit page.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'link_limit.php';
@@ -355,7 +358,7 @@ function g2ml_attachTagsToShortURL(int $urlUID, string $orgHandle, string|array 
 
             if ($tagUID <= 0)
             {
-                error_log('[Go2My.Link] WARNING: could not resolve tag slug "' . $tag['slug'] . '" for org: ' . $orgHandle . ' — skipping.');
+                g2ml_serverLog('[Go2My.Link] WARNING: could not resolve tag slug "' . $tag['slug'] . '" for org: ' . $orgHandle . ' — skipping.');
                 continue;
             }
 
@@ -367,7 +370,7 @@ function g2ml_attachTagsToShortURL(int $urlUID, string $orgHandle, string|array 
 
             if ($junctionResult === false)
             {
-                error_log('[Go2My.Link] WARNING: failed to link tag ' . $tagUID . ' to URL ' . $urlUID . ' — skipping.');
+                g2ml_serverLog('[Go2My.Link] WARNING: failed to link tag ' . $tagUID . ' to URL ' . $urlUID . ' — skipping.');
                 continue;
             }
 
@@ -375,7 +378,7 @@ function g2ml_attachTagsToShortURL(int $urlUID, string $orgHandle, string|array 
         }
         catch (Throwable $tagError)
         {
-            error_log('[Go2My.Link] WARNING: tag attach threw for URL ' . $urlUID . ': ' . $tagError->getMessage());
+            g2ml_serverLog('[Go2My.Link] WARNING: tag attach threw for URL ' . $urlUID . ': ' . $tagError->getMessage());
             continue;
         }
     }
@@ -511,7 +514,7 @@ function g2ml_validateLinkDestination(string $rawURL): array
         // problem is not silent.
         if ($customDomains === false)
         {
-            error_log('[Go2My.Link] WARNING: g2ml_validateLinkDestination could not read tblOrgShortDomains; checking against the built-in short domains only.');
+            g2ml_serverLog('[Go2My.Link] WARNING: g2ml_validateLinkDestination could not read tblOrgShortDomains; checking against the built-in short domains only.');
         }
         else
         {
@@ -970,14 +973,14 @@ function createShortURL(string $longURL, array $options = []): array
             // unchanged.
             if ($spResult === false)
             {
-                error_log('[Go2My.Link] ERROR: sp_generateShortCode — database error while generating a code for org ' . $orgHandle . ' (the MySQL message is in the dbCallProcedure line just before this one).');
+                g2ml_serverLog('[Go2My.Link] ERROR: sp_generateShortCode — database error while generating a code for org ' . $orgHandle . ' (the MySQL message is in the dbCallProcedure line just before this one).');
                 $generationFailed = true;
                 break;
             }
 
             if (empty($spResult['@outputCode']))
             {
-                error_log('[Go2My.Link] WARNING: sp_generateShortCode — 20 random codes of length ' . $codeLength . ' were all already in use for org ' . $orgHandle . '; consider longer codes.');
+                g2ml_serverLog('[Go2My.Link] WARNING: sp_generateShortCode — 20 random codes of length ' . $codeLength . ' were all already in use for org ' . $orgHandle . '; consider longer codes.');
                 $generationFailed = true;
                 break;
             }
@@ -1112,7 +1115,7 @@ function createShortURL(string $longURL, array $options = []): array
 
                 if ($qrUuidCollisionRow !== null && $qrUuidCollisionRow !== false)
                 {
-                    error_log('[Go2My.Link] INFO: CueRCode qrCodeExternalUUID already linked (1062) — uuid: ' . $qrCodeExternalUUIDOption . ', org: ' . $orgHandle);
+                    g2ml_serverLog('[Go2My.Link] INFO: CueRCode qrCodeExternalUUID already linked (1062) — uuid: ' . $qrCodeExternalUUIDOption . ', org: ' . $orgHandle);
                     $qrUuidTaken = true;
                     break;
                 }
@@ -1124,17 +1127,17 @@ function createShortURL(string $longURL, array $options = []): array
             // record that it is taken and stop without any fallback.
             if ($useCustomCode === true)
             {
-                error_log('[Go2My.Link] INFO: custom alias already taken (1062) — code: ' . $shortCode . ', org: ' . $orgHandle);
+                g2ml_serverLog('[Go2My.Link] INFO: custom alias already taken (1062) — code: ' . $shortCode . ', org: ' . $orgHandle);
                 $customCodeTaken = true;
                 break;
             }
 
-            error_log('[Go2My.Link] WARNING: short code collision (1062) — code: ' . $shortCode . ', org: ' . $orgHandle . ', attempt ' . $attempt . ' of ' . $maxAttempts);
+            g2ml_serverLog('[Go2My.Link] WARNING: short code collision (1062) — code: ' . $shortCode . ', org: ' . $orgHandle . ', attempt ' . $attempt . ' of ' . $maxAttempts);
             $shortCode = null;
             continue;
         }
 
-        error_log('[Go2My.Link] ERROR: Failed to insert short URL (non-duplicate) — code: ' . $shortCode . ', org: ' . $orgHandle);
+        g2ml_serverLog('[Go2My.Link] ERROR: Failed to insert short URL (non-duplicate) — code: ' . $shortCode . ', org: ' . $orgHandle);
         break;
     }
 
@@ -1188,7 +1191,7 @@ function createShortURL(string $longURL, array $options = []): array
 
     if ($insertResult === false)
     {
-        error_log('[Go2My.Link] ERROR: Failed to create short URL after ' . $maxAttempts . ' attempt(s) — org: ' . $orgHandle);
+        g2ml_serverLog('[Go2My.Link] ERROR: Failed to create short URL after ' . $maxAttempts . ' attempt(s) — org: ' . $orgHandle);
 
         return [
             'success'   => false,
@@ -1230,7 +1233,7 @@ function createShortURL(string $longURL, array $options = []): array
         }
         catch (Throwable $tagAttachError)
         {
-            error_log('[Go2My.Link] WARNING: tag attach failed for URL ' . $insertResult . ': ' . $tagAttachError->getMessage());
+            g2ml_serverLog('[Go2My.Link] WARNING: tag attach failed for URL ' . $insertResult . ': ' . $tagAttachError->getMessage());
         }
     }
 

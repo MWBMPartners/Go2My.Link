@@ -92,6 +92,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // ============================================================================
 // 🔎 g2ml_lookupOrgShortDomainForLinksPage — the single tblOrgShortDomains lookup
 // ============================================================================
@@ -229,7 +232,7 @@ function g2ml_renderCustomDomainLinksPageFallback(string $requestDomain): bool
         || !function_exists('g2ml_renderLinksPage')
         || !function_exists('g2ml_linkspageApplyAgeGate'))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_renderCustomDomainLinksPageFallback — Component C files could not be loaded from: ' . dirname($linkspageResolverPath));
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_renderCustomDomainLinksPageFallback — Component C files could not be loaded from: ' . dirname($linkspageResolverPath));
         return false;
     }
 

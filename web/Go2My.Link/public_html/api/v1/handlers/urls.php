@@ -68,6 +68,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
+require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Loaded here too.
+
 // ============================================================================
 // 🔧 Internal helpers (shared by every handler in this file)
 // ============================================================================
@@ -820,7 +823,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         }
         catch (Throwable $tagAttachError)
         {
-            error_log('[Go2My.Link] WARNING: API tag attach failed for URL ' . $existing['urlUID'] . ': ' . $tagAttachError->getMessage());
+            g2ml_serverLog('[Go2My.Link] WARNING: API tag attach failed for URL ' . $existing['urlUID'] . ': ' . $tagAttachError->getMessage());
         }
     }
 

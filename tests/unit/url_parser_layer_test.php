@@ -681,7 +681,7 @@ test('follow-time check: the warning line never holds a control character or the
     );
 
     $index = g2mlParserLayerTest_readSource('web/G2My.Link/public_html/index.php');
-    assert_true(str_contains($index, 'error_log(g2ml_destinationCheckLogLine($shortCode,'), 'The page uses the safe line');
+    assert_true(str_contains($index, 'g2ml_serverLog(g2ml_destinationCheckLogLine($shortCode,'), 'The page uses the safe line');
     assert_true(str_contains($index, "'shortCode' => rawurlencode(\$shortCode)"), 'The refusal log holds the encoded code');
 });
 

@@ -62,6 +62,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'cron.php';
 
 /**
@@ -441,7 +444,7 @@ function g2ml_timedJobsEmailProblem(array $problemJobs, bool $actorProblem): str
     // The database could not be written.
     if ($claimed === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_timedJobsEmailProblem — could not record the e-mail, so none was sent.'); // Say so.
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsEmailProblem — could not record the e-mail, so none was sent.'); // Say so.
         return 'unavailable'; // Better none than one on every run.
     }
 
@@ -507,7 +510,7 @@ function g2ml_timedJobsEmailProblem(array $problemJobs, bool $actorProblem): str
     }
 
     // Say so where the server's errors go.
-    error_log('[Go2My.Link] ERROR: g2ml_timedJobsEmailProblem — no global administrator could be e-mailed about a timed job problem.');
+    g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsEmailProblem — no global administrator could be e-mailed about a timed job problem.');
 
     return $answer; // Why nothing went.
 }
@@ -648,7 +651,7 @@ function g2ml_timedJobsRecordRun(string $startedAt, string $jobName, string $tri
 
     if ($inserted === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_timedJobsRecordRun — the run could not be recorded. Has migration 051 been applied?');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsRecordRun — the run could not be recorded. Has migration 051 been applied?');
         return false;
     }
 
@@ -660,7 +663,7 @@ function g2ml_timedJobsRecordRun(string $startedAt, string $jobName, string $tri
 
     if ($pruned === false)
     {
-        error_log('[Go2My.Link] WARNING: g2ml_timedJobsRecordRun — old run records could not be removed.');
+        g2ml_serverLog('[Go2My.Link] WARNING: g2ml_timedJobsRecordRun — old run records could not be removed.');
     }
 
     return true;
@@ -1197,7 +1200,7 @@ function g2ml_timedJobsCreateToken(int $staffUID, bool $understood = false): arr
     // setSetting() keeps the older token's row marked as sensitive.
     if (setSetting('cron.dispatch_token', null, 'System') !== true)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_timedJobsCreateToken — the older hand-set token could not be cleared, so no new token was made.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsCreateToken — the older hand-set token could not be cleared, so no new token was made.');
         return $answer;
     }
 
@@ -1205,7 +1208,7 @@ function g2ml_timedJobsCreateToken(int $staffUID, bool $understood = false): arr
 
     if (setSetting('cron.dispatch_token_hash', g2ml_timedJobsHashToken($token), 'System', null, false) !== true)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_timedJobsCreateToken — the new token could not be saved.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsCreateToken — the new token could not be saved.');
 
         // The older token was in use and is now cleared: that is a change.
         if ($replaced === 'legacy')
@@ -1218,7 +1221,7 @@ function g2ml_timedJobsCreateToken(int $staffUID, bool $understood = false): arr
 
     if (setSetting('cron.dispatch_token_created_at', gmdate('Y-m-d H:i:s'), 'System') !== true)
     {
-        error_log('[Go2My.Link] WARNING: g2ml_timedJobsCreateToken — the token works, but when it was made could not be saved.');
+        g2ml_serverLog('[Go2My.Link] WARNING: g2ml_timedJobsCreateToken — the token works, but when it was made could not be saved.');
     }
 
     $answer['success']   = true;
@@ -1253,14 +1256,14 @@ function g2ml_timedJobsRemoveToken(int $staffUID): array
 
     if (setSetting('cron.dispatch_token', null, 'System') !== true)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_timedJobsRemoveToken — the older hand-set token could not be cleared. Nothing was removed.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsRemoveToken — the older hand-set token could not be cleared. Nothing was removed.');
         $answer['errorCode'] = 'token_remove_failed';
         return $answer;
     }
 
     if (setSetting('cron.dispatch_token_hash', null, 'System') !== true)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_timedJobsRemoveToken — the token made on the staff screen could not be cleared.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsRemoveToken — the token made on the staff screen could not be cleared.');
 
         // The older token was in use and is now cleared: that is a change.
         if ($state === 'legacy')

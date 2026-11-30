@@ -30,6 +30,9 @@
 
 requireAuth();
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
+require_once dirname(__DIR__, 6) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Loaded here too.
+
 if (function_exists('__')) {
     $pageTitle = __('delete.title');
 } else {
@@ -68,7 +71,7 @@ try
 }
 catch (\Throwable $e)
 {
-    error_log('[Go2My.Link] ERROR: delete page could not check the organisation: ' . $e->getMessage());
+    g2ml_serverLog('[Go2My.Link] ERROR: delete page could not check the organisation: ' . $e->getMessage());
 }
 
 // Distinguish which POST action was submitted (cancel vs request deletion).

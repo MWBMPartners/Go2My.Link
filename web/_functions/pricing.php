@@ -118,6 +118,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
 
 // ============================================================================
@@ -344,7 +347,7 @@ function _g2ml_pricingDecodeJSON(mixed $rawValue): mixed
 
     if (json_last_error() !== JSON_ERROR_NONE)
     {
-        error_log('[Go2My.Link] WARNING: pricing — invalid JSON value encountered during resolution: ' . json_last_error_msg());
+        g2ml_serverLog('[Go2My.Link] WARNING: pricing — invalid JSON value encountered during resolution: ' . json_last_error_msg());
 
         return null;
     }
@@ -631,7 +634,7 @@ function g2ml_pricingEngineEnabled(): bool
     }
     catch (Throwable $unexpectedError)
     {
-        error_log('[Go2My.Link] ERROR: pricing — unexpected exception reading the master switch: ' . $unexpectedError->getMessage() . ' — treating the engine as OFF.');
+        g2ml_serverLog('[Go2My.Link] ERROR: pricing — unexpected exception reading the master switch: ' . $unexpectedError->getMessage() . ' — treating the engine as OFF.');
         $enabled = false;
     }
 
@@ -682,7 +685,7 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
     {
         if (!function_exists('_g2ml_fetchOrgTierRow') || !function_exists('_g2ml_fetchFallbackTierRow'))
         {
-            error_log('[Go2My.Link] ERROR: pricing — entitlements.php helpers are unavailable; cannot resolve org "' . $orgHandle . '" — falling back to legacy resolution.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — entitlements.php helpers are unavailable; cannot resolve org "' . $orgHandle . '" — falling back to legacy resolution.');
 
             return false;
         }
@@ -695,7 +698,7 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
 
         if ($tierRow === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — org tier lookup failed for org "' . $orgHandle . '" — falling back to legacy resolution.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — org tier lookup failed for org "' . $orgHandle . '" — falling back to legacy resolution.');
 
             return false;
         }
@@ -711,7 +714,7 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
 
             if ($fallbackRow === false || $fallbackRow === null)
             {
-                error_log('[Go2My.Link] ERROR: pricing — fallback tier lookup failed/empty resolving org "' . $orgHandle . '" — falling back to legacy resolution.');
+                g2ml_serverLog('[Go2My.Link] ERROR: pricing — fallback tier lookup failed/empty resolving org "' . $orgHandle . '" — falling back to legacy resolution.');
 
                 return false;
             }
@@ -727,7 +730,7 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
 
         if ($features === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — feature registry lookup failed resolving org "' . $orgHandle . '" — falling back to legacy resolution.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — feature registry lookup failed resolving org "' . $orgHandle . '" — falling back to legacy resolution.');
 
             return false;
         }
@@ -740,7 +743,7 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
 
         if ($tierFeatureRows === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — tier-feature lookup failed for tier "' . $resolvedTierID . '" — falling back to legacy resolution.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — tier-feature lookup failed for tier "' . $resolvedTierID . '" — falling back to legacy resolution.');
 
             return false;
         }
@@ -754,7 +757,7 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
 
         if ($orgOverrideRows === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — org-override lookup failed for org "' . $orgHandle . '" — falling back to legacy resolution.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — org-override lookup failed for org "' . $orgHandle . '" — falling back to legacy resolution.');
 
             return false;
         }
@@ -889,7 +892,7 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
     }
     catch (Throwable $unexpectedError)
     {
-        error_log('[Go2My.Link] ERROR: pricing — unexpected exception resolving org "' . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — falling back to legacy resolution.');
+        g2ml_serverLog('[Go2My.Link] ERROR: pricing — unexpected exception resolving org "' . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — falling back to legacy resolution.');
 
         return false;
     }
@@ -925,14 +928,14 @@ function g2ml_pricingCanUse(string $orgHandle, string $featureSlug): bool
 
     if (!is_array($tier) || !isset($tier['features']) || !is_array($tier['features']))
     {
-        error_log('[Go2My.Link] WARNING: pricing — g2ml_pricingCanUse() could not resolve org "' . $orgHandle . '" — denying.');
+        g2ml_serverLog('[Go2My.Link] WARNING: pricing — g2ml_pricingCanUse() could not resolve org "' . $orgHandle . '" — denying.');
 
         return false;
     }
 
     if (!array_key_exists($featureSlug, $tier['features']))
     {
-        error_log('[Go2My.Link] WARNING: pricing — g2ml_pricingCanUse() called with an unrecognised/inactive feature slug "' . $featureSlug . '" — denying.');
+        g2ml_serverLog('[Go2My.Link] WARNING: pricing — g2ml_pricingCanUse() called with an unrecognised/inactive feature slug "' . $featureSlug . '" — denying.');
 
         return false;
     }
@@ -974,14 +977,14 @@ function g2ml_pricingGetLimit(string $orgHandle, string $featureSlug, int $curre
 
     if (!is_array($tier) || !isset($tier['features']) || !is_array($tier['features']))
     {
-        error_log('[Go2My.Link] WARNING: pricing — g2ml_pricingGetLimit() could not resolve org "' . $orgHandle . '" — failing OPEN (allowed, unlimited).');
+        g2ml_serverLog('[Go2My.Link] WARNING: pricing — g2ml_pricingGetLimit() could not resolve org "' . $orgHandle . '" — failing OPEN (allowed, unlimited).');
 
         return $failOpen;
     }
 
     if (!array_key_exists($featureSlug, $tier['features']))
     {
-        error_log('[Go2My.Link] WARNING: pricing — g2ml_pricingGetLimit() called with an unrecognised/inactive feature slug "' . $featureSlug . '" — failing OPEN (allowed, unlimited).');
+        g2ml_serverLog('[Go2My.Link] WARNING: pricing — g2ml_pricingGetLimit() called with an unrecognised/inactive feature slug "' . $featureSlug . '" — failing OPEN (allowed, unlimited).');
 
         return $failOpen;
     }
@@ -1089,7 +1092,7 @@ function g2ml_pricingMeterUsage(string $orgHandle, string $featureSlug, int $qua
 
         if ($features === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — feature registry lookup failed metering "' . $featureSlug . '" for org "' . $orgHandle . '" — usage not recorded.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — feature registry lookup failed metering "' . $featureSlug . '" for org "' . $orgHandle . '" — usage not recorded.');
 
             return false;
         }
@@ -1111,7 +1114,7 @@ function g2ml_pricingMeterUsage(string $orgHandle, string $featureSlug, int $qua
 
         if ($featureUID === null || $isMeterable !== true)
         {
-            error_log('[Go2My.Link] WARNING: pricing — g2ml_pricingMeterUsage() called for an unknown/non-meterable feature slug "' . $featureSlug . '" — usage not recorded.');
+            g2ml_serverLog('[Go2My.Link] WARNING: pricing — g2ml_pricingMeterUsage() called for an unknown/non-meterable feature slug "' . $featureSlug . '" — usage not recorded.');
 
             return false;
         }
@@ -1145,7 +1148,7 @@ function g2ml_pricingMeterUsage(string $orgHandle, string $featureSlug, int $qua
 
         if ($counterUpserted === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — usage counter UPSERT failed for org "' . $orgHandle . '", feature "' . $featureSlug . '" — usage not recorded (the underlying action was NOT blocked by this).');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — usage counter UPSERT failed for org "' . $orgHandle . '", feature "' . $featureSlug . '" — usage not recorded (the underlying action was NOT blocked by this).');
 
             return false;
         }
@@ -1162,7 +1165,7 @@ function g2ml_pricingMeterUsage(string $orgHandle, string $featureSlug, int $qua
 
             if ($eventInserted === false)
             {
-                error_log('[Go2My.Link] WARNING: pricing — usage EVENT log insert failed for org "' . $orgHandle . '", feature "' . $featureSlug . '" — the counter update above still succeeded.');
+                g2ml_serverLog('[Go2My.Link] WARNING: pricing — usage EVENT log insert failed for org "' . $orgHandle . '", feature "' . $featureSlug . '" — the counter update above still succeeded.');
             }
 
             // Only the live copy prunes: test copies share its database (#158).
@@ -1176,7 +1179,7 @@ function g2ml_pricingMeterUsage(string $orgHandle, string $featureSlug, int $qua
     }
     catch (Throwable $unexpectedError)
     {
-        error_log('[Go2My.Link] ERROR: pricing — unexpected exception metering "' . $featureSlug . '" for org "' . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — usage not recorded (never blocks the action).');
+        g2ml_serverLog('[Go2My.Link] ERROR: pricing — unexpected exception metering "' . $featureSlug . '" for org "' . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — usage not recorded (never blocks the action).');
 
         return false;
     }

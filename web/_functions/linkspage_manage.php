@@ -278,6 +278,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // ============================================================================
 // 📋 Constants
 // ============================================================================
@@ -1264,7 +1267,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         // the ones already stored on the page.
         if ($socialLinksValue === false)
         {
-            error_log('[Go2My.Link] WARNING: LinksPage social links could not be written as JSON (' . json_last_error_msg() . '); the page was not saved.');
+            g2ml_serverLog('[Go2My.Link] WARNING: LinksPage social links could not be written as JSON (' . json_last_error_msg() . '); the page was not saved.');
 
             if (function_exists('__'))
             {

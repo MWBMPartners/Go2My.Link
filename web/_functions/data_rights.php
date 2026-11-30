@@ -54,6 +54,8 @@ unset($g2mlGuardScriptPath);
 
 // How retention settings are limited, shared with the Privacy Policy (#253).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'retention_numbers.php';
+// The masked form of e-mail addresses in logs, and the server-log writer (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
@@ -328,7 +330,7 @@ function g2ml_requestDataExport(int $userUID): array
     }
     catch (\Throwable $e)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_requestDataExport failed: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_requestDataExport failed: ' . $e->getMessage());
         return ['success' => false, 'error' => 'Export failed. Please try again later.'];
     }
 }
@@ -349,7 +351,7 @@ function g2ml_writeExportFile(string $filepath, string|false $content): bool
 {
     if ($content === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_writeExportFile — the export could not be turned into JSON: ' . json_last_error_msg());
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_writeExportFile — the export could not be turned into JSON: ' . json_last_error_msg());
         return false;
     }
 
@@ -362,7 +364,7 @@ function g2ml_writeExportFile(string $filepath, string|false $content): bool
         return true;
     }
 
-    error_log('[Go2My.Link] ERROR: g2ml_writeExportFile — the export file could not be written in full: ' . basename($filepath));
+    g2ml_serverLog('[Go2My.Link] ERROR: g2ml_writeExportFile — the export file could not be written in full: ' . basename($filepath));
 
     if (is_file($filepath) || is_link($filepath))
     {
@@ -529,7 +531,7 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
 
     if ($realExportsDirectory === false || $realFilePath === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_streamExportDownload — export file missing on disk for requestUID ' . $requestUID);
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_streamExportDownload — export file missing on disk for requestUID ' . $requestUID);
         g2ml_redirectExportDownloadError();
         return;
     }
@@ -538,7 +540,7 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
 
     if (strncmp($realFilePath, $confinedPrefix, strlen($confinedPrefix)) !== 0)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_streamExportDownload — exportFilePath escapes the exports directory for requestUID ' . $requestUID);
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_streamExportDownload — exportFilePath escapes the exports directory for requestUID ' . $requestUID);
         g2ml_redirectExportDownloadError();
         return;
     }
@@ -547,7 +549,7 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
 
     if ($jsonContent === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_streamExportDownload — could not read export file for requestUID ' . $requestUID);
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_streamExportDownload — could not read export file for requestUID ' . $requestUID);
         g2ml_redirectExportDownloadError();
         return;
     }
@@ -876,7 +878,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
     }
     catch (\Throwable $e)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_requestDataDeletion could not check the organisation: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_requestDataDeletion could not check the organisation: ' . $e->getMessage());
         return ['success' => false, 'error' => 'Request failed. Please try again later.'];
     }
 
@@ -963,7 +965,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
     }
     catch (\Throwable $e)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_requestDataDeletion failed: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_requestDataDeletion failed: ' . $e->getMessage());
         return ['success' => false, 'error' => 'Request failed. Please try again later.'];
     }
 }
@@ -1060,9 +1062,12 @@ function g2ml_orgChoiceSummary(string $orgChoice): string
 /**
  * PURE — the forms of a person's email address to look for in logs.
  *
- * Two forms: the address as typed (lower case, because every sign-in and
- * registration path lower-cases it), and the address as it appears inside a
- * web address, where "@" is written "%40". An empty address, an address with
+ * The address as typed (lower case, because every sign-in and registration
+ * path lower-cases it), the address as it appears inside a web address, where
+ * "@" is written "%40", and the masked stand-ins newer log entries hold
+ * instead (g2ml_logEmailTokens(), #347). Entries written before #347 still
+ * hold the address itself and are not rewritten, so both are needed. An empty
+ * address, an address with
  * no "@", or the stand-in address of an account already erased gives an empty
  * list, so nothing is searched for.
  *
@@ -1090,6 +1095,13 @@ function g2ml_erasureSearchTerms(string $email): array
     if ($encoded !== $email)
     {
         $terms[] = $encoded;
+    }
+
+    // Since #347 logs hold a stand-in instead of the address: look for those
+    // too. Each is made from this exact address, so it finds nobody else.
+    foreach (g2ml_logEmailTokens($email) as $token) // One for each key.
+    {
+        $terms[] = $token; // Searched for like the address.
     }
 
     return $terms;
@@ -1358,6 +1370,14 @@ function g2ml_erasureScrubText(string $text, array $searchTerms, bool $isWebAddr
         if ($searchTerm === '')
         {
             continue;
+        }
+
+        // A masked stand-in (#347) is marked at both ends, so wherever it
+        // appears it is this person's: no boundary check is needed.
+        if (str_starts_with($searchTerm, G2ML_LOG_EMAIL_MARK)) // A stand-in.
+        {
+            $text = str_ireplace($searchTerm, G2ML_ERASED_PLACEHOLDER, $text); // Replace every one.
+            continue; // Next search word.
         }
 
         if (strpos($searchTerm, '@') === false)
@@ -1765,9 +1785,12 @@ function g2ml_erasureIsOwnSignedOutAction(string $logAction, ?string $logDataTex
         return false;
     }
 
+    // The row may name the address itself (before #347) or its stand-in.
+    $forms = array_merge([$email], g2ml_logEmailTokens($email)); // Every way it can be written.
+
     foreach (['email', 'recipient'] as $key)
     {
-        if (isset($logData[$key]) && is_string($logData[$key]) && strtolower(trim($logData[$key])) === $email)
+        if (isset($logData[$key]) && is_string($logData[$key]) && in_array(mb_strtolower(trim($logData[$key]), 'UTF-8'), $forms, true))
         {
             return true;
         }
@@ -2896,7 +2919,7 @@ function g2ml_eraseOrganisation(mysqli $db, int $userUID, ?string $orgChoice, ?i
     // are left as they are.
     if ($requestUID === null)
     {
-        error_log('[Go2My.Link] WARNING: g2ml_eraseOrganisation — user ' . $userUID . ' was erased without a deletion request, so their organisation\'s details are left as they are.');
+        g2ml_serverLog('[Go2My.Link] WARNING: g2ml_eraseOrganisation — user ' . $userUID . ' was erased without a deletion request, so their organisation\'s details are left as they are.');
     }
 
     return;
@@ -3037,7 +3060,7 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
             $reason = 'cannot be e-mailed, because the address on the account does not pass the e-mail check';
         }
 
-        error_log('[Go2My.Link] ERROR: the organisation question for deletion request ' . $requestUID . ' ' . $reason . '; that erasure waits and is tried again, for up to ' . g2ml_orgChoiceSendRetryDays() . ' days from the first failure (D-047).');
+        g2ml_serverLog('[Go2My.Link] ERROR: the organisation question for deletion request ' . $requestUID . ' ' . $reason . '; that erasure waits and is tried again, for up to ' . g2ml_orgChoiceSendRetryDays() . ' days from the first failure (D-047).');
         return 'retry';
     }
 
@@ -3058,7 +3081,7 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
         ]);
     }
 
-    error_log('[Go2My.Link] ERROR: the organisation question for deletion request ' . $requestUID . ' could not be delivered, so the account is erased anyway and the organisation\'s details will be removed after ' . $days . ' days unless an administrator acts (D-047).');
+    g2ml_serverLog('[Go2My.Link] ERROR: the organisation question for deletion request ' . $requestUID . ' could not be delivered, so the account is erased anyway and the organisation\'s details will be removed after ' . $days . ' days unless an administrator acts (D-047).');
 
     return 'give_up';
 }
@@ -3221,7 +3244,7 @@ function g2ml_orgChoiceSettle(int $requestUID, string $orgChoice): string
     catch (\Throwable $e)
     {
         $db->rollback();
-        error_log('[Go2My.Link] ERROR: g2ml_orgChoiceSettle failed for requestUID ' . $requestUID . ': ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_orgChoiceSettle failed for requestUID ' . $requestUID . ': ' . $e->getMessage());
         return 'failed';
     }
 }
@@ -3330,7 +3353,7 @@ function g2ml_orgChoiceApplyExpired(int $limit, float $deadline): array
 
     if (!is_array($rows))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_orgChoiceApplyExpired could not read the waiting questions.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_orgChoiceApplyExpired could not read the waiting questions.');
         return ['settled' => 0, 'partial' => false];
     }
 
@@ -3387,7 +3410,7 @@ function g2ml_blockFreedDomains(int $limit, float $deadline): array
 
     if (!is_array($rows))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_blockFreedDomains could not read the organisations.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_blockFreedDomains could not read the organisations.');
         return ['blocked' => 0, 'partial' => false];
     }
 
@@ -3415,7 +3438,7 @@ function g2ml_blockFreedDomains(int $limit, float $deadline): array
         catch (\Throwable $e)
         {
             $db->rollback();
-            error_log('[Go2My.Link] ERROR: g2ml_blockFreedDomains failed for one organisation: ' . $e->getMessage());
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_blockFreedDomains failed for one organisation: ' . $e->getMessage());
         }
     }
 
@@ -3616,7 +3639,7 @@ function g2ml_eraseExportFiles(mysqli $db, int $userUID): void
         }
         else
         {
-            error_log('[Go2My.Link] ERROR: g2ml_eraseExportFiles could not delete the export file for requestUID ' . (int) $exportRow['requestUID'] . '; it will be tried again.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_eraseExportFiles could not delete the export file for requestUID ' . (int) $exportRow['requestUID'] . '; it will be tried again.');
         }
     }
 
@@ -3636,7 +3659,7 @@ function g2ml_eraseExportFiles(mysqli $db, int $userUID): void
     {
         if (is_file($leftoverFile) && !unlink($leftoverFile))
         {
-            error_log('[Go2My.Link] ERROR: g2ml_eraseExportFiles could not delete a leftover export file for userUID ' . $userUID . '.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_eraseExportFiles could not delete a leftover export file for userUID ' . $userUID . '.');
         }
     }
 }
@@ -3776,7 +3799,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
         }
         catch (\Throwable $e)
         {
-            error_log('[Go2My.Link] ERROR: g2ml_anonymiseUserData could not ask the organisation question: ' . $e->getMessage());
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_anonymiseUserData could not ask the organisation question: ' . $e->getMessage());
             return false;
         }
 
@@ -3802,7 +3825,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
         if (count($people) === 0)
         {
             $db->rollback();
-            error_log('[Go2My.Link] ERROR: g2ml_anonymiseUserData — no user ' . $userUID . '.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_anonymiseUserData — no user ' . $userUID . '.');
             return false;
         }
 
@@ -3986,7 +4009,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
     catch (\Throwable $e)
     {
         $db->rollback();
-        error_log('[Go2My.Link] ERROR: g2ml_anonymiseUserData failed: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_anonymiseUserData failed: ' . $e->getMessage());
         return false;
     }
 
@@ -4055,10 +4078,10 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID): boo
         }
         catch (\Throwable $e)
         {
-            error_log('[Go2My.Link] ERROR: g2ml_processDataDeletion could not record the failed attempt: ' . $e->getMessage());
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_processDataDeletion could not record the failed attempt: ' . $e->getMessage());
         }
 
-        error_log('[Go2My.Link] ERROR: g2ml_processDataDeletion — erasure failed for requestUID ' . $requestUID . '; the request stays pending and will be tried again.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_processDataDeletion — erasure failed for requestUID ' . $requestUID . '; the request stays pending and will be tried again.');
         return false;
     }
 

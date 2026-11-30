@@ -60,6 +60,8 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 unset($g2mlGuardScriptPath);
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own settings (#158).
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 // ============================================================================
 // 💾 Settings Cache
@@ -98,7 +100,7 @@ function loadSettingsCache(): void
 
     if ($rows === false)
     {
-        error_log('[Go2My.Link] WARNING: Failed to load settings cache from database.');
+        g2ml_serverLog('[Go2My.Link] WARNING: Failed to load settings cache from database.');
         return;
     }
 
@@ -122,7 +124,7 @@ function loadSettingsCache(): void
             }
             else
             {
-                error_log('[Go2My.Link] WARNING: Failed to decrypt setting: ' . $row['settingID']);
+                g2ml_serverLog('[Go2My.Link] WARNING: Failed to decrypt setting: ' . $row['settingID']);
             }
         }
 
@@ -350,7 +352,7 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
 
     if (!in_array($scope, $validScopes, true))
     {
-        error_log('[Go2My.Link] ERROR: setSetting called with invalid scope: ' . $scope);
+        g2ml_serverLog('[Go2My.Link] ERROR: setSetting called with invalid scope: ' . $scope);
         return false;
     }
 
@@ -366,7 +368,7 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
             return _g2ml_setTestCopySetting($settingID, $value, $stringValue, $scope, $scopeRef, $isSensitive); // Test copy only.
         }
 
-        error_log('[Go2My.Link] ERROR: This copy cannot change the live setting: ' . $settingID); // Record why.
+        g2ml_serverLog('[Go2My.Link] ERROR: This copy cannot change the live setting: ' . $settingID); // Record why.
         return false; // Refuse: nothing is written and the cache is unchanged.
     }
 
@@ -413,7 +415,7 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
 
         if ($encrypted === false)
         {
-            error_log('[Go2My.Link] ERROR: Failed to encrypt setting: ' . $settingID);
+            g2ml_serverLog('[Go2My.Link] ERROR: Failed to encrypt setting: ' . $settingID);
             return false;
         }
 
@@ -489,7 +491,7 @@ function _g2ml_setTestCopySetting(string $settingID, mixed $value, ?string $stri
 {
     if ($scopeRef !== null || $isSensitive === true) // Not site-wide, or a secret.
     {
-        error_log('[Go2My.Link] ERROR: A test copy cannot save this setting: ' . $settingID); // Record it.
+        g2ml_serverLog('[Go2My.Link] ERROR: A test copy cannot save this setting: ' . $settingID); // Record it.
         return false; // Refuse.
     }
 
@@ -514,7 +516,7 @@ function _g2ml_setTestCopySetting(string $settingID, mixed $value, ?string $stri
 
         if ((int) $liveRow['isSensitive'] === 1 || g2ml_testCopySettingIsShared($keyName)) // Secret, or shared under another spelling.
         {
-            error_log('[Go2My.Link] ERROR: A test copy cannot save this setting: ' . $settingID); // Record it.
+            g2ml_serverLog('[Go2My.Link] ERROR: A test copy cannot save this setting: ' . $settingID); // Record it.
             return false; // Refuse.
         }
 

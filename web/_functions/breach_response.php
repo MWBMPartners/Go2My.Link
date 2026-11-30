@@ -49,6 +49,8 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 unset($g2mlGuardScriptPath);
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // Tells a test copy apart (#158).
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
@@ -294,7 +296,7 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
         $errorMessage = g2ml_words('breach.error_steps_failed', 'The breach response did not complete: one or more steps failed.');
 
         // Put it in the server's error log too.
-        error_log('[Go2My.Link] CRITICAL: breach response steps failed: ' . implode(', ', $failedSteps));
+        g2ml_serverLog('[Go2My.Link] CRITICAL: breach response steps failed: ' . implode(', ', $failedSteps));
     }
 
     // The same details go to both logs.
@@ -351,7 +353,7 @@ function g2ml_invalidateAllPasswords(): int|false
 
     if ($result === false)
     {
-        error_log('[Go2My.Link] CRITICAL: g2ml_invalidateAllPasswords — UPDATE query failed.');
+        g2ml_serverLog('[Go2My.Link] CRITICAL: g2ml_invalidateAllPasswords — UPDATE query failed.');
         // Tell the caller it failed, which is not the same as "nothing to do".
         return false;
     }
@@ -380,7 +382,7 @@ function g2ml_revokeAllSessions(): int|false
 
     if ($result === false)
     {
-        error_log('[Go2My.Link] CRITICAL: g2ml_revokeAllSessions — UPDATE query failed.');
+        g2ml_serverLog('[Go2My.Link] CRITICAL: g2ml_revokeAllSessions — UPDATE query failed.');
         // Tell the caller it failed, which is not the same as "nothing to do".
         return false;
     }
@@ -433,7 +435,7 @@ function g2ml_sendMassResetEmails(string $reason): array
             // Record it for the caller.
             $lookupFailed = true;
             // Write it to the server's error log.
-            error_log('[Go2My.Link] CRITICAL: g2ml_sendMassResetEmails — could not read users at offset=' . $offset);
+            g2ml_serverLog('[Go2My.Link] CRITICAL: g2ml_sendMassResetEmails — could not read users at offset=' . $offset);
             break;
         }
 
@@ -459,7 +461,7 @@ function g2ml_sendMassResetEmails(string $reason): array
 
             if ($tokenStored === false)
             {
-                error_log('[Go2My.Link] ERROR: Failed to store reset token for userUID=' . $user['userUID']);
+                g2ml_serverLog('[Go2My.Link] ERROR: Failed to store reset token for userUID=' . $user['userUID']);
                 $failed++;
                 continue;
             }
@@ -508,7 +510,7 @@ function g2ml_sendMassResetEmails(string $reason): array
         $offset += $batchSize;
 
         // Log batch progress
-        error_log('[Go2My.Link] Breach response: processed batch offset=' . $offset . ', sent=' . $sent . ', failed=' . $failed);
+        g2ml_serverLog('[Go2My.Link] Breach response: processed batch offset=' . $offset . ', sent=' . $sent . ', failed=' . $failed);
     }
 
     // The counts, and whether the list of people could be read.
@@ -618,7 +620,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
 
             if ($plaintext === false)
             {
-                error_log('[Go2My.Link] WARNING: Could not decrypt setting "' . $setting['settingID'] . '" during salt rotation — skipping.');
+                g2ml_serverLog('[Go2My.Link] WARNING: Could not decrypt setting "' . $setting['settingID'] . '" during salt rotation — skipping.');
                 $failed++;
                 continue;
             }
@@ -632,7 +634,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
 
             if ($newEncrypted === false)
             {
-                error_log('[Go2My.Link] ERROR: Could not re-encrypt setting "' . $setting['settingID'] . '" with new salt.');
+                g2ml_serverLog('[Go2My.Link] ERROR: Could not re-encrypt setting "' . $setting['settingID'] . '" with new salt.');
                 $failed++;
                 continue;
             }
@@ -658,7 +660,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
         if ($failed > 0)
         {
             dbRollback();
-            error_log('[Go2My.Link] CRITICAL: Salt rotation rolled back due to ' . $failed . ' failure(s).');
+            g2ml_serverLog('[Go2My.Link] CRITICAL: Salt rotation rolled back due to ' . $failed . ' failure(s).');
         }
         elseif (!dbCommit())
         {
@@ -669,7 +671,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
     catch (\Throwable $e)
     {
         dbRollback();
-        error_log('[Go2My.Link] CRITICAL: Salt rotation failed, rolled back: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] CRITICAL: Salt rotation failed, rolled back: ' . $e->getMessage());
 
         return [
             'success' => false,
@@ -735,7 +737,7 @@ function g2ml_logBreachResponse(int $adminUID, string $action, array $details = 
     // Create log directory if it doesn't exist (explicit error handling for audit integrity)
     if (!is_dir($logDir) && !mkdir($logDir, 0750, true))
     {
-        error_log('[Go2My.Link] CRITICAL: Cannot create breach response log directory: ' . $logDir);
+        g2ml_serverLog('[Go2My.Link] CRITICAL: Cannot create breach response log directory: ' . $logDir);
     }
 
     $logFile = $logDir . DIRECTORY_SEPARATOR . 'breach_response.log';
@@ -749,9 +751,9 @@ function g2ml_logBreachResponse(int $adminUID, string $action, array $details = 
 
     if ($written === false)
     {
-        error_log('[Go2My.Link] CRITICAL: Cannot write to breach response audit log: ' . $logFile);
+        g2ml_serverLog('[Go2My.Link] CRITICAL: Cannot write to breach response audit log: ' . $logFile);
     }
 
     // Also log to error_log for server-level visibility
-    error_log('[Go2My.Link] BREACH RESPONSE: ' . $action . ' by adminUID=' . $adminUID . ' — ' . json_encode($details, JSON_UNESCAPED_SLASHES));
+    g2ml_serverLog('[Go2My.Link] BREACH RESPONSE: ' . $action . ' by adminUID=' . $adminUID . ' — ' . json_encode($details, JSON_UNESCAPED_SLASHES));
 }

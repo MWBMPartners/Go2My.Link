@@ -36,6 +36,9 @@ $staffFunctionsDir = dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . 
 
 require_once $staffFunctionsDir . 'staff_links.php';
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
+require_once dirname(__DIR__, 6) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Loaded here too.
+
 // 🔒 GlobalAdmin only, refused inside the dashboard's own page with a 403, like
 // the breach-response page. Nothing below this block runs for anyone else.
 $staffUserRole = $_SESSION['user_role'] ?? 'User';
@@ -128,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             // which arrives with the same, now used, token (#291).
             if (!g2ml_csrfRememberResult($csrfToken, $csrfFormName, $resultOwner, (string) json_encode($outcome)))
             {
-                error_log('[Go2My.Link] WARNING: could not remember a staff link change for a repeated form (#325).');
+                g2ml_serverLog('[Go2My.Link] WARNING: could not remember a staff link change for a repeated form (#325).');
             }
         }
         elseif ($result['errorCode'] === 'not_found')

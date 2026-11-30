@@ -42,6 +42,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 /**
  * The deepest nesting a value written to a JSON column may have. MariaDB, which
  * the live host runs, refuses a JSON value nested 32 or more levels deep (it
@@ -126,7 +129,7 @@ function g2ml_encodeJSONColumn(mixed $value, string $what, string $log): ?string
             return '{"_note":"' . $what . ' omitted from ' . $log . ' (nested too deeply)"}';
         }
 
-        error_log('[Go2My.Link] WARNING: ' . $what . ' for the ' . $log . ' could not be written as JSON (' . json_last_error_msg() . '); the row is kept without it.');
+        g2ml_serverLog('[Go2My.Link] WARNING: ' . $what . ' for the ' . $log . ' could not be written as JSON (' . json_last_error_msg() . '); the row is kept without it.');
 
         return null;
     }

@@ -319,7 +319,7 @@ function g2ml_logError(
     // UTF-8.
     foreach ($safeHeaders as $key => $value)
     {
-        $safeHeaders[$key] = g2ml_fitBytes((string) $value, 1000);
+        $safeHeaders[$key] = g2ml_fitBytes(g2ml_maskLogEmails((string) $value), 1000); // No full e-mail address (#347).
     }
 
     if (!empty($safeHeaders)) {
@@ -421,7 +421,7 @@ function g2ml_logError(
                 {
                     if ($textWasCut)
                     {
-                        error_log($fallbackMessage);
+                        g2ml_serverLog($fallbackMessage);
                     }
 
                     return; // Successfully logged to database
@@ -435,7 +435,7 @@ function g2ml_logError(
     }
 
     // Fallback: log to PHP error_log
-    error_log($fallbackMessage);
+    g2ml_serverLog($fallbackMessage);
 }
 
 // ============================================================================

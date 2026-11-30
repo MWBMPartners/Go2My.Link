@@ -73,6 +73,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 /**
  * How long a request waits for another one to finish, in seconds.
  */
@@ -110,7 +113,7 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
 
     if (!function_exists('g2ml_getOrgTier') || !function_exists('g2ml_checkLimit'))
     {
-        error_log('[Go2My.Link] ERROR: link limit — entitlements.php is not loaded, so the limit was not checked for org: ' . $orgHandle);
+        g2ml_serverLog('[Go2My.Link] ERROR: link limit — entitlements.php is not loaded, so the limit was not checked for org: ' . $orgHandle);
 
         return $gate;
     }
@@ -135,7 +138,7 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
 
         if ($ownerRow === false)
         {
-            error_log('[Go2My.Link] ERROR: link limit — could not look up user ' . $ownerUserUID . ' — allowing the link (fail OPEN).');
+            g2ml_serverLog('[Go2My.Link] ERROR: link limit — could not look up user ' . $ownerUserUID . ' — allowing the link (fail OPEN).');
 
             return $gate;
         }
@@ -179,7 +182,7 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
 
     if (!is_array($lockRow) || $lockRow['gotLock'] === null)
     {
-        error_log('[Go2My.Link] ERROR: link limit — the database lock query failed for ' . $lockScope . ' — checking without it.');
+        g2ml_serverLog('[Go2My.Link] ERROR: link limit — the database lock query failed for ' . $lockScope . ' — checking without it.');
     }
     elseif ((int) $lockRow['gotLock'] === 1)
     {
@@ -187,7 +190,7 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
     }
     else
     {
-        error_log('[Go2My.Link] WARNING: link limit — timed out waiting for the lock for ' . $lockScope . '.');
+        g2ml_serverLog('[Go2My.Link] WARNING: link limit — timed out waiting for the lock for ' . $lockScope . '.');
 
         $gate['allowed'] = false;
         $gate['reason']  = 'busy';
@@ -218,7 +221,7 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
     }
     else
     {
-        error_log('[Go2My.Link] WARNING: link limit — could not count switched-on links for ' . $lockScope . ' — treating as 0 (fail OPEN).');
+        g2ml_serverLog('[Go2My.Link] WARNING: link limit — could not count switched-on links for ' . $lockScope . ' — treating as 0 (fail OPEN).');
         $activeCount = 0;
     }
 
@@ -290,7 +293,7 @@ function g2ml_linkLimitOpenForSwitchOn(int $urlUID): array
 
     if ($link === false)
     {
-        error_log('[Go2My.Link] ERROR: link limit — could not read link ' . $urlUID . ' — allowing it to be switched on (fail OPEN).');
+        g2ml_serverLog('[Go2My.Link] ERROR: link limit — could not read link ' . $urlUID . ' — allowing it to be switched on (fail OPEN).');
 
         $nothingToDo['switchOn'] = true;
 

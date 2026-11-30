@@ -76,7 +76,7 @@ The services are public, so any region can be served. Whether each law actually 
 
 | What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Activity log**: clicks, LinksPage views, sign-ins, changes, e-mails sent. Full IP, browser string and parsed browser/system/device, referring page, request path, host, account, organisation, destination, QR scan, free-form data (**often e-mail addresses**). Statistics and security | LI; Con may be required for click statistics | `tblActivityLog` | Host. Link owners see totals, referrers, countries, browsers and a count of distinct IPs (screen, CSV, API), not raw rows | With enforcement on, after 90 days **only** `ipAddress` and `requestUserAgent` are blanked. Referrer, parsed browser, place, account and e-mails in `logData` stay. Rows go only by the purge (off) | Identity fields removed (clicks made while signed in keep country, place, browser and system names and referrer for the link owner), e-mail replaced with `[erased]`, staff and membership audit rows keep the account number; moved old rows cleaned ([D-038](../decisions/D-038-erasure-cleans-moved-history.md)) | All |
+| **Activity log**: clicks, LinksPage views, sign-ins, changes, e-mails sent. Full IP, browser string and parsed browser/system/device, referring page, request path, host, account, organisation, destination, QR scan, free-form data (e-mail addresses masked since #347; older and moved rows hold them in full). Statistics and security | LI; Con may be required for click statistics | `tblActivityLog` | Host. Link owners see totals, referrers, countries, browsers and a count of distinct IPs (screen, CSV, API), not raw rows | With enforcement on, after 90 days **only** `ipAddress` and `requestUserAgent` are blanked. Referrer, parsed browser, place, account and e-mails in `logData` stay. Rows go only by the purge (off) | Identity fields removed (clicks made while signed in keep country, place, browser and system names and referrer for the link owner), e-mail, or its masked form, replaced with `[erased]`, staff and membership audit rows keep the account number; moved old rows cleaned ([D-038](../decisions/D-038-erasure-cleans-moved-history.md)) | All |
 | Country, region, city of a click (local MaxMind file; no IP sent out) | LI / Con | `countryCode`, `regionCode`, `cityName` | Country shown to owners on paid plans | **Off** (`analytics.geolocation_enabled` = 0). The bundled lookup is a country file. As activity log | Kept on click rows; cleared on the person's other rows | All |
 | Campaign tags and ad click IDs (`utm_*`, `gclid`, `fbclid`, `msclkid`) | Con likely | `logData.trackingParams` (not redacted) | Link owners if reported | **Off** by default. As activity log | As activity log | +Cookies |
 | **Error log**: message, trace, request address, selected headers, full IP, account | LI | `tblErrorLog` | Host | Retention job, after `retention.error_log_days` (90) | Own rows stripped; e-mail mentions replaced | All |
@@ -86,7 +86,7 @@ The services are public, so any region can be served. Whether each law actually 
 
 **Do Not Track and Global Privacy Control.** With either signal (`analytics.respect_dnt` = 1), most activity rows are not written and clicks go to the daily total. Security and staff records are still written (the list is `g2ml_activitySecurityRecords()` in `web/_functions/activity_logger.php`), with the IP address but without referring page, browser details, location or query string (#343). Sessions, error log, API log, consent records and form hashes are still written. See section 8, point 3.
 
-**Masking.** Secrets in web addresses and text are redacted before logging. **E-mail addresses are not.** Registration, sign-in and e-mail entries put them in `logData`, and registration failures write them to the server's error log (B5 point 9).
+**Masking.** Secrets in web addresses and text are redacted before logging. Since #347 every e-mail address written to the activity log, the error log table or the server error log is replaced by `[email:<first unaccented letter or digit, if any>***(at)<domain>:<code>]`. The code is a keyed hash (made with `ENCRYPTION_KEY_SECONDARY`) that erasure uses to find that one person's records; it is still personal data. Without a usable key (unset, blank or the example text) the code is `nocode`: erasure cleans records it finds by account number, but a signed-out record naming a person only by address stays until the usual clean-up. **Not masked:** rows written before this change or moved from the old system (they are not rewritten), the API request log's stored request body, and lines PHP or the host write themselves. The breach tool's own log file holds no address by design (B5 point 9).
 
 ### 3.5 Consent, rights requests and moved data
 
@@ -122,7 +122,7 @@ The server-side session holds the sign-in details (e-mail, name, role, organisat
 | Data export (JSON): profile, links, consents, sessions with IPs, LinksPages | Basis LO | `web/_uploads/exports/`, outside web roots; download needs sign-in | Link expires after 48 hours; **file deleted only if retention is on**, or at erasure | Deleted |
 | Analytics CSV and API results | Totals, referrers, countries | Downloaded by the user; not saved on the server | User's copy | Not reachable |
 | Breach tool log | Admin account, **IP**, reason, counts | `web/_logs/breach_response.log` and server error log | **Nothing** | Not touched |
-| Server PHP error log and web access logs | IPs, addresses (can include one-off tokens and `?token=`), some e-mails | Host | Host settings: **not checked** | Not touched |
+| Server PHP error log and web access logs | IPs, addresses (can include one-off tokens and `?token=`); the application's own lines mask e-mails (#347) | Host | Host settings: **not checked** | Not touched |
 | Backups | Everything | I found no backup code; `web/_backups/` is only a folder | **Unknown** | Unknown |
 
 **What the export leaves out:** activity and error logs, API keys and request log, organisation and invitations, username, language, last sign-in IP, request history. A person without an account has no self-service route.
@@ -200,7 +200,7 @@ Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in th
 1. Clean-ups and erasure are off, with nothing built to start them (section 1).
 2. No retention clean-up for: rights requests, links, accepted invitations, breach log. The error log, consent records and other invitations have one (#346), off until the clean-up is switched on.
 3. `analytics.log_activity` = 0 drops every security record for everyone; only staff link and timed-job records are still written (#348).
-4. E-mail addresses go into logs unmasked (#347).
+4. Logs: rows written before #347, moved rows and the API request body can still hold whole e-mail addresses; the host's own logs are not covered.
 5. Consent choices have no effect; banner memory looks broken; preferences button is dead (#345).
 6. Export, correction and erasure are incomplete (sections 5 and 7).
 7. I found no log of staff reading personal data (B5 point 8).

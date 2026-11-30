@@ -129,6 +129,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // ============================================================================
 // 🔒 Whitelists — dimension/bucket string => fixed, literal SQL fragment
 // ============================================================================
@@ -353,7 +356,7 @@ function _g2ml_analyticsDailyWhere(string $orgHandle, ?string $shortCode, string
  */
 function _g2ml_analyticsDailyReadFailed(string $where): void
 {
-    error_log('[Go2My.Link] ERROR: ' . $where . ' could not read tblDailyClickCounts, so clicks from visitors who asked not to be tracked were left out of this count. Has migration 050 been run?');
+    g2ml_serverLog('[Go2My.Link] ERROR: ' . $where . ' could not read tblDailyClickCounts, so clicks from visitors who asked not to be tracked were left out of this count. Has migration 050 been run?');
 }
 
 // ============================================================================
@@ -401,7 +404,7 @@ function g2ml_analyticsCountUnloggedClick(?string $orgHandle, ?string $shortCode
     }
     catch (\Throwable $countError)
     {
-        error_log('[Go2My.Link] ERROR: the daily click count could not be added (' . get_class($countError) . ').');
+        g2ml_serverLog('[Go2My.Link] ERROR: the daily click count could not be added (' . get_class($countError) . ').');
 
         return false;
     }
@@ -409,7 +412,7 @@ function g2ml_analyticsCountUnloggedClick(?string $orgHandle, ?string $shortCode
     // -1 is what a failed statement reports when errors are not thrown.
     if ($affected === false || $affected < 0)
     {
-        error_log('[Go2My.Link] ERROR: the daily click count could not be added; the visitor was still sent on.');
+        g2ml_serverLog('[Go2My.Link] ERROR: the daily click count could not be added; the visitor was still sent on.');
 
         return false;
     }
@@ -1151,7 +1154,7 @@ function g2ml_analyticsWindowDays(string $orgHandle, ?int $viewerUserUID): ?int
 
     if (!function_exists('g2ml_featureLimitOrFallback'))
     {
-        error_log('[Go2My.Link] ERROR: statistics window — entitlements.php is not loaded, so the shortest window was used for org: ' . $orgHandle);
+        g2ml_serverLog('[Go2My.Link] ERROR: statistics window — entitlements.php is not loaded, so the shortest window was used for org: ' . $orgHandle);
 
         return G2ML_ANALYTICS_FAULT_WINDOW_DAYS;
     }
@@ -1179,7 +1182,7 @@ function g2ml_analyticsCountryAllowed(string $orgHandle, ?int $viewerUserUID): b
 
     if (!function_exists('g2ml_featureAllowed'))
     {
-        error_log('[Go2My.Link] ERROR: country figures — entitlements.php is not loaded, so they were hidden for org: ' . $orgHandle);
+        g2ml_serverLog('[Go2My.Link] ERROR: country figures — entitlements.php is not loaded, so they were hidden for org: ' . $orgHandle);
 
         return false;
     }

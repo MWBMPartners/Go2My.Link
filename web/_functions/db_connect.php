@@ -49,6 +49,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 /**
  * Say whether a database connection still answers.
  *
@@ -140,7 +143,7 @@ function getDB(): ?mysqli
     {
         if (!defined($constant))
         {
-            error_log('[Go2My.Link] CRITICAL: Database constant ' . $constant . ' is not defined. Check auth_creds.php.');
+            g2ml_serverLog('[Go2My.Link] CRITICAL: Database constant ' . $constant . ' is not defined. Check auth_creds.php.');
             return null;
         }
     }
@@ -167,7 +170,7 @@ function getDB(): ?mysqli
     // 📖 Reference: https://www.php.net/manual/en/mysqli.connect-error.php
     if ($db->connect_errno)
     {
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] CRITICAL: Database connection failed: ('
             . $db->connect_errno . ') ' . $db->connect_error
         );
@@ -185,7 +188,7 @@ function getDB(): ?mysqli
 
     if (!$db->set_charset($charset))
     {
-        error_log('[Go2My.Link] WARNING: Failed to set charset to ' . $charset . ': ' . $db->error);
+        g2ml_serverLog('[Go2My.Link] WARNING: Failed to set charset to ' . $charset . ': ' . $db->error);
     }
 
     // Set the session timezone to UTC for consistent date/time handling

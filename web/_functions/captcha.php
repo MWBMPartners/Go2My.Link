@@ -72,6 +72,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 /**
  * PURE — work out what the four key settings add up to.
  *
@@ -232,7 +235,7 @@ function g2ml_captchaVerifyAnswer(string $provider, string $answer, string $secr
 
     if ($reply === false)
     {
-        error_log('[Go2My.Link] WARNING: CAPTCHA provider could not be reached: ' . $provider);
+        g2ml_serverLog('[Go2My.Link] WARNING: CAPTCHA provider could not be reached: ' . $provider);
 
         return 'unavailable';
     }
@@ -241,7 +244,7 @@ function g2ml_captchaVerifyAnswer(string $provider, string $answer, string $secr
 
     if (!is_array($data) || !isset($data['success']) || !is_bool($data['success']))
     {
-        error_log('[Go2My.Link] WARNING: CAPTCHA provider gave an unreadable reply: ' . $provider);
+        g2ml_serverLog('[Go2My.Link] WARNING: CAPTCHA provider gave an unreadable reply: ' . $provider);
 
         return 'unavailable';
     }
@@ -271,7 +274,7 @@ function g2ml_captchaVerifyAnswer(string $provider, string $answer, string $secr
         }
         else
         {
-            error_log('[Go2My.Link] ERROR: ' . $title . ': ' . $detail);
+            g2ml_serverLog('[Go2My.Link] ERROR: ' . $title . ': ' . $detail);
         }
 
         return 'unavailable';
@@ -279,7 +282,7 @@ function g2ml_captchaVerifyAnswer(string $provider, string $answer, string $secr
 
     if (count($reasons) > 0)
     {
-        error_log('[Go2My.Link] CAPTCHA refused by ' . $provider . ': ' . json_encode($reasons));
+        g2ml_serverLog('[Go2My.Link] CAPTCHA refused by ' . $provider . ': ' . json_encode($reasons));
     }
 
     return 'failed';
@@ -305,7 +308,7 @@ function g2ml_captchaCheck(array $post): string
 
     if ($config['state'] !== 'ready')
     {
-        error_log('[Go2My.Link] ERROR: CAPTCHA keys are incomplete (a provider needs both its site key and its secret key). Forms are being refused.');
+        g2ml_serverLog('[Go2My.Link] ERROR: CAPTCHA keys are incomplete (a provider needs both its site key and its secret key). Forms are being refused.');
 
         return 'unavailable';
     }
@@ -423,7 +426,7 @@ function g2ml_captchaPrepareWidget(): array
 
     if (headers_sent())
     {
-        error_log('[Go2My.Link] ERROR: too late to send the CAPTCHA security policy; the box may be blocked.');
+        g2ml_serverLog('[Go2My.Link] ERROR: too late to send the CAPTCHA security policy; the box may be blocked.');
     }
     else
     {

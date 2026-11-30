@@ -76,6 +76,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
 // How retention settings are limited, shared with the Privacy Policy (#253).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'retention_numbers.php';
@@ -495,7 +498,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
 
     if ($dueRequests === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — failed to query due deletion requests.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — failed to query due deletion requests.');
 
         return [
             'enabled' => true,
@@ -548,7 +551,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
     // Only an active account counts: a switched-off one stops the run (#178).
     if (!g2ml_cronDeletionActorActive($actorUID))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — gdpr.deletion_job_actor_uid is unset or does not name an active account; refusing to run live.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — gdpr.deletion_job_actor_uid is unset or does not name an active account; refusing to run live.');
 
         logActivity('cron_deletion_job_run', 'error', null, [
             'logData' => ['error' => 'actor_not_configured'],
@@ -600,7 +603,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
         {
             $status = 'failed';
             $failed = $failed + 1;
-            error_log('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — g2ml_processDataDeletion failed for requestUID ' . $requestUID);
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — g2ml_processDataDeletion failed for requestUID ' . $requestUID);
         }
 
         logActivity('data_deletion_executed', $status, null, [
@@ -616,7 +619,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
             // Remember why the loop ended.
             $actorLost = true;
             // Say so where the server's errors go.
-            error_log('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — the account recorded as carrying out erasures is no longer active; the rest of the batch was not started.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — the account recorded as carrying out erasures is no longer active; the rest of the batch was not started.');
             // Carry out no more requests.
             break;
         }
@@ -786,7 +789,7 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         // Misconfiguration guard: purging rows the anonymise sweep has not
         // yet reached would destroy detailed data the policy still promises
         // to keep (anonymised) up to the anonymise window.
-        error_log(
+        g2ml_serverLog(
             '[Go2My.Link] WARNING: g2ml_cronRunRetentionJob — retention.activity_log_purge_days ('
             . $purgeDays . ') is less than retention.activity_log_anonymise_days ('
             . $anonymiseDays . '); skipping the purge sweep this run.'
@@ -992,7 +995,7 @@ function g2ml_retentionDeleteInBatches(string $sql, int $age, int $batchSize, fl
         if ($affected === false || $affected < 0)
         {
             // Say so where the server's errors go.
-            error_log('[Go2My.Link] ERROR: g2ml_retentionDeleteInBatches — could not delete old ' . $what . '.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionDeleteInBatches — could not delete old ' . $what . '.');
             // And in the report.
             $report['error'] = 'delete_failed';
             // Do not try again in this run.
@@ -1085,7 +1088,7 @@ function g2ml_retentionPurgeFormAttempts(int $batchSize, float $deadline): array
         // false, or a number below 0, means the statement failed.
         if ($affected === false || $affected < 0)
         {
-            error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeFormAttempts — DELETE failed.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeFormAttempts — DELETE failed.');
             $deleteFailed = true; // Say so in the report.
             break;
         }
@@ -1170,7 +1173,7 @@ function g2ml_retentionAnonymiseActivityLog(int $olderThanDays, int $batchSize, 
         // false, or a number below 0, means the statement failed.
         if ($affected === false || $affected < 0)
         {
-            error_log('[Go2My.Link] ERROR: g2ml_retentionAnonymiseActivityLog — UPDATE failed.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionAnonymiseActivityLog — UPDATE failed.');
             $updateFailed = true; // Say so in the report.
             break;
         }
@@ -1274,7 +1277,7 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
 
         if ($oldest === false)
         {
-            error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLog — could not find the oldest day.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLog — could not find the oldest day.');
             $purgeFailed = true; // Say so in the report.
             break;
         }
@@ -1336,7 +1339,7 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
 
     if ($parsedDay === false || $parsedDay->format('Y-m-d') !== $day)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — not a day: ' . $day);
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — not a day: ' . $day);
 
         return null;
     }
@@ -1346,7 +1349,7 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
 
     if (dbBeginTransaction() !== true)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not start a transaction, so nothing was deleted.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not start a transaction, so nothing was deleted.');
 
         return null;
     }
@@ -1370,7 +1373,7 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
 
             if ($lockedRows === false)
             {
-                error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not read the day ' . $day . '.');
+                g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not read the day ' . $day . '.');
             }
 
             return null;
@@ -1392,7 +1395,7 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
         if ($groups === false)
         {
             dbRollback();
-            error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not count the clicks of ' . $day . ', so nothing was deleted.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not count the clicks of ' . $day . ', so nothing was deleted.');
 
             return null;
         }
@@ -1415,7 +1418,7 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
             if ($kept === false || $kept < 0)
             {
                 dbRollback();
-                error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not keep the click counts of ' . $day . ' (has migration 050 been run?), so nothing was deleted.');
+                g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not keep the click counts of ' . $day . ' (has migration 050 been run?), so nothing was deleted.');
 
                 return null;
             }
@@ -1432,7 +1435,7 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
         if ($deleted === false || $deleted < 0)
         {
             dbRollback();
-            error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — DELETE failed for ' . $day . '; its counts were not kept either.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — DELETE failed for ' . $day . '; its counts were not kept either.');
 
             return null;
         }
@@ -1440,7 +1443,7 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
         if (dbCommit() !== true)
         {
             dbRollback();
-            error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not commit ' . $day . '.');
+            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not commit ' . $day . '.');
 
             return null;
         }
@@ -1450,7 +1453,7 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
     catch (\Throwable $purgeError)
     {
         dbRollback();
-        error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — ' . get_class($purgeError) . ' for ' . $day . '; nothing was deleted.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — ' . get_class($purgeError) . ' for ' . $day . '; nothing was deleted.');
 
         return null;
     }
@@ -1497,7 +1500,7 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
 
     if ($expiredRows === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_retentionPurgeExpiredExports — failed to query expired export rows.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeExpiredExports — failed to query expired export rows.');
         $expiredRows = [];
         $queryFailed = true; // Say so in the report.
     }
@@ -1526,7 +1529,7 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
             }
             elseif ($realFilePath !== false)
             {
-                error_log(
+                g2ml_serverLog(
                     '[Go2My.Link] ERROR: g2ml_retentionPurgeExpiredExports — exportFilePath escapes the exports '
                     . 'directory for requestUID ' . $requestUID . '; leaving the file untouched.'
                 );

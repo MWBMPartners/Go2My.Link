@@ -54,6 +54,8 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 unset($g2mlGuardScriptPath); // The name is not needed again.
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php'; // Tells the copies apart.
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 // The kinds of data a test copy may keep its own version of (D-056).
 const G2ML_TEST_COPY_KINDS = ['setting', 'wording', 'plan', 'plan_feature', 'feature', 'linkspage_design'];
@@ -201,7 +203,7 @@ function g2ml_testCopyDifferences(string $dataKind): ?array
 
             if (!is_array($columns)) // A damaged row.
             {
-                error_log('[Go2My.Link] WARNING: Unreadable test copy value: ' . $dataKind . ' ' . $row['rowKey']); // Say which.
+                g2ml_serverLog('[Go2My.Link] WARNING: Unreadable test copy value: ' . $dataKind . ' ' . $row['rowKey']); // Say which.
                 $differences = null; // This copy's values cannot be trusted (D-071).
                 break; // Stop reading.
             }
@@ -245,13 +247,13 @@ function _g2ml_testCopyForChange(string $dataKind): ?string
 
     if ($copyName === null) // Live or local.
     {
-        error_log('[Go2My.Link] ERROR: A test copy change was refused: this is not a test copy.'); // Record it.
+        g2ml_serverLog('[Go2My.Link] ERROR: A test copy change was refused: this is not a test copy.'); // Record it.
         return null; // Refuse.
     }
 
     if (g2ml_testCopyDifferences($dataKind) === null) // Unknown kind or unreadable table.
     {
-        error_log('[Go2My.Link] ERROR: A test copy change was refused: its values cannot be read.'); // Record it.
+        g2ml_serverLog('[Go2My.Link] ERROR: A test copy change was refused: its values cannot be read.'); // Record it.
         return null; // Refuse (D-071).
     }
 

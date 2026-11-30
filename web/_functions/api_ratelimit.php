@@ -387,7 +387,7 @@ function g2ml_apiRedactRequestBody(array $body): array
         elseif (is_string($value))
         {
             // An address sent in the body can carry a token (#323)
-            $redacted[$key] = g2ml_redactLogText($value);
+            $redacted[$key] = g2ml_redactLogSecrets($value); // The API request log (not part of #347).
         }
         else
         {

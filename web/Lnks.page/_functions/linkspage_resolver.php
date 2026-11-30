@@ -139,6 +139,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // ============================================================================
 // 🔤 Slug validation
 // ============================================================================
@@ -559,7 +562,7 @@ function _g2ml_linkspageBuildPublicModelFromRow(array $pageRow): ?array
         // with an empty/deactivated tblLinksPageTemplates) — the page cannot
         // be rendered safely, so treat it as not-found rather than emitting
         // a broken/empty page.
-        error_log('[Go2My.Link] ERROR: _g2ml_linkspageBuildPublicModelFromRow — no active system template available for pageUID: ' . (string) ($pageRow['pageUID'] ?? '?'));
+        g2ml_serverLog('[Go2My.Link] ERROR: _g2ml_linkspageBuildPublicModelFromRow — no active system template available for pageUID: ' . (string) ($pageRow['pageUID'] ?? '?'));
         return null;
     }
 
@@ -758,7 +761,7 @@ function g2ml_linkspageBuildOwnerPreviewModel(array $pageRow, array $itemRows): 
 
     if ($templateRow === null)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_linkspageBuildOwnerPreviewModel — no active system template available for pageUID: ' . (string) ($pageRow['pageUID'] ?? '?'));
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_linkspageBuildOwnerPreviewModel — no active system template available for pageUID: ' . (string) ($pageRow['pageUID'] ?? '?'));
         return null;
     }
 

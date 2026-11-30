@@ -54,6 +54,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // Makes values fit their database columns, so a row is never refused (#331)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
 
@@ -188,7 +191,7 @@ function createUserSession(int $userUID): string|false
 
     if ($sessionUID === false)
     {
-        error_log('[Go2My.Link] ERROR: createUserSession — failed to insert session for userUID: ' . $userUID);
+        g2ml_serverLog('[Go2My.Link] ERROR: createUserSession — failed to insert session for userUID: ' . $userUID);
         return false;
     }
 
