@@ -22,6 +22,12 @@
  * Sensitive settings (isSensitive = 1) are decrypted at load time using
  * g2ml_decrypt() from security.php.
  *
+ * On a test copy (alpha, beta, rc), site-wide settings that copy has changed are
+ * laid over the live ones, and saving one writes only to tblTestCopyValues
+ * (#158, test_copy.php). Shared and secret settings cannot be saved there, and a
+ * copy nothing identifies cannot save any site-wide setting. Organisation and
+ * person settings are shared.
+ *
  * Dependencies: db_connect.php (getDB()), db_query.php (dbSelect(), dbInsert(),
  *               dbUpdate()), security.php (g2ml_encrypt(), g2ml_decrypt())
  *
@@ -52,6 +58,8 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
     exit;
 }
 unset($g2mlGuardScriptPath);
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own settings (#158).
 
 // ============================================================================
 // 💾 Settings Cache
@@ -93,6 +101,10 @@ function loadSettingsCache(): void
         error_log('[Go2My.Link] WARNING: Failed to load settings cache from database.');
         return;
     }
+
+    // On a test copy, lay its own changes over the live rows (#158). The live
+    // copy gets the rows back untouched, without another query.
+    $rows = g2ml_testCopyOverlaySettings($rows);
 
     foreach ($rows as $row)
     {
@@ -322,7 +334,8 @@ function getSetting(string $settingID, mixed $default = null, ?string $orgHandle
  * @param  bool|null   $isSensitive   True = encrypt, false = store plainly,
  *                                    null (default) = keep the existing row's
  *                                    setting; false for a brand-new row
- * @return bool                       True on success, false on failure
+ * @return bool                       True on success, false on failure or when
+ *                                    this copy may not save the setting (#158)
  *
  * Usage example:
  *   setSetting('site.name', 'My Custom Name', 'System');
@@ -343,6 +356,19 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
 
     // Convert value to string for storage
     $stringValue = _g2ml_settingToString($value);
+
+    // A site-wide setting reaches tblSettings only from a copy allowed to change
+    // the live one (#158).
+    if (in_array($scope, ['Default', 'System'], true) && !g2ml_liveSettingSavesAllowed())
+    {
+        if (g2ml_testCopyName() !== null && !g2ml_testCopySettingIsShared($settingID)) // A test copy may keep its own.
+        {
+            return _g2ml_setTestCopySetting($settingID, $value, $stringValue, $scope, $scopeRef, $isSensitive); // Test copy only.
+        }
+
+        error_log('[Go2My.Link] ERROR: This copy cannot change the live setting: ' . $settingID); // Record why.
+        return false; // Refuse: nothing is written and the cache is unchanged.
+    }
 
     // Look the row up BEFORE encrypting: the caller may have left $isSensitive
     // as null, in which case the existing row decides whether this value must
@@ -443,6 +469,85 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
     $GLOBALS['_g2ml_settings_cache'][$cacheKey][$settingID] = $value;
 
     return true;
+}
+
+/**
+ * Save a site-wide setting for this test copy only (#158). Reads tblSettings,
+ * never writes it. Refuses secrets, and refuses when the test copy's values
+ * cannot be read (D-071). A value equal to live's removes the copy's own value,
+ * so the copy follows live again (D-070).
+ *
+ * @param  string      $settingID    The setting key.
+ * @param  mixed       $value        The value as given, for the cache.
+ * @param  string|null $stringValue  The value as it would be stored.
+ * @param  string      $scope        'Default' or 'System'.
+ * @param  string|null $scopeRef     Must be null: these scopes are site-wide.
+ * @param  bool|null   $isSensitive  As for setSetting().
+ * @return bool
+ */
+function _g2ml_setTestCopySetting(string $settingID, mixed $value, ?string $stringValue, string $scope, ?string $scopeRef, ?bool $isSensitive): bool
+{
+    if ($scopeRef !== null || $isSensitive === true) // Not site-wide, or a secret.
+    {
+        error_log('[Go2My.Link] ERROR: A test copy cannot save this setting: ' . $settingID); // Record it.
+        return false; // Refuse.
+    }
+
+    $liveRows = dbSelect( // The live rows of this setting, to compare with.
+        "SELECT `settingID`, `settingScope`, `settingValue`, `isSensitive` FROM `tblSettings` "
+        . "WHERE `settingID` = ? AND `settingScope` IN ('Default', 'System') AND `settingScopeRef` IS NULL",
+        's',
+        [$settingID]
+    );
+
+    if ($liveRows === false) // The live settings could not be read.
+    {
+        return false; // Refuse.
+    }
+
+    $keyName     = $settingID; // The name used in the row key.
+    $sameAsLive  = false; // Whether the new value is the live one.
+
+    foreach ($liveRows as $liveRow) // Each scope live holds.
+    {
+        $keyName = (string) $liveRow['settingID']; // Use live's spelling.
+
+        if ((int) $liveRow['isSensitive'] === 1 || g2ml_testCopySettingIsShared($keyName)) // Secret, or shared under another spelling.
+        {
+            error_log('[Go2My.Link] ERROR: A test copy cannot save this setting: ' . $settingID); // Record it.
+            return false; // Refuse.
+        }
+
+        if ($liveRow['settingScope'] === $scope && $liveRow['settingValue'] === $stringValue) // Nothing differs.
+        {
+            $sameAsLive = true; // Follow live.
+        }
+    }
+
+    $rowKey = $scope . '|' . $keyName; // For example "System|site.name".
+
+    if ($sameAsLive) // The copy needs no value of its own.
+    {
+        $saved = g2ml_testCopyRemove('setting', $rowKey); // Forget any it had.
+    }
+    else // A real difference.
+    {
+        $userUID = null; // Unknown unless someone is signed in.
+
+        if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0) // Someone is.
+        {
+            $userUID = (int) $_SESSION['user_uid']; // Record who.
+        }
+
+        $saved = g2ml_testCopyWrite('setting', $rowKey, ['settingValue' => $stringValue], $userUID); // Keep it.
+    }
+
+    if ($saved) // It worked.
+    {
+        $GLOBALS['_g2ml_settings_cache'][$scope][$settingID] = $value; // Use it for the rest of this request.
+    }
+
+    return $saved; // Whether it was saved.
 }
 
 // ============================================================================

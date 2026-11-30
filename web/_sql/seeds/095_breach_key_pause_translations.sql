@@ -70,4 +70,8 @@ VALUES
 ('en-GB', 'breach.note_password_new', 'You will need a new password. A reset e-mail has been sent to your e-mail address.', 'Breach response page', 1),
 ('en-GB', 'breach.salt_label_hint', '(copy it and keep it safe before you run)', 'Breach response page', 1),
 ('en-GB', 'breach.salt_help', 'Exactly 64 hexadecimal characters. Copy this value before you run. It is changed last; afterwards you must put it in auth_creds.php. If the result page never appears, look in breach_response.log: if it says salt_rotated, use the value you copied. If it does not, but sensitive settings can no longer be read, try the copied value.', 'Breach response page', 1),
+('en-GB', 'breach.failed_cooldown_what', 'Saving the time of this run FAILED.', 'Breach response page', 1),
+('en-GB', 'breach.failed_cooldown_exposed', 'The waiting time between runs may not apply.', 'Breach response page', 1),
+('en-GB', 'breach.failed_cooldown_todo', 'Do not run the response again only to clear this: that cancels every password and sends every e-mail again. Check the error log.', 'Breach response page', 1),
+('en-GB', 'breach.error_not_live', 'Nothing was run. This is not the live copy of the site, so the breach response can only be looked at here. Run it from the live site. If this is the live site, its marker file web/.g2ml-channel is missing or does not say live: put the single word live in it.', 'Breach response page', 1),
 ('en-GB', 'breach.error_salt_required', 'To change the ENCRYPTION_SALT, keep the value shown in the form or enter your own. Nothing was run.', 'Breach response page', 1);

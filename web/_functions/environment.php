@@ -220,6 +220,48 @@ function g2ml_cleanupAllowed(): bool
 }
 
 /**
+ * Whether this copy may run the breach response (D-075). The same rule as the
+ * timed jobs (D-058), plus local development: a copy nothing identifies, under
+ * PHP's built-in development server, which hosting never uses.
+ *
+ * @param  string $channel          From g2ml_copyChannel().
+ * @param  string $environment      From g2ml_resolveEnvironment().
+ * @param  string $serverInterface  The value of PHP_SAPI.
+ * @return bool
+ */
+function g2ml_breachResponseAllowedFor(string $channel, string $environment, string $serverInterface): bool
+{
+    if (g2ml_jobsAllowed($channel, $environment)) // The live copy, not reached by a test address.
+    {
+        return true; // Allowed.
+    }
+
+    if ($channel !== 'unknown' || g2ml_isTestEnvironment($environment)) // A test copy, or a test address.
+    {
+        return false; // Refused.
+    }
+
+    return ($serverInterface === 'cli-server'); // Only local development.
+}
+
+/**
+ * g2ml_breachResponseAllowedFor() for the copy and request that are running now.
+ *
+ * @return bool
+ */
+function g2ml_breachResponseAllowed(): bool
+{
+    $environment = 'production'; // Used when page_init.php has not been loaded.
+
+    if (function_exists('g2ml_getEnvironment')) // The page start-up has worked it out.
+    {
+        $environment = g2ml_getEnvironment(); // Use its answer.
+    }
+
+    return g2ml_breachResponseAllowedFor(g2ml_currentCopyChannel(), $environment, PHP_SAPI); // Decide.
+}
+
+/**
  * The name of the sign-in session cookie. Each test copy has its own, because a
  * browser also sends the live site's go2my.link cookie to addresses under
  * go2my.link; with one shared name the two would overwrite each other.

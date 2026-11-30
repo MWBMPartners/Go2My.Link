@@ -119,7 +119,7 @@ At the same step, if nothing yet says which copy of the site this is, the
 installer writes `web/.g2ml-channel` containing `live`, but only if the folder is
 named `live` or you opened the installer on a live address. Otherwise it shows a
 notice, and for a live site you create the file yourself. **Only a live copy runs
-timed jobs and clean-ups**; see
+timed jobs, clean-ups and the breach response, or saves site-wide settings**; see
 [DEPLOYMENT.md](DEPLOYMENT.md) → "How the software knows which copy it is".
 
 ## 🔒 After installation (do this immediately)
@@ -164,7 +164,8 @@ After importing `web/_sql/schema/*`, `web/_sql/procedures/*`, and
 `web/_sql/seeds/*`:
 
 0. For a live site, create `web/.g2ml-channel` containing the single word
-   `live`. Without it, timed jobs and clean-ups never run.
+   `live`. Without it, timed jobs and clean-ups never run, site-wide settings
+   cannot be saved and the breach response is refused.
 
 1. Copy the template — `auth_creds.php` itself is gitignored and will not
    exist on a fresh deploy:

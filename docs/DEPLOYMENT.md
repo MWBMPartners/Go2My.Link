@@ -139,7 +139,7 @@ is a test copy. Otherwise the file `.g2ml-channel` at the top of the copy (besid
 | Automatic upload | Every real upload writes it, before any code |
 | New installation with the installer, no file yet | When you press the final button, the installer writes `live` only if the folder is named `live` or you opened it on a live address (`go2my.link`, `www.go2my.link`, and so on). Otherwise it shows a notice and you create the file yourself |
 | Installation without the installer, or an existing one | Create `web/.g2ml-channel` containing `live` yourself |
-| Local development | Nothing needed to browse the site. To try timed jobs or clean-ups, create `web/.g2ml-channel` containing `live` (git ignores it), only against a local database |
+| Local development | Nothing needed to browse the site. To try timed jobs or clean-ups, or to save site-wide settings, create `web/.g2ml-channel` containing `live` (git ignores it), only against a local database |
 
 **Only a copy known to be `live` runs timed jobs and clean-ups.** A copy with no
 file, or an unreadable or unrecognised one, serves pages normally but removes no
@@ -539,11 +539,12 @@ settings:
 #### ⚠️ Limits of the test copies
 
 - The program files are separate, but **the database is the live one**
-  ([D-029](decisions/D-029-test-sites-shared-database.md)). Anything done on a
-  test copy changes live data. The decision wants values that behave differently
-  on alpha or beta kept in separate fields or tables; **that is not built yet**,
-  and its detail is still to be confirmed (tracked in #158). Do not apply a test
-  branch's database change without thinking about what the live code will do with it.
+  ([D-029](decisions/D-029-test-sites-shared-database.md)). Apart from the
+  site-wide settings and the breach response described below, anything done on a test copy changes live
+  data. Separate copies of page wording, plans, features and LinksPage designs
+  ([D-056](decisions/D-056-test-copies-of-four-kinds-of-data.md)) are **not built
+  yet** (#158). Do not apply a test branch's database change without thinking
+  about what the live code will do with it.
 - **Signing in to the dashboard still goes through the live site.** The page
   shown after signing in, and the dashboard's "please sign in" redirect, name
   the live addresses. Menus, links between our sites and the links in e-mails
@@ -562,6 +563,53 @@ settings:
 - One server user can write to every copy. The separation comes from the
   workflow, so anyone who can change the workflow on `alpha`, `beta` or
   `release-candidate` could reach the live files.
+
+#### 🧪 Settings a test copy keeps for itself
+
+Needs `web/_sql/migrations/053_test_copy_values.sql` on an existing database
+(safe to run twice). On alpha, beta and release-candidate:
+
+- A site-wide setting saved there goes only into `tblTestCopyValues`. Every other
+  setting follows live ([D-070](decisions/D-070-test-copies-follow-live.md)).
+  Saving the live value again removes the copy's own one.
+- Settings starting `cron.`, `retention.`, `gdpr.`, `security.`, `auth.` or
+  `org.`, CAPTCHA secret keys and other secret (encrypted) settings are the same
+  in every copy. A test copy shows the live value and **refuses to save them**;
+  change them on the live site. `auth.` and `org.` are included because their
+  values are written into shared records that the live site then trusts. The
+  encryption key cannot be changed there either.
+- Organisation and personal settings are shared data: saving one on a test copy
+  changes it for the live site too.
+- The Timed Jobs page on a test copy therefore answers that a change could not be
+  saved.
+- 🚨 **The breach response is refused** (owner decision D-075). On alpha, beta,
+  release-candidate, a copy nothing identifies, or a test web address, the page
+  can be looked at but its form is disabled, and nothing runs: no password,
+  session, key, e-mail, log file or setting is touched. Run it from the live
+  site. Local development with `php -S`, or with `web/.g2ml-channel` containing
+  `live`, can still use it (local database only).
+- If the table cannot be read, live values are shown and saving is refused
+  ([D-071](decisions/D-071-test-copy-unreadable-shows-live-with-banner.md)). The
+  warning banner is **not built yet**.
+- The installer writes live settings, so it must never be run for a test copy.
+- Only the folder name or `.g2ml-channel` makes a copy a test copy; the web
+  address never does. A copy marked `live` never reads the table.
+- A copy that **nothing identifies** (no readable `.g2ml-channel`, and not in a
+  folder named after a test copy) shows live settings and refuses to save any
+  site-wide setting, and to change the encryption key. So mark every copy,
+  including live. For local development, create `web/.g2ml-channel` containing
+  `live` (local database only), or use PHP's built-in server (`php -S`), which
+  may save without it. The installer does not save settings this way and works
+  as before.
+
+There is no screen for putting a test copy back to live yet. Run the line for the
+copy you want to reset:
+
+```sql
+DELETE FROM `tblTestCopyValues` WHERE `copyName` = 'alpha';
+DELETE FROM `tblTestCopyValues` WHERE `copyName` = 'beta';
+DELETE FROM `tblTestCopyValues` WHERE `copyName` = 'rc';
+```
 
 ### 🔒 Switching uploads off
 
@@ -653,7 +701,7 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 
 1. 🗄️ Create the MySQL database: `mwtools_Go2MyLink`
 2. 🚨 **Check its collation before importing anything** — see below
-3. 📋 Import all **19** schema files from `web/_sql/schema/`, in filename order
+3. 📋 Import all **20** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
 5. 🌱 Import all **63** seed files from `web/_sql/seeds/`, in order — the
@@ -702,8 +750,8 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `for f in web/_sql/seeds/*.sql` loop picks up all 63 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 19 schema files, 2 stored procedures, 63 seeds,
-> 32 migrations. Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-11-30: 20 schema files, 2 stored procedures, 63 seeds,
+> 33 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -738,6 +786,8 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 >
 > Seed `092`, schema `045` and migration `051`, the staff Timed Jobs page and the
 > record of runs, were added for #178.
+>
+> Schema `055` and migration `053`, what each test copy has changed, were added for #158.
 
 #### 🚨 The collation check — do this first, every time
 
@@ -844,7 +894,7 @@ key names instead of words:
 | `092_timed_jobs_screen.sql` | 4 settings and 177 strings for #178: `cron.trigger_method` (which method starts the timed jobs), `cron.dispatch_token_hash` and `cron.dispatch_token_created_at` (the token made on the staff page, stored only as a hash), `cron.stale_warning_hours` (3), and every word of the staff page `/staff/timed-jobs` and its menu entry. Switches nothing on | The staff page shows key names, and the warning period is not shown on it (it falls back to 3 hours) |
 | `093_unfinished_controls.sql` | The setting `security.verify_resend_max_per_ip_per_hour` (5) and the words for #293: the page that sends a new confirmation link (and a profile button that #350 removed), error messages that say what to do next, messages under form fields, and the analytics notices. No table change | The limit still applies (the code falls back to 5), but the new page and messages show key names |
 | `094_privacy_retention_translations.sql` | 41 strings for #253: the Privacy Policy's retention table and its IP address line, with the numbers filled in from the clean-up's own settings and a different wording when the clean-up or account erasure cannot run, or records are deleted. The wording needs legal review (D-014). No table change | The Privacy Policy shows key names in Section 2.2 and Section 7 |
-| `095_breach_key_pause_translations.sql` | 33 strings for #344: the API's answer to a paused key, the status on the API Keys page, the sentences on the breach response page (including those for a step that failed), and the message for a new password that could not be saved. No table change | The API answers with the English written in the code; the two pages show key names |
+| `095_breach_key_pause_translations.sql` | 37 strings for #344: the API's answer to a paused key, the status on the API Keys page, the sentences on the breach response page (including those for a step that failed), and the message for a new password that could not be saved. No table change | The API answers with the English written in the code; the two pages show key names |
 | `096_cookie_choice_translations.sql` | 5 strings for #345: what the cookie banner says about the current choice and about a browser that asks not to be tracked, and the dashboard consent page's wording for a per-browser choice. No table change | The banner and the dashboard consent page show key names instead of those sentences |
 | `097_email_confirmation_translations.sql` | The setting `security.verify_resend_cooldown_seconds` (900) and 8 strings for #350: the sign-in refusal for an unconfirmed address, the registration message when the confirmation e-mail was not sent, the resend page's answer, the message when an address cannot be confirmed, the API's answer and the API Keys status for such an account's keys, and a help question and answer. No table change | The wait still applies (the code falls back to 900 seconds), but those places show key names (the API answers with the English written in the code) |
 | `098_old_record_periods.sql` | 3 settings and 40 strings for #346: how long fault records (90 days), unaccepted invitations (30 days after expiry) and cookie choice records (6 years) are kept, with the staff page and Privacy Policy words. **Where the clean-up is already on, its next run deletes what is older; this cannot be undone** | Nothing new is deleted, and the Privacy Policy and the Timed Jobs page show key names |
@@ -1169,6 +1219,12 @@ SELECT `f`.`featureSlug`, `tf`.`tierID`, `tf`.`valueInt`, `tf`.`isUnlimited`, `t
 
 See owner action **A44** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
+
+#### 🧪 Migration `053` — what each test copy has changed (#158)
+
+`web/_sql/migrations/053_test_copy_values.sql` creates `tblTestCopyValues`. Safe
+to run more than once. The live site does not use it; without it, a test copy
+shows live settings and refuses to save site-wide ones.
 
 #### 🗓️ Migration `050` — daily click counts (needed on an EXISTING database)
 

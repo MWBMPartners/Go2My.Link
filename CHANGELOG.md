@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧪 Test sites keep their own settings (2026-11-30)
+
+- ✨ A site-wide setting saved on alpha, beta or release-candidate now stays on that copy; all other
+  settings follow live. Settings starting `cron.`, `retention.`, `gdpr.`, `security.`, `auth.` and
+  `org.`, CAPTCHA secret keys, other secrets and the encryption key cannot be changed there.
+  Organisation and personal settings stay shared. The live site saves as before (#158, D-056,
+  D-070, D-071).
+- 🔒 A copy that nothing marks as live or test shows live settings and cannot save site-wide ones
+  (except under PHP's built-in development server). The web address no longer decides.
+- 🚨 The breach response is refused on every copy but the live one (local development excepted):
+  the page can be looked at, its form is disabled, and nothing runs (D-075).
+- 🚨 A breach response that cannot save the time of the run now says it failed.
+- 🚧 Not built yet: the warning banner, the reset screen, and copies of wording, plans and
+  LinksPage designs.
+- 🗄️ **On deploy to an existing database:** migration `053_test_copy_values.sql` (checklist row A58).
+
 ### ♿ The safety check page can be stopped, and the landing pages no longer reload (2026-11-30)
 
 - ✨ The g2my.link safety check page counts down from 30 seconds (was 5) and has a "Stop the

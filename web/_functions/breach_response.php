@@ -48,6 +48,8 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // Tells a test copy apart (#158).
+
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 
@@ -59,14 +61,17 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
  * Execute a full breach response: invalidate passwords, revoke sessions,
  * and send mass notification emails with reset links.
  *
- * This is the main orchestrator function. Only callable by GlobalAdmin.
+ * This is the main orchestrator function. Only callable by GlobalAdmin, and
+ * only on the live copy or in local development (D-075): elsewhere it returns
+ * at once and changes, sends and writes nothing.
  *
  * @param  int         $adminUID   The GlobalAdmin's user UID triggering the response
  * @param  string      $reason     Human-readable reason for the breach response
  * @param  string|null $newSalt    New ENCRYPTION_SALT hex string (null to skip rotation)
  * @return array                   ['success' => bool, 'error' => string, 'stats' => array], and once
  *                                 the steps have run, 'failed_steps' => list of 'passwords',
- *                                 'sessions', 'salt', 'emails' or 'emails_not_sent'. Success is
+ *                                 'sessions', 'salt', 'emails', 'emails_not_sent' or
+ *                                 'cooldown' (the time of the run was not saved). Success is
  *                                 true only when that list is empty. 'wait_lifted' is true when
  *                                 cancelling passwords failed and the waiting time was removed.
  */
@@ -81,6 +86,16 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
         'started_at'            => gmdate('Y-m-d H:i:s'),
         'completed_at'          => null,
     ];
+
+    // Refused first, before any query or log (D-075): test copies share the live database.
+    if (!g2ml_breachResponseAllowed())
+    {
+        return [ // Report the refusal.
+            'success' => false, // Nothing was run.
+            'error'   => g2ml_words('breach.error_not_live', 'Nothing was run. This is not the live copy of the site, so the breach response can only be looked at here. Run it from the live site. If this is the live site, its marker file web/.g2ml-channel is missing or does not say live: put the single word live in it.'), // What to do.
+            'stats'   => $stats, // All zero.
+        ];
+    }
 
     // 🛡️ Validate adminUID bounds
     if ($adminUID <= 0)
@@ -138,7 +153,8 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
     }
 
     // 🛡️ Set cooldown timestamp immediately to prevent TOCTOU race condition
-    setSetting('security.last_breach_response', gmdate('Y-m-d H:i:s'), 'System');
+    // False means it was not saved (#158).
+    $startRecorded = setSetting('security.last_breach_response', gmdate('Y-m-d H:i:s'), 'System');
 
     // Prevent PHP timeout for mass operations (bounded to 1 hour max)
     set_time_limit(3600);
@@ -239,7 +255,14 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
     $stats['completed_at'] = gmdate('Y-m-d H:i:s');
 
     // Update the breach response timestamp with final completion time
-    setSetting('security.last_breach_response', $stats['completed_at'], 'System');
+    $endRecorded = setSetting('security.last_breach_response', $stats['completed_at'], 'System');
+
+    // A run whose time was not saved is not a success: the waiting time may not apply.
+    if (!$startRecorded || !$endRecorded)
+    {
+        // Name the step.
+        $failedSteps[] = 'cooldown';
+    }
 
     // Whether a second run is allowed straight away.
     $waitLifted = false;
@@ -511,6 +534,19 @@ function g2ml_sendMassResetEmails(string $reason): array
  */
 function g2ml_rotateEncryptionSalt(string $newSalt): array
 {
+    // Test copies share the live settings table, so changing the key there would
+    // leave the live site unable to read its secrets (#158). Refuse unless this
+    // copy may change live settings.
+    if (!g2ml_liveSettingSavesAllowed())
+    {
+        return [ // Report the refusal.
+            'success' => false, // Nothing was changed.
+            'rotated' => 0, // No settings rewritten.
+            'failed'  => 0, // None attempted.
+            'error'   => 'The encryption key can only be changed on the live site.', // Written to the audit log.
+        ];
+    }
+
     // Validate the new salt format (64 hex characters = 32 bytes)
     if (!preg_match('/^[0-9a-fA-F]{64}$/', $newSalt))
     {

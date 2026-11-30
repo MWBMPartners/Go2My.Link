@@ -68,6 +68,7 @@ Schema files are located in `web/_sql/schema/`.
 | `tblAccountTypes` | 🏷️ Reference table of available account types (system + custom) |
 | `tblUserAccountTypes` | 🔀 Junction table linking users to account types (org-scoped, multi-type) |
 | `tblFormAttempts` | 🚦 Per-IP attempt counts for the registration, contact and password-reset forms (#212), and, since #332, for failed sign-ins (`formKey` `login_failure`, which decides when the sign-in CAPTCHA is shown) and links made on the home page (`anonymous_link`). Written whatever the visitor's tracking preference or `analytics.log_activity` says. Holds only a keyed hash of the IP address (`ipHash`), never the address itself; rows older than a day are deleted when a record is next made or by the retention job. See `web/_sql/schema/044_form_attempts.sql` and `web/_functions/form_rate_limit.php`. |
+| `tblTestCopyValues` | 🧪 What a test copy (alpha, beta, rc) has changed: one row per copy, kind of data and live row (`rowKey`, such as `System\|site.name`), with only the differing columns as JSON in `changedColumns`, read in PHP. Anything else follows live. The live copy never reads or writes it. Only settings use it so far (#158, D-056, D-070, D-071). `web/_sql/schema/055_test_copy_values.sql`; existing databases: migration `053`. |
 
 #### 🔗 Short URLs
 

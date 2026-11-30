@@ -16,6 +16,9 @@
  * of a security breach. Invalidates all passwords, revokes all sessions,
  * optionally rotates ENCRYPTION_SALT, and sends notification emails.
  *
+ * On any copy but the live one (or local development) the page can only be
+ * looked at: every POST is refused and the form is disabled (D-075).
+ *
  * @package    Go2My.Link
  * @subpackage Admin
  * @version    1.0.0
@@ -86,7 +89,22 @@ $formWaitLifted = false;
 // Set only once the form token has been checked, so only then is a sent value trusted.
 $formTokenAccepted = false;
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'breach_response')
+// Only the live copy, or local development, may run the response (D-075).
+$breachAllowed = g2ml_breachResponseAllowed();
+// Added to the form's fields on a copy that may not run it.
+$breachDisabledAttribute = '';
+
+if (!$breachAllowed) // A test copy, or a copy nothing identifies.
+{
+    $breachDisabledAttribute = ' disabled="disabled"'; // Shown, but not usable.
+}
+
+// Refused before anything sent is looked at (D-075).
+if (!$breachAllowed && $_SERVER['REQUEST_METHOD'] === 'POST')
+{
+    http_response_code(403); // This copy does not allow it; the message below says why.
+}
+elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'breach_response')
 {
     // Validate CSRF token
     $csrfToken = $_POST['_csrf_token'] ?? '';
@@ -245,6 +263,14 @@ $breachFailureWords = [
         g2ml_words('breach.failed_emails_exposed', 'Some people have not been told and have no reset link.'),
         g2ml_words('breach.failed_emails_todo', 'Check the error log and the e-mail settings. Tell those people to use the "Forgot password" page.'),
     ],
+    'cooldown' => [
+        // What failed.
+        g2ml_words('breach.failed_cooldown_what', 'Saving the time of this run FAILED.'),
+        // What that leaves open.
+        g2ml_words('breach.failed_cooldown_exposed', 'The waiting time between runs may not apply.'),
+        // What to do.
+        g2ml_words('breach.failed_cooldown_todo', 'Do not run the response again only to clear this: that cancels every password and sends every e-mail again. Check the error log.'),
+    ],
     'emails_not_sent' => [
         g2ml_words('breach.failed_unsent_what', 'No notification e-mails were sent, because passwords were not cancelled.'),
         g2ml_words('breach.failed_unsent_exposed', 'Nobody has been told about the breach.'),
@@ -348,14 +374,23 @@ else
                     // Nothing was e-mailed, so the waiting time was removed.
                     $breachWaitWords = g2ml_words('breach.failed_wait_lifted', 'No e-mails were sent, so the waiting time has been removed: you can run the breach response again once the cause is fixed. Do not wait to deal with the items above.');
                 }
+                elseif (in_array('cooldown', $formFailedSteps, true))
+                {
+                    // The item above already says the waiting time may not apply.
+                    $breachWaitWords = '';
+                }
                 else
                 {
                     // The waiting time still applies.
                     $breachWaitWords = g2ml_words('breach.failed_wait', 'This screen refuses a second run until the waiting time (normally one hour) has passed. Do not wait to deal with the items above.');
                 }
 
-                // Show the sentence.
-                echo '<p>' . g2ml_sanitiseOutput($breachWaitWords) . '</p>';
+                // Only when there is something true to say.
+                if ($breachWaitWords !== '')
+                {
+                    // Show the sentence.
+                    echo '<p>' . g2ml_sanitiseOutput($breachWaitWords) . '</p>';
+                }
             }
             ?>
             <div class="row">
@@ -452,6 +487,13 @@ else
         <!-- 📋 Breach Response Form -->
         <!-- ============================================================ -->
 
+        <?php if (!$breachAllowed) { /* Why nothing can be run here (D-075). */ ?>
+        <div class="alert alert-warning" role="alert">
+            <i class="fas fa-lock me-2" aria-hidden="true"></i>
+            <?php /* The plain reason. */ echo g2ml_sanitiseOutput(g2ml_words('breach.error_not_live', 'Nothing was run. This is not the live copy of the site, so the breach response can only be looked at here. Run it from the live site. If this is the live site, its marker file web/.g2ml-channel is missing or does not say live: put the single word live in it.')); ?>
+        </div>
+        <?php } ?>
+
         <?php if ($formError !== '') { ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle me-2" aria-hidden="true"></i>
@@ -487,6 +529,8 @@ else
                         <form method="POST" action="" id="breach-response-form">
                             <?php if (function_exists('g2ml_csrfField')) { echo g2ml_csrfField('breach_response_form'); } ?>
                             <input type="hidden" name="form_type" value="breach_response">
+                            <?php /* Disables every field and the button where nothing may run (D-075). */ ?>
+                            <fieldset<?php echo $breachDisabledAttribute; ?>>
 
                             <!-- Reason -->
                             <div class="mb-3">
@@ -554,6 +598,7 @@ else
                                 <i class="fas fa-shield-alt me-2" aria-hidden="true"></i>
                                 Execute Breach Response
                             </button>
+                            </fieldset>
                         </form>
                     </div>
                 </div>
