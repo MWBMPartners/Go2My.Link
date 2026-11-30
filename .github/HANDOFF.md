@@ -7,7 +7,7 @@
 
 Carry on without stopping until the first version can be installed and launched, with the old data
 moved across. Put every question to the owner as a question. Scope: essentials first (D-001),
-widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-065)
+widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-069)
 and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents.
 
 ## Where the work is
@@ -21,7 +21,7 @@ and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most
 
 ## Next, in order
 
-#347 to #349 and #351 · #342 erasure can stall without an alarm · #158 test-site copies and sign-in
+#347 to #349 and #351 · #352 saved contact messages (D-067) · #353 time zones (D-068) · #342 erasure can stall without an alarm · #158 test-site copies and sign-in
 (D-056, D-057) · #321 spelling sweep (alone) · #318 install guide · #322 legal-review list · #340
 undo scripts · #337 WCAG 2.2 · #341 GitHub checks · #336 convert all code (last, alone) · goals,
 requirements and plan documents and the documentation sweep (#315) · pull request, then read the
@@ -54,6 +54,6 @@ mail (D-059) · legal review (D-014) · Dreamhost folder and GitHub environment 
 
 ## Unasked questions for the owner
 
-Save contact-form messages? · The time-zone
-setting is saved but unused: build or hide? · Hide "API Keys" for people with no organisation? ·
-A new switched-off link at the Free limit: refuse it?
+How long to keep saved contact messages (#352) · the test-site questions from the #158 plan (on the
+issue) · hide "API Keys" for people with no organisation · after refusing cookies, may the theme last
+the visit?

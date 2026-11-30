@@ -81,3 +81,7 @@ tracked on its own issue.
 | [D-063](D-063-email-confirmation-required-to-sign-in.md) | 2026-11-29 | Confirming the e-mail address is required before signing in | In force |
 | [D-064](D-064-clean-up-starts-off-until-moved-data-checked.md) | 2026-11-29 | A new installation starts with the automatic clean-up off until the moved data is checked | In force |
 | [D-065](D-065-activity-records-are-not-anonymised-by-age.md) | 2026-11-29 | Activity records are not anonymised by age: nothing is removed from them after 90 days | In force |
+| [D-066](D-066-password-reset-link-confirms-the-address.md) | 2026-11-30 | Using a password-reset link also confirms the e-mail address | In force |
+| [D-067](D-067-contact-messages-are-saved.md) | 2026-11-30 | Contact-form messages are saved as well as e-mailed | In force |
+| [D-068](D-068-time-zone-setting-works-before-launch.md) | 2026-11-30 | The time zone setting is made to work before launch | In force |
+| [D-069](D-069-switched-off-link-allowed-at-the-limit.md) | 2026-11-30 | A switched-off link may be created at the link limit | In force |
