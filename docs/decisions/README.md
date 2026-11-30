@@ -117,3 +117,7 @@ tracked on its own issue.
 | [D-099](D-099-sign-ins-last-30-days-set-by-global-admin.md) | 2026-11-30 | Sign-ins last 30 days, renewed by use, with the length set by a global administrator | In force |
 | [D-100](D-100-keep-me-signed-in-tick-box-unticked.md) | 2026-11-30 | The sign-in page has an unticked "Keep me signed in" box | In force |
 | [D-101](D-101-global-admins-have-a-shorter-sign-in.md) | 2026-11-30 | Global administrators have their own, shorter sign-in length | In force |
+| [D-102](D-102-old-service-is-live-on-g2my-link.md) | 2026-11-30 | The old service still answers on g2my.link while the new one is installed | In force |
+| [D-103](D-103-no-command-line-on-the-host.md) | 2026-11-30 | The host is set up with web tools only | In force |
+| [D-104](D-104-owners-old-account-is-listed-not-moved.md) | 2026-11-30 | The owner's old account is listed, not merged into the new administrator | In force |
+| [D-105](D-105-move-reads-the-old-database-on-the-host.md) | 2026-11-30 | The data move reads the old database already on the host; the export is never uploaded | In force |
