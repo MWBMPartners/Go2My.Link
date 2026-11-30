@@ -112,3 +112,5 @@ tracked on its own issue.
 | [D-094](D-094-typed-text-is-put-back-after-a-refusal.md) | 2026-11-30 | Typed text is put back after a form is refused for being open too long | In force |
 | [D-095](D-095-old-accounts-accept-terms-at-next-sign-in.md) | 2026-11-30 | Accounts that never accepted the Terms are asked at their next sign-in | In force |
 | [D-096](D-096-data-download-gains-the-missing-items.md) | 2026-11-30 | The personal data download gains the items it leaves out | In force |
+| [D-097](D-097-api-manual-follows-display-modes.md) | 2026-11-30 | The API manual page follows the display modes | In force |
+| [D-098](D-098-age-screen-follows-the-visitor.md) | 2026-11-30 | The 18-or-older screen follows the visitor's display settings | In force |
