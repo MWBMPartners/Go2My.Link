@@ -103,3 +103,7 @@ tracked on its own issue.
 | [D-085](D-085-minimum-age-16.md) | 2026-11-30 | The minimum age to create an account is 16 | In force |
 | [D-086](D-086-test-site-limits-are-the-stricter.md) | 2026-11-30 | On a test site, creating things obeys the stricter of the test and live limits | In force |
 | [D-087](D-087-only-named-people-use-test-sites.md) | 2026-11-30 | Only named people may use the test sites | In force |
+| [D-088](D-088-test-site-access-chosen-per-site.md) | 2026-11-30 | Test-site access is chosen for each test site separately | In force |
+| [D-089](D-089-test-site-hand-over-link.md) | 2026-11-30 | Testers sign in once and are handed over to the other test addresses | In force |
+| [D-090](D-090-named-peoples-api-keys-work-on-test-sites.md) | 2026-11-30 | API keys of named people work on test sites | In force |
+| [D-091](D-091-test-site-files-behind-a-hidden-pass.md) | 2026-11-30 | Plain files on test sites are protected by a hidden pass the web server checks | In force |
