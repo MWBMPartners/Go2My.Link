@@ -874,6 +874,21 @@ test('timed jobs: seed 092 holds every key the page uses, with the same English 
         $rows[$match[1]] = str_replace("''", "'", $match[2]);
     }
 
+    // #346 added its rows in seed 098; no key may be in both.
+    preg_match_all('/\(\'en-GB\', \'(timed_jobs\.[a-z0-9_]+)\', \'((?:[^\']|\'\')*)\',/', (string) file_get_contents($root . '_sql/seeds/098_old_record_periods.sql'), $later, PREG_SET_ORDER);
+
+    // Take each row in turn.
+    foreach ($later as $match)
+    {
+        // Only one seed holds it.
+        assert_false(isset($rows[$match[1]]), 'In both seeds: ' . $match[1]);
+        // Keep it.
+        $rows[$match[1]] = str_replace("''", "'", $match[2]);
+    }
+
+    // #346 replaced these two rows of seed 092; they are left there, unused.
+    unset($rows['timed_jobs.confirm_retention_on_check'], $rows['timed_jobs.error_cleanup_not_confirmed']);
+
     $page = (string) file_get_contents($root . 'Go2My.Link/_admin/public_html/pages/staff/timed-jobs/index.php');
     preg_match_all('/g2ml_timedJobsText\(\s*\'(timed_jobs\.[a-z0-9_]+)\',\s*\'((?:[^\'\\\\]|\\\\.)*)\'/', $page, $used, PREG_SET_ORDER);
     assert_true(count($used) > 100, 'The page wording was not read');
@@ -1054,4 +1069,146 @@ test('timed jobs page: switching the clean-up on warns, and needs the tick when 
     assert_true($off !== null, 'The page must run');
     // Switched off.
     assert_same(['retention.enforcement_enabled'], _g2mlTimedJobsTestWrittenSettings($off));
+});
+
+test('timed jobs (#346): switching the clean-up on needs the tick when any deletion period is above 0', function (): void
+{
+    // The form being sent, without the tick.
+    $post = ['action' => 'change', 'change' => 'retention_on'];
+    // Its own form token.
+    $options = ['csrfName' => 'timed_jobs_change_retention_on'];
+
+    // Each period on its own.
+    foreach (['retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years'] as $period)
+    {
+        // Only this period is set.
+        $settings = [$period => 6];
+
+        // The confirmation.
+        $confirm = _g2mlTimedJobsTestPage('GlobalAdmin', 'GET', ['confirm' => 'retention_on'], [], $settings);
+        // The page ran.
+        assert_true($confirm !== null, 'The page must run');
+        // The tick box, with wording about deleted records and moved data.
+        assert_contains('id="timed-jobs-cleanup-understood"', $confirm['html'], $period);
+        // The words.
+        assert_contains('removes information or deletes old records for good, and that any data moved from the old system has been checked', $confirm['html'], $period);
+        // The red button.
+        assert_contains('class="btn btn-danger">Yes, switch the clean-up on', $confirm['html'], $period);
+        // Activity records themselves are not changed.
+        assert_contains('nothing is removed from activity records because of their age', $confirm['html'], $period);
+
+        // Sent without the tick: refused on the server.
+        $unticked = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], $post, $settings, $options);
+        // The page ran.
+        assert_true($unticked !== null, 'The page must run');
+        // Nothing saved.
+        assert_same([], _g2mlTimedJobsTestWrittenSettings($unticked), $period);
+        // Says why.
+        assert_contains('old records deleted for good', $unticked['html'], $period);
+
+        // Sent with the tick.
+        $ticked = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], $post + ['understood' => '1'], $settings, $options);
+        // The page ran.
+        assert_true($ticked !== null, 'The page must run');
+        // Switched on.
+        assert_same(['retention.enforcement_enabled'], _g2mlTimedJobsTestWrittenSettings($ticked), $period);
+    }
+});
+
+test('timed jobs (#346): only a shorter period, or a number in place of never, deletes sooner', function (): void
+{
+    // Old, new, whether it is sooner.
+    foreach ([[90, 30, true], [0, 90, true], [30, 90, false], [30, 30, false], [30, 0, false], [0, 0, false]] as $case)
+    {
+        // The answer.
+        assert_same($case[2], g2ml_timedJobsPeriodShortens($case[0], $case[1]));
+    }
+});
+
+test('timed jobs page (#346): shortening a deletion period while the clean-up is on needs a confirmation and tick', function (): void
+{
+    // Its own form token.
+    $options = ['csrfName' => 'timed_jobs_periods'];
+
+    // Each period, shortened from 60 and turned from never into a number.
+    foreach (['retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years'] as $period)
+    {
+        // The period now.
+        foreach ([60, 0] as $old)
+        {
+            // The clean-up is on.
+            $settings = ['retention.enforcement_enabled' => true, $period => $old];
+            // A shorter period is sent.
+            $post = ['action' => 'periods', 'period' => [$period => '5']];
+
+            // Without the tick.
+            $unticked = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], $post, $settings, $options);
+            // The page ran.
+            assert_true($unticked !== null, 'The page must run');
+            // Nothing saved.
+            assert_same([], _g2mlTimedJobsTestWrittenSettings($unticked), $period);
+            // The tick box.
+            assert_contains('id="timed-jobs-periods-understood"', $unticked['html'], $period);
+            // The confirmation sends its own action.
+            assert_contains('name="action" value="periods_confirm"', $unticked['html'], $period);
+            // The value is sent again.
+            assert_contains('type="hidden" name="period[' . $period . ']" value="5"', $unticked['html'], $period);
+            // Old and new are shown.
+            assert_contains(': now ' . $old . ', new 5.', $unticked['html'], $period);
+
+            // The confirmation form, with the tick: its own action and token.
+            $ticked = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], ['action' => 'periods_confirm', 'understood' => '1'] + $post, $settings, ['csrfName' => 'timed_jobs_periods_confirm']);
+            // The page ran.
+            assert_true($ticked !== null, 'The page must run');
+            // Saved.
+            assert_same([$period], _g2mlTimedJobsTestWrittenSettings($ticked), $period);
+
+            // With the clean-up off, no tick is needed.
+            $off = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], $post, [$period => $old], $options);
+            // The page ran.
+            assert_true($off !== null, 'The page must run');
+            // Saved.
+            assert_same([$period], _g2mlTimedJobsTestWrittenSettings($off), $period);
+        }
+
+        // Longer, or never, deletes nothing sooner.
+        foreach (['90', '0'] as $later)
+        {
+            // Sent without a tick.
+            $page = _g2mlTimedJobsTestPage('GlobalAdmin', 'POST', [], ['action' => 'periods', 'period' => [$period => $later]], ['retention.enforcement_enabled' => true, $period => 60], $options);
+            // The page ran.
+            assert_true($page !== null, 'The page must run');
+            // Saved.
+            assert_same([$period], _g2mlTimedJobsTestWrittenSettings($page), $period);
+        }
+    }
+});
+
+// The Privacy Policy's retention texts.
+require_once dirname(__DIR__, 2) . '/web/_functions/legal_facts.php';
+
+test('retention wording (#346): the fault and cookie choice rows name everything personal they hold', function (): void
+{
+    // Every wording of each row.
+    foreach (['', '_pending', '_kept'] as $ending)
+    {
+        // The fault record row.
+        $faults = g2ml_privacyRetentionTexts()['legal.privacy_retention_faults_notes' . $ending];
+        // The cookie choice row.
+        $consent = g2ml_privacyRetentionTexts()['legal.privacy_retention_consent_notes' . $ending];
+
+        // Browser details and the referring page.
+        foreach (['your browser details', 'the page that referred you'] as $words)
+        {
+            // Named.
+            assert_contains($words, $faults);
+        }
+
+        // The other personal fields of a cookie choice.
+        foreach (['a session ID', 'your account number', 'how you made the choice', 'the region detected for you'] as $words)
+        {
+            // Named.
+            assert_contains($words, $consent);
+        }
+    }
 });

@@ -625,6 +625,24 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                                 <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_counts_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_counts', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
+                            <?php // #346: fault records, worded from the settings. ?>
+                            <tr>
+                                <td><?php /* #346: what the row is about */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_faults_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: how long */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_faults_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_faults_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <?php // #346: organisation invitations, worded from the settings. ?>
+                            <tr>
+                                <td><?php /* #346: what the row is about */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_invitations_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: how long */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_invitations_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_invitations_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <?php // #346: cookie choice records, worded from the settings. ?>
+                            <tr>
+                                <td><?php /* #346: what the row is about */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_consent_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: how long */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_consent_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_consent_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
                             <tr>
                                 <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_exports_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_exports_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
@@ -633,7 +651,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                             <tr>
                                 <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_other_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_other_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_other_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_network_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_forms'); } else { echo 'Form attempt records'; } ?></td>

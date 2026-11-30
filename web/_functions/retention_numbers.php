@@ -112,3 +112,36 @@ function g2ml_retentionGraceDays(mixed $value): int
     // Inside the limits.
     return $days;
 }
+
+// The longest period, in days, an old-record clean-up can be set to (#346).
+const G2ML_RETENTION_MAX_DAYS = 3650;
+
+// The longest period, in years, consent choice records can be set to (#346).
+const G2ML_RETENTION_MAX_YEARS = 100;
+
+/**
+ * A period after which old records are deleted (#346, D-062):
+ * retention.error_log_days, retention.dead_invitation_days and
+ * retention.consent_record_years. 0 means never.
+ *
+ * What cannot be read as a number, or is below 0, also means never: deleting
+ * cannot be undone, so a missing or damaged setting deletes nothing. The
+ * defaults of D-062 come from seed 098, not from here.
+ *
+ * @param  mixed $value    The stored setting.
+ * @param  int   $largest  The longest period accepted, in the setting's unit.
+ * @return int             0 to $largest.
+ */
+function g2ml_retentionPeriod(mixed $value, int $largest): int
+{
+    // is_numeric(): https://www.php.net/manual/en/function.is-numeric.php
+    if (!is_numeric($value))
+    {
+        // Never.
+        return 0;
+    }
+
+    // Whole units only, kept inside the limits:
+    // https://www.php.net/manual/en/function.max.php
+    return max(0, min($largest, (int) $value));
+}

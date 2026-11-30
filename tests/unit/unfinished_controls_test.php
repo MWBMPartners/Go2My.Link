@@ -314,11 +314,11 @@ test('#293: the deployment guide counts the seeds in its table correctly', funct
     }
 
     // The two numbers written in words below the table.
-    assert_same(37, count($rows[1]));
-    assert_same(30, $plain);
+    assert_same(38, count($rows[1]));
+    assert_same(31, $plain);
     assert_same(array('057', '074', '080', '092', '093'), $updating);
-    assert_contains('All thirty-seven are safe to run more than once', $guide);
-    assert_contains('Thirty are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093`', $guide);
+    assert_contains('All thirty-eight are safe to run more than once', $guide);
+    assert_contains('Thirty-one are plain `INSERT IGNORE`. `057`, `074`, `080`, `092` and `093`', $guide);
 });
 
 test('#293: the unusable-dates notice does not say which period is shown instead', function (): void

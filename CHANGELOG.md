@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧹 Old fault records, dead invitations and cookie choices are deleted after set periods (2026-11-29)
+
+- ✨ With the clean-up on, it now deletes fault records after 90 days, invitations that were not
+  accepted 30 days after their expiry date (cancelled ones too) and cookie choice records after
+  6 years, a person's only choice included (#346, D-062). What is deleted cannot be brought back.
+- ✨ A global administrator can change each period on the staff Timed Jobs page; `0` means never.
+  A missing or unreadable setting also means never.
+- 🔒 Switching the clean-up on needs a tick whenever it would delete any of these records. While it
+  is on, shortening a period (or turning never into a number) needs a confirmation and a tick.
+- 🐛 The Privacy Policy has a row for each, worded from the settings, and no longer says fault and
+  cookie choice records are never deleted. **The wording needs legal review.**
+- 🗄️ **On deploy:** apply seed `098_old_record_periods.sql` (checklist row A55). No migration.
+
 ### 🍪 The cookie choice now does what it says (2026-11-29)
 
 - 🐛 Until you choose, and after "Essential Only", the language cookie, theme cookie and stored theme

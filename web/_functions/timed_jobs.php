@@ -97,7 +97,7 @@ const G2ML_TIMED_JOBS_KEEP_RUN_DAYS = 180;
  * limits match the ones that code applies when it reads them.
  *
  * Each entry: the smallest and largest value accepted, the value used when the
- * setting cannot be read, the unit ('hours' or 'days'), and the English label
+ * setting cannot be read, the unit ('hours', 'days' or 'years'), and the English label
  * and help (translation keys timed_jobs.period_<name>_label and _help, where
  * <name> is the setting name after its first dot).
  */
@@ -123,6 +123,37 @@ const G2ML_TIMED_JOBS_PERIODS = [
         'helpKey'  => 'timed_jobs.period_org_choice_send_retry_days_help',
         'help'     => 'After this the account is erased anyway and the question counts as unanswered. From 1 to 90 days.',
     ],
+    // #346, D-062: 0 means never, which is also used when it cannot be read.
+    'retention.error_log_days' => [
+        'min' => 0, 'max' => G2ML_RETENTION_MAX_DAYS, 'default' => 0, 'unit' => 'days', // Limits and unit.
+        'labelKey' => 'timed_jobs.period_error_log_days_label', // The label's key.
+        'label'    => 'Days to keep fault records', // The label in English.
+        'helpKey'  => 'timed_jobs.period_error_log_days_help', // The help's key.
+        'help'     => 'The clean-up of old records deletes fault records older than this. What is deleted cannot be brought back. 0 means never. From 0 to 3650 days.', // The help in English.
+    ],
+    // #346, D-062: 0 means never, which is also used when it cannot be read.
+    'retention.dead_invitation_days' => [
+        'min' => 0, 'max' => G2ML_RETENTION_MAX_DAYS, 'default' => 0, 'unit' => 'days', // Limits and unit.
+        'labelKey' => 'timed_jobs.period_dead_invitation_days_label', // The label's key.
+        'label'    => 'Days to keep an invitation that was not accepted, after it expires', // The label in English.
+        'helpKey'  => 'timed_jobs.period_dead_invitation_days_help', // The help's key.
+        'help'     => 'The clean-up of old records deletes expired and cancelled invitations this many days after their expiry date; the date of cancelling is not recorded. Accepted ones are kept. What is deleted cannot be brought back. 0 means never. From 0 to 3650 days.', // The help in English.
+    ],
+    // #346, D-062: 0 means never, which is also used when it cannot be read.
+    'retention.consent_record_years' => [
+        'min' => 0, 'max' => G2ML_RETENTION_MAX_YEARS, 'default' => 0, 'unit' => 'years', // Limits and unit.
+        'labelKey' => 'timed_jobs.period_consent_record_years_label', // The label's key.
+        'label'    => 'Years to keep records of cookie choices', // The label in English.
+        'helpKey'  => 'timed_jobs.period_consent_record_years_help', // The help's key.
+        'help'     => 'The clean-up of old records deletes a record of a cookie choice older than this, even when it is the person\'s most recent choice. What is deleted cannot be brought back. 0 means never. From 0 to 100 years.', // The help in English.
+    ],
+];
+
+// The periods above after which the clean-up of old records deletes records.
+const G2ML_TIMED_JOBS_DELETION_PERIODS = [
+    'retention.error_log_days',       // Fault records.
+    'retention.dead_invitation_days', // Invitations that were not accepted.
+    'retention.consent_record_years', // Records of cookie choices.
 ];
 
 // ============================================================================
@@ -674,7 +705,7 @@ function g2ml_timedJobsErasureRefusal(string $change, bool $understood): string
  *
  * @return bool
  */
-function g2ml_timedJobsCleanUpRemoves(): bool
+function g2ml_timedJobsActivityCleanUpRemoves(): bool
 {
     // Days before IP addresses and browser details are removed; 0 means never.
     $anonymiseDays = g2ml_cronClampInt(getSetting('retention.activity_log_anonymise_days', 0), 0, 3650, 0);
@@ -684,6 +715,64 @@ function g2ml_timedJobsCleanUpRemoves(): bool
 
     // Either one is enough.
     return ($anonymiseDays > 0 || $purgeDays > 0);
+}
+
+/**
+ * Say whether the clean-up, once on, would remove or delete anything for good:
+ * from activity records, or old records after one of the periods of #346. It
+ * then needs the "I understand" tick.
+ *
+ * @return bool
+ */
+function g2ml_timedJobsCleanUpRemoves(): bool
+{
+    // Activity records first.
+    if (g2ml_timedJobsActivityCleanUpRemoves())
+    {
+        return true; // Something is removed from them.
+    }
+
+    // Then each period after which old records are deleted.
+    foreach (G2ML_TIMED_JOBS_DELETION_PERIODS as $settingID)
+    {
+        // The largest value this period accepts.
+        $largest = G2ML_TIMED_JOBS_PERIODS[$settingID]['max'];
+
+        // Read as the job reads it; above 0 means records are deleted.
+        if (g2ml_retentionPeriod(getSetting($settingID, 0), $largest) > 0)
+        {
+            return true; // One is enough.
+        }
+    }
+
+    // Nothing is removed or deleted by age.
+    return false;
+}
+
+/**
+ * PURE — whether a new deletion period deletes records sooner than the old one:
+ * a shorter period, or a number where there was "never" (0).
+ *
+ * @param  int $old  The period now; 0 means never.
+ * @param  int $new  The period asked for; 0 means never.
+ * @return bool
+ */
+function g2ml_timedJobsPeriodShortens(int $old, int $new): bool
+{
+    // "Never" deletes nothing, so it cannot be sooner.
+    if ($new === 0)
+    {
+        return false; // Not sooner.
+    }
+
+    // Any number is sooner than "never".
+    if ($old === 0)
+    {
+        return true; // Sooner.
+    }
+
+    // Otherwise a smaller number is sooner.
+    return ($new < $old);
 }
 
 /**
@@ -714,7 +803,8 @@ function g2ml_timedJobsLog(string $action, int $staffUID, array $details): bool
  *                             (g2ml_timedJobsAllowsRealErasure()), which also
  *                             needs an active recorded account. Also needed to
  *                             switch on a clean-up that would remove
- *                             information from activity records.
+ *                             information from activity records or delete old
+ *                             records.
  * @return array{success: bool, errorCode: string, token: string|null, logged: bool}
  *         errorCode: '' on success, otherwise 'invalid', 'no_change',
  *         'not_confirmed', 'cleanup_not_confirmed', 'actor_missing',
@@ -1089,18 +1179,27 @@ function g2ml_timedJobsParsePeriod(mixed $posted, int $min, int $max): ?int
 
 /**
  * Save the period settings sent from the staff screen. Nothing is saved when
- * any value is not acceptable.
+ * any value is not acceptable, or when a confirmation is needed and missing.
  *
- * @param  array $posted    $_POST['period'] — settingID => text.
+ * While the clean-up of old records is on, a change that makes it delete
+ * records sooner (g2ml_timedJobsPeriodShortens()) needs the "I understand"
+ * tick.
+ *
+ * @param  array $posted      $_POST['period'] — settingID => text.
  * @param  int   $staffUID
- * @return array{success: bool, errorCode: string, field: string, logged: bool}
- *         errorCode: 'invalid' (field names the setting), 'no_change' or
- *         'save_failed'.
+ * @param  bool  $understood  The staff member ticked "I understand".
+ * @return array{success: bool, errorCode: string, field: string, logged: bool, values: array<string, int>, shortened: array<string, array{from: int, to: int}>}
+ *         errorCode: 'invalid' (field names the setting), 'no_change',
+ *         'periods_not_confirmed' or 'save_failed'. values and shortened are
+ *         filled only for 'periods_not_confirmed': every period sent, and
+ *         those that would delete sooner.
  */
-function g2ml_timedJobsSetPeriods(array $posted, int $staffUID): array
+function g2ml_timedJobsSetPeriods(array $posted, int $staffUID, bool $understood = false): array
 {
-    $answer  = ['success' => false, 'errorCode' => 'no_change', 'field' => '', 'logged' => false];
-    $changes = [];
+    $answer    = ['success' => false, 'errorCode' => 'no_change', 'field' => '', 'logged' => false, 'values' => [], 'shortened' => []];
+    $changes   = [];
+    $values    = []; // Every period sent, as numbers.
+    $shortened = []; // Those that would delete records sooner.
 
     foreach (g2ml_timedJobsAvailablePeriods() as $settingID => $definition)
     {
@@ -1113,15 +1212,32 @@ function g2ml_timedJobsSetPeriods(array $posted, int $staffUID): array
             return $answer;
         }
 
+        $values[$settingID] = $value; // Kept for a confirmation step.
+
         if ($value !== $definition['value'])
         {
             $changes[$settingID] = $value;
+        }
+
+        // Only a deletion period can make records go sooner.
+        if (in_array($settingID, G2ML_TIMED_JOBS_DELETION_PERIODS, true) && g2ml_timedJobsPeriodShortens($definition['value'], $value))
+        {
+            $shortened[$settingID] = ['from' => $definition['value'], 'to' => $value]; // Old and new.
         }
     }
 
     if (count($changes) === 0)
     {
         return $answer;
+    }
+
+    // While the clean-up is on, deleting sooner needs the tick.
+    if (!$understood && count($shortened) > 0 && getSetting('retention.enforcement_enabled', false) === true)
+    {
+        $answer['errorCode'] = 'periods_not_confirmed'; // Ask for it.
+        $answer['values']    = $values; // To send again.
+        $answer['shortened'] = $shortened; // To show.
+        return $answer; // Nothing is saved.
     }
 
     foreach ($changes as $settingID => $value)

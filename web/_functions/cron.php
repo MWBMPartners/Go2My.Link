@@ -672,7 +672,9 @@ function g2ml_cronFindDueDeletionRequests(int $graceDays, int $batchLimit): arra
  * Run every retention sweep. Form attempt records are always cleared, and the
  * erasure follow-ups always run (g2ml_retentionErasureFollowUps()); the
  * other sweeps are gated behind the single master switch
- * retention.enforcement_enabled. All sweeps are idempotent — re-running
+ * retention.enforcement_enabled. Under that switch, old error records, dead
+ * invitations and old consent choice records are also deleted, each after its
+ * own period (#346, D-062). All sweeps are idempotent — re-running
  * converges (their WHERE clauses exclude already-treated rows) — so there is
  * no harm in this being called from BOTH the endpoint and the probabilistic
  * page_init.php hook.
@@ -687,7 +689,8 @@ function g2ml_cronFindDueDeletionRequests(int $graceDays, int $batchLimit): arra
  * @param  int  $batchSize          LIMIT per UPDATE/DELETE chunk (already
  *                                  clamped by the caller).
  * @param  bool $includePurge       False skips the purge (page-load fallback).
- * @return array                   {enabled, partial, anonymise, purge, exports, sessions, forms, erasure}
+ * @return array                   {enabled, partial, anonymise, purge, exports, sessions, forms, erasure,
+ *                                  errorRecords, invitations, consentRecords; failed only when above 0}
  */
 function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $includePurge = true): array
 {
@@ -751,9 +754,18 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
     $exportReport   = g2ml_retentionPurgeExpiredExports($deadline);
     $sessionsReport = g2ml_retentionCleanSessions();
 
+    // Old error records (#346, D-062), after the number of days set.
+    $errorRecordsReport = g2ml_retentionPurgeErrorLog(g2ml_retentionPeriod(getSetting('retention.error_log_days', 0), G2ML_RETENTION_MAX_DAYS), $batchSize, $deadline);
+
+    // Invitations never accepted, the set number of days after they expired.
+    $invitationsReport = g2ml_retentionPurgeDeadInvitations(g2ml_retentionPeriod(getSetting('retention.dead_invitation_days', 0), G2ML_RETENTION_MAX_DAYS), $batchSize, $deadline);
+
+    // Consent choice records, after the number of years set.
+    $consentReport = g2ml_retentionPurgeConsentRecords(g2ml_retentionPeriod(getSetting('retention.consent_record_years', 0), G2ML_RETENTION_MAX_YEARS), $batchSize, $deadline);
+
     $partial = false;
 
-    $partialCandidates = [$anonymiseReport, $purgeReport, $exportReport, $formsReport, $erasureReport];
+    $partialCandidates = [$anonymiseReport, $purgeReport, $exportReport, $formsReport, $erasureReport, $errorRecordsReport, $invitationsReport, $consentReport];
 
     foreach ($partialCandidates as $subReport)
     {
@@ -763,7 +775,8 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         }
     }
 
-    return [
+    // Everything this run did.
+    $report = [
         'enabled'   => true,
         'partial'   => $partial,
         'anonymise' => $anonymiseReport,
@@ -772,7 +785,172 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         'sessions'  => $sessionsReport,
         'forms'     => $formsReport,
         'erasure'   => $erasureReport,
+        // The three clean-ups of #346.
+        'errorRecords'   => $errorRecordsReport,
+        'invitations'    => $invitationsReport,
+        'consentRecords' => $consentReport,
     ];
+
+    // How many of the three could not delete.
+    $failed = 0;
+
+    // Look at each of the three reports.
+    foreach ([$errorRecordsReport, $invitationsReport, $consentReport] as $deleteReport)
+    {
+        // isset() is true only when the report says its delete failed.
+        if (isset($deleteReport['error']))
+        {
+            // Count it.
+            $failed = $failed + 1;
+        }
+    }
+
+    // A count above 0 makes the run's record say "error" (g2ml_timedJobsRunResult()).
+    if ($failed > 0)
+    {
+        // Added only when something failed.
+        $report['failed'] = $failed;
+    }
+
+    // The finished report.
+    return $report;
+}
+
+/**
+ * Delete error records (tblErrorLog) older than $olderThanDays (#346, D-062).
+ * Uses the IDX_error_created index.
+ *
+ * @param  int   $olderThanDays  Age threshold in days. 0 means never.
+ * @param  int   $batchSize      LIMIT per DELETE chunk.
+ * @param  float $deadline       microtime(true) value to stop looping by.
+ * @return array                 {swept, batches, partial; error when a delete failed} or {skipped: 'disabled'}
+ */
+function g2ml_retentionPurgeErrorLog(int $olderThanDays, int $batchSize, float $deadline): array
+{
+    // The age is counted from when the record was written.
+    return g2ml_retentionDeleteInBatches(
+        'DELETE FROM `tblErrorLog` WHERE `createdAt` < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT ?',
+        $olderThanDays,
+        $batchSize,
+        $deadline,
+        'error records'
+    );
+}
+
+/**
+ * Delete invitations that were never accepted, $daysAfterExpiry days after
+ * their expiry date (#346, D-062): lapsed 'pending' ones, 'expired' ones and
+ * 'cancelled' ones. When an invitation was cancelled is not recorded, so a
+ * cancelled one is measured from its expiry date too. Accepted invitations are
+ * never deleted here. Nothing reads a dead invitation: the members page and
+ * the acceptance link both ask for 'pending' and not yet expired (org.php).
+ * Uses the IDX_invitation_status index.
+ *
+ * @param  int   $daysAfterExpiry  Days after expiry. 0 means never.
+ * @param  int   $batchSize        LIMIT per DELETE chunk.
+ * @param  float $deadline         microtime(true) value to stop looping by.
+ * @return array                   As g2ml_retentionPurgeErrorLog().
+ */
+function g2ml_retentionPurgeDeadInvitations(int $daysAfterExpiry, int $batchSize, float $deadline): array
+{
+    // The statuses are named, so an accepted invitation can never match.
+    return g2ml_retentionDeleteInBatches(
+        "DELETE FROM `tblOrgInvitations` WHERE `status` IN ('pending', 'expired', 'cancelled') AND `expiresAt` < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT ?",
+        $daysAfterExpiry,
+        $batchSize,
+        $deadline,
+        'dead invitations'
+    );
+}
+
+/**
+ * Delete consent choice records (tblConsentRecords) older than $olderThanYears
+ * (#346, D-062). Age alone decides: a person's most recent choice is deleted
+ * too when it is that old and no newer one replaced it. The site then has no
+ * record of a choice from them (g2ml_getConsentStatus() answers null) and can
+ * ask again. Uses the IDX_consent_created index.
+ *
+ * @param  int   $olderThanYears  Age threshold in years. 0 means never.
+ * @param  int   $batchSize       LIMIT per DELETE chunk.
+ * @param  float $deadline        microtime(true) value to stop looping by.
+ * @return array                  As g2ml_retentionPurgeErrorLog().
+ */
+function g2ml_retentionPurgeConsentRecords(int $olderThanYears, int $batchSize, float $deadline): array
+{
+    // The age is counted from when the choice was made.
+    return g2ml_retentionDeleteInBatches(
+        'DELETE FROM `tblConsentRecords` WHERE `createdAt` < DATE_SUB(NOW(), INTERVAL ? YEAR) LIMIT ?',
+        $olderThanYears,
+        $batchSize,
+        $deadline,
+        'consent choice records'
+    );
+}
+
+/**
+ * Run one age-based DELETE in batches until nothing old is left or the time
+ * runs out.
+ *
+ * @param  string $sql        A DELETE with two ? places: the age, then the LIMIT.
+ * @param  int    $age        The age, in the statement's unit. 0 or less deletes nothing.
+ * @param  int    $batchSize  Rows per statement.
+ * @param  float  $deadline   microtime(true) value to stop looping by.
+ * @param  string $what       Words for the error log.
+ * @return array              {swept, batches, partial; error when a delete failed} or {skipped: 'disabled'}
+ */
+function g2ml_retentionDeleteInBatches(string $sql, int $age, int $batchSize, float $deadline, string $what): array
+{
+    // 0 means never.
+    if ($age <= 0)
+    {
+        // Say it is switched off.
+        return ['skipped' => 'disabled'];
+    }
+
+    // What has been done so far.
+    $report = ['swept' => 0, 'batches' => 0, 'partial' => false];
+
+    // One batch per turn.
+    while (true)
+    {
+        // Stop when the time for this run is used up.
+        if (microtime(true) >= $deadline)
+        {
+            // There may be more to delete next time.
+            $report['partial'] = true;
+            // Leave the loop.
+            break;
+        }
+
+        // Delete one batch; both values are sent as whole numbers.
+        $affected = dbDelete($sql, 'ii', [$age, $batchSize]);
+
+        // false, or a number below 0, means the statement failed.
+        if ($affected === false || $affected < 0)
+        {
+            // Say so where the server's errors go.
+            error_log('[Go2My.Link] ERROR: g2ml_retentionDeleteInBatches — could not delete old ' . $what . '.');
+            // And in the report.
+            $report['error'] = 'delete_failed';
+            // Do not try again in this run.
+            break;
+        }
+
+        // Add the rows removed.
+        $report['swept'] = $report['swept'] + $affected;
+        // Count the batch.
+        $report['batches'] = $report['batches'] + 1;
+
+        // A batch that was not full means nothing old is left.
+        if ($affected < $batchSize)
+        {
+            // Finished.
+            break;
+        }
+    }
+
+    // What happened.
+    return $report;
 }
 
 /**

@@ -60,7 +60,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'timed_jobs.php';
  *
  * @return array{enforcementOn: bool, timerOn: bool, pageLoadOn: bool,
  *               erasureOn: bool, ipDays: int, purgeDays: int,
- *               graceDays: int, exportHours: int, apiDays: int, geoOn: bool}
+ *               graceDays: int, exportHours: int, apiDays: int, geoOn: bool,
+ *               errorDays: int, invitationDays: int, consentYears: int}
  */
 function g2ml_privacyRetentionFacts(): array
 {
@@ -114,6 +115,12 @@ function g2ml_privacyRetentionFacts(): array
         'apiDays'       => g2ml_retentionApiLogDays(g2ml_privacyRetentionRead('api.request_log_retention_days', 30)),
         // Whether the location is looked up when a link is clicked.
         'geoOn'         => g2ml_privacyRetentionSwitchIsOn(g2ml_privacyRetentionRead('analytics.geolocation_enabled', '0')),
+        // Days fault records are kept; 0 means never deleted (#346).
+        'errorDays'      => g2ml_retentionPeriod(g2ml_privacyRetentionRead('retention.error_log_days', 0), G2ML_RETENTION_MAX_DAYS),
+        // Days an unaccepted invitation is kept after it expires; 0 means never deleted.
+        'invitationDays' => g2ml_retentionPeriod(g2ml_privacyRetentionRead('retention.dead_invitation_days', 0), G2ML_RETENTION_MAX_DAYS),
+        // Years a consent choice record is kept; 0 means never deleted.
+        'consentYears'   => g2ml_retentionPeriod(g2ml_privacyRetentionRead('retention.consent_record_years', 0), G2ML_RETENTION_MAX_YEARS),
     ];
 }
 
@@ -220,7 +227,8 @@ function g2ml_privacyRetentionSwitchIsOn(mixed $value): bool
  * The numbers to put into the {name} places of the wording.
  *
  * @param  array $facts  From g2ml_privacyRetentionFacts().
- * @return array{ip_days: int, purge_days: int, grace_days: int, export_hours: int, api_days: int}
+ * @return array{ip_days: int, purge_days: int, grace_days: int, export_hours: int, api_days: int,
+ *               error_days: int, invitation_days: int, consent_years: int}
  */
 function g2ml_privacyRetentionReplacements(array $facts): array
 {
@@ -236,6 +244,12 @@ function g2ml_privacyRetentionReplacements(array $facts): array
         'export_hours' => $facts['exportHours'],
         // Days API request records are kept.
         'api_days'     => $facts['apiDays'],
+        // Days fault records are kept.
+        'error_days'      => $facts['errorDays'],
+        // Days unaccepted invitations are kept after expiry.
+        'invitation_days' => $facts['invitationDays'],
+        // Years consent choice records are kept.
+        'consent_years'   => $facts['consentYears'],
     ];
 }
 
@@ -278,6 +292,33 @@ function g2ml_privacyRetentionPurgeRuns(array $facts): bool
 
     // 0 means never; a period that is too short makes the job skip the step.
     return ($facts['purgeDays'] > 0 && $facts['purgeDays'] >= $facts['ipDays']);
+}
+
+/**
+ * The ending for a record that is deleted whole after its own period (#346).
+ *
+ * @param  int  $period  Days or years; 0 means never.
+ * @param  bool $runs    From g2ml_privacyRetentionCleanUpRuns().
+ * @return string        '' (deleted), '_kept' (never) or '_pending' (not running).
+ */
+function g2ml_privacyRetentionAgeEnding(int $period, bool $runs): string
+{
+    // 0 means never, whether or not the clean-up runs.
+    if ($period <= 0)
+    {
+        // No time limit.
+        return '_kept';
+    }
+
+    // A period is set, but nothing can apply it.
+    if ($runs !== true)
+    {
+        // No time limit at present.
+        return '_pending';
+    }
+
+    // The records really are deleted.
+    return '';
 }
 
 /**
@@ -403,8 +444,26 @@ function g2ml_privacyRetentionKey(string $base, array $facts): string
             // The job really erases.
             return $base;
 
+        // The two cells of the fault records row (#346).
+        case 'legal.privacy_retention_faults_period':
+        case 'legal.privacy_retention_faults_notes':
+            // Chosen from that row's own period.
+            return $base . g2ml_privacyRetentionAgeEnding($facts['errorDays'], $runs);
+
+        // The two cells of the invitations row.
+        case 'legal.privacy_retention_invitations_period':
+        case 'legal.privacy_retention_invitations_notes':
+            // Chosen from that row's own period.
+            return $base . g2ml_privacyRetentionAgeEnding($facts['invitationDays'], $runs);
+
+        // The two cells of the cookie choice records row.
+        case 'legal.privacy_retention_consent_period':
+        case 'legal.privacy_retention_consent_notes':
+            // Chosen from that row's own period.
+            return $base . g2ml_privacyRetentionAgeEnding($facts['consentYears'], $runs);
+
         // The note about other records holding an IP address.
-        case 'legal.privacy_retention_other_notes':
+        case 'legal.privacy_retention_network_notes':
             // 0 days means API request records are not deleted.
             if ($facts['apiDays'] === 0)
             {
@@ -423,9 +482,11 @@ function g2ml_privacyRetentionKey(string $base, array $facts): string
 }
 
 /**
- * The English for every text, word for word as seed
- * web/_sql/seeds/094_privacy_retention_translations.sql holds it (a unit test
- * compares them). Used only where the translation functions are not loaded.
+ * The English for every text, word for word as seeds
+ * web/_sql/seeds/094_privacy_retention_translations.sql and
+ * web/_sql/seeds/098_old_record_periods.sql (the rows added by #346) hold it
+ * (a unit test compares them). Used only where the translation functions are
+ * not loaded.
  *
  * @return array<string, string>  Translation key => English.
  */
@@ -507,10 +568,52 @@ function g2ml_privacyRetentionTexts(): array
         'legal.privacy_retention_other_label' => 'Other records holding an IP address',
         // The English for legal.privacy_retention_other_period.
         'legal.privacy_retention_other_period' => 'Varies',
-        // The English for legal.privacy_retention_other_notes.
-        'legal.privacy_retention_other_notes' => 'Sign-in sessions are deleted some time after they expire. The IP address of your last sign-in is kept on your account until your next sign-in replaces it or your account is erased. Records of your cookie choices, and records of faults in the service, are not deleted automatically; erasing your account removes your IP address from them. Records of requests to our API are deleted once they are more than {api_days} days old, by a clean-up that runs now and then while the API is being used.',
-        // The English for legal.privacy_retention_other_notes_api_kept.
-        'legal.privacy_retention_other_notes_api_kept' => 'Sign-in sessions are deleted some time after they expire. The IP address of your last sign-in is kept on your account until your next sign-in replaces it or your account is erased. Records of your cookie choices, records of faults in the service, and records of requests to our API are not deleted automatically; erasing your account removes your IP address from them.',
+        // The English for legal.privacy_retention_network_notes.
+        'legal.privacy_retention_network_notes' => 'Sign-in sessions are deleted some time after they expire. The IP address of your last sign-in is kept on your account until your next sign-in replaces it or your account is erased. Records of faults in the service and records of your cookie choices can also hold an IP address: their own rows say how long they are kept. Erasing your account removes your IP address from the ones that carry your account number. Records of requests to our API are deleted once they are more than {api_days} days old, by a clean-up that runs now and then while the API is being used.',
+        // The English for legal.privacy_retention_network_notes_api_kept.
+        'legal.privacy_retention_network_notes_api_kept' => 'Sign-in sessions are deleted some time after they expire. The IP address of your last sign-in is kept on your account until your next sign-in replaces it or your account is erased. Records of faults in the service and records of your cookie choices can also hold an IP address: their own rows say how long they are kept. Erasing your account removes your IP address from the ones that carry your account number. Records of requests to our API are not deleted automatically; erasing your account removes your IP address from the ones connected to you.',
+        // The English for legal.privacy_retention_faults_label.
+        'legal.privacy_retention_faults_label' => 'Fault records',
+        // The English for legal.privacy_retention_faults_period.
+        'legal.privacy_retention_faults_period' => 'Days kept: {error_days}',
+        // The English for legal.privacy_retention_faults_period_pending.
+        'legal.privacy_retention_faults_period_pending' => 'No time limit at present',
+        // The English for legal.privacy_retention_faults_period_kept.
+        'legal.privacy_retention_faults_period_kept' => 'No time limit',
+        // The English for legal.privacy_retention_faults_notes.
+        'legal.privacy_retention_faults_notes' => 'A fault record, held in our database, can include your IP address, your account number, your browser details, the address you asked for, the address of the page that referred you and technical details of what went wrong. An automatic clean-up deletes a record once it is older than the number of days kept ({error_days}). The clean-up runs from time to time, so this can happen later than that. Erasing your account removes your IP address and account number from the fault records connected to you.',
+        // The English for legal.privacy_retention_faults_notes_pending.
+        'legal.privacy_retention_faults_notes_pending' => 'A fault record, held in our database, can include your IP address, your account number, your browser details, the address you asked for, the address of the page that referred you and technical details of what went wrong. The automatic clean-up is not running at present, so these records are kept with no time limit at present. Erasing your account removes your IP address and account number from the fault records connected to you.',
+        // The English for legal.privacy_retention_faults_notes_kept.
+        'legal.privacy_retention_faults_notes_kept' => 'A fault record, held in our database, can include your IP address, your account number, your browser details, the address you asked for, the address of the page that referred you and technical details of what went wrong. These records are not deleted automatically. Erasing your account removes your IP address and account number from the fault records connected to you.',
+        // The English for legal.privacy_retention_invitations_label.
+        'legal.privacy_retention_invitations_label' => 'Organisation invitations',
+        // The English for legal.privacy_retention_invitations_period.
+        'legal.privacy_retention_invitations_period' => 'Days kept after expiry: {invitation_days}',
+        // The English for legal.privacy_retention_invitations_period_pending.
+        'legal.privacy_retention_invitations_period_pending' => 'No time limit at present',
+        // The English for legal.privacy_retention_invitations_period_kept.
+        'legal.privacy_retention_invitations_period_kept' => 'No time limit',
+        // The English for legal.privacy_retention_invitations_notes.
+        'legal.privacy_retention_invitations_notes' => 'An invitation to join an organisation holds the email address it was sent to, the role offered and who sent it. An automatic clean-up deletes an invitation that was not accepted, including a cancelled one, once the number of days after its expiry date is more than the number shown ({invitation_days}). We do not record when an invitation was cancelled, so the expiry date is used for those too. The clean-up runs from time to time, so this can happen later than that. Accepted invitations are kept with no time limit. The activity log may also note that an invitation was sent, with the email address: see the activity log row. Erasing your account deletes the invitations sent to your email address.',
+        // The English for legal.privacy_retention_invitations_notes_pending.
+        'legal.privacy_retention_invitations_notes_pending' => 'An invitation to join an organisation holds the email address it was sent to, the role offered and who sent it. The automatic clean-up is not running at present, so these records are kept with no time limit at present. Accepted invitations are kept with no time limit. The activity log may also note that an invitation was sent, with the email address: see the activity log row. Erasing your account deletes the invitations sent to your email address.',
+        // The English for legal.privacy_retention_invitations_notes_kept.
+        'legal.privacy_retention_invitations_notes_kept' => 'An invitation to join an organisation holds the email address it was sent to, the role offered and who sent it. Invitations are not deleted automatically, whether or not they were accepted. The activity log may also note that an invitation was sent, with the email address: see the activity log row. Erasing your account deletes the invitations sent to your email address.',
+        // The English for legal.privacy_retention_consent_label.
+        'legal.privacy_retention_consent_label' => 'Cookie choice records',
+        // The English for legal.privacy_retention_consent_period.
+        'legal.privacy_retention_consent_period' => 'Years kept: {consent_years}',
+        // The English for legal.privacy_retention_consent_period_pending.
+        'legal.privacy_retention_consent_period_pending' => 'No time limit at present',
+        // The English for legal.privacy_retention_consent_period_kept.
+        'legal.privacy_retention_consent_period_kept' => 'No time limit',
+        // The English for legal.privacy_retention_consent_notes.
+        'legal.privacy_retention_consent_notes' => 'A record of a cookie choice holds which kind, your answer, when, when it expires, how you made the choice, the version of our notice, the region detected for you, a session ID, your account number if you were signed in, and your IP address and browser details. An automatic clean-up deletes a record once it is older than the number of years kept ({consent_years}), even if it is your most recent choice; you may then be asked again. The clean-up runs from time to time, so this can happen later than that. Erasing your account removes your IP address, browser details and session ID from the records that carry your account number; a choice made while you were signed out is not connected to your account and is not changed. The activity log may also note a choice: see the activity log row.',
+        // The English for legal.privacy_retention_consent_notes_pending.
+        'legal.privacy_retention_consent_notes_pending' => 'A record of a cookie choice holds which kind, your answer, when, when it expires, how you made the choice, the version of our notice, the region detected for you, a session ID, your account number if you were signed in, and your IP address and browser details. The automatic clean-up is not running at present, so these records are kept with no time limit at present. Erasing your account removes your IP address, browser details and session ID from the records that carry your account number; a choice made while you were signed out is not connected to your account and is not changed. The activity log may also note a choice: see the activity log row.',
+        // The English for legal.privacy_retention_consent_notes_kept.
+        'legal.privacy_retention_consent_notes_kept' => 'A record of a cookie choice holds which kind, your answer, when, when it expires, how you made the choice, the version of our notice, the region detected for you, a session ID, your account number if you were signed in, and your IP address and browser details. These records are not deleted automatically. Erasing your account removes your IP address, browser details and session ID from the records that carry your account number; a choice made while you were signed out is not connected to your account and is not changed. The activity log may also note a choice: see the activity log row.',
         // The English for legal.privacy_retention_deletion.
         'legal.privacy_retention_deletion' => 'You may request deletion of your data at any time (see Section 8). Once a request is at least {grace_days} days old, a scheduled job carries it out when it next runs. It takes a limited number of requests each time, so this can be later. This is subject to any legal obligations that require us to retain certain data.',
         // The English for legal.privacy_retention_deletion_waiting.

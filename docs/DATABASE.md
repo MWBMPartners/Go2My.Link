@@ -246,8 +246,13 @@ Schema files are located in `web/_sql/schema/`.
 > has confirmed the old data moved correctly, switches the clean-up on and turns
 > an old default of `90` into `0`. A number above `0` set by an administrator
 > still anonymises (`ipAddress` and `requestUserAgent` only) or deletes rows.
-> The IP addresses in `tblUsers.lastLoginIP`, `tblConsentRecords` and
-> `tblErrorLog` have no time limit; `tblUserSessions` rows go once expired and
+> The IP address in `tblUsers.lastLoginIP` has no time limit. With the clean-up
+> on, it also deletes whole rows (#346, D-062; settings from seed `098`, `0` =
+> never): `tblErrorLog` after `retention.error_log_days` (90);
+> `tblOrgInvitations` rows not accepted, `retention.dead_invitation_days` (30)
+> after `expiresAt` (cancelling is not dated); `tblConsentRecords` after
+> `retention.consent_record_years` (6), a person's only choice included.
+> `tblUserSessions` rows go once expired and
 > `tblAPIRequestLog` rows after `api.request_log_retention_days`. The Privacy
 > Policy reads the same settings (`web/_functions/legal_facts.php`), the same on
 > every copy of the site: a timer counts only with a token, and erasure only in

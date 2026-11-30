@@ -18,13 +18,14 @@ This lists the personal data the code keeps or sends. It is **not legal advice**
 | Account erasure job | **Off**: `cron.enabled` = 0, `gdpr.deletion_job_enabled` = 0, `gdpr.deletion_job_dry_run` = 1 | **No account is ever erased.** Only this job erases; no screen does it. Going live also needs `gdpr.deletion_job_actor_uid` |
 | Retention job | **Off**: `retention.enforcement_enabled` = 0 | No IP addresses blanked; **expired export files stay on disk** |
 | Activity-log purge | **Off**: `retention.activity_log_purge_days` = 0 | Activity rows are kept for ever |
+| Old fault records, invitations, consent choices (#346, [D-062](../decisions/D-062-retention-periods-configurable.md)) | Part of the retention job, so **off** until it is switched on. Periods: 90 days, 30 days after expiry, 6 years; 0 = never | Once on, those rows are deleted |
 | Sessions | On (1 in 100 page requests, live copy only) | Deleted once expired, or 30 days after being switched off |
 | API request log | On (1 in 100 API calls, live copy only) | Deleted after 30 days |
 | Form-attempt hashes | On | Deleted after 1 day, when a form is next used or a clean-up runs |
 | Usage events (no personal detail) | Logging off; 90-day pruning exists | |
 
 - No code or workflow in this repository **calls** the timed-job address (`admin.go2my.link/cron`). The choice of caller ([D-008](../decisions/D-008-timed-jobs-trigger-configurable.md)) is not built.
-- A smaller clean-up also runs by chance on page requests (about 1 in 500). With enforcement on it blanks and deletes exports but never purges. It never erases accounts.
+- A smaller clean-up also runs by chance on page requests (about 1 in 500). With enforcement on it deletes exports and the three kinds of old record (#346) and blanks activity rows if a period is set, but never purges. It never erases accounts.
 - Only a copy marked `live` runs clean-ups.
 
 ## 2. Regions and laws
@@ -58,7 +59,7 @@ The services are public, so any region can be served. Whether each law actually 
 | What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
 | --- | --- | --- | --- | --- | --- | --- |
 | Organisation name, description, web addresses, logo path, notes (personal when it is one person's) | C | `tblOrganisations`, `tblOrgShortDomains`, `tblOrgDomains` (old) | Host; members; domain names to DNS | Until removed | Only for a sole member: removed or kept as chosen ([D-031](../decisions/D-031-sole-member-organisation-choice.md), [D-040](../decisions/D-040-org-choice-asked-later.md)). Blocked domain row remains | All |
-| Invitations: invitee's **e-mail** (may not be a user), role, inviter, hashed token | LI | `tblOrgInvitations` | Host; organisation admins; invitee by e-mail | **Nothing deletes old, expired or cancelled rows**; the database removes them only with their organisation or inviter | Rows to the erased person's e-mail deleted; ones they sent stay | All |
+| Invitations: invitee's **e-mail** (may not be a user), role, inviter, hashed token | LI | `tblOrgInvitations` | Host; organisation admins; invitee by e-mail | Not accepted (lapsed, expired, cancelled): deleted by the retention job `retention.dead_invitation_days` (30) after the expiry date; the cancelling date is not recorded. **Accepted rows: nothing deletes them** except removal of their organisation or inviter. The e-mail is also in the activity log, with no time limit | Rows to the erased person's e-mail deleted; ones they sent stay | All |
 | Plan overrides: who made them | LI | `tblOrgFeatureOverrides.createdByUserUID` | Host | Nothing | Not touched | All |
 | Payments and subscriptions | Not built | `tblSubscriptions`, `tblPayments` | I found no code that writes them | Not applicable | Not handled | All |
 
@@ -78,7 +79,7 @@ The services are public, so any region can be served. Whether each law actually 
 | **Activity log**: clicks, LinksPage views, sign-ins, changes, e-mails sent. Full IP, browser string and parsed browser/system/device, referring page, request path, host, account, organisation, destination, QR scan, free-form data (**often e-mail addresses**). Statistics and security | LI; Con may be required for click statistics | `tblActivityLog` | Host. Link owners see totals, referrers, countries, browsers and a count of distinct IPs (screen, CSV, API), not raw rows | With enforcement on, after 90 days **only** `ipAddress` and `requestUserAgent` are blanked. Referrer, parsed browser, place, account and e-mails in `logData` stay. Rows go only by the purge (off) | Identity fields removed (clicks made while signed in keep country, place, browser and system names and referrer for the link owner), e-mail replaced with `[erased]`, staff and membership audit rows keep the account number; moved old rows cleaned ([D-038](../decisions/D-038-erasure-cleans-moved-history.md)) | All |
 | Country, region, city of a click (local MaxMind file; no IP sent out) | LI / Con | `countryCode`, `regionCode`, `cityName` | Country shown to owners on paid plans | **Off** (`analytics.geolocation_enabled` = 0). The bundled lookup is a country file. As activity log | Kept on click rows; cleared on the person's other rows | All |
 | Campaign tags and ad click IDs (`utm_*`, `gclid`, `fbclid`, `msclkid`) | Con likely | `logData.trackingParams` (not redacted) | Link owners if reported | **Off** by default. As activity log | As activity log | +Cookies |
-| **Error log**: message, trace, request address, selected headers, full IP, account | LI | `tblErrorLog` | Host | **Nothing deletes it** | Own rows stripped; e-mail mentions replaced | All |
+| **Error log**: message, trace, request address, selected headers, full IP, account | LI | `tblErrorLog` | Host | Retention job, after `retention.error_log_days` (90) | Own rows stripped; e-mail mentions replaced | All |
 | **API request log**: address called, IP, browser string, request body (secret-named fields removed), key | C / LI | `tblAPIRequestLog` | Host | 30 days | IP and browser blanked; body blanked only for keys deleted as the person's own | All |
 | API keys: hash, prefix, name, permissions, last use | C | `tblAPIKeys` | Host; owner | Until removed. Refused, but not changed, while the owner must set a new password (#344) | Own deleted; organisation's switched off and renamed | All |
 | Form attempts: keyed hash of IP, form, time (sign-up, contact, reset, failed sign-in, home-page link) | LI | `tblFormAttempts` | Host | About 1 day | Not linked to an account | All |
@@ -91,7 +92,7 @@ The services are public, so any region can be served. Whether each law actually 
 
 | What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
 | --- | --- | --- | --- | --- | --- | --- |
-| Consent choices: account or session ID, category, yes/no, **full IP**, browser, guessed region (from browser language), version, expiry: proof of consent | LO | `tblConsentRecords` | Host; person (history and export, without IP) | **Nothing deletes it**, signed-in or not | IP, browser, session ID removed; rows stay. Anonymous rows are never matched | +Cookies |
+| Consent choices: account or session ID, category, yes/no, **full IP**, browser, guessed region (from browser language), version, expiry: proof of consent | LO | `tblConsentRecords` | Host; person (history and export, without IP) | Retention job, after `retention.consent_record_years` (6), **even a person's only or latest choice**; the choice is then unknown. A note of each choice may stay in the activity log | IP, browser, session ID removed; rows stay. Anonymous rows are never matched | +Cookies |
 | Rights requests: account, type, reason, choices, staff notes, export file path | LO | `tblDataDeletionRequests` | Host; staff | **Nothing deletes rows** | Reason cleared; row stays; `adminNotes` not cleared | All |
 | Old-service import: accounts, organisations, links, activity history copied exactly ([D-018](../decisions/D-018-old-history-copied-exactly.md)), including old IPs, usernames and old keys | As the target table; **lawful re-use needs review** | New tables, plus `tblLegacyImportMap` (hashed old username) and `tblLegacyImportSkipped` | Host | As target tables. The retention clean-up applies once on | Cleaned in the new tables only | All |
 | **Old database** `mwtools_mwlink`, which the migration notes say holds **plain-text passwords** | Needs review | Outside the new schema | Host; the owner's local export ([D-010](../decisions/D-010-old-data-export.md)) | **No code deletes it.** [D-015](../decisions/D-015-old-database-password.md) retires it after the move | Not touched | All |
@@ -178,7 +179,7 @@ Compared with the English text built into `pages/legal/privacy/index.php` and `p
 | 12 | Download, modify or delete in the privacy dashboard (§8.4) | Export is partial; e-mail cannot be changed; deletion needs the job |
 | 13 | Standard Contractual Clauses and extra measures; regular reviews; incident procedures (§6, §10.2) | Cannot be shown from code; section 10 is all that exists |
 | 14 | Under-13s and under-16s protected (§9) | Sign-up asks no age |
-| 15 | Not listed | Sign-in IP, error log, API request log, consent IPs, sign-in alert IP, contact messages, old imported data, legal retention for each |
+| 15 | Not listed (the error log, invitations and consent records now have their own rows, #346) | Sign-in IP, API request log, sign-in alert IP, contact messages, old imported data, legal retention for each |
 
 ### Cookie Policy
 
@@ -197,7 +198,7 @@ Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in th
 ## 9. Gaps to fix (engineering)
 
 1. Clean-ups and erasure are off, with nothing built to start them (section 1).
-2. No retention clean-up for: error log, consent records, rights requests, invitations, links, breach log (#346).
+2. No retention clean-up for: rights requests, links, accepted invitations, breach log. The error log, consent records and other invitations have one (#346), off until the clean-up is switched on.
 3. `analytics.log_activity` = 0 drops every security record for everyone; only staff link and timed-job records are still written (#348).
 4. E-mail addresses go into logs unmasked (#347).
 5. Consent choices have no effect; banner memory looks broken; preferences button is dead (#345).

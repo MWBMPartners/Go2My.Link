@@ -26,14 +26,15 @@
  *
  * Every switch and token change takes two steps and works without
  * JavaScript: choose the button, then confirm. The method, the recorded
- * account and the periods are saved in one step. A change that would let
- * accounts really be erased also needs a tick box and an active recorded
- * account. Every change is written to the
+ * account and the periods are saved in one step, except that while the
+ * clean-up is on, shortening a deletion period asks for a confirmation with a
+ * tick box first. A change that would let accounts really be erased also needs
+ * a tick box and an active recorded account. Every change is written to the
  * activity log with the staff member's account. The defaults are not changed
  * here: everything stays off until somebody switches it on. On a new
  * installation the clean-up is switched on only after the moved data has been
  * checked (D-064), and switching on one that would remove information from
- * activity records needs a tick box too.
+ * activity records or delete old records needs a tick box too.
  *
  * The test copies share the live database (D-029), so on any copy that is not
  * the live one the page can only be looked at (D-058): every POST is refused
@@ -88,6 +89,11 @@ $actionWarning = '';
 $actionError   = '';
 $newToken      = null;
 
+// Shorter deletion periods waiting for a confirmation: every value sent, and
+// those that would delete sooner.
+$pendingPeriods   = []; // Nothing waiting yet.
+$pendingShortened = []; // Nothing waiting yet.
+
 // Only the live copy may change anything (D-058).
 $isLiveCopy      = g2ml_cleanupAllowed();
 $testCopyMessage = g2ml_timedJobsText('timed_jobs.error_test_copy', 'Nothing changed. This is not the live copy of the site, so this page can only be looked at here. Make changes on the live site.');
@@ -101,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     $postedAction = g2ml_postedText('action');
     $postedChange = g2ml_postedText('change');
 
-    if (!in_array($postedAction, ['change', 'method', 'actor', 'periods'], true))
+    if (!in_array($postedAction, ['change', 'method', 'actor', 'periods', 'periods_confirm'], true))
     {
         $postedAction = '';
     }
@@ -132,6 +138,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             $csrfFormName = 'timed_jobs_change_' . $postedChange;
         }
 
+        // The confirmation of shorter periods has its own form name (checked
+        // above), and from here on is an ordinary saving of the periods.
+        if ($postedAction === 'periods_confirm')
+        {
+            $postedAction = 'periods'; // Saved the same way.
+        }
+
         $outcome = null;
 
         if (g2ml_validateCSRFToken($csrfToken, $csrfFormName))
@@ -159,7 +172,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     $postedPeriods = $_POST['period'];
                 }
 
-                $result = g2ml_timedJobsSetPeriods($postedPeriods, $staffUID);
+                $result = g2ml_timedJobsSetPeriods($postedPeriods, $staffUID, g2ml_postedText('understood') === '1'); // With the tick, if sent.
             }
 
             if ($result['success'])
@@ -190,7 +203,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             elseif ($result['errorCode'] === 'cleanup_not_confirmed')
             {
                 // The clean-up's own tick box was not ticked (#253).
-                $actionError = g2ml_timedJobsText('timed_jobs.error_cleanup_not_confirmed', 'Nothing changed. Tick the box to confirm that you understand information will be removed from activity records for good.');
+                $actionError = g2ml_timedJobsText('timed_jobs.error_cleanup_delete_not_confirmed', 'Nothing changed. Tick the box to confirm that you understand information will be removed or old records deleted for good.');
+            }
+            elseif ($result['errorCode'] === 'periods_not_confirmed')
+            {
+                // Nothing is saved; the confirmation below sends the values again.
+                $pendingPeriods   = $result['values']; // Every period sent.
+                $pendingShortened = $result['shortened']; // Those that delete sooner.
+                $actionError      = g2ml_timedJobsText('timed_jobs.error_periods_not_confirmed', 'Nothing has been saved. Confirm the shorter periods below and tick the box.');
             }
             elseif ($result['errorCode'] === 'actor_missing')
             {
@@ -507,7 +527,7 @@ if ($confirmErases)
     }
 }
 
-// Whether switching the clean-up on would take information out of activity
+// Whether switching the clean-up on would remove information or delete old
 // records, which needs its own tick (checked again when the form arrives).
 $confirmRemoves = ($confirmChange === 'retention_on' && g2ml_timedJobsCleanUpRemoves());
 
@@ -520,18 +540,42 @@ if ($confirmChange === 'retention_on')
     // Nothing is removed by age (the default, D-065).
     $cleanUpEffect = g2ml_timedJobsText('timed_jobs.confirm_retention_on_keeps_text', 'As the periods are set now, nothing is removed from activity records because of their age: records of clicks, sign-ups, sign-ins and the rest keep their IP address and browser details.');
 
-    // A period is set, so something is removed.
-    if ($confirmRemoves)
+    // An activity-record period is set, so something is removed from them.
+    if (g2ml_timedJobsActivityCleanUpRemoves())
     {
         // The warning, with both numbers.
         $cleanUpEffect = g2ml_timedJobsText('timed_jobs.confirm_retention_on_removes_text', 'As the periods are set now, it also takes information out of activity records, and this cannot be undone. Days before IP addresses and browser details are removed: {ip_days}. Days before whole records are deleted: {purge_days}. 0 means never.', [
             'ip_days'    => (string) g2ml_cronClampInt(getSetting('retention.activity_log_anonymise_days', 0), 0, 3650, 0),
             'purge_days' => (string) g2ml_cronClampInt(getSetting('retention.activity_log_purge_days', 0), 0, 3650, 0),
         ]);
+    }
 
+    // Anything removed or deleted for good.
+    if ($confirmRemoves)
+    {
         // A red button, as for other changes that cannot be undone.
         $confirmTexts['retention_on'][3] = 'btn-danger';
     }
+}
+
+// What switching the clean-up on or off means for the three periods of #346.
+$cleanUpDeletes = '';
+
+// Switching it on starts deleting old records.
+if ($confirmChange === 'retention_on')
+{
+    // The three periods, read as the job reads them.
+    $cleanUpDeletes = g2ml_timedJobsText('timed_jobs.confirm_retention_on_deletes_text', 'It also deletes old records for good. Days fault records are kept: {error_days}. Days unaccepted invitations are kept after expiry: {invitation_days}. Years cookie choice records are kept: {consent_years}. 0 means never.', [
+        'error_days'      => (string) g2ml_retentionPeriod(getSetting('retention.error_log_days', 0), G2ML_RETENTION_MAX_DAYS), // Fault records.
+        'invitation_days' => (string) g2ml_retentionPeriod(getSetting('retention.dead_invitation_days', 0), G2ML_RETENTION_MAX_DAYS), // Invitations.
+        'consent_years'   => (string) g2ml_retentionPeriod(getSetting('retention.consent_record_years', 0), G2ML_RETENTION_MAX_YEARS), // Cookie choices.
+    ]);
+}
+// Switching it off stops those deletions.
+elseif ($confirmChange === 'retention_off')
+{
+    // Say that they stop too.
+    $cleanUpDeletes = g2ml_timedJobsText('timed_jobs.confirm_retention_off_keeps_text', 'Old fault records, unaccepted invitations and cookie choice records are no longer deleted either.');
 }
 
 // The current mode, shown on the confirmation of any change to the main switch
@@ -616,6 +660,9 @@ $cancelLink  = '/staff/timed-jobs';
                 <?php if ($cleanUpEffect !== '') { // What switching the clean-up on does to activity records. ?>
                 <div class="alert alert-warning" role="note" id="timed-jobs-cleanup-warning"><?php echo g2ml_sanitiseOutput($cleanUpEffect); // Chosen above. ?></div>
                 <?php } // End of the clean-up warning. ?>
+                <?php if ($cleanUpDeletes !== '') { // The three periods of #346. ?>
+                <div class="alert alert-warning" role="note" id="timed-jobs-cleanup-deletes"><?php echo g2ml_sanitiseOutput($cleanUpDeletes); // Chosen above. ?></div>
+                <?php } // End of the #346 note. ?>
                 <?php if ($confirmErases && $confirmChange === 'token_create') { // A new token restarts real erasure. ?>
                 <div class="alert alert-danger" role="alert"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_token_create_live_text', 'Timed jobs and account erasure are on and really erase. A timer that is given the new token will really erase accounts: every erasure request that has waited its {days}-day waiting period is carried out, and this cannot be undone.', ['days' => (string) $graceDays])); // The warning. ?></div>
                 <?php } // End of the new-token warning. ?>
@@ -637,8 +684,8 @@ $cancelLink  = '/staff/timed-jobs';
                     <?php } ?>
                     <?php if ($confirmRemoves) { // The clean-up would remove information. ?>
                     <div class="form-check mb-3">
-                        <input class="form-check-input" type="checkbox" name="understood" value="1" id="timed-jobs-cleanup-understood" aria-describedby="timed-jobs-cleanup-warning" required="required">
-                        <label class="form-check-label" for="timed-jobs-cleanup-understood"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_retention_on_check', 'I understand that this removes information from activity records for good, and that any data moved from the old system has been checked.')); // The tick's words. ?></label>
+                        <input class="form-check-input" type="checkbox" name="understood" value="1" id="timed-jobs-cleanup-understood" aria-describedby="timed-jobs-cleanup-warning timed-jobs-cleanup-deletes" required="required">
+                        <label class="form-check-label" for="timed-jobs-cleanup-understood"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_cleanup_check', 'I understand that this removes information or deletes old records for good, and that any data moved from the old system has been checked.')); // The tick's words. ?></label>
                     </div>
                     <?php } // End of the clean-up tick box. ?>
                     <div class="d-flex flex-wrap gap-2">
@@ -649,6 +696,41 @@ $cancelLink  = '/staff/timed-jobs';
             </div>
         </div>
         <?php } ?>
+
+        <?php if (count($pendingShortened) > 0) { // Shorter deletion periods wait for a confirmation. ?>
+        <div class="card border-warning shadow-sm mb-4" id="confirm-periods">
+            <div class="card-body">
+                <h2 class="h4"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_periods_heading', 'Delete old records sooner?')); // The question. ?></h2>
+                <div id="timed-jobs-periods-warning" class="alert alert-danger" role="note">
+                    <p><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_periods_text', 'The clean-up of old records is on. These shorter periods make it delete more records from its next run, and what is deleted cannot be brought back. 0 means never.')); // The warning. ?></p>
+                    <ul class="mb-0">
+                        <?php foreach ($pendingShortened as $shortID => $shortChange) { // Each shorter period. ?>
+                        <li><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_periods_change', '{label}: now {from}, new {to}.', [
+                            'label' => g2ml_timedJobsText(G2ML_TIMED_JOBS_PERIODS[$shortID]['labelKey'], G2ML_TIMED_JOBS_PERIODS[$shortID]['label']), // Which period.
+                            'from'  => (string) $shortChange['from'], // The period now.
+                            'to'    => (string) $shortChange['to'], // The period asked for.
+                        ])); // Printed escaped. ?></li>
+                        <?php } // End of the list. ?>
+                    </ul>
+                </div>
+                <form action="/staff/timed-jobs" method="POST">
+                    <?php echo g2ml_csrfField('timed_jobs_periods_confirm'); // This form's own token. ?>
+                    <input type="hidden" name="action" value="periods_confirm">
+                    <?php foreach ($pendingPeriods as $pendingID => $pendingValue) { // Send every value again. ?>
+                    <input type="hidden" name="period[<?php echo g2ml_sanitiseOutput($pendingID); // The setting. ?>]" value="<?php echo (int) $pendingValue; // Its value. ?>">
+                    <?php } // End of the values. ?>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" name="understood" value="1" id="timed-jobs-periods-understood" aria-describedby="timed-jobs-periods-warning" required="required">
+                        <label class="form-check-label" for="timed-jobs-periods-understood"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_periods_check', 'I understand that this deletes old records for good, and that any data moved from the old system has been checked.')); // The tick's words. ?></label>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-danger"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.confirm_periods_button', 'Yes, save the shorter periods')); // The button. ?></button>
+                        <a class="btn btn-outline-secondary" href="<?php echo g2ml_sanitiseOutput($cancelLink); // Back to the page. ?>"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.cancel', 'Cancel')); // Cancel. ?></a>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <?php } // End of the periods confirmation. ?>
 
         <?php if (!$isLiveCopy) { ?>
         <div class="alert alert-info" role="note"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.not_live_copy', 'This is not the live copy of the site, so timed jobs never run from here. The copies share one database, so this page can only be looked at here: make changes on the live site.')); ?></div>
@@ -888,6 +970,8 @@ $cancelLink  = '/staff/timed-jobs';
                         'heading' => g2ml_timedJobsText('timed_jobs.switch_retention_heading', 'Clean-up of old records'),
                         'help'    => g2ml_timedJobsText('timed_jobs.switch_retention_help', 'Removes expired data downloads and old sign-in sessions. Activity records are not changed because of their age unless a number of days has been set for that; none is set to start with. Form attempt records are removed after a day whatever this says.'),
                         'on'      => $retentionOn,
+                        // A second sentence, added by #346.
+                        'more'    => g2ml_timedJobsText('timed_jobs.switch_retention_more', 'It also deletes old fault records, unaccepted invitations and cookie choice records, after the periods set further down this page.'),
                     ],
                     [
                         'id'      => 'deletion',
@@ -927,6 +1011,9 @@ $cancelLink  = '/staff/timed-jobs';
                         <?php } ?>
                     </h3>
                     <p class="small text-body-secondary mb-2"><?php echo g2ml_sanitiseOutput($switchRow['help']); ?></p>
+                    <?php if (isset($switchRow['more'])) { // Only the clean-up has a second sentence. ?>
+                    <p class="small text-body-secondary mb-2"><?php echo g2ml_sanitiseOutput($switchRow['more']); // The sentence. ?></p>
+                    <?php } // End of the second sentence. ?>
                     <?php if ($isLiveCopy) { // No switch buttons on a test copy. ?>
                     <div class="d-flex flex-wrap gap-2">
                         <a class="btn btn-sm <?php echo $buttonClass; ?>" href="/staff/timed-jobs?confirm=<?php echo $switchTo; ?>#confirm"><?php echo g2ml_sanitiseOutput($buttonText); ?>

@@ -27,6 +27,10 @@
 --      retention.activity_log_purge_days, which deletes whole records from the
 --      timer). What they remove CANNOT BE BROUGHT BACK.
 --
+-- Where seed 098_old_record_periods.sql has been applied, the clean-up also
+-- deletes old fault records, invitations never accepted and old cookie choice
+-- records after the periods set (#346, D-062).
+--
 -- The first step comes first, so the clean-up is never on with the old 90.
 -- retention.activity_log_purge_days is left as it is. The last statement shows
 -- all three settings: check them.

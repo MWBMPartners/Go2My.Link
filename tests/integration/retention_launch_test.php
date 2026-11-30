@@ -252,11 +252,20 @@ test('retention (#253): the Privacy Policy page follows the settings', function 
         // This must not be so.
         assert_false(str_contains($response['body'], 'legal.privacy_retention_'), 'A key name is showing');
         // No {name} place may be left in the text.
-        assert_same(0, preg_match('/\{(ip|purge|grace|export|api)_/', $response['body']), 'A number was not filled in');
+        assert_same(0, preg_match('/\{(ip|purge|grace|export|api|error|invitation|consent)_/', $response['body']), 'A number was not filled in');
 
         // Hand back the result.
         return html_entity_decode($response['body'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
     };
+
+    // The three periods of #346 are changed too, and put back with the rest.
+    foreach (['retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years'] as $name)
+    {
+        // Remember it.
+        $saved[$name] = getSetting($name, null);
+        // Seed 098 must have made it.
+        assert_true($saved[$name] !== null, 'The setting is missing: ' . $name);
+    }
 
     // The settings are put back even if a check fails.
     try
@@ -366,6 +375,41 @@ test('retention (#253): the Privacy Policy page follows the settings', function 
             // Nothing promises removal.
             assert_false(str_contains($never, 'days old, an automatic clean-up'), 'The page promises removal');
         }
+
+        // #346: the three rows, with the clean-up on and their own numbers.
+        setSetting('retention.enforcement_enabled', true, 'System');
+        // Fault records.
+        setSetting('retention.error_log_days', 71, 'System');
+        // Invitations.
+        setSetting('retention.dead_invitation_days', 17, 'System');
+        // Cookie choices.
+        setSetting('retention.consent_record_years', 4, 'System');
+        // The page.
+        $periods = $page();
+        // Each number is printed.
+        assert_contains('Days kept: 71', $periods);
+        // Invitations.
+        assert_contains('Days kept after expiry: 17', $periods);
+        // Cookie choices.
+        assert_contains('Years kept: 4', $periods);
+
+        // 0 means never.
+        setSetting('retention.error_log_days', 0, 'System');
+        // The page.
+        $keptFaults = $page();
+        // No number for that row.
+        assert_false(str_contains($keptFaults, 'Days kept: '), 'A period is still shown');
+        // It says so.
+        assert_contains('These records are not deleted automatically.', $keptFaults);
+
+        // Switched off, nothing is promised.
+        setSetting('retention.enforcement_enabled', false, 'System');
+        // The page.
+        $notRunning = $page();
+        // No invitation period.
+        assert_false(str_contains($notRunning, 'Days kept after expiry: '), 'The page still promises deletion');
+        // No cookie choice period.
+        assert_false(str_contains($notRunning, 'Years kept: '), 'The page still promises deletion');
 
         // A period again, for the switched-off wording.
         setSetting('retention.activity_log_anonymise_days', 61, 'System');
