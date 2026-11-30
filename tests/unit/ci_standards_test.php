@@ -1,0 +1,233 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🧪 Check — the standing rules for workflows, and the two pull request checks
+ * ============================================================================
+ *
+ * Reads every file in .github/workflows as plain text (no YAML library), and
+ * runs scripts/ci-check-changelog.sh and scripts/ci-check-commits.sh against a
+ * throwaway git repository. The script tests print SKIPPED where git is not
+ * installed (some PHP test images do not have it).
+ *
+ * @package    Go2My.Link
+ * @subpackage Tests
+ * @since      #341
+ * ============================================================================
+ */
+
+declare(strict_types=1);
+
+/**
+ * Every workflow file, as file name => text.
+ *
+ * @return array<string, string>
+ */
+function _g2mlCiStandardsWorkflows(): array
+{
+    $root  = dirname(__DIR__, 2) . '/.github/workflows/';
+    $files = array_merge((array) glob($root . '*.yml'), (array) glob($root . '*.yaml'));
+    $texts = array();
+
+    foreach ($files as $file)
+    {
+        $texts[basename($file)] = (string) file_get_contents($file);
+    }
+
+    return $texts;
+}
+
+/**
+ * Run a shell command in a folder. Returns the exit status and the output.
+ *
+ * @param  string $folder
+ * @param  string $command
+ * @return array{0: int, 1: string}
+ */
+function _g2mlCiStandardsRun(string $folder, string $command): array
+{
+    $output = array();
+    $status = 0;
+
+    exec('cd ' . escapeshellarg($folder) . ' && ' . $command . ' 2>&1', $output, $status);
+
+    return array($status, implode("\n", $output));
+}
+
+/**
+ * A new git repository with one commit, or '' when git is not installed.
+ *
+ * @return string
+ */
+function _g2mlCiStandardsRepository(): string
+{
+    $found = _g2mlCiStandardsRun(sys_get_temp_dir(), 'command -v git');
+
+    if ($found[0] !== 0)
+    {
+        echo 'SKIPPED: git is not installed' . PHP_EOL;
+
+        return '';
+    }
+
+    $folder = sys_get_temp_dir() . '/g2ml-ci-' . bin2hex(random_bytes(8));
+    mkdir($folder);
+    _g2mlCiStandardsRun($folder, 'git init -q');
+    _g2mlCiStandardsCommit($folder, 'readme.txt', 'chore: start');
+
+    return $folder;
+}
+
+/**
+ * Add a line to a file and commit it with the given first line.
+ *
+ * @param  string $folder
+ * @param  string $file
+ * @param  string $subject
+ * @return void
+ */
+function _g2mlCiStandardsCommit(string $folder, string $file, string $subject): void
+{
+    file_put_contents($folder . '/' . $file, $subject . PHP_EOL, FILE_APPEND);
+
+    $git    = 'git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null';
+    $result = _g2mlCiStandardsRun($folder, 'git add -A && ' . $git . ' commit -q -m ' . escapeshellarg($subject));
+
+    assert_same(0, $result[0], 'The test commit failed: ' . $result[1]);
+}
+
+/**
+ * Delete a test repository made by _g2mlCiStandardsRepository().
+ *
+ * @param  string $folder
+ * @return void
+ */
+function _g2mlCiStandardsRemove(string $folder): void
+{
+    _g2mlCiStandardsRun(sys_get_temp_dir(), 'rm -rf -- ' . escapeshellarg($folder));
+}
+
+/**
+ * Run one of the check scripts over the last commit of a test repository.
+ *
+ * @param  string $folder
+ * @param  string $script
+ * @param  string $branch
+ * @param  string $author
+ * @return int
+ */
+function _g2mlCiStandardsCheck(string $folder, string $script, string $branch, string $author = 'someone'): int
+{
+    $path   = dirname(__DIR__, 2) . '/scripts/' . $script;
+    $result = _g2mlCiStandardsRun($folder, 'sh ' . escapeshellarg($path) . ' HEAD~1 HEAD ' . escapeshellarg($branch) . ' ' . escapeshellarg($author));
+
+    return $result[0];
+}
+
+test('every action in every workflow is pinned to a full commit SHA (#341)', function (): void
+{
+    $problems = array();
+    $seen     = 0;
+
+    foreach (_g2mlCiStandardsWorkflows() as $name => $text)
+    {
+        $matches = array();
+        preg_match_all('/^\s*(?:-\s+)?uses:\s*(\S+)/m', $text, $matches);
+
+        foreach ($matches[1] as $used)
+        {
+            $seen = $seen + 1;
+
+            if (preg_match('/^[^@\'"]+@[0-9a-f]{40}$/', $used) !== 1)
+            {
+                $problems[] = $name . ': ' . $used;
+            }
+        }
+    }
+
+    assert_true($seen > 0, 'No "uses:" lines were found');
+    assert_same(0, count($problems), implode(' | ', $problems));
+});
+
+test('every workflow states its permissions (#341)', function (): void
+{
+    foreach (_g2mlCiStandardsWorkflows() as $name => $text)
+    {
+        assert_true(preg_match('/^permissions:/m', $text) === 1, $name . ' has no top-level permissions:');
+    }
+});
+
+test('changelog check: passes only when CHANGELOG.md changed or a bot opened an automatic branch (#341)', function (): void
+{
+    $folder = _g2mlCiStandardsRepository();
+
+    if ($folder === '')
+    {
+        return;
+    }
+
+    try
+    {
+        _g2mlCiStandardsCommit($folder, 'code.txt', 'feat: something');
+        assert_same(1, _g2mlCiStandardsCheck($folder, 'ci-check-changelog.sh', 'wip/x'));
+        assert_same(0, _g2mlCiStandardsCheck($folder, 'ci-check-changelog.sh', 'dependabot/github_actions/x', 'dependabot[bot]'));
+        assert_same(1, _g2mlCiStandardsCheck($folder, 'ci-check-changelog.sh', 'dependabot/github_actions/x'));
+        assert_same(1, _g2mlCiStandardsCheck($folder, 'ci-check-changelog.sh', 'wip/x', 'dependabot[bot]'));
+        assert_same(0, _g2mlCiStandardsCheck($folder, 'ci-check-changelog.sh', 'backport/pr-1/alpha', 'github-actions[bot]'));
+        assert_same(1, _g2mlCiStandardsCheck($folder, 'ci-check-changelog.sh', 'backport/pr-1/alpha'));
+
+        _g2mlCiStandardsCommit($folder, 'CHANGELOG.md', 'docs: note it');
+        assert_same(0, _g2mlCiStandardsCheck($folder, 'ci-check-changelog.sh', 'wip/x'));
+
+        $path = dirname(__DIR__, 2) . '/scripts/ci-check-changelog.sh';
+        assert_same(2, _g2mlCiStandardsRun($folder, 'sh ' . escapeshellarg($path) . ' nosuchcommit HEAD')[0], 'A bad commit is an error, not a pass');
+    }
+    finally
+    {
+        _g2mlCiStandardsRemove($folder);
+    }
+});
+
+test('commit message check: accepts the project form and refuses the rest (#341)', function (): void
+{
+    $folder = _g2mlCiStandardsRepository();
+
+    if ($folder === '')
+    {
+        return;
+    }
+
+    try
+    {
+        $good = array('feat: add a thing', 'fix(login): stop a double sign-in', 'feat(api)!: change an answer');
+        $bad  = array('merge: bring changes in', 'Fix the thing', 'feat:no space', 'feature: wrong type', 'docs+ci: two types');
+
+        foreach ($good as $subject)
+        {
+            _g2mlCiStandardsCommit($folder, 'code.txt', $subject);
+            assert_same(0, _g2mlCiStandardsCheck($folder, 'ci-check-commits.sh', 'wip/x'), 'Refused: ' . $subject);
+        }
+
+        foreach ($bad as $subject)
+        {
+            _g2mlCiStandardsCommit($folder, 'code.txt', $subject);
+            assert_same(1, _g2mlCiStandardsCheck($folder, 'ci-check-commits.sh', 'wip/x'), 'Accepted: ' . $subject);
+            assert_same(0, _g2mlCiStandardsCheck($folder, 'ci-check-commits.sh', 'backport/pr-1/alpha', 'github-actions[bot]'));
+            assert_same(1, _g2mlCiStandardsCheck($folder, 'ci-check-commits.sh', 'backport/pr-1/alpha'));
+        }
+
+        $path = dirname(__DIR__, 2) . '/scripts/ci-check-commits.sh';
+        assert_same(2, _g2mlCiStandardsRun($folder, 'sh ' . escapeshellarg($path) . ' nosuchcommit HEAD')[0], 'A bad commit is an error, not a pass');
+    }
+    finally
+    {
+        _g2mlCiStandardsRemove($folder);
+    }
+});

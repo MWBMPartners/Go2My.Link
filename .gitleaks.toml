@@ -1,0 +1,20 @@
+# Settings for the gitleaks secret scanner (#341).
+# Read by .github/workflows/standards.yml, and by "gitleaks git ." on your own machine.
+#
+# All of gitleaks' own rules stay on. The only exceptions are the two made-up
+# values below, which tests use and which unlock nothing. Each is matched
+# exactly, so no other value is let through.
+#
+# Never add a real secret here. A real secret that was committed must be changed
+# at its source; hiding it from the scanner does not make it safe.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up values used by the tests"
+regexTarget = "secret"
+regexes = [
+  '''^g2ml\.test\.ssd\.uniquekey$''',
+  '''^g2ml_secondary_secret$''',
+]

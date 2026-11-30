@@ -1,0 +1,239 @@
+# Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+# All rights reserved.
+#
+# This source code is proprietary and confidential.
+# Unauthorised copying, modification, or distribution is strictly prohibited.
+
+# =============================================================================
+# Go2My.Link — Standards checks (#341)
+# =============================================================================
+#
+# The checks the owner's standing rules ask for (.llm-rules/standards/
+# B11-automated-checks.md) that ci.yml does not already run. The full list, with
+# what is still missing, is in docs/CI_CHECKS.md.
+#
+# MEANT TO BLOCK: "Secret scan", "Changelog updated" and "Commit messages"
+# (the last one only warns on a pull request into main: two old commits that are
+# not yet on main have first lines in the wrong form). A job only blocks a merge
+# once the owner adds it to a ruleset as a required check.
+#
+# WARNING ONLY (job-level continue-on-error: true): "JavaScript lint", "CSS
+# lint", "HTML validity" and "Third-party notices". The first three have never
+# been run on this code, so whether it passes is not known. The last would fail
+# today because THIRD-PARTY-NOTICES.md does not exist.
+#
+# TOOLS. No action is used except the checkout and Node set-up already pinned in
+# ci.yml. gitleaks is built with "go install" at one version, which Go checks
+# against its public checksum database. The npm tools are installed at one
+# version each into a temporary folder, with install scripts switched off; the
+# packages they depend on are NOT pinned. No job is given a secret.
+#
+# @package    Go2My.Link
+# @author     MWBM Partners Ltd (MWservices)
+# @since      v1.0.0 — Launch Hardening (#341)
+# =============================================================================
+
+name: Standards
+
+on:
+  push:
+    branches:
+      - main
+      - alpha
+      - beta
+      - release-candidate
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standards-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Looks for committed passwords, keys and tokens in the whole history of
+  # every branch fetched. Findings are printed with the value hidden.
+  # LIMIT: it recognises known shapes and random-looking text. A short or
+  # ordinary-looking password can get past it.
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Uses the Go that GitHub's runner image already has. The module path is
+      # the one the gitleaks program itself was built under.
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: "v8.30.1"
+        run: go install "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}"
+
+      - name: Scan the history
+        run: |
+          "$(go env GOPATH)/bin/gitleaks" git . --redact --no-banner --verbose
+
+  changelog:
+    name: Changelog updated
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Values from the pull request reach the script as environment variables,
+      # never pasted into the command text.
+      - name: Check CHANGELOG.md changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: sh scripts/ci-check-changelog.sh "${BASE_SHA}" "${HEAD_SHA}" "${HEAD_BRANCH}" "${PR_AUTHOR}"
+
+  commit-messages:
+    name: Commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ github.base_ref == 'main' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check commit message form
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: sh scripts/ci-check-commits.sh "${BASE_SHA}" "${HEAD_SHA}" "${HEAD_BRANCH}" "${PR_AUTHOR}"
+
+  javascript-lint:
+    name: JavaScript lint (warning only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '24'
+          check-latest: true
+
+      - name: ESLint
+        env:
+          ESLINT_VERSION: "9.17.0"
+        run: |
+          set -euo pipefail
+          tools="${RUNNER_TEMP}/lint-tools"
+          npm install --prefix "${tools}" --no-save --ignore-scripts --no-audit --no-fund "eslint@${ESLINT_VERSION}"
+          mapfile -t files < <(git ls-files 'web/*.js' | grep -vE '_libraries/|/vendor/|\.min\.js$')
+          if [ "${#files[@]}" -eq 0 ]
+          then
+              echo "No JavaScript files were found to check."
+              exit 1
+          fi
+          "${tools}/node_modules/.bin/eslint" --config .github/lint/eslint.config.mjs "${files[@]}"
+
+  css-lint:
+    name: CSS lint (warning only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '24'
+          check-latest: true
+
+      - name: Stylelint
+        env:
+          STYLELINT_VERSION: "16.12.0"
+          STYLELINT_CONFIG_VERSION: "36.0.1"
+        run: |
+          set -euo pipefail
+          tools="${RUNNER_TEMP}/lint-tools"
+          npm install --prefix "${tools}" --no-save --ignore-scripts --no-audit --no-fund \
+            "stylelint@${STYLELINT_VERSION}" "stylelint-config-standard@${STYLELINT_CONFIG_VERSION}"
+          mapfile -t files < <(git ls-files 'web/*.css' | grep -vE '_libraries/|/vendor/|\.min\.css$')
+          if [ "${#files[@]}" -eq 0 ]
+          then
+              echo "No CSS files were found to check."
+              exit 1
+          fi
+          "${tools}/node_modules/.bin/stylelint" --config .github/lint/stylelintrc.json \
+            --config-basedir "${tools}/node_modules" "${files[@]}"
+
+  # Only the files that are plain HTML in the repository. The pages PHP builds
+  # are NOT checked: that needs a running site (docs/CI_CHECKS.md).
+  html-validity:
+    name: HTML validity, static files (warning only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '24'
+          check-latest: true
+
+      - name: html-validate
+        env:
+          HTML_VALIDATE_VERSION: "8.29.0"
+        run: |
+          set -euo pipefail
+          tools="${RUNNER_TEMP}/lint-tools"
+          npm install --prefix "${tools}" --no-save --ignore-scripts --no-audit --no-fund \
+            "html-validate@${HTML_VALIDATE_VERSION}"
+          mapfile -t files < <(git ls-files 'web/*.html' | grep -vE '_libraries/|/vendor/')
+          if [ "${#files[@]}" -eq 0 ]
+          then
+              echo "No HTML files were found to check."
+              exit 1
+          fi
+          "${tools}/node_modules/.bin/html-validate" "${files[@]}"
+
+  # Only checks that the notices file is there and not empty, not that it is
+  # complete (B14).
+  third-party-notices:
+    name: Third-party notices (warning only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: THIRD-PARTY-NOTICES.md exists
+        run: |
+          if [ ! -s THIRD-PARTY-NOTICES.md ]
+          then
+              echo "THIRD-PARTY-NOTICES.md is missing or empty."
+              exit 1
+          fi

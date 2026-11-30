@@ -181,7 +181,8 @@ SFTP to Dreamhost). Manual VS Code FTP-Sync is no longer the deployment path.
 | --- | --- | --- |
 | 🔍 `ci.yml` | Push to `main`/`alpha`/`beta`, all PRs | Frontend + Backend gates (PHPStan, PHPCS) |
 | 🔍 `php-lint.yml` | Push / PR | PHP syntax validation |
-| 🧹 `lint.yml` | Changes under `.github/workflows/**` | `actionlint` workflow linting |
+| 🧹 `lint.yml` | Every push / PR | `actionlint` workflow linting |
+| 📏 `standards.yml` | PR / protected-branch push | Secret scan, changelog and commit message checks, warning-only front-end checks (see `docs/CI_CHECKS.md`) |
 | 🐬 `mariadb-import.yml` | Push / PR touching `web/**` or `tests/**`, plus manual dispatch | MariaDB 11.4: imports schema/procedures/seeds, then runs the database suite on PHP 8.4 (#330) (**advisory, not required — see #183**) |
 | 🚢 `sftp-deploy.yml` | Push to `main`/`alpha`/`beta` touching `web/**`, the workflow or its two scripts; manual run | SFTP upload by `scripts/sftp-deploy.sh` (**gated by `vars.SFTP_ENABLED`**) |
 | 🏷️ `release.yml` | Tag push | Per-component releases |

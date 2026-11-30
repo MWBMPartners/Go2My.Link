@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ✅ More automatic checks (2026-11-30)
+
+- ✨ New checks: a scan for committed secrets, a check that a pull request updates this file, and a
+  check of commit message form (#341).
+- ✨ New warning-only checks: JavaScript, CSS and static HTML linting, and a third-party notices
+  file (which does not exist yet).
+- 🔧 Workflow linting now uses a fixed Docker image and runs on every push and pull request.
+- ⚠️ None of this has run on GitHub yet. Coverage, accessibility, performance and code security
+  scanning are still missing: see `docs/CI_CHECKS.md`.
+
 ### ⏪ Undo files for database migrations (#340)
 
 - ✨ Every migration now has an undo file in `web/_sql/migrations_undo/`. Where something would be
