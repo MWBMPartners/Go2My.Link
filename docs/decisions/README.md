@@ -98,3 +98,4 @@ tracked on its own issue.
 | [D-080](D-080-link-pages-keep-the-owners-colours.md) | 2026-11-30 | A LinksPage keeps its owner's colours whatever the visitor chose | In force |
 | [D-081](D-081-colour-blind-mode-changes-colours.md) | 2026-11-30 | The colour-blind-friendly mode may change brand colours | In force |
 | [D-082](D-082-account-display-choice-wins-at-sign-in.md) | 2026-11-30 | At sign-in the account's display choice wins | In force |
+| [D-083](D-083-unknown-address-sign-in-failures-keep-the-masked-form.md) | 2026-11-30 | A failed sign-in for an unknown address keeps the disguised e-mail form | In force |
