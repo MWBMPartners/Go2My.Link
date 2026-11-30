@@ -115,3 +115,5 @@ tracked on its own issue.
 | [D-097](D-097-api-manual-follows-display-modes.md) | 2026-11-30 | The API manual page follows the display modes | In force |
 | [D-098](D-098-age-screen-follows-the-visitor.md) | 2026-11-30 | The 18-or-older screen follows the visitor's display settings | In force |
 | [D-099](D-099-sign-ins-last-30-days-set-by-global-admin.md) | 2026-11-30 | Sign-ins last 30 days, renewed by use, with the length set by a global administrator | In force |
+| [D-100](D-100-keep-me-signed-in-tick-box-unticked.md) | 2026-11-30 | The sign-in page has an unticked "Keep me signed in" box | In force |
+| [D-101](D-101-global-admins-have-a-shorter-sign-in.md) | 2026-11-30 | Global administrators have their own, shorter sign-in length | In force |
