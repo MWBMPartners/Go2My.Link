@@ -69,6 +69,12 @@
      */
     function userPrefersReducedMotion()
     {
+        // "Reduce movement" chosen on the Display settings page (#354).
+        if (document.documentElement.getAttribute('data-g2ml-motion') === 'reduce') // Chosen on the page.
+        {
+            return true; // Treated like the device's own setting.
+        }
+
         if (window.matchMedia)
         {
             return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -97,6 +103,109 @@
             readChartColor('--g2ml-chart-series-8')
         ];
     }
+
+    /**
+     * Whether the colour-blind friendly colours are chosen (#354, D-081).
+     *
+     * @return {boolean}
+     */
+    function colourBlindMode() // Asks the page element.
+    {
+        return document.documentElement.getAttribute('data-g2ml-palette') === 'cvd'; // Set by the server.
+    }
+
+    // One point shape for each of the eight series, in series order. The shapes
+    // made of lines only go to series whose colours show well as thin lines.
+    var SERIES_SHAPES = ['circle', 'triangle', 'rect', 'star', 'rectRot', 'cross', 'rectRounded', 'crossRot']; // In series order.
+
+    // The shapes made of lines only.
+    var LINE_ONLY_SHAPES = ['star', 'crossRot', 'cross']; // No inside to fill.
+
+    // One line pattern for each series: drawn and blank lengths in pixels.
+    var SERIES_DASHES = [[], [8, 4], [2, 3], [10, 3, 2, 3], [14, 6], [4, 2], [1, 5], [12, 3, 3, 3]]; // The first is solid.
+
+    /**
+     * The shape and line pattern of one series, so that series differ by more
+     * than their colour.
+     *
+     * @param  {number} seriesIndex  Counted from 0.
+     * @return {{shape: string, dash: number[]}}
+     */
+    function seriesStyle(seriesIndex) // Look one up.
+    {
+        var position = seriesIndex % SERIES_SHAPES.length; // Start again after the eighth.
+
+        return { shape: SERIES_SHAPES[position], dash: SERIES_DASHES[position] }; // This series' own pair.
+    }
+
+    /**
+     * Give a ring chart's key the shape of each slice.
+     *
+     * @param {object} options  The chart's options, changed in place.
+     */
+    function addKeyShapes(options) // Changes the key.
+    {
+        var standardLabels = Chart.overrides.doughnut.plugins.legend.labels.generateLabels; // Chart.js's own key.
+
+        options.plugins.legend.labels.usePointStyle = true; // Draw shapes, not boxes.
+        options.plugins.legend.labels.generateLabels = function (chart) // Our own key.
+        {
+            var items = standardLabels(chart); // One item for each slice.
+            var itemIndex = 0; // The first item.
+
+            while (itemIndex < items.length) // Each item.
+            {
+                var style = seriesStyle(itemIndex); // The slice's shape.
+
+                items[itemIndex].pointStyle = style.shape; // Its shape.
+
+                if (LINE_ONLY_SHAPES.indexOf(style.shape) !== -1) // A shape with no inside.
+                {
+                    items[itemIndex].strokeStyle = items[itemIndex].fillStyle; // Draw its lines in the slice's colour.
+                    items[itemIndex].lineWidth = 3; // Thick enough to show the colour.
+                }
+                items[itemIndex].fontColor = readChartColor('--g2ml-chart-ink-secondary'); // Readable words.
+                itemIndex = itemIndex + 1; // The next item.
+            }
+
+            return items; // The finished key.
+        };
+    }
+
+    /**
+     * A Chart.js plugin that draws each slice's shape in the middle of the
+     * slice, matching the key.
+     */
+    var sliceShapesPlugin = { // Handed to Chart.js.
+        id: 'g2mlSliceShapes', // The plugin's name.
+        afterDatasetsDraw: function (chart) // Runs after the slices are drawn.
+        {
+            var slices = chart.getDatasetMeta(0).data; // The drawn slices.
+            var context = chart.ctx; // The drawing surface.
+            var sliceIndex = 0; // The first slice.
+
+            while (sliceIndex < slices.length) // Each slice.
+            {
+                if (chart.getDataVisibility(sliceIndex)) // Not hidden through the key.
+                {
+                    var middle = slices[sliceIndex].tooltipPosition(); // The middle of the slice.
+
+                    context.save(); // Keep the surface's settings.
+                    context.fillStyle = readChartColor('--g2ml-chart-surface'); // The patch behind the shape.
+                    context.beginPath(); // A new outline.
+                    context.arc(middle.x, middle.y, 10, 0, 2 * Math.PI); // A round patch, so the shape shows on any colour.
+                    context.fill(); // Paint it.
+                    context.fillStyle = readChartColor('--g2ml-chart-ink-primary'); // Inside of the shape.
+                    context.strokeStyle = readChartColor('--g2ml-chart-ink-primary'); // Its outline.
+                    context.lineWidth = 2; // A clear outline.
+                    Chart.helpers.drawPoint(context, { pointStyle: seriesStyle(sliceIndex).shape, radius: 6, borderWidth: 2 }, middle.x, middle.y); // Draw it.
+                    context.restore(); // Put the settings back.
+                }
+
+                sliceIndex = sliceIndex + 1; // The next slice.
+            }
+        }
+    };
 
     /**
      * Parse the page's embedded JSON data island.
@@ -214,6 +323,7 @@
         options.plugins.legend.display = false;
 
         var context = canvasElement.getContext('2d');
+        var lineStyle = seriesStyle(0); // The first series' shape and line pattern.
 
         new Chart(context, {
             type: 'line',
@@ -227,6 +337,8 @@
                     pointBackgroundColor: seriesColor,
                     borderWidth: 2,
                     pointRadius: 3,
+                    pointStyle: lineStyle.shape, // Its point shape.
+                    borderDash: lineStyle.dash, // Its line pattern.
                     tension: 0.15,
                     fill: false
                 }]
@@ -316,15 +428,23 @@
         options.plugins.legend.position = 'bottom';
 
         var context = canvasElement.getContext('2d');
+        var plugins = []; // Extra drawing steps.
+
+        if (colourBlindMode() === true) // Only in that mode.
+        {
+            addKeyShapes(options); // Shapes in the key.
+            plugins.push(sliceShapesPlugin); // And on the slices.
+        }
 
         new Chart(context, {
             type: 'doughnut',
+            plugins: plugins, // The extra drawing steps.
             data: {
                 labels: labels,
                 datasets: [{
                     data: values,
                     backgroundColor: sliceColors,
-                    borderColor: readChartColor('--g2ml-chart-surface'),
+                    borderColor: readChartColor('--g2ml-chart-slice-edge'), // The line between slices.
                     borderWidth: 2
                 }]
             },

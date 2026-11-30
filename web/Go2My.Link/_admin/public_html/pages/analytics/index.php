@@ -435,7 +435,7 @@ if ($chartPayloadJSON === false)
 }
 ?>
 
-<link rel="stylesheet" href="/css/analytics.css">
+<link rel="stylesheet" href="<?php echo g2ml_sanitiseOutput(g2ml_assetURL('/css/analytics.css')); // A new address per release. ?>">
 
 <!-- ====================================================================== -->
 <!-- Analytics Header                                                        -->
@@ -1043,4 +1043,4 @@ if ($chartPayloadJSON === false)
 <!-- ====================================================================== -->
 <script type="application/json" id="g2ml-analytics-data"><?php echo $chartPayloadJSON; ?></script>
 <script src="/js/vendor/chart.umd.min.js" defer></script>
-<script src="/js/analytics.js" defer></script>
+<script src="<?php echo g2ml_sanitiseOutput(g2ml_assetURL('/js/analytics.js')); // A new address per release. ?>" defer></script>

@@ -48,7 +48,7 @@
  *   light-dark() (Baseline 2024)
  *     Relies on the color-scheme property and prefers-color-scheme media
  *     query. This project uses Bootstrap's data-bs-theme attribute for
- *     theme switching (set from localStorage via JS before first paint).
+ *     theme switching (printed by the server; "auto" is resolved before first paint).
  *     The two approaches are architecturally incompatible — light-dark()
  *     cannot read a data attribute. Would require a full theme system
  *     restructure to adopt.
@@ -405,6 +405,34 @@ html .bg-primary {
     --bs-btn-disabled-border-color: var(--g2ml-ink-secondary);
 }
 
+/* Red and green outline buttons in light mode: the text and edge take the ink  */
+/* colours of Section 15, which also pass on the light grey panels.            */
+.btn.btn-outline-danger {
+    --bs-btn-color:                 var(--g2ml-danger-ink);  /* Text. */
+    --bs-btn-border-color:          var(--g2ml-danger-ink);  /* Edge. */
+    --bs-btn-hover-color:           var(--g2ml-on-brand);    /* Text under the pointer. */
+    --bs-btn-hover-bg:              var(--g2ml-danger-ink);  /* Fill under the pointer. */
+    --bs-btn-hover-border-color:    var(--g2ml-danger-ink);  /* Edge under the pointer. */
+    --bs-btn-active-color:          var(--g2ml-on-brand);    /* Text while pressed. */
+    --bs-btn-active-bg:             var(--g2ml-danger-ink);  /* Fill while pressed. */
+    --bs-btn-active-border-color:   var(--g2ml-danger-ink);  /* Edge while pressed. */
+    --bs-btn-disabled-color:        var(--g2ml-danger-ink);  /* Text when switched off. */
+    --bs-btn-disabled-border-color: var(--g2ml-danger-ink);  /* Edge when switched off. */
+}
+
+.btn.btn-outline-success {
+    --bs-btn-color:                 var(--g2ml-success-ink); /* Text. */
+    --bs-btn-border-color:          var(--g2ml-success-ink); /* Edge. */
+    --bs-btn-hover-color:           var(--g2ml-on-brand);    /* Text under the pointer. */
+    --bs-btn-hover-bg:              var(--g2ml-success-ink); /* Fill under the pointer. */
+    --bs-btn-hover-border-color:    var(--g2ml-success-ink); /* Edge under the pointer. */
+    --bs-btn-active-color:          var(--g2ml-on-brand);    /* Text while pressed. */
+    --bs-btn-active-bg:             var(--g2ml-success-ink); /* Fill while pressed. */
+    --bs-btn-active-border-color:   var(--g2ml-success-ink); /* Edge while pressed. */
+    --bs-btn-disabled-color:        var(--g2ml-success-ink); /* Text when switched off. */
+    --bs-btn-disabled-border-color: var(--g2ml-success-ink); /* Edge when switched off. */
+}
+
 /* Dark mode only: Bootstrap's red and green outline buttons are #dc3545 and   */
 /* #198754, which are 3.41:1 and 3.40:1 on the dark page. They take the        */
 /* lighter brand red and green instead (5.56:1 and 6.52:1). Light mode keeps   */
@@ -437,7 +465,7 @@ html .bg-primary {
 
 /* Text colour utility — used for branded headings, accented text */
 .text-primary {
-    color: var(--g2ml-brand-accent) !important;
+    color: var(--g2ml-ink-primary) !important; /* Passes on every page background. */
 }
 
 
@@ -547,31 +575,20 @@ html .form-select:focus-visible {
 
 
 /* ========================================================================== */
-/* 🎨 SECTION 7: Theme Toggle Button                                         */
+/* 🎨 SECTION 7: Display Settings                                            */
 /* ========================================================================== */
-/*                                                                            */
-/* Styling for the dark/light mode toggle button in the navbar. Rendered as   */
-/* a "ghost" button (no background, no border) containing a Font Awesome      */
-/* icon that changes based on the active theme (sun/moon/half-circle).        */
-/*                                                                            */
-/* The button is in nav.php and controlled by theme.js. The hover state       */
-/* uses opacity reduction rather than a colour change to work seamlessly      */
-/* on both light and dark navbar backgrounds.                                 */
-/*                                                                            */
-/* 📖 Theme Controller: /js/theme.js                                         */
+/* "Reduce movement", chosen on the Display settings page (#354), does what    */
+/* the device's own setting does at the end of this file. The page element     */
+/* carries data-g2ml-motion. Contrast and colours are styled at the end of    */
+/* this file (Sections 15 to 19).                                             */
 /* ========================================================================== */
-#g2ml-theme-toggle {
-    padding: 0.25rem 0.5rem;
-    font-size: 1.1rem;
-    line-height: 1;
-    background: none;
-    border: none;
-    cursor: pointer;
-}
-
-/* Hover: subtle opacity fade — works on any background colour */
-#g2ml-theme-toggle:hover {
-    opacity: 0.8;
+html[data-g2ml-motion="reduce"] *,
+html[data-g2ml-motion="reduce"] *::before,
+html[data-g2ml-motion="reduce"] *::after {
+    animation-duration: 0.01ms !important; /* Animations end at once. */
+    animation-iteration-count: 1 !important; /* And run once. */
+    transition-duration: 0.01ms !important; /* Changes are immediate. */
+    scroll-behavior: auto !important; /* No gliding. */
 }
 
 
@@ -678,7 +695,7 @@ html .form-select:focus-visible {
 /* .navbar[data-bs-theme=dark] rule, including the right-to-left Bootstrap     */
 /* file that is loaded after this one.                                         */
 /*                                                                            */
-/* !important is kept on the link colours below because the theme toggle is    */
+/* !important is kept on the link colours below because a toggle button may be    */
 /* both .btn-link and .nav-link and the two compete for its colour.            */
 /*                                                                            */
 /* 📖 WCAG 1.4.3 Contrast: https://www.w3.org/TR/WCAG21/#contrast-minimum   */
@@ -821,7 +838,7 @@ footer a:focus {
     /* --------------------------------------------------------------------- */
     .mb-3:has(.is-invalid) > label,
     .mb-3:has(.is-invalid) > .form-label {
-        color: var(--g2ml-brand-danger);
+        color: var(--bs-form-invalid-color); /* The error text colour. */
     }
 
     /* --------------------------------------------------------------------- */
@@ -954,3 +971,1205 @@ body {
         scroll-behavior: auto !important;
     }
 }
+
+
+/* >>> display colours (#354) >>> */
+/* ========================================================================== */
+/* SECTION 15: Colour values for light and dark (#354, audit 1.4.3, 1.4.11)   */
+/* ========================================================================== */
+/* Every component rule in Section 18 reads these. Sections 16 and 17 change  */
+/* only the values, so each colour state is checked the same way              */
+/* (tests/unit/display_colours_test.php). "html" in front makes these win over */
+/* Bootstrap's right-to-left file, which loads after this one.                */
+/* ========================================================================== */
+
+html[data-bs-theme="light"] {
+    --bs-body-color: #212529; /* Ordinary text. */
+    --bs-body-color-rgb: 33, 37, 41; /* The same, as numbers. */
+    --bs-body-bg: #ffffff; /* The page background. */
+    --bs-body-bg-rgb: 255, 255, 255; /* The same, as numbers. */
+    --bs-emphasis-color: #000000; /* Strongest text. */
+    --bs-emphasis-color-rgb: 0, 0, 0; /* The same, as numbers. */
+    --bs-secondary-color: rgba(33, 37, 41, 0.75); /* Quieter text. */
+    --bs-tertiary-color: #5c636a; /* Quietest text. */
+    --bs-secondary-bg: #e9ecef; /* Table and disabled backgrounds. */
+    --bs-secondary-bg-rgb: 233, 236, 239; /* The same, as numbers. */
+    --bs-tertiary-bg: #f8f9fa; /* Light panels. */
+    --bs-tertiary-bg-rgb: 248, 249, 250; /* The same, as numbers. */
+    --bs-border-color: #dee2e6; /* Lines round boxes. */
+    --g2ml-control-border: #6c757d; /* Edges of text boxes, lists and tick boxes. */
+    --bs-border-color-translucent: rgba(0, 0, 0, 0.175); /* Card and menu edges. */
+    --bs-link-color: #0b5ed7; /* Links. */
+    --bs-link-color-rgb: 11, 94, 215; /* The same, as numbers. */
+    --bs-link-hover-color: #0a4ba8; /* Links under the pointer. */
+    --bs-link-hover-color-rgb: 10, 75, 168; /* The same, as numbers. */
+    --bs-code-color: #ab296a; /* Computer text. */
+    --g2ml-check-fill: #1565c0; /* Fill of a ticked box and of the current page number. */
+    --g2ml-switch-knob: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23595c5f'/%3e%3c/svg%3e"); /* The knob of a switch that is off. */
+    --g2ml-secondary-ink: var(--g2ml-ink-secondary); /* Secondary text. */
+    --bs-primary-rgb: 21, 101, 192; /* Primary borders and tints. */
+    --bs-primary-text-emphasis: #052c65; /* Primary message text and its links. */
+    --bs-primary-bg-subtle: #cfe2ff; /* Primary message background. */
+    --bs-primary-border-subtle: #9ec5fe; /* Primary message edge. */
+    --g2ml-secondary-fill: #5c636a; /* Secondary buttons, badges and bars. */
+    --g2ml-secondary-fill-hover: #4a5056; /* Secondary button under the pointer. */
+    --g2ml-secondary-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-secondary-edge: #5c636a; /* Secondary button edge. */
+    --bs-secondary-rgb: 92, 99, 106; /* The fill, as numbers, for Bootstrap. */
+    --bs-secondary-text-emphasis: #2b2f32; /* Secondary message text and its links. */
+    --bs-secondary-bg-subtle: #e2e3e5; /* Secondary message background. */
+    --bs-secondary-border-subtle: #c4c8cb; /* Secondary message edge. */
+    --g2ml-success-ink: #1b6b2f; /* Success text and icons on the page. */
+    --g2ml-success-fill: #157347; /* Success buttons, badges and bars. */
+    --g2ml-success-fill-hover: #115c39; /* Success button under the pointer. */
+    --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-success-edge: #157347; /* Success button edge. */
+    --bs-success-rgb: 21, 115, 71; /* The fill, as numbers, for Bootstrap. */
+    --bs-success-text-emphasis: #0a3622; /* Success message text and its links. */
+    --bs-success-bg-subtle: #d1e7dd; /* Success message background. */
+    --bs-success-border-subtle: #a3cfbb; /* Success message edge. */
+    --g2ml-danger-ink: #b02a37; /* Danger text and icons on the page. */
+    --g2ml-danger-fill: #b02a37; /* Danger buttons, badges and bars. */
+    --g2ml-danger-fill-hover: #8f222d; /* Danger button under the pointer. */
+    --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-danger-edge: #b02a37; /* Danger button edge. */
+    --bs-danger-rgb: 176, 42, 55; /* The fill, as numbers, for Bootstrap. */
+    --bs-danger-text-emphasis: #58151c; /* Danger message text and its links. */
+    --bs-danger-bg-subtle: #f8d7da; /* Danger message background. */
+    --bs-danger-border-subtle: #f1aeb5; /* Danger message edge. */
+    --g2ml-warning-ink: #755500; /* Warning text and icons on the page. */
+    --g2ml-warning-fill: #ffc107; /* Warning buttons, badges and bars. */
+    --g2ml-warning-fill-hover: #ffca2c; /* Warning button under the pointer. */
+    --g2ml-warning-on-fill: #212529; /* Text on that fill. */
+    --g2ml-warning-edge: #755500; /* Warning button edge. */
+    --bs-warning-rgb: 255, 193, 7; /* The fill, as numbers, for Bootstrap. */
+    --bs-warning-text-emphasis: #664d03; /* Warning message text and its links. */
+    --bs-warning-bg-subtle: #fff3cd; /* Warning message background. */
+    --bs-warning-border-subtle: #ffe69c; /* Warning message edge. */
+    --g2ml-info-ink: #05687a; /* Info text and icons on the page. */
+    --g2ml-info-fill: #0dcaf0; /* Info buttons, badges and bars. */
+    --g2ml-info-fill-hover: #31d2f2; /* Info button under the pointer. */
+    --g2ml-info-on-fill: #212529; /* Text on that fill. */
+    --g2ml-info-edge: #05687a; /* Info button edge. */
+    --bs-info-rgb: 13, 202, 240; /* The fill, as numbers, for Bootstrap. */
+    --bs-info-text-emphasis: #055160; /* Info message text and its links. */
+    --bs-info-bg-subtle: #cff4fc; /* Info message background. */
+    --bs-info-border-subtle: #9eeaf9; /* Info message edge. */
+    --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+    --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+    --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+    --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+    --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+    --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+}
+
+html[data-bs-theme="dark"],
+html [data-bs-theme="dark"] {
+    --bs-body-color: #dee2e6; /* Ordinary text. */
+    --bs-body-color-rgb: 222, 226, 230; /* The same, as numbers. */
+    --bs-body-bg: #212529; /* The page background. */
+    --bs-body-bg-rgb: 33, 37, 41; /* The same, as numbers. */
+    --bs-emphasis-color: #ffffff; /* Strongest text. */
+    --bs-emphasis-color-rgb: 255, 255, 255; /* The same, as numbers. */
+    --bs-secondary-color: rgba(222, 226, 230, 0.75); /* Quieter text. */
+    --bs-tertiary-color: #adb5bd; /* Quietest text. */
+    --bs-secondary-bg: #343a40; /* Table and disabled backgrounds. */
+    --bs-secondary-bg-rgb: 52, 58, 64; /* The same, as numbers. */
+    --bs-tertiary-bg: #2b3035; /* Light panels. */
+    --bs-tertiary-bg-rgb: 43, 48, 53; /* The same, as numbers. */
+    --bs-border-color: #495057; /* Lines round boxes. */
+    --g2ml-control-border: #868e96; /* Edges of text boxes, lists and tick boxes. */
+    --bs-border-color-translucent: rgba(255, 255, 255, 0.15); /* Card and menu edges. */
+    --bs-link-color: #6ea8fe; /* Links. */
+    --bs-link-color-rgb: 110, 168, 254; /* The same, as numbers. */
+    --bs-link-hover-color: #8bb9fe; /* Links under the pointer. */
+    --bs-link-hover-color-rgb: 139, 185, 254; /* The same, as numbers. */
+    --bs-code-color: #e685b5; /* Computer text. */
+    --g2ml-check-fill: #1565c0; /* Fill of a ticked box and of the current page number. */
+    --g2ml-switch-knob: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23adb5bd'/%3e%3c/svg%3e"); /* The knob of a switch that is off. */
+    --g2ml-secondary-ink: var(--g2ml-ink-secondary); /* Secondary text. */
+    --bs-primary-rgb: 66, 165, 245; /* Primary borders and tints. */
+    --bs-primary-text-emphasis: #6ea8fe; /* Primary message text and its links. */
+    --bs-primary-bg-subtle: #031633; /* Primary message background. */
+    --bs-primary-border-subtle: #084298; /* Primary message edge. */
+    --g2ml-secondary-fill: #5c636a; /* Secondary buttons, badges and bars. */
+    --g2ml-secondary-fill-hover: #4a5056; /* Secondary button under the pointer. */
+    --g2ml-secondary-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-secondary-edge: #868e96; /* Secondary button edge. */
+    --bs-secondary-rgb: 92, 99, 106; /* The fill, as numbers, for Bootstrap. */
+    --bs-secondary-text-emphasis: #a7acb1; /* Secondary message text and its links. */
+    --bs-secondary-bg-subtle: #161719; /* Secondary message background. */
+    --bs-secondary-border-subtle: #41464b; /* Secondary message edge. */
+    --g2ml-success-ink: #66bb6a; /* Success text and icons on the page. */
+    --g2ml-success-fill: #157347; /* Success buttons, badges and bars. */
+    --g2ml-success-fill-hover: #115c39; /* Success button under the pointer. */
+    --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-success-edge: #66bb6a; /* Success button edge. */
+    --bs-success-rgb: 21, 115, 71; /* The fill, as numbers, for Bootstrap. */
+    --bs-success-text-emphasis: #75b798; /* Success message text and its links. */
+    --bs-success-bg-subtle: #051b11; /* Success message background. */
+    --bs-success-border-subtle: #0f5132; /* Success message edge. */
+    --g2ml-danger-ink: #ff8a8a; /* Danger text and icons on the page. */
+    --g2ml-danger-fill: #b02a37; /* Danger buttons, badges and bars. */
+    --g2ml-danger-fill-hover: #8f222d; /* Danger button under the pointer. */
+    --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-danger-edge: #ff8a8a; /* Danger button edge. */
+    --bs-danger-rgb: 176, 42, 55; /* The fill, as numbers, for Bootstrap. */
+    --bs-danger-text-emphasis: #ea868f; /* Danger message text and its links. */
+    --bs-danger-bg-subtle: #2c0b0e; /* Danger message background. */
+    --bs-danger-border-subtle: #842029; /* Danger message edge. */
+    --g2ml-warning-ink: #ffc107; /* Warning text and icons on the page. */
+    --g2ml-warning-fill: #ffc107; /* Warning buttons, badges and bars. */
+    --g2ml-warning-fill-hover: #ffca2c; /* Warning button under the pointer. */
+    --g2ml-warning-on-fill: #212529; /* Text on that fill. */
+    --g2ml-warning-edge: #ffc107; /* Warning button edge. */
+    --bs-warning-rgb: 255, 193, 7; /* The fill, as numbers, for Bootstrap. */
+    --bs-warning-text-emphasis: #ffda6a; /* Warning message text and its links. */
+    --bs-warning-bg-subtle: #332701; /* Warning message background. */
+    --bs-warning-border-subtle: #997404; /* Warning message edge. */
+    --g2ml-info-ink: #6edff6; /* Info text and icons on the page. */
+    --g2ml-info-fill: #0dcaf0; /* Info buttons, badges and bars. */
+    --g2ml-info-fill-hover: #31d2f2; /* Info button under the pointer. */
+    --g2ml-info-on-fill: #212529; /* Text on that fill. */
+    --g2ml-info-edge: #6edff6; /* Info button edge. */
+    --bs-info-rgb: 13, 202, 240; /* The fill, as numbers, for Bootstrap. */
+    --bs-info-text-emphasis: #6edff6; /* Info message text and its links. */
+    --bs-info-bg-subtle: #032830; /* Info message background. */
+    --bs-info-border-subtle: #087990; /* Info message edge. */
+    --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+    --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+    --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+    --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+    --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+    --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+}
+
+/* ========================================================================== */
+/* SECTION 16: Colour-blind friendly colours (D-081)                          */
+/* ========================================================================== */
+/* Success is blue-teal, danger is vermilion, warning is yellow with dark     */
+/* text. Chosen to stay apart for the three common kinds of colour blindness. */
+/* ========================================================================== */
+
+html[data-g2ml-palette="cvd"][data-bs-theme="light"] {
+    --g2ml-success-ink: #00627a; /* Success text and icons on the page. */
+    --g2ml-success-fill: #00627a; /* Success buttons, badges and bars. */
+    --g2ml-success-fill-hover: #004c5f; /* Success button under the pointer. */
+    --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-success-edge: #00627a; /* Success button edge. */
+    --bs-success-rgb: 0, 98, 122; /* The fill, as numbers, for Bootstrap. */
+    --bs-success-text-emphasis: #00404f; /* Success message text and its links. */
+    --bs-success-bg-subtle: #d6eef5; /* Success message background. */
+    --bs-success-border-subtle: #8cc9da; /* Success message edge. */
+    --g2ml-danger-ink: #a34100; /* Danger text and icons on the page. */
+    --g2ml-danger-fill: #a34100; /* Danger buttons, badges and bars. */
+    --g2ml-danger-fill-hover: #843500; /* Danger button under the pointer. */
+    --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-danger-edge: #a34100; /* Danger button edge. */
+    --bs-danger-rgb: 163, 65, 0; /* The fill, as numbers, for Bootstrap. */
+    --bs-danger-text-emphasis: #5c2500; /* Danger message text and its links. */
+    --bs-danger-bg-subtle: #fde6d5; /* Danger message background. */
+    --bs-danger-border-subtle: #f2b98f; /* Danger message edge. */
+    --g2ml-warning-ink: #6b5900; /* Warning text and icons on the page. */
+    --g2ml-warning-fill: #f0e442; /* Warning buttons, badges and bars. */
+    --g2ml-warning-fill-hover: #f5ec7d; /* Warning button under the pointer. */
+    --g2ml-warning-on-fill: #212529; /* Text on that fill. */
+    --g2ml-warning-edge: #6b5900; /* Warning button edge. */
+    --bs-warning-rgb: 240, 228, 66; /* The fill, as numbers, for Bootstrap. */
+    --bs-warning-text-emphasis: #4d4000; /* Warning message text and its links. */
+    --bs-warning-bg-subtle: #fdf9d0; /* Warning message background. */
+    --bs-warning-border-subtle: #ece07a; /* Warning message edge. */
+    --g2ml-info-ink: #00598a; /* Info text and icons on the page. */
+    --g2ml-info-fill: #56b4e9; /* Info buttons, badges and bars. */
+    --g2ml-info-fill-hover: #7cc4ee; /* Info button under the pointer. */
+    --g2ml-info-on-fill: #212529; /* Text on that fill. */
+    --g2ml-info-edge: #00598a; /* Info button edge. */
+    --bs-info-rgb: 86, 180, 233; /* The fill, as numbers, for Bootstrap. */
+    --bs-info-text-emphasis: #063d5c; /* Info message text and its links. */
+    --bs-info-bg-subtle: #dcf0fb; /* Info message background. */
+    --bs-info-border-subtle: #a5d7f4; /* Info message edge. */
+    --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+    --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+    --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+    --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+    --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+    --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+}
+
+html[data-g2ml-palette="cvd"][data-bs-theme="dark"],
+html[data-g2ml-palette="cvd"] [data-bs-theme="dark"] {
+    --g2ml-success-ink: #4fd1e8; /* Success text and icons on the page. */
+    --g2ml-success-fill: #00627a; /* Success buttons, badges and bars. */
+    --g2ml-success-fill-hover: #004c5f; /* Success button under the pointer. */
+    --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-success-edge: #4fd1e8; /* Success button edge. */
+    --bs-success-rgb: 0, 98, 122; /* The fill, as numbers, for Bootstrap. */
+    --bs-success-text-emphasis: #7ddcee; /* Success message text and its links. */
+    --bs-success-bg-subtle: #00202a; /* Success message background. */
+    --bs-success-border-subtle: #00627a; /* Success message edge. */
+    --g2ml-danger-ink: #ff9d5c; /* Danger text and icons on the page. */
+    --g2ml-danger-fill: #a34100; /* Danger buttons, badges and bars. */
+    --g2ml-danger-fill-hover: #843500; /* Danger button under the pointer. */
+    --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-danger-edge: #ff9d5c; /* Danger button edge. */
+    --bs-danger-rgb: 163, 65, 0; /* The fill, as numbers, for Bootstrap. */
+    --bs-danger-text-emphasis: #ffb58a; /* Danger message text and its links. */
+    --bs-danger-bg-subtle: #2e1300; /* Danger message background. */
+    --bs-danger-border-subtle: #a34100; /* Danger message edge. */
+    --g2ml-warning-ink: #f0e442; /* Warning text and icons on the page. */
+    --g2ml-warning-fill: #f0e442; /* Warning buttons, badges and bars. */
+    --g2ml-warning-fill-hover: #f5ec7d; /* Warning button under the pointer. */
+    --g2ml-warning-on-fill: #212529; /* Text on that fill. */
+    --g2ml-warning-edge: #f0e442; /* Warning button edge. */
+    --bs-warning-rgb: 240, 228, 66; /* The fill, as numbers, for Bootstrap. */
+    --bs-warning-text-emphasis: #f5ec7d; /* Warning message text and its links. */
+    --bs-warning-bg-subtle: #302c00; /* Warning message background. */
+    --bs-warning-border-subtle: #8a8000; /* Warning message edge. */
+    --g2ml-info-ink: #8fd0f5; /* Info text and icons on the page. */
+    --g2ml-info-fill: #56b4e9; /* Info buttons, badges and bars. */
+    --g2ml-info-fill-hover: #7cc4ee; /* Info button under the pointer. */
+    --g2ml-info-on-fill: #212529; /* Text on that fill. */
+    --g2ml-info-edge: #8fd0f5; /* Info button edge. */
+    --bs-info-rgb: 86, 180, 233; /* The fill, as numbers, for Bootstrap. */
+    --bs-info-text-emphasis: #a5d9f6; /* Info message text and its links. */
+    --bs-info-bg-subtle: #052638; /* Info message background. */
+    --bs-info-border-subtle: #1c6d99; /* Info message edge. */
+    --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+    --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+    --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+    --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+    --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+    --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+}
+
+
+/* ========================================================================== */
+/* SECTION 17: High contrast (D-078)                                          */
+/* ========================================================================== */
+/* Text at least 7 to 1; edges and the focus ring at least 4.5 to 1; a thick  */
+/* ring. The second copy, inside the media query, serves a visitor who chose  */
+/* "same as my device" and whose device asks for more contrast; it must stay  */
+/* the same as the first (a test compares them).                              */
+/* ========================================================================== */
+
+html[data-g2ml-contrast="more"][data-bs-theme="light"] {
+    --g2ml-brand-primary: #0a3d7a; /* Primary buttons and badges. */
+    --g2ml-brand-accent: #0a3d7a; /* Branded text. */
+    --g2ml-brand-primary-hover: #062a57; /* Primary button under the pointer. */
+    --g2ml-brand-primary-active: #031a38; /* Primary button being pressed. */
+    --g2ml-on-brand: #ffffff; /* Text on a primary fill. */
+    --g2ml-ink-primary: #0a3d7a; /* Outline buttons and branded text. */
+    --g2ml-ink-secondary: #212529; /* Grey outline buttons and text. */
+    --g2ml-focus-color: #5b0099; /* The keyboard focus ring. */
+    --g2ml-skip-bg: #0a3d7a; /* Skip link background. */
+    --g2ml-skip-color: #ffffff; /* Skip link text and ring. */
+    --g2ml-nav-bg: #000000; /* Top bar background. */
+    --g2ml-nav-fg: #ffffff; /* Top bar text. */
+    --g2ml-nav-fg-soft: #ffffff; /* Top bar links. */
+    --bs-body-color: #000000; /* Ordinary text. */
+    --bs-body-color-rgb: 0, 0, 0; /* The same, as numbers. */
+    --bs-body-bg: #ffffff; /* The page background. */
+    --bs-body-bg-rgb: 255, 255, 255; /* The same, as numbers. */
+    --bs-emphasis-color: #000000; /* Strongest text. */
+    --bs-emphasis-color-rgb: 0, 0, 0; /* The same, as numbers. */
+    --bs-secondary-color: #1a1a1a; /* Quieter text. */
+    --bs-tertiary-color: #262626; /* Quietest text. */
+    --bs-secondary-bg: #e6e6e6; /* Table and disabled backgrounds. */
+    --bs-secondary-bg-rgb: 230, 230, 230; /* The same, as numbers. */
+    --bs-tertiary-bg: #f2f2f2; /* Light panels. */
+    --bs-tertiary-bg-rgb: 242, 242, 242; /* The same, as numbers. */
+    --bs-border-color: #404040; /* Lines round boxes. */
+    --g2ml-control-border: #000000; /* Edges of text boxes, lists and tick boxes. */
+    --bs-border-color-translucent: #404040; /* Card and menu edges. */
+    --bs-link-color: #0a3d7a; /* Links. */
+    --bs-link-color-rgb: 10, 61, 122; /* The same, as numbers. */
+    --bs-link-hover-color: #000000; /* Links under the pointer. */
+    --bs-link-hover-color-rgb: 0, 0, 0; /* The same, as numbers. */
+    --bs-code-color: #5c0f3c; /* Computer text. */
+    --g2ml-check-fill: #0a3d7a; /* Fill of a ticked box and of the current page number. */
+    --g2ml-switch-knob: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23000000'/%3e%3c/svg%3e"); /* The knob of a switch that is off. */
+    --bs-primary-text-emphasis: #031c3d; /* Primary message text and its links. */
+    --bs-primary-bg-subtle: #e5eefb; /* Primary message background. */
+    --bs-primary-border-subtle: #0a3d7a; /* Primary message edge. */
+    --g2ml-secondary-fill: #212529; /* Secondary buttons, badges and bars. */
+    --g2ml-secondary-fill-hover: #000000; /* Secondary button under the pointer. */
+    --g2ml-secondary-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-secondary-edge: #212529; /* Secondary button edge. */
+    --bs-secondary-rgb: 33, 37, 41; /* The fill, as numbers, for Bootstrap. */
+    --bs-secondary-text-emphasis: #000000; /* Secondary message text and its links. */
+    --bs-secondary-bg-subtle: #ececec; /* Secondary message background. */
+    --bs-secondary-border-subtle: #404040; /* Secondary message edge. */
+    --g2ml-success-ink: #0b4713; /* Success text and icons on the page. */
+    --g2ml-success-fill: #0b4713; /* Success buttons, badges and bars. */
+    --g2ml-success-fill-hover: #062d0b; /* Success button under the pointer. */
+    --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-success-edge: #0b4713; /* Success button edge. */
+    --bs-success-rgb: 11, 71, 19; /* The fill, as numbers, for Bootstrap. */
+    --bs-success-text-emphasis: #04240a; /* Success message text and its links. */
+    --bs-success-bg-subtle: #e3f3e5; /* Success message background. */
+    --bs-success-border-subtle: #0b4713; /* Success message edge. */
+    --g2ml-danger-ink: #800a14; /* Danger text and icons on the page. */
+    --g2ml-danger-fill: #800a14; /* Danger buttons, badges and bars. */
+    --g2ml-danger-fill-hover: #57060d; /* Danger button under the pointer. */
+    --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-danger-edge: #800a14; /* Danger button edge. */
+    --bs-danger-rgb: 128, 10, 20; /* The fill, as numbers, for Bootstrap. */
+    --bs-danger-text-emphasis: #4a050b; /* Danger message text and its links. */
+    --bs-danger-bg-subtle: #fde8ea; /* Danger message background. */
+    --bs-danger-border-subtle: #800a14; /* Danger message edge. */
+    --g2ml-warning-ink: #473200; /* Warning text and icons on the page. */
+    --g2ml-warning-fill: #ffd54f; /* Warning buttons, badges and bars. */
+    --g2ml-warning-fill-hover: #ffe082; /* Warning button under the pointer. */
+    --g2ml-warning-on-fill: #000000; /* Text on that fill. */
+    --g2ml-warning-edge: #473200; /* Warning button edge. */
+    --bs-warning-rgb: 255, 213, 79; /* The fill, as numbers, for Bootstrap. */
+    --bs-warning-text-emphasis: #332400; /* Warning message text and its links. */
+    --bs-warning-bg-subtle: #fff6d6; /* Warning message background. */
+    --bs-warning-border-subtle: #473200; /* Warning message edge. */
+    --g2ml-info-ink: #003a4a; /* Info text and icons on the page. */
+    --g2ml-info-fill: #9eeaf9; /* Info buttons, badges and bars. */
+    --g2ml-info-fill-hover: #bdf0fb; /* Info button under the pointer. */
+    --g2ml-info-on-fill: #000000; /* Text on that fill. */
+    --g2ml-info-edge: #003a4a; /* Info button edge. */
+    --bs-info-rgb: 158, 234, 249; /* The fill, as numbers, for Bootstrap. */
+    --bs-info-text-emphasis: #002530; /* Info message text and its links. */
+    --bs-info-bg-subtle: #e0f7fc; /* Info message background. */
+    --bs-info-border-subtle: #003a4a; /* Info message edge. */
+    --bs-primary-rgb: 10, 61, 122; /* Primary borders and tints. */
+    --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+    --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+    --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+    --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+    --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+    --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+}
+
+html[data-g2ml-contrast="more"][data-bs-theme="dark"],
+html[data-g2ml-contrast="more"] [data-bs-theme="dark"] {
+    --g2ml-brand-primary: #9ecbff; /* Primary buttons and badges. */
+    --g2ml-brand-accent: #9ecbff; /* Branded text. */
+    --g2ml-brand-primary-hover: #c2deff; /* Primary button under the pointer. */
+    --g2ml-brand-primary-active: #e0eeff; /* Primary button being pressed. */
+    --g2ml-on-brand: #000000; /* Text on a primary fill. */
+    --g2ml-ink-primary: #9ecbff; /* Outline buttons and branded text. */
+    --g2ml-ink-secondary: #e2e6ea; /* Grey outline buttons and text. */
+    --g2ml-focus-color: #ffd54f; /* The keyboard focus ring. */
+    --g2ml-skip-bg: #0a3d7a; /* Skip link background. */
+    --g2ml-skip-color: #ffffff; /* Skip link text and ring. */
+    --g2ml-nav-bg: #000000; /* Top bar background. */
+    --g2ml-nav-fg: #ffffff; /* Top bar text. */
+    --g2ml-nav-fg-soft: #ffffff; /* Top bar links. */
+    --bs-body-color: #ffffff; /* Ordinary text. */
+    --bs-body-color-rgb: 255, 255, 255; /* The same, as numbers. */
+    --bs-body-bg: #000000; /* The page background. */
+    --bs-body-bg-rgb: 0, 0, 0; /* The same, as numbers. */
+    --bs-emphasis-color: #ffffff; /* Strongest text. */
+    --bs-emphasis-color-rgb: 255, 255, 255; /* The same, as numbers. */
+    --bs-secondary-color: #f0f0f0; /* Quieter text. */
+    --bs-tertiary-color: #e0e0e0; /* Quietest text. */
+    --bs-secondary-bg: #1f1f1f; /* Table and disabled backgrounds. */
+    --bs-secondary-bg-rgb: 31, 31, 31; /* The same, as numbers. */
+    --bs-tertiary-bg: #121212; /* Light panels. */
+    --bs-tertiary-bg-rgb: 18, 18, 18; /* The same, as numbers. */
+    --bs-border-color: #bfbfbf; /* Lines round boxes. */
+    --g2ml-control-border: #ffffff; /* Edges of text boxes, lists and tick boxes. */
+    --bs-border-color-translucent: #bfbfbf; /* Card and menu edges. */
+    --bs-link-color: #9ecbff; /* Links. */
+    --bs-link-color-rgb: 158, 203, 255; /* The same, as numbers. */
+    --bs-link-hover-color: #ffffff; /* Links under the pointer. */
+    --bs-link-hover-color-rgb: 255, 255, 255; /* The same, as numbers. */
+    --bs-code-color: #ffb3d9; /* Computer text. */
+    --g2ml-check-fill: #0a3d7a; /* Fill of a ticked box and of the current page number. */
+    --g2ml-switch-knob: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23ffffff'/%3e%3c/svg%3e"); /* The knob of a switch that is off. */
+    --bs-primary-text-emphasis: #cfe4ff; /* Primary message text and its links. */
+    --bs-primary-bg-subtle: #00142e; /* Primary message background. */
+    --bs-primary-border-subtle: #9ecbff; /* Primary message edge. */
+    --g2ml-secondary-fill: #343a40; /* Secondary buttons, badges and bars. */
+    --g2ml-secondary-fill-hover: #212529; /* Secondary button under the pointer. */
+    --g2ml-secondary-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-secondary-edge: #e2e6ea; /* Secondary button edge. */
+    --bs-secondary-rgb: 52, 58, 64; /* The fill, as numbers, for Bootstrap. */
+    --bs-secondary-text-emphasis: #ffffff; /* Secondary message text and its links. */
+    --bs-secondary-bg-subtle: #1a1a1a; /* Secondary message background. */
+    --bs-secondary-border-subtle: #bfbfbf; /* Secondary message edge. */
+    --g2ml-success-ink: #8ce99a; /* Success text and icons on the page. */
+    --g2ml-success-fill: #0b4713; /* Success buttons, badges and bars. */
+    --g2ml-success-fill-hover: #062d0b; /* Success button under the pointer. */
+    --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-success-edge: #8ce99a; /* Success button edge. */
+    --bs-success-rgb: 11, 71, 19; /* The fill, as numbers, for Bootstrap. */
+    --bs-success-text-emphasis: #b2f2bb; /* Success message text and its links. */
+    --bs-success-bg-subtle: #001a05; /* Success message background. */
+    --bs-success-border-subtle: #8ce99a; /* Success message edge. */
+    --g2ml-danger-ink: #ffb3b3; /* Danger text and icons on the page. */
+    --g2ml-danger-fill: #800a14; /* Danger buttons, badges and bars. */
+    --g2ml-danger-fill-hover: #57060d; /* Danger button under the pointer. */
+    --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-danger-edge: #ffb3b3; /* Danger button edge. */
+    --bs-danger-rgb: 128, 10, 20; /* The fill, as numbers, for Bootstrap. */
+    --bs-danger-text-emphasis: #ffd0d0; /* Danger message text and its links. */
+    --bs-danger-bg-subtle: #1f0003; /* Danger message background. */
+    --bs-danger-border-subtle: #ffb3b3; /* Danger message edge. */
+    --g2ml-warning-ink: #ffd54f; /* Warning text and icons on the page. */
+    --g2ml-warning-fill: #ffd54f; /* Warning buttons, badges and bars. */
+    --g2ml-warning-fill-hover: #ffe082; /* Warning button under the pointer. */
+    --g2ml-warning-on-fill: #000000; /* Text on that fill. */
+    --g2ml-warning-edge: #ffd54f; /* Warning button edge. */
+    --bs-warning-rgb: 255, 213, 79; /* The fill, as numbers, for Bootstrap. */
+    --bs-warning-text-emphasis: #ffe699; /* Warning message text and its links. */
+    --bs-warning-bg-subtle: #1f1600; /* Warning message background. */
+    --bs-warning-border-subtle: #ffd54f; /* Warning message edge. */
+    --g2ml-info-ink: #9eeaf9; /* Info text and icons on the page. */
+    --g2ml-info-fill: #9eeaf9; /* Info buttons, badges and bars. */
+    --g2ml-info-fill-hover: #bdf0fb; /* Info button under the pointer. */
+    --g2ml-info-on-fill: #000000; /* Text on that fill. */
+    --g2ml-info-edge: #9eeaf9; /* Info button edge. */
+    --bs-info-rgb: 158, 234, 249; /* The fill, as numbers, for Bootstrap. */
+    --bs-info-text-emphasis: #c5f3fc; /* Info message text and its links. */
+    --bs-info-bg-subtle: #00171d; /* Info message background. */
+    --bs-info-border-subtle: #9eeaf9; /* Info message edge. */
+    --bs-primary-rgb: 158, 203, 255; /* Primary borders and tints. */
+    --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+    --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+    --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+    --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+    --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+    --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+}
+
+html[data-g2ml-contrast="more"][data-g2ml-palette="cvd"][data-bs-theme="light"] {
+    --g2ml-success-ink: #00404f; /* Success text and icons on the page. */
+    --g2ml-success-fill: #00404f; /* Success buttons, badges and bars. */
+    --g2ml-success-fill-hover: #002a35; /* Success button under the pointer. */
+    --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-success-edge: #00404f; /* Success button edge. */
+    --bs-success-rgb: 0, 64, 79; /* The fill, as numbers, for Bootstrap. */
+    --bs-success-text-emphasis: #00252e; /* Success message text and its links. */
+    --bs-success-bg-subtle: #def2f8; /* Success message background. */
+    --bs-success-border-subtle: #00404f; /* Success message edge. */
+    --g2ml-danger-ink: #6b2900; /* Danger text and icons on the page. */
+    --g2ml-danger-fill: #6b2900; /* Danger buttons, badges and bars. */
+    --g2ml-danger-fill-hover: #4a1c00; /* Danger button under the pointer. */
+    --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-danger-edge: #6b2900; /* Danger button edge. */
+    --bs-danger-rgb: 107, 41, 0; /* The fill, as numbers, for Bootstrap. */
+    --bs-danger-text-emphasis: #3d1700; /* Danger message text and its links. */
+    --bs-danger-bg-subtle: #fdeadd; /* Danger message background. */
+    --bs-danger-border-subtle: #6b2900; /* Danger message edge. */
+    --g2ml-warning-ink: #403500; /* Warning text and icons on the page. */
+    --g2ml-warning-fill: #f0e442; /* Warning buttons, badges and bars. */
+    --g2ml-warning-fill-hover: #f5ec7d; /* Warning button under the pointer. */
+    --g2ml-warning-on-fill: #000000; /* Text on that fill. */
+    --g2ml-warning-edge: #403500; /* Warning button edge. */
+    --bs-warning-rgb: 240, 228, 66; /* The fill, as numbers, for Bootstrap. */
+    --bs-warning-text-emphasis: #2e2600; /* Warning message text and its links. */
+    --bs-warning-bg-subtle: #fdf9d0; /* Warning message background. */
+    --bs-warning-border-subtle: #403500; /* Warning message edge. */
+    --g2ml-info-ink: #003a5c; /* Info text and icons on the page. */
+    --g2ml-info-fill: #8fd0f5; /* Info buttons, badges and bars. */
+    --g2ml-info-fill-hover: #aaddf8; /* Info button under the pointer. */
+    --g2ml-info-on-fill: #000000; /* Text on that fill. */
+    --g2ml-info-edge: #003a5c; /* Info button edge. */
+    --bs-info-rgb: 143, 208, 245; /* The fill, as numbers, for Bootstrap. */
+    --bs-info-text-emphasis: #00273d; /* Info message text and its links. */
+    --bs-info-bg-subtle: #e2f3fd; /* Info message background. */
+    --bs-info-border-subtle: #003a5c; /* Info message edge. */
+    --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+    --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+    --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+    --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+    --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+    --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+}
+
+html[data-g2ml-contrast="more"][data-g2ml-palette="cvd"][data-bs-theme="dark"],
+html[data-g2ml-contrast="more"][data-g2ml-palette="cvd"] [data-bs-theme="dark"] {
+    --g2ml-success-ink: #7de3f0; /* Success text and icons on the page. */
+    --g2ml-success-fill: #00404f; /* Success buttons, badges and bars. */
+    --g2ml-success-fill-hover: #002a35; /* Success button under the pointer. */
+    --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-success-edge: #7de3f0; /* Success button edge. */
+    --bs-success-rgb: 0, 64, 79; /* The fill, as numbers, for Bootstrap. */
+    --bs-success-text-emphasis: #b0eef6; /* Success message text and its links. */
+    --bs-success-bg-subtle: #001a20; /* Success message background. */
+    --bs-success-border-subtle: #7de3f0; /* Success message edge. */
+    --g2ml-danger-ink: #ffb380; /* Danger text and icons on the page. */
+    --g2ml-danger-fill: #6b2900; /* Danger buttons, badges and bars. */
+    --g2ml-danger-fill-hover: #4a1c00; /* Danger button under the pointer. */
+    --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+    --g2ml-danger-edge: #ffb380; /* Danger button edge. */
+    --bs-danger-rgb: 107, 41, 0; /* The fill, as numbers, for Bootstrap. */
+    --bs-danger-text-emphasis: #ffcfb0; /* Danger message text and its links. */
+    --bs-danger-bg-subtle: #1f0c00; /* Danger message background. */
+    --bs-danger-border-subtle: #ffb380; /* Danger message edge. */
+    --g2ml-warning-ink: #f0e442; /* Warning text and icons on the page. */
+    --g2ml-warning-fill: #f0e442; /* Warning buttons, badges and bars. */
+    --g2ml-warning-fill-hover: #f5ec7d; /* Warning button under the pointer. */
+    --g2ml-warning-on-fill: #000000; /* Text on that fill. */
+    --g2ml-warning-edge: #f0e442; /* Warning button edge. */
+    --bs-warning-rgb: 240, 228, 66; /* The fill, as numbers, for Bootstrap. */
+    --bs-warning-text-emphasis: #f5ec7d; /* Warning message text and its links. */
+    --bs-warning-bg-subtle: #1f1c00; /* Warning message background. */
+    --bs-warning-border-subtle: #f0e442; /* Warning message edge. */
+    --g2ml-info-ink: #a5d9f6; /* Info text and icons on the page. */
+    --g2ml-info-fill: #a5d9f6; /* Info buttons, badges and bars. */
+    --g2ml-info-fill-hover: #c0e5f9; /* Info button under the pointer. */
+    --g2ml-info-on-fill: #000000; /* Text on that fill. */
+    --g2ml-info-edge: #a5d9f6; /* Info button edge. */
+    --bs-info-rgb: 165, 217, 246; /* The fill, as numbers, for Bootstrap. */
+    --bs-info-text-emphasis: #cdeafa; /* Info message text and its links. */
+    --bs-info-bg-subtle: #001724; /* Info message background. */
+    --bs-info-border-subtle: #a5d9f6; /* Info message edge. */
+    --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+    --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+    --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+    --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+    --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+    --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+}
+
+html[data-g2ml-contrast="more"] *:focus-visible {
+    outline-width: 5px !important; /* A thicker keyboard focus ring. */
+}
+
+html[data-g2ml-contrast="more"] nav.navbar .dropdown-menu {
+    --bs-dropdown-link-active-bg: #0a3d7a; /* The current menu row stands out from the black menu. */
+}
+
+html[data-g2ml-contrast="more"] nav.navbar {
+    border-bottom: 3px solid #ffffff; /* A line under the top bar. */
+}
+
+html[data-g2ml-contrast="more"] footer {
+    border-top: 3px solid var(--bs-border-color); /* A line above the footer. */
+}
+
+html[data-g2ml-contrast="more"] .navbar .nav-link.active {
+    text-decoration: underline; /* The current page is not shown by colour alone. */
+}
+
+html[data-g2ml-contrast="more"] hr,
+html[data-g2ml-contrast="more"] .btn-close {
+    opacity: 1; /* Full strength lines and close buttons. */
+}
+
+html[data-g2ml-contrast="more"] .text-white-50 {
+    color: #ffffff !important; /* No see-through white text. */
+}
+
+html[data-g2ml-contrast="more"] .form-control:not(.is-valid):not(.is-invalid):focus,
+html[data-g2ml-contrast="more"] .form-select:not(.is-valid):not(.is-invalid):focus,
+html[data-g2ml-contrast="more"] .form-check-input:not(.is-valid):not(.is-invalid):focus {
+    border-color: var(--g2ml-focus-color); /* Bootstrap would fade the edge here. */
+}
+
+
+@media (prefers-contrast: more) {
+
+    html[data-g2ml-contrast="auto"][data-bs-theme="light"] {
+        --g2ml-brand-primary: #0a3d7a; /* Primary buttons and badges. */
+        --g2ml-brand-accent: #0a3d7a; /* Branded text. */
+        --g2ml-brand-primary-hover: #062a57; /* Primary button under the pointer. */
+        --g2ml-brand-primary-active: #031a38; /* Primary button being pressed. */
+        --g2ml-on-brand: #ffffff; /* Text on a primary fill. */
+        --g2ml-ink-primary: #0a3d7a; /* Outline buttons and branded text. */
+        --g2ml-ink-secondary: #212529; /* Grey outline buttons and text. */
+        --g2ml-focus-color: #5b0099; /* The keyboard focus ring. */
+        --g2ml-skip-bg: #0a3d7a; /* Skip link background. */
+        --g2ml-skip-color: #ffffff; /* Skip link text and ring. */
+        --g2ml-nav-bg: #000000; /* Top bar background. */
+        --g2ml-nav-fg: #ffffff; /* Top bar text. */
+        --g2ml-nav-fg-soft: #ffffff; /* Top bar links. */
+        --bs-body-color: #000000; /* Ordinary text. */
+        --bs-body-color-rgb: 0, 0, 0; /* The same, as numbers. */
+        --bs-body-bg: #ffffff; /* The page background. */
+        --bs-body-bg-rgb: 255, 255, 255; /* The same, as numbers. */
+        --bs-emphasis-color: #000000; /* Strongest text. */
+        --bs-emphasis-color-rgb: 0, 0, 0; /* The same, as numbers. */
+        --bs-secondary-color: #1a1a1a; /* Quieter text. */
+        --bs-tertiary-color: #262626; /* Quietest text. */
+        --bs-secondary-bg: #e6e6e6; /* Table and disabled backgrounds. */
+        --bs-secondary-bg-rgb: 230, 230, 230; /* The same, as numbers. */
+        --bs-tertiary-bg: #f2f2f2; /* Light panels. */
+        --bs-tertiary-bg-rgb: 242, 242, 242; /* The same, as numbers. */
+        --bs-border-color: #404040; /* Lines round boxes. */
+        --g2ml-control-border: #000000; /* Edges of text boxes, lists and tick boxes. */
+        --bs-border-color-translucent: #404040; /* Card and menu edges. */
+        --bs-link-color: #0a3d7a; /* Links. */
+        --bs-link-color-rgb: 10, 61, 122; /* The same, as numbers. */
+        --bs-link-hover-color: #000000; /* Links under the pointer. */
+        --bs-link-hover-color-rgb: 0, 0, 0; /* The same, as numbers. */
+        --bs-code-color: #5c0f3c; /* Computer text. */
+        --g2ml-check-fill: #0a3d7a; /* Fill of a ticked box and of the current page number. */
+        --g2ml-switch-knob: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23000000'/%3e%3c/svg%3e"); /* The knob of a switch that is off. */
+        --bs-primary-text-emphasis: #031c3d; /* Primary message text and its links. */
+        --bs-primary-bg-subtle: #e5eefb; /* Primary message background. */
+        --bs-primary-border-subtle: #0a3d7a; /* Primary message edge. */
+        --g2ml-secondary-fill: #212529; /* Secondary buttons, badges and bars. */
+        --g2ml-secondary-fill-hover: #000000; /* Secondary button under the pointer. */
+        --g2ml-secondary-on-fill: #ffffff; /* Text on that fill. */
+        --g2ml-secondary-edge: #212529; /* Secondary button edge. */
+        --bs-secondary-rgb: 33, 37, 41; /* The fill, as numbers, for Bootstrap. */
+        --bs-secondary-text-emphasis: #000000; /* Secondary message text and its links. */
+        --bs-secondary-bg-subtle: #ececec; /* Secondary message background. */
+        --bs-secondary-border-subtle: #404040; /* Secondary message edge. */
+        --g2ml-success-ink: #0b4713; /* Success text and icons on the page. */
+        --g2ml-success-fill: #0b4713; /* Success buttons, badges and bars. */
+        --g2ml-success-fill-hover: #062d0b; /* Success button under the pointer. */
+        --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+        --g2ml-success-edge: #0b4713; /* Success button edge. */
+        --bs-success-rgb: 11, 71, 19; /* The fill, as numbers, for Bootstrap. */
+        --bs-success-text-emphasis: #04240a; /* Success message text and its links. */
+        --bs-success-bg-subtle: #e3f3e5; /* Success message background. */
+        --bs-success-border-subtle: #0b4713; /* Success message edge. */
+        --g2ml-danger-ink: #800a14; /* Danger text and icons on the page. */
+        --g2ml-danger-fill: #800a14; /* Danger buttons, badges and bars. */
+        --g2ml-danger-fill-hover: #57060d; /* Danger button under the pointer. */
+        --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+        --g2ml-danger-edge: #800a14; /* Danger button edge. */
+        --bs-danger-rgb: 128, 10, 20; /* The fill, as numbers, for Bootstrap. */
+        --bs-danger-text-emphasis: #4a050b; /* Danger message text and its links. */
+        --bs-danger-bg-subtle: #fde8ea; /* Danger message background. */
+        --bs-danger-border-subtle: #800a14; /* Danger message edge. */
+        --g2ml-warning-ink: #473200; /* Warning text and icons on the page. */
+        --g2ml-warning-fill: #ffd54f; /* Warning buttons, badges and bars. */
+        --g2ml-warning-fill-hover: #ffe082; /* Warning button under the pointer. */
+        --g2ml-warning-on-fill: #000000; /* Text on that fill. */
+        --g2ml-warning-edge: #473200; /* Warning button edge. */
+        --bs-warning-rgb: 255, 213, 79; /* The fill, as numbers, for Bootstrap. */
+        --bs-warning-text-emphasis: #332400; /* Warning message text and its links. */
+        --bs-warning-bg-subtle: #fff6d6; /* Warning message background. */
+        --bs-warning-border-subtle: #473200; /* Warning message edge. */
+        --g2ml-info-ink: #003a4a; /* Info text and icons on the page. */
+        --g2ml-info-fill: #9eeaf9; /* Info buttons, badges and bars. */
+        --g2ml-info-fill-hover: #bdf0fb; /* Info button under the pointer. */
+        --g2ml-info-on-fill: #000000; /* Text on that fill. */
+        --g2ml-info-edge: #003a4a; /* Info button edge. */
+        --bs-info-rgb: 158, 234, 249; /* The fill, as numbers, for Bootstrap. */
+        --bs-info-text-emphasis: #002530; /* Info message text and its links. */
+        --bs-info-bg-subtle: #e0f7fc; /* Info message background. */
+        --bs-info-border-subtle: #003a4a; /* Info message edge. */
+        --bs-primary-rgb: 10, 61, 122; /* Primary borders and tints. */
+        --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+        --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+        --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+        --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+        --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+        --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+    }
+
+    html[data-g2ml-contrast="auto"][data-bs-theme="dark"],
+    html[data-g2ml-contrast="auto"] [data-bs-theme="dark"] {
+        --g2ml-brand-primary: #9ecbff; /* Primary buttons and badges. */
+        --g2ml-brand-accent: #9ecbff; /* Branded text. */
+        --g2ml-brand-primary-hover: #c2deff; /* Primary button under the pointer. */
+        --g2ml-brand-primary-active: #e0eeff; /* Primary button being pressed. */
+        --g2ml-on-brand: #000000; /* Text on a primary fill. */
+        --g2ml-ink-primary: #9ecbff; /* Outline buttons and branded text. */
+        --g2ml-ink-secondary: #e2e6ea; /* Grey outline buttons and text. */
+        --g2ml-focus-color: #ffd54f; /* The keyboard focus ring. */
+        --g2ml-skip-bg: #0a3d7a; /* Skip link background. */
+        --g2ml-skip-color: #ffffff; /* Skip link text and ring. */
+        --g2ml-nav-bg: #000000; /* Top bar background. */
+        --g2ml-nav-fg: #ffffff; /* Top bar text. */
+        --g2ml-nav-fg-soft: #ffffff; /* Top bar links. */
+        --bs-body-color: #ffffff; /* Ordinary text. */
+        --bs-body-color-rgb: 255, 255, 255; /* The same, as numbers. */
+        --bs-body-bg: #000000; /* The page background. */
+        --bs-body-bg-rgb: 0, 0, 0; /* The same, as numbers. */
+        --bs-emphasis-color: #ffffff; /* Strongest text. */
+        --bs-emphasis-color-rgb: 255, 255, 255; /* The same, as numbers. */
+        --bs-secondary-color: #f0f0f0; /* Quieter text. */
+        --bs-tertiary-color: #e0e0e0; /* Quietest text. */
+        --bs-secondary-bg: #1f1f1f; /* Table and disabled backgrounds. */
+        --bs-secondary-bg-rgb: 31, 31, 31; /* The same, as numbers. */
+        --bs-tertiary-bg: #121212; /* Light panels. */
+        --bs-tertiary-bg-rgb: 18, 18, 18; /* The same, as numbers. */
+        --bs-border-color: #bfbfbf; /* Lines round boxes. */
+        --g2ml-control-border: #ffffff; /* Edges of text boxes, lists and tick boxes. */
+        --bs-border-color-translucent: #bfbfbf; /* Card and menu edges. */
+        --bs-link-color: #9ecbff; /* Links. */
+        --bs-link-color-rgb: 158, 203, 255; /* The same, as numbers. */
+        --bs-link-hover-color: #ffffff; /* Links under the pointer. */
+        --bs-link-hover-color-rgb: 255, 255, 255; /* The same, as numbers. */
+        --bs-code-color: #ffb3d9; /* Computer text. */
+        --g2ml-check-fill: #0a3d7a; /* Fill of a ticked box and of the current page number. */
+        --g2ml-switch-knob: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23ffffff'/%3e%3c/svg%3e"); /* The knob of a switch that is off. */
+        --bs-primary-text-emphasis: #cfe4ff; /* Primary message text and its links. */
+        --bs-primary-bg-subtle: #00142e; /* Primary message background. */
+        --bs-primary-border-subtle: #9ecbff; /* Primary message edge. */
+        --g2ml-secondary-fill: #343a40; /* Secondary buttons, badges and bars. */
+        --g2ml-secondary-fill-hover: #212529; /* Secondary button under the pointer. */
+        --g2ml-secondary-on-fill: #ffffff; /* Text on that fill. */
+        --g2ml-secondary-edge: #e2e6ea; /* Secondary button edge. */
+        --bs-secondary-rgb: 52, 58, 64; /* The fill, as numbers, for Bootstrap. */
+        --bs-secondary-text-emphasis: #ffffff; /* Secondary message text and its links. */
+        --bs-secondary-bg-subtle: #1a1a1a; /* Secondary message background. */
+        --bs-secondary-border-subtle: #bfbfbf; /* Secondary message edge. */
+        --g2ml-success-ink: #8ce99a; /* Success text and icons on the page. */
+        --g2ml-success-fill: #0b4713; /* Success buttons, badges and bars. */
+        --g2ml-success-fill-hover: #062d0b; /* Success button under the pointer. */
+        --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+        --g2ml-success-edge: #8ce99a; /* Success button edge. */
+        --bs-success-rgb: 11, 71, 19; /* The fill, as numbers, for Bootstrap. */
+        --bs-success-text-emphasis: #b2f2bb; /* Success message text and its links. */
+        --bs-success-bg-subtle: #001a05; /* Success message background. */
+        --bs-success-border-subtle: #8ce99a; /* Success message edge. */
+        --g2ml-danger-ink: #ffb3b3; /* Danger text and icons on the page. */
+        --g2ml-danger-fill: #800a14; /* Danger buttons, badges and bars. */
+        --g2ml-danger-fill-hover: #57060d; /* Danger button under the pointer. */
+        --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+        --g2ml-danger-edge: #ffb3b3; /* Danger button edge. */
+        --bs-danger-rgb: 128, 10, 20; /* The fill, as numbers, for Bootstrap. */
+        --bs-danger-text-emphasis: #ffd0d0; /* Danger message text and its links. */
+        --bs-danger-bg-subtle: #1f0003; /* Danger message background. */
+        --bs-danger-border-subtle: #ffb3b3; /* Danger message edge. */
+        --g2ml-warning-ink: #ffd54f; /* Warning text and icons on the page. */
+        --g2ml-warning-fill: #ffd54f; /* Warning buttons, badges and bars. */
+        --g2ml-warning-fill-hover: #ffe082; /* Warning button under the pointer. */
+        --g2ml-warning-on-fill: #000000; /* Text on that fill. */
+        --g2ml-warning-edge: #ffd54f; /* Warning button edge. */
+        --bs-warning-rgb: 255, 213, 79; /* The fill, as numbers, for Bootstrap. */
+        --bs-warning-text-emphasis: #ffe699; /* Warning message text and its links. */
+        --bs-warning-bg-subtle: #1f1600; /* Warning message background. */
+        --bs-warning-border-subtle: #ffd54f; /* Warning message edge. */
+        --g2ml-info-ink: #9eeaf9; /* Info text and icons on the page. */
+        --g2ml-info-fill: #9eeaf9; /* Info buttons, badges and bars. */
+        --g2ml-info-fill-hover: #bdf0fb; /* Info button under the pointer. */
+        --g2ml-info-on-fill: #000000; /* Text on that fill. */
+        --g2ml-info-edge: #9eeaf9; /* Info button edge. */
+        --bs-info-rgb: 158, 234, 249; /* The fill, as numbers, for Bootstrap. */
+        --bs-info-text-emphasis: #c5f3fc; /* Info message text and its links. */
+        --bs-info-bg-subtle: #00171d; /* Info message background. */
+        --bs-info-border-subtle: #9eeaf9; /* Info message edge. */
+        --bs-primary-rgb: 158, 203, 255; /* Primary borders and tints. */
+        --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+        --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+        --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+        --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+        --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+        --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+    }
+
+    html[data-g2ml-contrast="auto"][data-g2ml-palette="cvd"][data-bs-theme="light"] {
+        --g2ml-success-ink: #00404f; /* Success text and icons on the page. */
+        --g2ml-success-fill: #00404f; /* Success buttons, badges and bars. */
+        --g2ml-success-fill-hover: #002a35; /* Success button under the pointer. */
+        --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+        --g2ml-success-edge: #00404f; /* Success button edge. */
+        --bs-success-rgb: 0, 64, 79; /* The fill, as numbers, for Bootstrap. */
+        --bs-success-text-emphasis: #00252e; /* Success message text and its links. */
+        --bs-success-bg-subtle: #def2f8; /* Success message background. */
+        --bs-success-border-subtle: #00404f; /* Success message edge. */
+        --g2ml-danger-ink: #6b2900; /* Danger text and icons on the page. */
+        --g2ml-danger-fill: #6b2900; /* Danger buttons, badges and bars. */
+        --g2ml-danger-fill-hover: #4a1c00; /* Danger button under the pointer. */
+        --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+        --g2ml-danger-edge: #6b2900; /* Danger button edge. */
+        --bs-danger-rgb: 107, 41, 0; /* The fill, as numbers, for Bootstrap. */
+        --bs-danger-text-emphasis: #3d1700; /* Danger message text and its links. */
+        --bs-danger-bg-subtle: #fdeadd; /* Danger message background. */
+        --bs-danger-border-subtle: #6b2900; /* Danger message edge. */
+        --g2ml-warning-ink: #403500; /* Warning text and icons on the page. */
+        --g2ml-warning-fill: #f0e442; /* Warning buttons, badges and bars. */
+        --g2ml-warning-fill-hover: #f5ec7d; /* Warning button under the pointer. */
+        --g2ml-warning-on-fill: #000000; /* Text on that fill. */
+        --g2ml-warning-edge: #403500; /* Warning button edge. */
+        --bs-warning-rgb: 240, 228, 66; /* The fill, as numbers, for Bootstrap. */
+        --bs-warning-text-emphasis: #2e2600; /* Warning message text and its links. */
+        --bs-warning-bg-subtle: #fdf9d0; /* Warning message background. */
+        --bs-warning-border-subtle: #403500; /* Warning message edge. */
+        --g2ml-info-ink: #003a5c; /* Info text and icons on the page. */
+        --g2ml-info-fill: #8fd0f5; /* Info buttons, badges and bars. */
+        --g2ml-info-fill-hover: #aaddf8; /* Info button under the pointer. */
+        --g2ml-info-on-fill: #000000; /* Text on that fill. */
+        --g2ml-info-edge: #003a5c; /* Info button edge. */
+        --bs-info-rgb: 143, 208, 245; /* The fill, as numbers, for Bootstrap. */
+        --bs-info-text-emphasis: #00273d; /* Info message text and its links. */
+        --bs-info-bg-subtle: #e2f3fd; /* Info message background. */
+        --bs-info-border-subtle: #003a5c; /* Info message edge. */
+        --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+        --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+        --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+        --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+        --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+        --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+    }
+
+    html[data-g2ml-contrast="auto"][data-g2ml-palette="cvd"][data-bs-theme="dark"],
+    html[data-g2ml-contrast="auto"][data-g2ml-palette="cvd"] [data-bs-theme="dark"] {
+        --g2ml-success-ink: #7de3f0; /* Success text and icons on the page. */
+        --g2ml-success-fill: #00404f; /* Success buttons, badges and bars. */
+        --g2ml-success-fill-hover: #002a35; /* Success button under the pointer. */
+        --g2ml-success-on-fill: #ffffff; /* Text on that fill. */
+        --g2ml-success-edge: #7de3f0; /* Success button edge. */
+        --bs-success-rgb: 0, 64, 79; /* The fill, as numbers, for Bootstrap. */
+        --bs-success-text-emphasis: #b0eef6; /* Success message text and its links. */
+        --bs-success-bg-subtle: #001a20; /* Success message background. */
+        --bs-success-border-subtle: #7de3f0; /* Success message edge. */
+        --g2ml-danger-ink: #ffb380; /* Danger text and icons on the page. */
+        --g2ml-danger-fill: #6b2900; /* Danger buttons, badges and bars. */
+        --g2ml-danger-fill-hover: #4a1c00; /* Danger button under the pointer. */
+        --g2ml-danger-on-fill: #ffffff; /* Text on that fill. */
+        --g2ml-danger-edge: #ffb380; /* Danger button edge. */
+        --bs-danger-rgb: 107, 41, 0; /* The fill, as numbers, for Bootstrap. */
+        --bs-danger-text-emphasis: #ffcfb0; /* Danger message text and its links. */
+        --bs-danger-bg-subtle: #1f0c00; /* Danger message background. */
+        --bs-danger-border-subtle: #ffb380; /* Danger message edge. */
+        --g2ml-warning-ink: #f0e442; /* Warning text and icons on the page. */
+        --g2ml-warning-fill: #f0e442; /* Warning buttons, badges and bars. */
+        --g2ml-warning-fill-hover: #f5ec7d; /* Warning button under the pointer. */
+        --g2ml-warning-on-fill: #000000; /* Text on that fill. */
+        --g2ml-warning-edge: #f0e442; /* Warning button edge. */
+        --bs-warning-rgb: 240, 228, 66; /* The fill, as numbers, for Bootstrap. */
+        --bs-warning-text-emphasis: #f5ec7d; /* Warning message text and its links. */
+        --bs-warning-bg-subtle: #1f1c00; /* Warning message background. */
+        --bs-warning-border-subtle: #f0e442; /* Warning message edge. */
+        --g2ml-info-ink: #a5d9f6; /* Info text and icons on the page. */
+        --g2ml-info-fill: #a5d9f6; /* Info buttons, badges and bars. */
+        --g2ml-info-fill-hover: #c0e5f9; /* Info button under the pointer. */
+        --g2ml-info-on-fill: #000000; /* Text on that fill. */
+        --g2ml-info-edge: #a5d9f6; /* Info button edge. */
+        --bs-info-rgb: 165, 217, 246; /* The fill, as numbers, for Bootstrap. */
+        --bs-info-text-emphasis: #cdeafa; /* Info message text and its links. */
+        --bs-info-bg-subtle: #001724; /* Info message background. */
+        --bs-info-border-subtle: #a5d9f6; /* Info message edge. */
+        --g2ml-brand-success: var(--g2ml-success-ink); /* Success bars and outline buttons. */
+        --g2ml-brand-danger: var(--g2ml-danger-ink); /* Error bars and outline buttons. */
+        --bs-form-valid-color: var(--g2ml-success-ink); /* Text under a good field. */
+        --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
+        --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
+        --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+    }
+
+    html[data-g2ml-contrast="auto"] *:focus-visible {
+        outline-width: 5px !important; /* A thicker keyboard focus ring. */
+    }
+
+    html[data-g2ml-contrast="auto"] nav.navbar .dropdown-menu {
+        --bs-dropdown-link-active-bg: #0a3d7a; /* The current menu row stands out from the black menu. */
+    }
+
+    html[data-g2ml-contrast="auto"] nav.navbar {
+        border-bottom: 3px solid #ffffff; /* A line under the top bar. */
+    }
+
+    html[data-g2ml-contrast="auto"] footer {
+        border-top: 3px solid var(--bs-border-color); /* A line above the footer. */
+    }
+
+    html[data-g2ml-contrast="auto"] .navbar .nav-link.active {
+        text-decoration: underline; /* The current page is not shown by colour alone. */
+    }
+
+    html[data-g2ml-contrast="auto"] hr,
+    html[data-g2ml-contrast="auto"] .btn-close {
+        opacity: 1; /* Full strength lines and close buttons. */
+    }
+
+    html[data-g2ml-contrast="auto"] .text-white-50 {
+        color: #ffffff !important; /* No see-through white text. */
+    }
+
+    html[data-g2ml-contrast="auto"] .form-control:not(.is-valid):not(.is-invalid):focus,
+    html[data-g2ml-contrast="auto"] .form-select:not(.is-valid):not(.is-invalid):focus,
+    html[data-g2ml-contrast="auto"] .form-check-input:not(.is-valid):not(.is-invalid):focus {
+        border-color: var(--g2ml-focus-color); /* Bootstrap would fade the edge here. */
+    }
+
+}
+
+/* ========================================================================== */
+/* SECTION 18: Components that read the colour values                         */
+/* ========================================================================== */
+
+html .text-success {
+    color: var(--g2ml-success-ink) !important; /* Success text that passes on the page. */
+}
+
+html .text-danger {
+    color: var(--g2ml-danger-ink) !important; /* Danger text that passes on the page. */
+}
+
+html .text-warning {
+    color: var(--g2ml-warning-ink) !important; /* Warning text that passes on the page. */
+}
+
+html .text-info {
+    color: var(--g2ml-info-ink) !important; /* Info text that passes on the page. */
+}
+
+html .text-secondary {
+    color: var(--g2ml-secondary-ink) !important; /* Secondary text that passes on the page. */
+}
+
+html .link-info {
+    color: var(--g2ml-info-ink) !important; /* Blue links that pass on the page. */
+}
+
+/* Bootstrap draws these with the fill colours, which are too faint on a dark
+   or high-contrast page. Lines take the edge colours. Links are words, so they
+   take the text colours, which meet the stricter minimum for words. */
+html .border-success {
+    border-color: var(--g2ml-success-edge) !important; /* A success line that can be seen. */
+}
+
+html .border-danger {
+    border-color: var(--g2ml-danger-edge) !important; /* A danger line that can be seen. */
+}
+
+html .border-warning {
+    border-color: var(--g2ml-warning-edge) !important; /* A warning line that can be seen. */
+}
+
+html .link-success,
+html .link-success:hover,
+html .link-success:focus {
+    color: var(--g2ml-success-ink) !important; /* Link text that passes on the page. */
+    text-decoration-color: var(--g2ml-success-ink) !important; /* The underline matches. */
+}
+
+html .link-danger,
+html .link-danger:hover,
+html .link-danger:focus {
+    color: var(--g2ml-danger-ink) !important; /* Link text that passes on the page. */
+    text-decoration-color: var(--g2ml-danger-ink) !important; /* The underline matches. */
+}
+
+html .link-secondary,
+html .link-secondary:hover,
+html .link-secondary:focus {
+    color: var(--g2ml-secondary-ink) !important; /* Link text that passes on the page. */
+    text-decoration-color: var(--g2ml-secondary-ink) !important; /* The underline matches. */
+}
+
+html .text-bg-primary {
+    background-color: var(--g2ml-brand-primary) !important; /* The brand fill of this state. */
+    color: var(--g2ml-on-brand) !important; /* Text that passes on that fill. */
+}
+
+html .btn.btn-secondary {
+    --bs-btn-color: var(--g2ml-secondary-on-fill); /* Text. */
+    --bs-btn-bg: var(--g2ml-secondary-fill); /* Fill. */
+    --bs-btn-border-color: var(--g2ml-secondary-edge); /* Edge. */
+    --bs-btn-hover-color: var(--g2ml-secondary-on-fill); /* Text under the pointer. */
+    --bs-btn-hover-bg: var(--g2ml-secondary-fill-hover); /* Fill under the pointer. */
+    --bs-btn-hover-border-color: var(--g2ml-secondary-edge); /* Edge under the pointer. */
+    --bs-btn-active-color: var(--g2ml-secondary-on-fill); /* Text while pressed. */
+    --bs-btn-active-bg: var(--g2ml-secondary-fill-hover); /* Fill while pressed. */
+    --bs-btn-active-border-color: var(--g2ml-secondary-edge); /* Edge while pressed. */
+    --bs-btn-disabled-color: var(--g2ml-secondary-on-fill); /* Text when switched off. */
+    --bs-btn-disabled-bg: var(--g2ml-secondary-fill); /* Fill when switched off. */
+    --bs-btn-disabled-border-color: var(--g2ml-secondary-edge); /* Edge when switched off. */
+}
+
+.badge.bg-secondary:not(.text-dark):not(.text-white) {
+    color: var(--g2ml-secondary-on-fill); /* Badge text that passes on its fill. */
+}
+
+html .btn.btn-success {
+    --bs-btn-color: var(--g2ml-success-on-fill); /* Text. */
+    --bs-btn-bg: var(--g2ml-success-fill); /* Fill. */
+    --bs-btn-border-color: var(--g2ml-success-edge); /* Edge. */
+    --bs-btn-hover-color: var(--g2ml-success-on-fill); /* Text under the pointer. */
+    --bs-btn-hover-bg: var(--g2ml-success-fill-hover); /* Fill under the pointer. */
+    --bs-btn-hover-border-color: var(--g2ml-success-edge); /* Edge under the pointer. */
+    --bs-btn-active-color: var(--g2ml-success-on-fill); /* Text while pressed. */
+    --bs-btn-active-bg: var(--g2ml-success-fill-hover); /* Fill while pressed. */
+    --bs-btn-active-border-color: var(--g2ml-success-edge); /* Edge while pressed. */
+    --bs-btn-disabled-color: var(--g2ml-success-on-fill); /* Text when switched off. */
+    --bs-btn-disabled-bg: var(--g2ml-success-fill); /* Fill when switched off. */
+    --bs-btn-disabled-border-color: var(--g2ml-success-edge); /* Edge when switched off. */
+}
+
+.badge.bg-success:not(.text-dark):not(.text-white) {
+    color: var(--g2ml-success-on-fill); /* Badge text that passes on its fill. */
+}
+
+html .btn.btn-danger {
+    --bs-btn-color: var(--g2ml-danger-on-fill); /* Text. */
+    --bs-btn-bg: var(--g2ml-danger-fill); /* Fill. */
+    --bs-btn-border-color: var(--g2ml-danger-edge); /* Edge. */
+    --bs-btn-hover-color: var(--g2ml-danger-on-fill); /* Text under the pointer. */
+    --bs-btn-hover-bg: var(--g2ml-danger-fill-hover); /* Fill under the pointer. */
+    --bs-btn-hover-border-color: var(--g2ml-danger-edge); /* Edge under the pointer. */
+    --bs-btn-active-color: var(--g2ml-danger-on-fill); /* Text while pressed. */
+    --bs-btn-active-bg: var(--g2ml-danger-fill-hover); /* Fill while pressed. */
+    --bs-btn-active-border-color: var(--g2ml-danger-edge); /* Edge while pressed. */
+    --bs-btn-disabled-color: var(--g2ml-danger-on-fill); /* Text when switched off. */
+    --bs-btn-disabled-bg: var(--g2ml-danger-fill); /* Fill when switched off. */
+    --bs-btn-disabled-border-color: var(--g2ml-danger-edge); /* Edge when switched off. */
+}
+
+.badge.bg-danger:not(.text-dark):not(.text-white) {
+    color: var(--g2ml-danger-on-fill); /* Badge text that passes on its fill. */
+}
+
+html .btn.btn-warning {
+    --bs-btn-color: var(--g2ml-warning-on-fill); /* Text. */
+    --bs-btn-bg: var(--g2ml-warning-fill); /* Fill. */
+    --bs-btn-border-color: var(--g2ml-warning-edge); /* Edge. */
+    --bs-btn-hover-color: var(--g2ml-warning-on-fill); /* Text under the pointer. */
+    --bs-btn-hover-bg: var(--g2ml-warning-fill-hover); /* Fill under the pointer. */
+    --bs-btn-hover-border-color: var(--g2ml-warning-edge); /* Edge under the pointer. */
+    --bs-btn-active-color: var(--g2ml-warning-on-fill); /* Text while pressed. */
+    --bs-btn-active-bg: var(--g2ml-warning-fill-hover); /* Fill while pressed. */
+    --bs-btn-active-border-color: var(--g2ml-warning-edge); /* Edge while pressed. */
+    --bs-btn-disabled-color: var(--g2ml-warning-on-fill); /* Text when switched off. */
+    --bs-btn-disabled-bg: var(--g2ml-warning-fill); /* Fill when switched off. */
+    --bs-btn-disabled-border-color: var(--g2ml-warning-edge); /* Edge when switched off. */
+}
+
+.badge.bg-warning:not(.text-dark):not(.text-white) {
+    color: var(--g2ml-warning-on-fill); /* Badge text that passes on its fill. */
+}
+
+html .btn.btn-info {
+    --bs-btn-color: var(--g2ml-info-on-fill); /* Text. */
+    --bs-btn-bg: var(--g2ml-info-fill); /* Fill. */
+    --bs-btn-border-color: var(--g2ml-info-edge); /* Edge. */
+    --bs-btn-hover-color: var(--g2ml-info-on-fill); /* Text under the pointer. */
+    --bs-btn-hover-bg: var(--g2ml-info-fill-hover); /* Fill under the pointer. */
+    --bs-btn-hover-border-color: var(--g2ml-info-edge); /* Edge under the pointer. */
+    --bs-btn-active-color: var(--g2ml-info-on-fill); /* Text while pressed. */
+    --bs-btn-active-bg: var(--g2ml-info-fill-hover); /* Fill while pressed. */
+    --bs-btn-active-border-color: var(--g2ml-info-edge); /* Edge while pressed. */
+    --bs-btn-disabled-color: var(--g2ml-info-on-fill); /* Text when switched off. */
+    --bs-btn-disabled-bg: var(--g2ml-info-fill); /* Fill when switched off. */
+    --bs-btn-disabled-border-color: var(--g2ml-info-edge); /* Edge when switched off. */
+}
+
+.badge.bg-info:not(.text-dark):not(.text-white) {
+    color: var(--g2ml-info-on-fill); /* Badge text that passes on its fill. */
+}
+
+/* Badge text on the brand blue is set in Section 4. */
+
+/* Links and computer text inside a message box take the box's darker link
+   colour and are underlined (audit 1.4.3). */
+html .alert a:not(.btn) {
+    color: var(--bs-alert-link-color); /* The message's own link colour. */
+    text-decoration: underline; /* Not shown by colour alone. */
+}
+
+html .alert code {
+    color: inherit; /* The message text colour. */
+}
+
+/* Text boxes, lists and tick boxes need an edge that can be seen (1.4.11). */
+html .form-control,
+html .form-select,
+html .form-check-input {
+    border-color: var(--g2ml-control-border); /* An edge of at least 3 to 1. */
+}
+
+html .form-control.is-invalid,
+html .form-select.is-invalid,
+html .form-check-input.is-invalid {
+    border-color: var(--bs-form-invalid-border-color); /* A bad field keeps its error edge. */
+}
+
+html .form-check-input:checked,
+html .form-check-input[type="checkbox"]:indeterminate {
+    background-color: var(--g2ml-check-fill); /* A fill the white tick shows on. */
+    border-color: var(--g2ml-control-border); /* The same visible edge. */
+}
+
+html[data-bs-theme] .form-switch .form-check-input:not(:checked):not(:focus) {
+    --bs-form-switch-bg: var(--g2ml-switch-knob); /* A knob that can be seen. */
+}
+
+html .pagination {
+    --bs-pagination-active-bg: var(--g2ml-check-fill); /* The current page number. */
+    --bs-pagination-active-border-color: var(--g2ml-control-border); /* Its edge. */
+}
+
+html .list-group {
+    --bs-list-group-active-bg: var(--g2ml-check-fill); /* The current list row. */
+    --bs-list-group-active-border-color: var(--g2ml-control-border); /* Its edge. */
+}
+
+/* Footer links are at least 24 pixels high, so they are easy to hit (2.5.8). */
+footer ul a {
+    display: inline-block; /* So that a height applies. */
+    min-height: 1.5rem; /* 24 pixels. */
+    line-height: 1.5rem; /* The words sit in the middle. */
+}
+
+/* Colour-blind friendly: links are underlined, so colour is not the only sign. */
+html[data-g2ml-palette="cvd"] a:not(.btn):not(.nav-link):not(.navbar-brand):not(.dropdown-item):not(.page-link):not(.list-group-item) {
+    text-decoration: underline !important; /* Underlined even where Bootstrap removes it. */
+}
+
+
+/* ========================================================================== */
+/* SECTION 19: Forced colours (Windows high-contrast themes)                  */
+/* ========================================================================== */
+/* The browser replaces our colours with the visitor's. These rules keep the  */
+/* few things drawn with pictures or shades visible.                          */
+/* ========================================================================== */
+@media (forced-colors: active) {
+
+    *:focus-visible {
+        outline: 3px solid Highlight !important; /* The ring in the theme's highlight colour. */
+    }
+
+    .badge,
+    .alert {
+        border: 1px solid CanvasText; /* Boxes drawn by a fill keep an outline. */
+    }
+
+    html .btn,
+    html .btn:hover,
+    html .btn:focus-visible,
+    html .btn:active {
+        background-color: Canvas; /* The page colour, so no patch shows behind the words. */
+        color: CanvasText; /* The theme's text colour. */
+        border-color: CanvasText; /* A visible edge. */
+    }
+
+    html .btn:disabled {
+        color: GrayText; /* Switched off. */
+        border-color: GrayText; /* Switched off. */
+    }
+
+    .nav-link.active,
+    .dropdown-item.active,
+    .page-item.active .page-link,
+    .list-group-item.active {
+        text-decoration: underline; /* The current item is not shown by colour alone. */
+    }
+
+    html .form-check-input:checked,
+    html .form-check-input[type="checkbox"]:indeterminate {
+        forced-color-adjust: none; /* Keep the tick picture. */
+        background-color: Highlight; /* On the theme's highlight colour. */
+        border-color: Highlight; /* With a matching edge. */
+    }
+
+    html[data-bs-theme] .form-switch .form-check-input:not(:checked):not(:focus) {
+        forced-color-adjust: none; /* Keep the knob picture. */
+        background-color: #ffffff; /* On white. */
+        border-color: #000000; /* With a black edge. */
+        --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23000000'/%3e%3c/svg%3e"); /* And a black knob. */
+    }
+
+    html[data-bs-theme] .btn-close,
+    html[data-bs-theme] [data-bs-theme="dark"] .btn-close {
+        forced-color-adjust: none; /* Keep the cross picture. */
+        background-color: #ffffff; /* On white. */
+        filter: none; /* Drawn black. */
+        opacity: 1; /* At full strength. */
+    }
+
+    span.bg-white {
+        forced-color-adjust: none; /* Keep the logo's white patch, or its dark lettering vanishes. */
+        background-color: #ffffff; /* White. */
+    }
+
+    html nav.navbar .navbar-toggler-icon {
+        forced-color-adjust: none; /* Keep the white menu picture. */
+        background-color: #0a3d7a; /* On its own dark patch. */
+    }
+}
+/* <<< display colours (#354) <<< */

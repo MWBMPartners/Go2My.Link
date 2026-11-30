@@ -346,10 +346,63 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true): void
 }
 
 /**
+ * The visitor's chosen display settings for a failure page (#354, D-078).
+ * Reads only what is already in memory: no database and no settings, which may
+ * be the fault.
+ *
+ * @return array{scheme: string, contrast: string, colours: string, motion: string}
+ */
+function g2ml_errorPageDisplay(): array
+{
+    // Nothing chosen: follow the device. Written out here because the display
+    // functions may not be loaded when the failure is early.
+    $device = ['scheme' => 'auto', 'contrast' => 'auto', 'colours' => 'standard', 'motion' => 'auto'];
+
+    // Without the display functions, or on a site that follows the device.
+    if (!function_exists('g2ml_displayParse') || g2ml_displayFollowsDeviceOnly())
+    {
+        return $device; // Follow the device.
+    }
+
+    // The places a choice can be, in the order they count.
+    $found = [];
+
+    // The account's value, copied into the session.
+    if (isset($_SESSION['user_display_prefs']))
+    {
+        $found[] = g2ml_displayParse($_SESSION['user_display_prefs']); // First.
+    }
+
+    // The cookie, which exists only after optional cookies were accepted.
+    $found[] = g2ml_displayCookieSettings();
+
+    // The choice held for this visit.
+    if (isset($_SESSION['g2ml_display']))
+    {
+        $found[] = g2ml_displayParse($_SESSION['g2ml_display']); // Last.
+    }
+
+    // Take the first good one.
+    foreach ($found as $settings)
+    {
+        // A place holding a good value.
+        if ($settings !== null)
+        {
+            return $settings; // All four settings.
+        }
+    }
+
+    // Nothing chosen.
+    return $device;
+}
+
+/**
  * The 500 or 503 web page.
  *
- * Light or dark follows the visitor's saved choice (the g2ml_theme cookie),
- * and otherwise the device's own setting.
+ * Light or dark, high contrast, colour-blind friendly colours and reduced
+ * motion follow the visitor's saved choice (account, display cookie or session,
+ * without asking the database), and otherwise the device's own setting.
+ * g2my.link and lnks.page always follow the device.
  *
  * @param  int  $status       500 or 503.
  * @param  bool $useDatabase  False when the database is known to be unreachable.
@@ -383,11 +436,35 @@ function g2ml_buildFailurePage(int $status, bool $useDatabase): string
     $locale    = (string) ($GLOBALS['_g2ml_locale'] ?? 'en-GB');
     $direction = (string) ($GLOBALS['_g2ml_text_direction'] ?? 'ltr');
 
+    // The saved choices (#354).
+    $display = g2ml_errorPageDisplay();
+
+    // Only real choices are printed; anything else is left to the device. Every
+    // value comes from a fixed list.
     $themeAttribute = '';
 
-    if (isset($_COOKIE['g2ml_theme']) && ($_COOKIE['g2ml_theme'] === 'light' || $_COOKIE['g2ml_theme'] === 'dark'))
+    // An explicit light or dark.
+    if ($display['scheme'] !== 'auto')
     {
-        $themeAttribute = ' data-bs-theme="' . $_COOKIE['g2ml_theme'] . '"';
+        $themeAttribute .= ' data-bs-theme="' . $display['scheme'] . '"'; // 'light' or 'dark'.
+    }
+
+    // High contrast was chosen.
+    if ($display['contrast'] === 'more')
+    {
+        $themeAttribute .= ' data-g2ml-contrast="more"'; // Contrast.
+    }
+
+    // Colour-blind friendly colours were chosen.
+    if ($display['colours'] === 'cvd')
+    {
+        $themeAttribute .= ' data-g2ml-palette="cvd"'; // Colours.
+    }
+
+    // Reduced movement was chosen.
+    if ($display['motion'] === 'reduce')
+    {
+        $themeAttribute .= ' data-g2ml-motion="reduce"'; // Movement.
     }
 
     $escape = static function (string $text): string
@@ -397,6 +474,24 @@ function g2ml_buildFailurePage(int $status, bool $useDatabase): string
 
     $darkColours = '--g2ml-error-background: #121416; --g2ml-error-text: #e9ecef; '
         . '--g2ml-error-muted: #ced4da; --g2ml-error-link: #90caf9;';
+
+    // High contrast: text at least 7 to 1, edges and the ring at least 4.5 to 1.
+    $strongLight = '--g2ml-error-background: #ffffff; --g2ml-error-text: #000000; --g2ml-error-muted: #000000; '
+        . '--g2ml-error-link: #0a3d7a; --g2ml-error-button: #0a3d7a; --g2ml-error-button-text: #ffffff; --g2ml-error-ring: #5b0099;';
+    $strongDark = '--g2ml-error-background: #000000; --g2ml-error-text: #ffffff; --g2ml-error-muted: #ffffff; '
+        . '--g2ml-error-link: #9ecbff; --g2ml-error-button: #9ecbff; --g2ml-error-button-text: #000000; --g2ml-error-ring: #ffd54f;';
+
+    // The high-contrast rules for one selector of the page element.
+    $strongRules = static function (string $root) use ($strongLight, $strongDark): string
+    {
+        return $root . ' { ' . $strongLight . ' }' . "\n" // Light.
+            . '@media (prefers-color-scheme: dark) { ' . $root . ':not([data-bs-theme="light"]) { ' . $strongDark . ' } }' . "\n" // The device asks for dark.
+            . $root . '[data-bs-theme="dark"] { ' . $strongDark . ' }' . "\n" // Dark was chosen.
+            . $root . ' a:focus-visible { outline-width: 5px; }' . "\n"; // A thicker ring.
+    };
+
+    // No movement.
+    $still = ' * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }';
 
     return '<!DOCTYPE html>' . "\n"
         . '<html lang="' . $escape($locale) . '" dir="' . $escape($direction) . '"' . $themeAttribute . '>' . "\n"
@@ -421,7 +516,12 @@ function g2ml_buildFailurePage(int $status, bool $useDatabase): string
         . 'p { color: var(--g2ml-error-muted); margin: 0 0 1.5rem; }' . "\n"
         . 'a { display: inline-block; margin: 0.25rem 0.5rem; padding: 0.6rem 1.4rem; border-radius: 0.5rem; color: var(--g2ml-error-link); }' . "\n"
         . 'a.g2ml-error-primary { background: var(--g2ml-error-button); color: var(--g2ml-error-button-text); text-decoration: none; font-weight: 600; }' . "\n"
-        . 'a:focus-visible { outline: 3px solid var(--g2ml-error-link); outline-offset: 3px; }' . "\n"
+        . 'a:focus-visible { outline: 3px solid var(--g2ml-error-ring, var(--g2ml-error-link)); outline-offset: 3px; }' . "\n"
+        . $strongRules(':root[data-g2ml-contrast="more"]') // Chosen on the Display page.
+        . '@media (prefers-contrast: more) {' . "\n" . $strongRules(':root') . '}' . "\n" // The device asks.
+        . ':root[data-g2ml-palette="cvd"] a:not(.g2ml-error-primary) { text-decoration: underline; }' . "\n" // Not colour alone.
+        . ':root[data-g2ml-motion="reduce"]' . $still . "\n" // Chosen on the Display page.
+        . '@media (prefers-reduced-motion: reduce) {' . $still . ' }' . "\n" // The device asks.
         . '</style>' . "\n"
         . '</head>' . "\n"
         . '<body>' . "\n"

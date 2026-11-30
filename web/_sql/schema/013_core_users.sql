@@ -84,6 +84,9 @@ CREATE TABLE IF NOT EXISTS `tblUsers` (
     `locale`                VARCHAR(10)         DEFAULT 'en-GB'
         COMMENT 'User preferred locale (BCP 47)',
 
+    `displayPrefs`          VARCHAR(32)         DEFAULT NULL
+        COMMENT 'Display choice (#354): scheme.contrast.colours.motion; NULL for none',
+
     -- 2FA (TOTP)
     `twoFactorEnabled`      TINYINT(1) UNSIGNED NOT NULL DEFAULT 0
         COMMENT 'Whether 2FA is enabled',

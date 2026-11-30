@@ -187,6 +187,7 @@ function g2mlLogMaskTest_earlyLines(): array
         'Go2My.Link/public_html/api/v1/index.php'               => $missing,
         'Go2My.Link/public_html/api/create/index.php'           => $missing,
         'Go2My.Link/_admin/public_html/api/consent/index.php'   => 'Cookie consent endpoint not found',
+        'Go2My.Link/_admin/public_html/api/display/index.php'   => 'Display endpoint not found',
     ];
 }
 
@@ -298,6 +299,11 @@ test('log e-mail masking (#347): every entry point survives a missing credential
             if ($words === 'Cookie consent endpoint not found') // The last one.
             {
                 unlink($copy . '/Go2My.Link/public_html/api/consent/index.php'); // Make it missing.
+            }
+
+            if ($words === 'Display endpoint not found') // The same kind of address (#354).
+            {
+                unlink($copy . '/Go2My.Link/public_html/api/display/index.php'); // Make it missing.
             }
 
             $log     = $copy . '/server.log'; // Where the server's log goes.

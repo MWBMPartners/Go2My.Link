@@ -1,0 +1,568 @@
+/*
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/*
+ * Dark colours for a visitor with scripts switched off whose device asks for
+ * dark and who has chosen "same as my device" (#354). The page links this file
+ * inside <noscript> only.
+ *
+ * Every rule is a copy of a [data-bs-theme=dark] rule from Bootstrap and from
+ * this site's own stylesheets, because a stylesheet cannot set that attribute.
+ * The first part copies Bootstrap. The part between the ">>>" and "<<<" marks
+ * copies this site's own dark rules, high contrast and colour-blind friendly
+ * ones included. When one of those rules changes, change its copy here
+ * (tests/unit/display_test.php compares every one).
+ */
+
+@media (prefers-color-scheme: dark)
+{
+    html[data-g2ml-theme-pref="auto"]
+    {
+        color-scheme:dark;
+        --bs-body-color:#dee2e6;
+        --bs-body-color-rgb:222,226,230;
+        --bs-body-bg:#212529;
+        --bs-body-bg-rgb:33,37,41;
+        --bs-emphasis-color:#fff;
+        --bs-emphasis-color-rgb:255,255,255;
+        --bs-secondary-color:rgba(222, 226, 230, 0.75);
+        --bs-secondary-color-rgb:222,226,230;
+        --bs-secondary-bg:#343a40;
+        --bs-secondary-bg-rgb:52,58,64;
+        --bs-tertiary-color:rgba(222, 226, 230, 0.5);
+        --bs-tertiary-color-rgb:222,226,230;
+        --bs-tertiary-bg:#2b3035;
+        --bs-tertiary-bg-rgb:43,48,53;
+        --bs-primary-text-emphasis:#6ea8fe;
+        --bs-secondary-text-emphasis:#a7acb1;
+        --bs-success-text-emphasis:#75b798;
+        --bs-info-text-emphasis:#6edff6;
+        --bs-warning-text-emphasis:#ffda6a;
+        --bs-danger-text-emphasis:#ea868f;
+        --bs-light-text-emphasis:#f8f9fa;
+        --bs-dark-text-emphasis:#dee2e6;
+        --bs-primary-bg-subtle:#031633;
+        --bs-secondary-bg-subtle:#161719;
+        --bs-success-bg-subtle:#051b11;
+        --bs-info-bg-subtle:#032830;
+        --bs-warning-bg-subtle:#332701;
+        --bs-danger-bg-subtle:#2c0b0e;
+        --bs-light-bg-subtle:#343a40;
+        --bs-dark-bg-subtle:#1a1d20;
+        --bs-primary-border-subtle:#084298;
+        --bs-secondary-border-subtle:#41464b;
+        --bs-success-border-subtle:#0f5132;
+        --bs-info-border-subtle:#087990;
+        --bs-warning-border-subtle:#997404;
+        --bs-danger-border-subtle:#842029;
+        --bs-light-border-subtle:#495057;
+        --bs-dark-border-subtle:#343a40;
+        --bs-heading-color:inherit;
+        --bs-link-color:#6ea8fe;
+        --bs-link-hover-color:#8bb9fe;
+        --bs-link-color-rgb:110,168,254;
+        --bs-link-hover-color-rgb:139,185,254;
+        --bs-code-color:#e685b5;
+        --bs-highlight-color:#dee2e6;
+        --bs-highlight-bg:#664d03;
+        --bs-border-color:#495057;
+        --bs-border-color-translucent:rgba(255, 255, 255, 0.15);
+        --bs-form-valid-color:#75b798;
+        --bs-form-valid-border-color:#75b798;
+        --bs-form-invalid-color:#ea868f;
+        --bs-form-invalid-border-color:#ea868f;
+    }
+
+    html[data-g2ml-theme-pref="auto"] .form-select
+    {
+        --bs-form-select-bg-img:url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23dee2e6' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+    }
+
+    html[data-g2ml-theme-pref="auto"] .navbar-toggler-icon
+    {
+        --bs-navbar-toggler-icon-bg:url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba%28255, 255, 255, 0.55%29' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");
+    }
+
+    html[data-g2ml-theme-pref="auto"] .accordion-button::after
+    {
+        --bs-accordion-btn-icon:url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%236ea8fe'%3e%3cpath fill-rule='evenodd' d='M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z'/%3e%3c/svg%3e");
+        --bs-accordion-btn-active-icon:url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%236ea8fe'%3e%3cpath fill-rule='evenodd' d='M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z'/%3e%3c/svg%3e");
+    }
+
+    html[data-g2ml-theme-pref="auto"] .btn-close
+    {
+        filter:var(--bs-btn-close-white-filter);
+    }
+
+    html[data-g2ml-theme-pref="auto"] .carousel .carousel-control-next-icon,
+    html[data-g2ml-theme-pref="auto"] .carousel .carousel-control-prev-icon
+    {
+        filter:invert(1) grayscale(100);
+    }
+
+    html[data-g2ml-theme-pref="auto"] .carousel .carousel-indicators [data-bs-target]
+    {
+        background-color:#000;
+    }
+
+    html[data-g2ml-theme-pref="auto"] .carousel .carousel-caption
+    {
+        color:#000;
+    }
+}
+
+/* >>> display colours (#354) >>> */
+/* The site's own dark rules, copied from its stylesheets. */
+@media (prefers-color-scheme: dark) {
+
+    html[data-g2ml-theme-pref="auto"] {
+        --g2ml-brand-primary: #42A5F5; /* As in style.css. */
+        --g2ml-brand-accent: #64B5F6; /* As in style.css. */
+        --g2ml-brand-success: #66BB6A; /* As in style.css. */
+        --g2ml-brand-danger: #FF6B6B; /* As in style.css. */
+        --g2ml-brand-primary-hover: #64B5F6; /* As in style.css. */
+        --g2ml-brand-primary-hover: color-mix(in srgb, var(--g2ml-brand-primary) 75%, white); /* As in style.css. */
+        --g2ml-brand-primary-active: #90CAF9; /* As in style.css. */
+        --g2ml-brand-primary-active: color-mix(in srgb, var(--g2ml-brand-primary) 60%, white); /* As in style.css. */
+        --g2ml-focus-color: #64B5F6; /* As in style.css. */
+        --g2ml-skip-bg: #1565C0; /* As in style.css. */
+        --g2ml-skip-color: #ffffff; /* As in style.css. */
+        --g2ml-on-brand: #0A1929; /* As in style.css. */
+        --g2ml-ink-primary: #64B5F6; /* As in style.css. */
+        --g2ml-ink-secondary: #ADB5BD; /* As in style.css. */
+        accent-color: var(--g2ml-brand-primary); /* As in style.css. */
+    }
+
+    html[data-g2ml-theme-pref="auto"] .btn.btn-outline-danger {
+        --bs-btn-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-hover-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-hover-bg: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-hover-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-active-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-active-bg: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-active-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-disabled-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-disabled-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+    }
+
+    html[data-g2ml-theme-pref="auto"] .btn.btn-outline-success {
+        --bs-btn-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-border-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-hover-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-hover-bg: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-hover-border-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-active-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-active-bg: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-active-border-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-disabled-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-disabled-border-color: var(--g2ml-brand-success); /* As in style.css. */
+    }
+
+    html[data-g2ml-theme-pref="auto"] {
+        --bs-body-color: #dee2e6; /* As in style.css. */
+        --bs-body-color-rgb: 222, 226, 230; /* As in style.css. */
+        --bs-body-bg: #212529; /* As in style.css. */
+        --bs-body-bg-rgb: 33, 37, 41; /* As in style.css. */
+        --bs-emphasis-color: #ffffff; /* As in style.css. */
+        --bs-emphasis-color-rgb: 255, 255, 255; /* As in style.css. */
+        --bs-secondary-color: rgba(222, 226, 230, 0.75); /* As in style.css. */
+        --bs-tertiary-color: #adb5bd; /* As in style.css. */
+        --bs-secondary-bg: #343a40; /* As in style.css. */
+        --bs-secondary-bg-rgb: 52, 58, 64; /* As in style.css. */
+        --bs-tertiary-bg: #2b3035; /* As in style.css. */
+        --bs-tertiary-bg-rgb: 43, 48, 53; /* As in style.css. */
+        --bs-border-color: #495057; /* As in style.css. */
+        --g2ml-control-border: #868e96; /* As in style.css. */
+        --bs-border-color-translucent: rgba(255, 255, 255, 0.15); /* As in style.css. */
+        --bs-link-color: #6ea8fe; /* As in style.css. */
+        --bs-link-color-rgb: 110, 168, 254; /* As in style.css. */
+        --bs-link-hover-color: #8bb9fe; /* As in style.css. */
+        --bs-link-hover-color-rgb: 139, 185, 254; /* As in style.css. */
+        --bs-code-color: #e685b5; /* As in style.css. */
+        --g2ml-check-fill: #1565c0; /* As in style.css. */
+        --g2ml-switch-knob: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23adb5bd'/%3e%3c/svg%3e"); /* As in style.css. */
+        --g2ml-secondary-ink: var(--g2ml-ink-secondary); /* As in style.css. */
+        --bs-primary-rgb: 66, 165, 245; /* As in style.css. */
+        --bs-primary-text-emphasis: #6ea8fe; /* As in style.css. */
+        --bs-primary-bg-subtle: #031633; /* As in style.css. */
+        --bs-primary-border-subtle: #084298; /* As in style.css. */
+        --g2ml-secondary-fill: #5c636a; /* As in style.css. */
+        --g2ml-secondary-fill-hover: #4a5056; /* As in style.css. */
+        --g2ml-secondary-on-fill: #ffffff; /* As in style.css. */
+        --g2ml-secondary-edge: #868e96; /* As in style.css. */
+        --bs-secondary-rgb: 92, 99, 106; /* As in style.css. */
+        --bs-secondary-text-emphasis: #a7acb1; /* As in style.css. */
+        --bs-secondary-bg-subtle: #161719; /* As in style.css. */
+        --bs-secondary-border-subtle: #41464b; /* As in style.css. */
+        --g2ml-success-ink: #66bb6a; /* As in style.css. */
+        --g2ml-success-fill: #157347; /* As in style.css. */
+        --g2ml-success-fill-hover: #115c39; /* As in style.css. */
+        --g2ml-success-on-fill: #ffffff; /* As in style.css. */
+        --g2ml-success-edge: #66bb6a; /* As in style.css. */
+        --bs-success-rgb: 21, 115, 71; /* As in style.css. */
+        --bs-success-text-emphasis: #75b798; /* As in style.css. */
+        --bs-success-bg-subtle: #051b11; /* As in style.css. */
+        --bs-success-border-subtle: #0f5132; /* As in style.css. */
+        --g2ml-danger-ink: #ff8a8a; /* As in style.css. */
+        --g2ml-danger-fill: #b02a37; /* As in style.css. */
+        --g2ml-danger-fill-hover: #8f222d; /* As in style.css. */
+        --g2ml-danger-on-fill: #ffffff; /* As in style.css. */
+        --g2ml-danger-edge: #ff8a8a; /* As in style.css. */
+        --bs-danger-rgb: 176, 42, 55; /* As in style.css. */
+        --bs-danger-text-emphasis: #ea868f; /* As in style.css. */
+        --bs-danger-bg-subtle: #2c0b0e; /* As in style.css. */
+        --bs-danger-border-subtle: #842029; /* As in style.css. */
+        --g2ml-warning-ink: #ffc107; /* As in style.css. */
+        --g2ml-warning-fill: #ffc107; /* As in style.css. */
+        --g2ml-warning-fill-hover: #ffca2c; /* As in style.css. */
+        --g2ml-warning-on-fill: #212529; /* As in style.css. */
+        --g2ml-warning-edge: #ffc107; /* As in style.css. */
+        --bs-warning-rgb: 255, 193, 7; /* As in style.css. */
+        --bs-warning-text-emphasis: #ffda6a; /* As in style.css. */
+        --bs-warning-bg-subtle: #332701; /* As in style.css. */
+        --bs-warning-border-subtle: #997404; /* As in style.css. */
+        --g2ml-info-ink: #6edff6; /* As in style.css. */
+        --g2ml-info-fill: #0dcaf0; /* As in style.css. */
+        --g2ml-info-fill-hover: #31d2f2; /* As in style.css. */
+        --g2ml-info-on-fill: #212529; /* As in style.css. */
+        --g2ml-info-edge: #6edff6; /* As in style.css. */
+        --bs-info-rgb: 13, 202, 240; /* As in style.css. */
+        --bs-info-text-emphasis: #6edff6; /* As in style.css. */
+        --bs-info-bg-subtle: #032830; /* As in style.css. */
+        --bs-info-border-subtle: #087990; /* As in style.css. */
+        --g2ml-brand-success: var(--g2ml-success-ink); /* As in style.css. */
+        --g2ml-brand-danger: var(--g2ml-danger-ink); /* As in style.css. */
+        --bs-form-valid-color: var(--g2ml-success-ink); /* As in style.css. */
+        --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
+        --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
+        --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+    }
+
+    html[data-g2ml-palette="cvd"][data-g2ml-theme-pref="auto"] {
+        --g2ml-success-ink: #4fd1e8; /* As in style.css. */
+        --g2ml-success-fill: #00627a; /* As in style.css. */
+        --g2ml-success-fill-hover: #004c5f; /* As in style.css. */
+        --g2ml-success-on-fill: #ffffff; /* As in style.css. */
+        --g2ml-success-edge: #4fd1e8; /* As in style.css. */
+        --bs-success-rgb: 0, 98, 122; /* As in style.css. */
+        --bs-success-text-emphasis: #7ddcee; /* As in style.css. */
+        --bs-success-bg-subtle: #00202a; /* As in style.css. */
+        --bs-success-border-subtle: #00627a; /* As in style.css. */
+        --g2ml-danger-ink: #ff9d5c; /* As in style.css. */
+        --g2ml-danger-fill: #a34100; /* As in style.css. */
+        --g2ml-danger-fill-hover: #843500; /* As in style.css. */
+        --g2ml-danger-on-fill: #ffffff; /* As in style.css. */
+        --g2ml-danger-edge: #ff9d5c; /* As in style.css. */
+        --bs-danger-rgb: 163, 65, 0; /* As in style.css. */
+        --bs-danger-text-emphasis: #ffb58a; /* As in style.css. */
+        --bs-danger-bg-subtle: #2e1300; /* As in style.css. */
+        --bs-danger-border-subtle: #a34100; /* As in style.css. */
+        --g2ml-warning-ink: #f0e442; /* As in style.css. */
+        --g2ml-warning-fill: #f0e442; /* As in style.css. */
+        --g2ml-warning-fill-hover: #f5ec7d; /* As in style.css. */
+        --g2ml-warning-on-fill: #212529; /* As in style.css. */
+        --g2ml-warning-edge: #f0e442; /* As in style.css. */
+        --bs-warning-rgb: 240, 228, 66; /* As in style.css. */
+        --bs-warning-text-emphasis: #f5ec7d; /* As in style.css. */
+        --bs-warning-bg-subtle: #302c00; /* As in style.css. */
+        --bs-warning-border-subtle: #8a8000; /* As in style.css. */
+        --g2ml-info-ink: #8fd0f5; /* As in style.css. */
+        --g2ml-info-fill: #56b4e9; /* As in style.css. */
+        --g2ml-info-fill-hover: #7cc4ee; /* As in style.css. */
+        --g2ml-info-on-fill: #212529; /* As in style.css. */
+        --g2ml-info-edge: #8fd0f5; /* As in style.css. */
+        --bs-info-rgb: 86, 180, 233; /* As in style.css. */
+        --bs-info-text-emphasis: #a5d9f6; /* As in style.css. */
+        --bs-info-bg-subtle: #052638; /* As in style.css. */
+        --bs-info-border-subtle: #1c6d99; /* As in style.css. */
+        --g2ml-brand-success: var(--g2ml-success-ink); /* As in style.css. */
+        --g2ml-brand-danger: var(--g2ml-danger-ink); /* As in style.css. */
+        --bs-form-valid-color: var(--g2ml-success-ink); /* As in style.css. */
+        --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
+        --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
+        --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+    }
+
+    html[data-g2ml-contrast="more"][data-g2ml-theme-pref="auto"] {
+        --g2ml-brand-primary: #9ecbff; /* As in style.css. */
+        --g2ml-brand-accent: #9ecbff; /* As in style.css. */
+        --g2ml-brand-primary-hover: #c2deff; /* As in style.css. */
+        --g2ml-brand-primary-active: #e0eeff; /* As in style.css. */
+        --g2ml-on-brand: #000000; /* As in style.css. */
+        --g2ml-ink-primary: #9ecbff; /* As in style.css. */
+        --g2ml-ink-secondary: #e2e6ea; /* As in style.css. */
+        --g2ml-focus-color: #ffd54f; /* As in style.css. */
+        --g2ml-skip-bg: #0a3d7a; /* As in style.css. */
+        --g2ml-skip-color: #ffffff; /* As in style.css. */
+        --g2ml-nav-bg: #000000; /* As in style.css. */
+        --g2ml-nav-fg: #ffffff; /* As in style.css. */
+        --g2ml-nav-fg-soft: #ffffff; /* As in style.css. */
+        --bs-body-color: #ffffff; /* As in style.css. */
+        --bs-body-color-rgb: 255, 255, 255; /* As in style.css. */
+        --bs-body-bg: #000000; /* As in style.css. */
+        --bs-body-bg-rgb: 0, 0, 0; /* As in style.css. */
+        --bs-emphasis-color: #ffffff; /* As in style.css. */
+        --bs-emphasis-color-rgb: 255, 255, 255; /* As in style.css. */
+        --bs-secondary-color: #f0f0f0; /* As in style.css. */
+        --bs-tertiary-color: #e0e0e0; /* As in style.css. */
+        --bs-secondary-bg: #1f1f1f; /* As in style.css. */
+        --bs-secondary-bg-rgb: 31, 31, 31; /* As in style.css. */
+        --bs-tertiary-bg: #121212; /* As in style.css. */
+        --bs-tertiary-bg-rgb: 18, 18, 18; /* As in style.css. */
+        --bs-border-color: #bfbfbf; /* As in style.css. */
+        --g2ml-control-border: #ffffff; /* As in style.css. */
+        --bs-border-color-translucent: #bfbfbf; /* As in style.css. */
+        --bs-link-color: #9ecbff; /* As in style.css. */
+        --bs-link-color-rgb: 158, 203, 255; /* As in style.css. */
+        --bs-link-hover-color: #ffffff; /* As in style.css. */
+        --bs-link-hover-color-rgb: 255, 255, 255; /* As in style.css. */
+        --bs-code-color: #ffb3d9; /* As in style.css. */
+        --g2ml-check-fill: #0a3d7a; /* As in style.css. */
+        --g2ml-switch-knob: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23ffffff'/%3e%3c/svg%3e"); /* As in style.css. */
+        --bs-primary-text-emphasis: #cfe4ff; /* As in style.css. */
+        --bs-primary-bg-subtle: #00142e; /* As in style.css. */
+        --bs-primary-border-subtle: #9ecbff; /* As in style.css. */
+        --g2ml-secondary-fill: #343a40; /* As in style.css. */
+        --g2ml-secondary-fill-hover: #212529; /* As in style.css. */
+        --g2ml-secondary-on-fill: #ffffff; /* As in style.css. */
+        --g2ml-secondary-edge: #e2e6ea; /* As in style.css. */
+        --bs-secondary-rgb: 52, 58, 64; /* As in style.css. */
+        --bs-secondary-text-emphasis: #ffffff; /* As in style.css. */
+        --bs-secondary-bg-subtle: #1a1a1a; /* As in style.css. */
+        --bs-secondary-border-subtle: #bfbfbf; /* As in style.css. */
+        --g2ml-success-ink: #8ce99a; /* As in style.css. */
+        --g2ml-success-fill: #0b4713; /* As in style.css. */
+        --g2ml-success-fill-hover: #062d0b; /* As in style.css. */
+        --g2ml-success-on-fill: #ffffff; /* As in style.css. */
+        --g2ml-success-edge: #8ce99a; /* As in style.css. */
+        --bs-success-rgb: 11, 71, 19; /* As in style.css. */
+        --bs-success-text-emphasis: #b2f2bb; /* As in style.css. */
+        --bs-success-bg-subtle: #001a05; /* As in style.css. */
+        --bs-success-border-subtle: #8ce99a; /* As in style.css. */
+        --g2ml-danger-ink: #ffb3b3; /* As in style.css. */
+        --g2ml-danger-fill: #800a14; /* As in style.css. */
+        --g2ml-danger-fill-hover: #57060d; /* As in style.css. */
+        --g2ml-danger-on-fill: #ffffff; /* As in style.css. */
+        --g2ml-danger-edge: #ffb3b3; /* As in style.css. */
+        --bs-danger-rgb: 128, 10, 20; /* As in style.css. */
+        --bs-danger-text-emphasis: #ffd0d0; /* As in style.css. */
+        --bs-danger-bg-subtle: #1f0003; /* As in style.css. */
+        --bs-danger-border-subtle: #ffb3b3; /* As in style.css. */
+        --g2ml-warning-ink: #ffd54f; /* As in style.css. */
+        --g2ml-warning-fill: #ffd54f; /* As in style.css. */
+        --g2ml-warning-fill-hover: #ffe082; /* As in style.css. */
+        --g2ml-warning-on-fill: #000000; /* As in style.css. */
+        --g2ml-warning-edge: #ffd54f; /* As in style.css. */
+        --bs-warning-rgb: 255, 213, 79; /* As in style.css. */
+        --bs-warning-text-emphasis: #ffe699; /* As in style.css. */
+        --bs-warning-bg-subtle: #1f1600; /* As in style.css. */
+        --bs-warning-border-subtle: #ffd54f; /* As in style.css. */
+        --g2ml-info-ink: #9eeaf9; /* As in style.css. */
+        --g2ml-info-fill: #9eeaf9; /* As in style.css. */
+        --g2ml-info-fill-hover: #bdf0fb; /* As in style.css. */
+        --g2ml-info-on-fill: #000000; /* As in style.css. */
+        --g2ml-info-edge: #9eeaf9; /* As in style.css. */
+        --bs-info-rgb: 158, 234, 249; /* As in style.css. */
+        --bs-info-text-emphasis: #c5f3fc; /* As in style.css. */
+        --bs-info-bg-subtle: #00171d; /* As in style.css. */
+        --bs-info-border-subtle: #9eeaf9; /* As in style.css. */
+        --bs-primary-rgb: 158, 203, 255; /* As in style.css. */
+        --g2ml-brand-success: var(--g2ml-success-ink); /* As in style.css. */
+        --g2ml-brand-danger: var(--g2ml-danger-ink); /* As in style.css. */
+        --bs-form-valid-color: var(--g2ml-success-ink); /* As in style.css. */
+        --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
+        --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
+        --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+    }
+
+    html[data-g2ml-contrast="more"][data-g2ml-palette="cvd"][data-g2ml-theme-pref="auto"] {
+        --g2ml-success-ink: #7de3f0; /* As in style.css. */
+        --g2ml-success-fill: #00404f; /* As in style.css. */
+        --g2ml-success-fill-hover: #002a35; /* As in style.css. */
+        --g2ml-success-on-fill: #ffffff; /* As in style.css. */
+        --g2ml-success-edge: #7de3f0; /* As in style.css. */
+        --bs-success-rgb: 0, 64, 79; /* As in style.css. */
+        --bs-success-text-emphasis: #b0eef6; /* As in style.css. */
+        --bs-success-bg-subtle: #001a20; /* As in style.css. */
+        --bs-success-border-subtle: #7de3f0; /* As in style.css. */
+        --g2ml-danger-ink: #ffb380; /* As in style.css. */
+        --g2ml-danger-fill: #6b2900; /* As in style.css. */
+        --g2ml-danger-fill-hover: #4a1c00; /* As in style.css. */
+        --g2ml-danger-on-fill: #ffffff; /* As in style.css. */
+        --g2ml-danger-edge: #ffb380; /* As in style.css. */
+        --bs-danger-rgb: 107, 41, 0; /* As in style.css. */
+        --bs-danger-text-emphasis: #ffcfb0; /* As in style.css. */
+        --bs-danger-bg-subtle: #1f0c00; /* As in style.css. */
+        --bs-danger-border-subtle: #ffb380; /* As in style.css. */
+        --g2ml-warning-ink: #f0e442; /* As in style.css. */
+        --g2ml-warning-fill: #f0e442; /* As in style.css. */
+        --g2ml-warning-fill-hover: #f5ec7d; /* As in style.css. */
+        --g2ml-warning-on-fill: #000000; /* As in style.css. */
+        --g2ml-warning-edge: #f0e442; /* As in style.css. */
+        --bs-warning-rgb: 240, 228, 66; /* As in style.css. */
+        --bs-warning-text-emphasis: #f5ec7d; /* As in style.css. */
+        --bs-warning-bg-subtle: #1f1c00; /* As in style.css. */
+        --bs-warning-border-subtle: #f0e442; /* As in style.css. */
+        --g2ml-info-ink: #a5d9f6; /* As in style.css. */
+        --g2ml-info-fill: #a5d9f6; /* As in style.css. */
+        --g2ml-info-fill-hover: #c0e5f9; /* As in style.css. */
+        --g2ml-info-on-fill: #000000; /* As in style.css. */
+        --g2ml-info-edge: #a5d9f6; /* As in style.css. */
+        --bs-info-rgb: 165, 217, 246; /* As in style.css. */
+        --bs-info-text-emphasis: #cdeafa; /* As in style.css. */
+        --bs-info-bg-subtle: #001724; /* As in style.css. */
+        --bs-info-border-subtle: #a5d9f6; /* As in style.css. */
+        --g2ml-brand-success: var(--g2ml-success-ink); /* As in style.css. */
+        --g2ml-brand-danger: var(--g2ml-danger-ink); /* As in style.css. */
+        --bs-form-valid-color: var(--g2ml-success-ink); /* As in style.css. */
+        --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
+        --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
+        --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+    }
+
+    @media (prefers-contrast: more) {
+        html[data-g2ml-contrast="auto"][data-g2ml-theme-pref="auto"] {
+            --g2ml-brand-primary: #9ecbff; /* As in style.css. */
+            --g2ml-brand-accent: #9ecbff; /* As in style.css. */
+            --g2ml-brand-primary-hover: #c2deff; /* As in style.css. */
+            --g2ml-brand-primary-active: #e0eeff; /* As in style.css. */
+            --g2ml-on-brand: #000000; /* As in style.css. */
+            --g2ml-ink-primary: #9ecbff; /* As in style.css. */
+            --g2ml-ink-secondary: #e2e6ea; /* As in style.css. */
+            --g2ml-focus-color: #ffd54f; /* As in style.css. */
+            --g2ml-skip-bg: #0a3d7a; /* As in style.css. */
+            --g2ml-skip-color: #ffffff; /* As in style.css. */
+            --g2ml-nav-bg: #000000; /* As in style.css. */
+            --g2ml-nav-fg: #ffffff; /* As in style.css. */
+            --g2ml-nav-fg-soft: #ffffff; /* As in style.css. */
+            --bs-body-color: #ffffff; /* As in style.css. */
+            --bs-body-color-rgb: 255, 255, 255; /* As in style.css. */
+            --bs-body-bg: #000000; /* As in style.css. */
+            --bs-body-bg-rgb: 0, 0, 0; /* As in style.css. */
+            --bs-emphasis-color: #ffffff; /* As in style.css. */
+            --bs-emphasis-color-rgb: 255, 255, 255; /* As in style.css. */
+            --bs-secondary-color: #f0f0f0; /* As in style.css. */
+            --bs-tertiary-color: #e0e0e0; /* As in style.css. */
+            --bs-secondary-bg: #1f1f1f; /* As in style.css. */
+            --bs-secondary-bg-rgb: 31, 31, 31; /* As in style.css. */
+            --bs-tertiary-bg: #121212; /* As in style.css. */
+            --bs-tertiary-bg-rgb: 18, 18, 18; /* As in style.css. */
+            --bs-border-color: #bfbfbf; /* As in style.css. */
+            --g2ml-control-border: #ffffff; /* As in style.css. */
+            --bs-border-color-translucent: #bfbfbf; /* As in style.css. */
+            --bs-link-color: #9ecbff; /* As in style.css. */
+            --bs-link-color-rgb: 158, 203, 255; /* As in style.css. */
+            --bs-link-hover-color: #ffffff; /* As in style.css. */
+            --bs-link-hover-color-rgb: 255, 255, 255; /* As in style.css. */
+            --bs-code-color: #ffb3d9; /* As in style.css. */
+            --g2ml-check-fill: #0a3d7a; /* As in style.css. */
+            --g2ml-switch-knob: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23ffffff'/%3e%3c/svg%3e"); /* As in style.css. */
+            --bs-primary-text-emphasis: #cfe4ff; /* As in style.css. */
+            --bs-primary-bg-subtle: #00142e; /* As in style.css. */
+            --bs-primary-border-subtle: #9ecbff; /* As in style.css. */
+            --g2ml-secondary-fill: #343a40; /* As in style.css. */
+            --g2ml-secondary-fill-hover: #212529; /* As in style.css. */
+            --g2ml-secondary-on-fill: #ffffff; /* As in style.css. */
+            --g2ml-secondary-edge: #e2e6ea; /* As in style.css. */
+            --bs-secondary-rgb: 52, 58, 64; /* As in style.css. */
+            --bs-secondary-text-emphasis: #ffffff; /* As in style.css. */
+            --bs-secondary-bg-subtle: #1a1a1a; /* As in style.css. */
+            --bs-secondary-border-subtle: #bfbfbf; /* As in style.css. */
+            --g2ml-success-ink: #8ce99a; /* As in style.css. */
+            --g2ml-success-fill: #0b4713; /* As in style.css. */
+            --g2ml-success-fill-hover: #062d0b; /* As in style.css. */
+            --g2ml-success-on-fill: #ffffff; /* As in style.css. */
+            --g2ml-success-edge: #8ce99a; /* As in style.css. */
+            --bs-success-rgb: 11, 71, 19; /* As in style.css. */
+            --bs-success-text-emphasis: #b2f2bb; /* As in style.css. */
+            --bs-success-bg-subtle: #001a05; /* As in style.css. */
+            --bs-success-border-subtle: #8ce99a; /* As in style.css. */
+            --g2ml-danger-ink: #ffb3b3; /* As in style.css. */
+            --g2ml-danger-fill: #800a14; /* As in style.css. */
+            --g2ml-danger-fill-hover: #57060d; /* As in style.css. */
+            --g2ml-danger-on-fill: #ffffff; /* As in style.css. */
+            --g2ml-danger-edge: #ffb3b3; /* As in style.css. */
+            --bs-danger-rgb: 128, 10, 20; /* As in style.css. */
+            --bs-danger-text-emphasis: #ffd0d0; /* As in style.css. */
+            --bs-danger-bg-subtle: #1f0003; /* As in style.css. */
+            --bs-danger-border-subtle: #ffb3b3; /* As in style.css. */
+            --g2ml-warning-ink: #ffd54f; /* As in style.css. */
+            --g2ml-warning-fill: #ffd54f; /* As in style.css. */
+            --g2ml-warning-fill-hover: #ffe082; /* As in style.css. */
+            --g2ml-warning-on-fill: #000000; /* As in style.css. */
+            --g2ml-warning-edge: #ffd54f; /* As in style.css. */
+            --bs-warning-rgb: 255, 213, 79; /* As in style.css. */
+            --bs-warning-text-emphasis: #ffe699; /* As in style.css. */
+            --bs-warning-bg-subtle: #1f1600; /* As in style.css. */
+            --bs-warning-border-subtle: #ffd54f; /* As in style.css. */
+            --g2ml-info-ink: #9eeaf9; /* As in style.css. */
+            --g2ml-info-fill: #9eeaf9; /* As in style.css. */
+            --g2ml-info-fill-hover: #bdf0fb; /* As in style.css. */
+            --g2ml-info-on-fill: #000000; /* As in style.css. */
+            --g2ml-info-edge: #9eeaf9; /* As in style.css. */
+            --bs-info-rgb: 158, 234, 249; /* As in style.css. */
+            --bs-info-text-emphasis: #c5f3fc; /* As in style.css. */
+            --bs-info-bg-subtle: #00171d; /* As in style.css. */
+            --bs-info-border-subtle: #9eeaf9; /* As in style.css. */
+            --bs-primary-rgb: 158, 203, 255; /* As in style.css. */
+            --g2ml-brand-success: var(--g2ml-success-ink); /* As in style.css. */
+            --g2ml-brand-danger: var(--g2ml-danger-ink); /* As in style.css. */
+            --bs-form-valid-color: var(--g2ml-success-ink); /* As in style.css. */
+            --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
+            --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
+            --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+        }
+
+        html[data-g2ml-contrast="auto"][data-g2ml-palette="cvd"][data-g2ml-theme-pref="auto"] {
+            --g2ml-success-ink: #7de3f0; /* As in style.css. */
+            --g2ml-success-fill: #00404f; /* As in style.css. */
+            --g2ml-success-fill-hover: #002a35; /* As in style.css. */
+            --g2ml-success-on-fill: #ffffff; /* As in style.css. */
+            --g2ml-success-edge: #7de3f0; /* As in style.css. */
+            --bs-success-rgb: 0, 64, 79; /* As in style.css. */
+            --bs-success-text-emphasis: #b0eef6; /* As in style.css. */
+            --bs-success-bg-subtle: #001a20; /* As in style.css. */
+            --bs-success-border-subtle: #7de3f0; /* As in style.css. */
+            --g2ml-danger-ink: #ffb380; /* As in style.css. */
+            --g2ml-danger-fill: #6b2900; /* As in style.css. */
+            --g2ml-danger-fill-hover: #4a1c00; /* As in style.css. */
+            --g2ml-danger-on-fill: #ffffff; /* As in style.css. */
+            --g2ml-danger-edge: #ffb380; /* As in style.css. */
+            --bs-danger-rgb: 107, 41, 0; /* As in style.css. */
+            --bs-danger-text-emphasis: #ffcfb0; /* As in style.css. */
+            --bs-danger-bg-subtle: #1f0c00; /* As in style.css. */
+            --bs-danger-border-subtle: #ffb380; /* As in style.css. */
+            --g2ml-warning-ink: #f0e442; /* As in style.css. */
+            --g2ml-warning-fill: #f0e442; /* As in style.css. */
+            --g2ml-warning-fill-hover: #f5ec7d; /* As in style.css. */
+            --g2ml-warning-on-fill: #000000; /* As in style.css. */
+            --g2ml-warning-edge: #f0e442; /* As in style.css. */
+            --bs-warning-rgb: 240, 228, 66; /* As in style.css. */
+            --bs-warning-text-emphasis: #f5ec7d; /* As in style.css. */
+            --bs-warning-bg-subtle: #1f1c00; /* As in style.css. */
+            --bs-warning-border-subtle: #f0e442; /* As in style.css. */
+            --g2ml-info-ink: #a5d9f6; /* As in style.css. */
+            --g2ml-info-fill: #a5d9f6; /* As in style.css. */
+            --g2ml-info-fill-hover: #c0e5f9; /* As in style.css. */
+            --g2ml-info-on-fill: #000000; /* As in style.css. */
+            --g2ml-info-edge: #a5d9f6; /* As in style.css. */
+            --bs-info-rgb: 165, 217, 246; /* As in style.css. */
+            --bs-info-text-emphasis: #cdeafa; /* As in style.css. */
+            --bs-info-bg-subtle: #001724; /* As in style.css. */
+            --bs-info-border-subtle: #a5d9f6; /* As in style.css. */
+            --g2ml-brand-success: var(--g2ml-success-ink); /* As in style.css. */
+            --g2ml-brand-danger: var(--g2ml-danger-ink); /* As in style.css. */
+            --bs-form-valid-color: var(--g2ml-success-ink); /* As in style.css. */
+            --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
+            --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
+            --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+        }
+    }
+}
+/* <<< display colours (#354) <<< */

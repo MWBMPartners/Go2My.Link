@@ -130,13 +130,20 @@ function g2ml_userZoneRefresh(): void
     }
 
     // A prepared statement: the account number is bound, never joined into the text.
-    $row = dbSelectOne('SELECT `timezone` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [(int) $_SESSION['user_uid']]);
+    // SELECT * on purpose: naming displayPrefs would fail before migration 054 (#354).
+    $row = dbSelectOne('SELECT * FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [(int) $_SESSION['user_uid']]);
 
     // A failed query or a missing row gives no array.
     if (is_array($row))
     {
         // Remember the zone as it is stored; g2ml_userZoneName() checks it when it is used.
         $_SESSION['user_timezone'] = (string) $row['timezone'];
+
+        // The same row holds the account's display choice (#354).
+        if (function_exists('g2ml_displayAccountRemember'))
+        {
+            g2ml_displayAccountRemember($row); // Read once for both.
+        }
     }
 }
 

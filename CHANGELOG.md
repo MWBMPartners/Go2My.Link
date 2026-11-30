@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🎨 Display settings (2026-11-30)
+
+- ✨ A Display settings page on go2my.link and the dashboard, linked from the menu and the profile,
+  replaces the light/dark toggle button. It works without JavaScript. It offers colour scheme,
+  high contrast, colour-blind friendly colours and reduced movement (#354, decisions D-077 to D-082).
+- ♿ High contrast (also followed from the device's own request) and colour-blind friendly colours,
+  with chart shapes; Windows high-contrast themes are handled. In the standard colours, text box
+  edges, red and green text, some link colours, links in message boxes and footer link height are
+  corrected (accessibility audit, fix-list item 3).
+- 🐛 A failed save to the account no longer says the new choice applies when the old one still does.
+  Signing out keeps the same look when cookies are allowed. The API console reads the choice the
+  same way as other pages.
+- ✨ A signed-in person's saved choice is kept on the account. Otherwise it is kept in a cookie after
+  optional cookies are accepted, or on the server until the browser closes.
+- 🔄 g2my.link and lnks.page follow the device only. Local storage is no longer written; the old item
+  is deleted. Pages showing a personal choice are sent as "do not store".
+- 🗄️ **On deploy:** migration `054_display_prefs.sql` and seed `106_display_settings_translations.sql`
+  (checklist row A63). New legal wording needs review.
+
 ### 📬 Contact form messages are saved, read by staff and deleted after 12 months (2026-11-30)
 
 - ✨ Each message (name, email address, subject, text) is saved first, then emailed. No IP address or

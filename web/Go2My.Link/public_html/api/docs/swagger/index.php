@@ -65,9 +65,12 @@
  * Dark and light mode
  * ----------------------------------------------------------------------------
  *
- * The site remembers a visitor's theme choice in the `g2ml_theme` cookie
- * ('auto', 'light' or 'dark'), which is written by /js/theme.js on the main
- * site. This page reads that cookie in PHP and stamps `data-bs-theme` on the
+ * High contrast, colour-blind friendly colours and reduced motion are read the
+ * same way and printed as data-g2ml-* attributes (D-078).
+ *
+ * This page reads the visitor's display choice with the same function as the
+ * rest of the site (#354): the account, then the `g2ml_theme` cookie when
+ * optional cookies are allowed, then the session, then the device. It stamps `data-bs-theme` on the
  * <html> element before a single byte of markup is sent, so there is no flash
  * of the wrong colours while the page loads. When the preference is 'auto' (or
  * the visitor has never been to the main site) no attribute is set and
@@ -94,25 +97,97 @@
  */
 
 // ============================================================================
-// 🎨 Theme preference — read the site-wide cookie, server-side
+// 🎨 Theme preference — the shared display reading, server-side
 // ============================================================================
-// This mirrors the logic in web/_includes/header.php. It is repeated here
-// rather than included because this page deliberately does not bootstrap the
-// application (no database connection, no session, no settings lookup) — it
-// must stay renderable even when the database is down.
+// This page does not start the whole application (no database connection and no
+// settings lookup), so it stays renderable when the database is down. It loads
+// only the functions needed to read the display choice, and reads the session
+// without changing it. Without settings, a consent given under a newer policy
+// version than "1.0" is not recognised, and the page then follows the device.
 // ============================================================================
 $g2mlThemePreference = 'auto';
 
-if (isset($_COOKIE['g2ml_theme']) && is_string($_COOKIE['g2ml_theme']))
+// The other three choices, until a saved one is read.
+$g2mlContrast = 'auto';     // Follow the device.
+$g2mlPalette  = 'standard'; // The usual colours.
+$g2mlMotion   = 'auto';     // Follow the device.
+
+// The page's content depends on the visitor's choice, so it is never stored.
+header('Cache-Control: no-store, private'); // No copy is kept.
+
+// The folder of the shared functions.
+$g2mlFunctions = dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR; // web/_functions/.
+
+// The files the shared display reading needs; none of them connects to anything.
+$g2mlNeeded = ['environment.php', 'dnt.php', 'cookie_consent.php', 'display.php']; // Copy name, permission, reading.
+
+// Whether every file is there.
+$g2mlAllThere = true; // Until one is missing.
+
+// Check each one before loading any.
+foreach ($g2mlNeeded as $g2mlFile) // Each file.
 {
-    $g2mlThemePreference = $_COOKIE['g2ml_theme'];
+    // A missing file stops the reading.
+    if (!is_file($g2mlFunctions . $g2mlFile)) // Not on disk.
+    {
+        $g2mlAllThere = false; // Follow the device.
+    }
 }
 
-$g2mlValidThemes = ['auto', 'light', 'dark'];
-
-if (!in_array($g2mlThemePreference, $g2mlValidThemes, true))
+// Without the files the page follows the device.
+if ($g2mlAllThere) // Safe to load.
 {
-    $g2mlThemePreference = 'auto';
+    // Load them.
+    foreach ($g2mlNeeded as $g2mlFile) // Each file.
+    {
+        require_once $g2mlFunctions . $g2mlFile; // Functions only.
+    }
+
+    // The cookie names differ on test copies. page_init.php normally answers
+    // which copy is running; this page does not load it, so it asks the same
+    // question here, in the same way.
+    if (!function_exists('g2ml_getEnvironment')) // Not already answered.
+    {
+        /**
+         * The running copy: 'alpha', 'beta', 'rc', 'local' or 'production'.
+         *
+         * @return string
+         */
+        function g2ml_getEnvironment(): string
+        {
+            $hostname = 'localhost'; // When no address was sent.
+
+            if (isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST'])) // An address was sent.
+            {
+                $hostname = $_SERVER['HTTP_HOST']; // The address asked for.
+            }
+
+            return g2ml_resolveEnvironment(g2ml_currentCopyChannel(), $hostname); // Folder first, then address.
+        }
+    }
+
+    // The sign-in cookie's name on this copy.
+    $g2mlSessionName = g2ml_sessionCookieName(g2ml_getEnvironment()); // Differs on test copies.
+
+    // A visitor who sent that cookie may have a choice held on the server.
+    if (isset($_COOKIE[$g2mlSessionName]) && is_string($_COOKIE[$g2mlSessionName]) && preg_match('/\A[A-Za-z0-9,-]{1,128}\z/', $_COOKIE[$g2mlSessionName]) === 1 && session_status() === PHP_SESSION_NONE) // A well-formed ID only.
+    {
+        session_name($g2mlSessionName); // The site's session, not PHP's default.
+        session_id($_COOKIE[$g2mlSessionName]); // The visitor's own.
+        session_start([ // Open it.
+            'read_and_close'  => true, // Read only, and hold no lock.
+            'use_cookies'     => 0,    // This page never sets or changes the cookie.
+            'use_strict_mode' => 1,    // An unknown ID is not adopted.
+            'cache_limiter'   => '',   // The cache header above stands.
+        ]);
+    }
+
+    // Account, then an allowed cookie, then the session, then the device.
+    $g2mlSettings        = g2ml_displayChoice()['settings']; // All four settings.
+    $g2mlThemePreference = $g2mlSettings['scheme'];   // 'auto', 'light' or 'dark'.
+    $g2mlContrast        = $g2mlSettings['contrast']; // 'auto' or 'more'.
+    $g2mlPalette         = $g2mlSettings['colours'];  // 'standard' or 'cvd'.
+    $g2mlMotion          = $g2mlSettings['motion'];   // 'auto' or 'reduce'.
 }
 
 // For an explicit 'light' or 'dark' choice we stamp the attribute so the
@@ -124,6 +199,11 @@ if ($g2mlThemePreference === 'light' || $g2mlThemePreference === 'dark')
 {
     $g2mlThemeAttribute = ' data-bs-theme="' . htmlspecialchars($g2mlThemePreference, ENT_QUOTES, 'UTF-8') . '"';
 }
+
+// The other three are always printed; every value comes from a fixed list.
+$g2mlThemeAttribute .= ' data-g2ml-contrast="' . htmlspecialchars($g2mlContrast, ENT_QUOTES, 'UTF-8') . '"' // Contrast.
+    . ' data-g2ml-palette="' . htmlspecialchars($g2mlPalette, ENT_QUOTES, 'UTF-8') . '"' // Colours.
+    . ' data-g2ml-motion="' . htmlspecialchars($g2mlMotion, ENT_QUOTES, 'UTF-8') . '"'; // Movement.
 ?>
 <!DOCTYPE html>
 <html lang="en-GB" dir="ltr"<?php echo $g2mlThemeAttribute; ?>>

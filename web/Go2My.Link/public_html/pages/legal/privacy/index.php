@@ -323,7 +323,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                     2.5 <?php if (function_exists('__')) { echo __('legal.privacy_s2_cookies_title'); } else { echo 'Cookies &amp; Local Storage'; } ?>
                 </h3>
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_cookies_desc'); } else { echo 'We use cookies and browser local storage to provide essential functionality. This includes session management, theme preferences (dark/light mode), and CSRF protection tokens. For full details, see our'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_cookies_desc_v2'); } else { echo 'We use cookies to provide essential functionality. This includes session management, your display choice (such as dark or light mode) and CSRF protection tokens. We do not store anything in your browser\'s local storage. For full details, see our'; } ?>
                     <a href="/legal/cookies"><?php if (function_exists('__')) { echo __('legal.cookie_policy_link'); } else { echo 'Cookie Policy'; } ?></a>.
                 </p>
 
@@ -955,17 +955,12 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                             <tr>
                                 <td><code>g2ml_theme</code></td>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_functional'); } else { echo 'Functional'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_theme_desc'); } else { echo 'Stores your dark/light mode preference for server-side rendering'; } ?></td>
+                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_theme_desc_v2'); } else { echo 'Remembers your display choice for a year, only if you accept optional cookies. Otherwise, and after you sign out, it is kept on our server until you close your browser'; } ?></td>
                             </tr>
                             <tr>
                                 <td><code>g2ml_csrf</code></td>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_essential'); } else { echo 'Essential'; } ?></td>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_csrf_desc'); } else { echo 'CSRF protection token for form submissions'; } ?></td>
-                            </tr>
-                            <tr>
-                                <td><code>g2ml-theme</code> <small>(localStorage)</small></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_functional'); } else { echo 'Functional'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_localstorage_desc'); } else { echo 'Client-side theme preference for instant rendering (prevents flash of unstyled content)'; } ?></td>
                             </tr>
                         </tbody>
                     </table>

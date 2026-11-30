@@ -180,34 +180,37 @@ if ($safeDestination !== '')
           crossorigin="anonymous"
           onerror="var l=document.createElement('link');l.rel='stylesheet';l.href='/vendor/fontawesome/css/all.min.css';this.parentNode.insertBefore(l, this.nextSibling);">
 
-    <!-- 🌓 FOUC Prevention — Apply theme before first paint -->
+    <!-- 🌓 Light or dark follows the device, set before first paint (#354) -->
     <script>
         (function()
         {
-            var t = null;
             try
             {
-                t = localStorage.getItem('g2ml-theme');
+                localStorage.removeItem('g2ml-theme'); // Older releases stored the theme here.
             }
             catch (e)
             {
+                // Blocked storage holds nothing to delete.
             }
-            if (t === null || t === '')
+            if (!window.matchMedia)
             {
-                t = 'auto';
+                return; // The page stays light.
             }
-            if (t === 'auto')
+            var query = window.matchMedia('(prefers-color-scheme: dark)'); // The device's setting.
+            function follow()
             {
-                if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+                var theme = 'light'; // Unless the device asks for dark.
+                if (query.matches)
                 {
-                    t = 'dark';
+                    theme = 'dark'; // The device asks for dark.
                 }
-                else
-                {
-                    t = 'light';
-                }
+                document.documentElement.setAttribute('data-bs-theme', theme);
             }
-            document.documentElement.setAttribute('data-bs-theme', t);
+            follow(); // Now.
+            if (query.addEventListener)
+            {
+                query.addEventListener('change', follow); // And when the device changes.
+            }
         })();
     </script>
 

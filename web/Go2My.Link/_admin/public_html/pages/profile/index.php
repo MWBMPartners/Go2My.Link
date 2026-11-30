@@ -368,6 +368,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                     </div>
                 </div>
 
+                <!-- Display Settings Link Card (#354) -->
+                <div class="card shadow-sm mt-4">
+                    <div class="card-body d-flex justify-content-between align-items-center">
+                        <div>
+                            <h3 class="h6 mb-1"><i class="fas fa-circle-half-stroke" aria-hidden="true"></i> <?php echo g2ml_sanitiseOutput(g2ml_words('profile.display_heading', 'Display settings')); // The card's title. ?></h3>
+                            <p class="text-body-secondary small mb-0"><?php echo g2ml_sanitiseOutput(g2ml_words('profile.display_text', 'Choose light or dark colours, contrast, colour-blind friendly colours and how much the pages move.')); // What the page does. ?></p>
+                        </div>
+                        <a href="/display" class="btn btn-outline-primary btn-sm">
+                            <?php echo g2ml_sanitiseOutput(g2ml_words('profile.display_button', 'Change')); // The button. ?> <i class="fas fa-arrow-right" aria-hidden="true"></i>
+                        </a>
+                    </div>
+                </div>
+
                 <!-- Account Info -->
                 <div class="card shadow-sm mt-4">
                     <div class="card-body">

@@ -47,6 +47,7 @@ The services are public, so any region can be served. Whether each law actually 
 | What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
 | --- | --- | --- | --- | --- | --- | --- |
 | Name, display name, e-mail, made-up username, time zone, language, role: running the account | C | `tblUsers` (`firstName`, `lastName`, `displayName`, `email`, `username`, `timezone`, `locale`, `role`, `avatarPath`, `passwordChangedAt`) | Host; the person's organisation (members list shows name, e-mail, last sign-in); staff link screen shows owner name and e-mail | Until erasure. Nothing else deletes it, including unused or unconfirmed accounts | Replaced with placeholders; row stays | All |
+| Display choice (colour scheme, contrast, colours, movement), saved by the person on the Display settings page (#354) | C (review) | `tblUsers.displayPrefs` | Host | Until changed or erasure | Emptied | All |
 | Password (Argon2id, or bcrypt if unavailable), e-mail-confirm and reset tokens (hashed) | C | `tblUsers.passwordHash`, `emailVerifyToken`, `passwordResetToken` and expiry columns | Host | Until replaced or used | Cleared | All |
 | Last sign-in time and **full IP**, failed-attempt count, lock time: security | LI | `tblUsers.lastLoginAt`, `lastLoginIP`, `failedLoginAttempts`, `lockedUntil` | Host | **Nothing deletes it**; overwritten at next sign-in | Cleared | All |
 | Sessions: hashed token, **full IP**, browser string, device summary, times: sign-in security, new-sign-in alerts | C / LI | `tblUserSessions` | Host; the person (IP shown part-hidden; full in their export) | 24 hours by default; deleted by session clean-up | Rows deleted | All |
@@ -104,13 +105,13 @@ The services are public, so any region can be served. Whether each law actually 
 | --- | --- | --- | --- | --- |
 | `G2ML_SESSION` (test copies add the copy's name) | Session ID. Live go2my.link cookie covers `.go2my.link` | Until the browser closes | Page requests on all sites, **including g2my.link redirects** and lnks.page | Strictly necessary; doubtful for redirects |
 | `g2ml_locale` | Language | 30 days | Only after optional cookies are accepted; removed otherwise (#345) | Functional |
-| `g2ml_theme` | Light or dark | 365 days | By the theme script, only after acceptance | Functional |
-| `g2ml-theme` (local storage) | Same | Until removed | By the theme script, only after acceptance | Functional |
+| `g2ml_theme` (test copies add the copy's name) | Display choice. Live cookie covers `.go2my.link` | 365 days | Set by the server, only after optional cookies are accepted; moved into the server session and removed on refusal (#354) | Functional |
+| `g2ml-theme` (local storage) | Theme saved by earlier releases | Until a page removes it | **No longer written** (#354); only deleted | None |
 | `g2ml_consent` (test copies add the copy's name) | The cookie choice and policy version. Live cookie covers `.go2my.link` | 1 year (setting) | When a choice is made | Strictly necessary (review) |
 | `g2ml_agegate` | Signed "confirmed" flag, no birth date | 24 hours | After confirming on an age-gated LinksPage | Strictly necessary |
 | Service worker cache | The site's own static files and offline page | Until replaced | Registered by the shared page header (main and admin sites) | Functional |
 
-The server-side session holds the sign-in details (e-mail, name, role, organisation), security tokens and consent cache. How long the host keeps session files is set outside this code. All are in **+Cookies**.
+The server-side session holds the sign-in details (e-mail, name, role, organisation), security tokens and consent cache, and a display choice made without accepting optional cookies, or kept after sign-out (until the browser closes). How long the host keeps session files is set outside this code. All are in **+Cookies**.
 
 **The choice controls the optional items** (#345, [D-061](../decisions/D-061-cookie-choice-made-real.md)): nothing optional before a choice or with DNT/GPC. Click logging still does not depend on it. The service worker cache is not covered by the choice.
 
@@ -120,7 +121,7 @@ The server-side session holds the sign-in details (e-mail, name, role, organisat
 | --- | --- | --- | --- | --- |
 | Service e-mails (confirm, reset, password changed, new sign-in with **IP and device**, invitation, export ready, deletion, organisation question, breach) | Name, address, links; basis C / LI / LO | PHP `mail()` through the host, then the recipient's provider | Mail logs and mailboxes: outside the code | Not reachable |
 | Contact form | Name, e-mail, subject, message; basis LI / C | E-mailed to `contact.email_recipient` (default `support@go2my.link`) and saved in `tblContactMessages` (section 3.4, #352) | **Nothing in code deletes the mailbox copy** | Mailbox copy not reachable; saved copy deleted (confirmed address only) |
-| Data export (JSON): profile, links, consents, sessions with IPs, LinksPages, contact messages from the confirmed address | Basis LO | `web/_uploads/exports/`, outside web roots; download needs sign-in | Link expires after 48 hours; **file deleted only if retention is on**, or at erasure | Deleted |
+| Data export (JSON): profile (with the display choice), links, consents, sessions with IPs, LinksPages, contact messages from the confirmed address | Basis LO | `web/_uploads/exports/`, outside web roots; download needs sign-in | Link expires after 48 hours; **file deleted only if retention is on**, or at erasure | Deleted |
 | Analytics CSV and API results | Totals, referrers, countries | Downloaded by the user; not saved on the server | User's copy | Not reachable |
 | Breach tool log | Admin account, **IP**, reason, counts | `web/_logs/breach_response.log` and server error log | **Nothing** | Not touched |
 | Server PHP error log and web access logs | IPs, addresses (can include one-off tokens and `?token=`); the application's own lines mask e-mails (#347) | Host | Host settings: **not checked** | Not touched |
@@ -175,7 +176,7 @@ Compared with the English text built into `pages/legal/privacy/index.php` and `p
 | 7 | Only service provider is DreamHost (§5.1) | Also the content delivery networks, remote LinksPage images, and CAPTCHA when on |
 | 8 | Passwords use bcrypt (§10.1) | Argon2id where available |
 | 9 | All state-changing API requests use CSRF tokens (§10.1) | The public API uses API keys; the timed-job address uses a token |
-| 10 | Cookies are `PHPSESSID`, `g2ml_theme`, `g2ml_csrf`, `g2ml-theme` (§11) | No `PHPSESSID` or `g2ml_csrf`; `G2ML_SESSION`, `g2ml_locale`, `g2ml_agegate` missing |
+| 10 | Cookies are `PHPSESSID`, `g2ml_theme`, `g2ml_csrf` (§11) | No `PHPSESSID` or `g2ml_csrf`; `G2ML_SESSION`, `g2ml_locale`, `g2ml_agegate` missing |
 | 11 | Consent covers analytics and non-essential cookies (§4) | Click logging does not wait for consent |
 | 12 | Download, modify or delete in the privacy dashboard (§8.4) | Export is partial; e-mail cannot be changed; deletion needs the job |
 | 13 | Standard Contractual Clauses and extra measures; regular reviews; incident procedures (§6, §10.2) | Cannot be shown from code; section 10 is all that exists |

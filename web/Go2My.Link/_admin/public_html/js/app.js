@@ -220,6 +220,10 @@ document.addEventListener('DOMContentLoaded', function() {
         } else {
             scrollBehaviour = 'smooth';
         }
+        // The Display settings page can ask for the same (#354).
+        if (document.documentElement.getAttribute('data-g2ml-motion') === 'reduce') {
+            scrollBehaviour = 'auto'; // No smooth scrolling.
+        }
         resultDiv.scrollIntoView({ behavior: scrollBehaviour, block: 'nearest' });
 
         // Move focus to copy button for keyboard users (WCAG 2.4.3)

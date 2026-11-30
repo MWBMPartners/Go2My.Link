@@ -467,3 +467,271 @@ body
         outline: 3px solid CanvasText;
     }
 }
+
+/* ==========================================================================
+   5. The visitor's other display choices (#354, D-078): colour-blind friendly
+      colours, high contrast and reduced movement. index.php prints the
+      attributes. The second high-contrast copy serves "same as my device".
+   ========================================================================== */
+
+:root[data-g2ml-palette="cvd"] a
+{
+    text-decoration: underline !important; /* Links are not shown by colour alone. */
+}
+
+/* Okabe-Ito style colours for the two methods most easily confused. Each block
+   also carries its method's name in words. */
+:root[data-g2ml-palette="cvd"] .swagger-ui .opblock.opblock-post
+{
+    border-color: #00627a; /* A blue-green outline. */
+}
+
+:root[data-g2ml-palette="cvd"] .swagger-ui .opblock.opblock-post .opblock-summary-method
+{
+    background: #00627a; /* White words pass on it. */
+}
+
+:root[data-g2ml-palette="cvd"] .swagger-ui .opblock.opblock-delete
+{
+    border-color: #a34100; /* An orange-red outline. */
+}
+
+:root[data-g2ml-palette="cvd"] .swagger-ui .opblock.opblock-delete .opblock-summary-method
+{
+    background: #a34100; /* White words pass on it. */
+}
+
+:root[data-g2ml-contrast="more"]
+{
+    --g2ml-docs-bg: #ffffff; /* High contrast bg. */
+    --g2ml-docs-surface: #ffffff; /* High contrast surface. */
+    --g2ml-docs-surface-2: #ffffff; /* High contrast surface-2. */
+    --g2ml-docs-border: #000000; /* High contrast border. */
+    --g2ml-docs-text: #000000; /* High contrast text. */
+    --g2ml-docs-text-muted: #000000; /* High contrast text-muted. */
+    --g2ml-docs-link: #0a3d7a; /* High contrast link. */
+    --g2ml-docs-link-hover: #000000; /* High contrast link-hover. */
+    --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+    --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+    --g2ml-docs-focus-ring: #5b0099; /* High contrast focus-ring. */
+    --g2ml-docs-code-bg: #ffffff; /* High contrast code-bg. */
+    --g2ml-docs-code-text: #000000; /* High contrast code-text. */
+}
+
+@media (prefers-color-scheme: dark)
+{
+    :root[data-g2ml-contrast="more"]:not([data-bs-theme="light"])
+    {
+        --g2ml-docs-bg: #000000; /* High contrast bg. */
+        --g2ml-docs-surface: #000000; /* High contrast surface. */
+        --g2ml-docs-surface-2: #000000; /* High contrast surface-2. */
+        --g2ml-docs-border: #ffffff; /* High contrast border. */
+        --g2ml-docs-text: #ffffff; /* High contrast text. */
+        --g2ml-docs-text-muted: #ffffff; /* High contrast text-muted. */
+        --g2ml-docs-link: #9ecbff; /* High contrast link. */
+        --g2ml-docs-link-hover: #ffffff; /* High contrast link-hover. */
+        --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+        --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+        --g2ml-docs-focus-ring: #ffd54f; /* High contrast focus-ring. */
+        --g2ml-docs-code-bg: #000000; /* High contrast code-bg. */
+        --g2ml-docs-code-text: #ffffff; /* High contrast code-text. */
+    }
+}
+
+:root[data-g2ml-contrast="more"][data-bs-theme="dark"]
+{
+    --g2ml-docs-bg: #000000; /* High contrast bg. */
+    --g2ml-docs-surface: #000000; /* High contrast surface. */
+    --g2ml-docs-surface-2: #000000; /* High contrast surface-2. */
+    --g2ml-docs-border: #ffffff; /* High contrast border. */
+    --g2ml-docs-text: #ffffff; /* High contrast text. */
+    --g2ml-docs-text-muted: #ffffff; /* High contrast text-muted. */
+    --g2ml-docs-link: #9ecbff; /* High contrast link. */
+    --g2ml-docs-link-hover: #ffffff; /* High contrast link-hover. */
+    --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+    --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+    --g2ml-docs-focus-ring: #ffd54f; /* High contrast focus-ring. */
+    --g2ml-docs-code-bg: #000000; /* High contrast code-bg. */
+    --g2ml-docs-code-text: #ffffff; /* High contrast code-text. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui,
+:root[data-g2ml-contrast="more"] .swagger-ui :is(h1, h2, h3, h4, h5, p, li, td, th, label, div, span, small, strong)
+{
+    color: var(--g2ml-docs-text) !important; /* Strongest text. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui :is(.scheme-container, section.models, .model-box, .opblock, .opblock-section-header, .opblock-summary, .modal-ux, .microlight, .version-stamp, small, pre)
+{
+    background: var(--g2ml-docs-bg) !important; /* The page colour behind the words. */
+    border-color: var(--g2ml-docs-border) !important; /* A visible line. */
+    box-shadow: none !important; /* No faint shading. */
+    text-shadow: none !important; /* No faint shading. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui .opblock,
+:root[data-g2ml-contrast="more"] .swagger-ui .microlight
+{
+    border: 2px solid var(--g2ml-docs-border); /* Each block has an outline. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui .microlight span
+{
+    color: var(--g2ml-docs-code-text) !important; /* Code in one strong colour. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui :is(.btn, select, input, textarea)
+{
+    background-color: var(--g2ml-docs-bg) !important; /* The page colour. */
+    color: var(--g2ml-docs-text) !important; /* Strongest text. */
+    border: 2px solid var(--g2ml-docs-border) !important; /* A visible edge. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui .opblock .opblock-summary-method
+{
+    background: var(--g2ml-docs-text) !important; /* A solid patch. */
+    color: var(--g2ml-docs-bg) !important; /* Opposite text on it. */
+    text-shadow: none !important; /* No faint shading. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui a,
+:root[data-g2ml-contrast="more"] .swagger-ui a span
+{
+    color: var(--g2ml-docs-link) !important; /* Strong link colour. */
+    text-decoration: underline; /* Not colour alone. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui svg
+{
+    fill: var(--g2ml-docs-text); /* Arrows and padlocks in the text colour. */
+}
+
+:root[data-g2ml-contrast="more"] *:focus-visible
+{
+    outline: 5px solid var(--g2ml-docs-focus-ring) !important; /* A thick keyboard focus ring. */
+}
+
+@media (prefers-contrast: more)
+{
+    :root[data-g2ml-contrast="auto"]
+    {
+        --g2ml-docs-bg: #ffffff; /* High contrast bg. */
+        --g2ml-docs-surface: #ffffff; /* High contrast surface. */
+        --g2ml-docs-surface-2: #ffffff; /* High contrast surface-2. */
+        --g2ml-docs-border: #000000; /* High contrast border. */
+        --g2ml-docs-text: #000000; /* High contrast text. */
+        --g2ml-docs-text-muted: #000000; /* High contrast text-muted. */
+        --g2ml-docs-link: #0a3d7a; /* High contrast link. */
+        --g2ml-docs-link-hover: #000000; /* High contrast link-hover. */
+        --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+        --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+        --g2ml-docs-focus-ring: #5b0099; /* High contrast focus-ring. */
+        --g2ml-docs-code-bg: #ffffff; /* High contrast code-bg. */
+        --g2ml-docs-code-text: #000000; /* High contrast code-text. */
+    }
+
+    @media (prefers-color-scheme: dark)
+    {
+        :root[data-g2ml-contrast="auto"]:not([data-bs-theme="light"])
+        {
+            --g2ml-docs-bg: #000000; /* High contrast bg. */
+            --g2ml-docs-surface: #000000; /* High contrast surface. */
+            --g2ml-docs-surface-2: #000000; /* High contrast surface-2. */
+            --g2ml-docs-border: #ffffff; /* High contrast border. */
+            --g2ml-docs-text: #ffffff; /* High contrast text. */
+            --g2ml-docs-text-muted: #ffffff; /* High contrast text-muted. */
+            --g2ml-docs-link: #9ecbff; /* High contrast link. */
+            --g2ml-docs-link-hover: #ffffff; /* High contrast link-hover. */
+            --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+            --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+            --g2ml-docs-focus-ring: #ffd54f; /* High contrast focus-ring. */
+            --g2ml-docs-code-bg: #000000; /* High contrast code-bg. */
+            --g2ml-docs-code-text: #ffffff; /* High contrast code-text. */
+        }
+    }
+
+    :root[data-g2ml-contrast="auto"][data-bs-theme="dark"]
+    {
+        --g2ml-docs-bg: #000000; /* High contrast bg. */
+        --g2ml-docs-surface: #000000; /* High contrast surface. */
+        --g2ml-docs-surface-2: #000000; /* High contrast surface-2. */
+        --g2ml-docs-border: #ffffff; /* High contrast border. */
+        --g2ml-docs-text: #ffffff; /* High contrast text. */
+        --g2ml-docs-text-muted: #ffffff; /* High contrast text-muted. */
+        --g2ml-docs-link: #9ecbff; /* High contrast link. */
+        --g2ml-docs-link-hover: #ffffff; /* High contrast link-hover. */
+        --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+        --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+        --g2ml-docs-focus-ring: #ffd54f; /* High contrast focus-ring. */
+        --g2ml-docs-code-bg: #000000; /* High contrast code-bg. */
+        --g2ml-docs-code-text: #ffffff; /* High contrast code-text. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui,
+    :root[data-g2ml-contrast="auto"] .swagger-ui :is(h1, h2, h3, h4, h5, p, li, td, th, label, div, span, small, strong)
+    {
+        color: var(--g2ml-docs-text) !important; /* Strongest text. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui :is(.scheme-container, section.models, .model-box, .opblock, .opblock-section-header, .opblock-summary, .modal-ux, .microlight, .version-stamp, small, pre)
+    {
+        background: var(--g2ml-docs-bg) !important; /* The page colour behind the words. */
+        border-color: var(--g2ml-docs-border) !important; /* A visible line. */
+        box-shadow: none !important; /* No faint shading. */
+        text-shadow: none !important; /* No faint shading. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui .opblock,
+    :root[data-g2ml-contrast="auto"] .swagger-ui .microlight
+    {
+        border: 2px solid var(--g2ml-docs-border); /* Each block has an outline. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui .microlight span
+    {
+        color: var(--g2ml-docs-code-text) !important; /* Code in one strong colour. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui :is(.btn, select, input, textarea)
+    {
+        background-color: var(--g2ml-docs-bg) !important; /* The page colour. */
+        color: var(--g2ml-docs-text) !important; /* Strongest text. */
+        border: 2px solid var(--g2ml-docs-border) !important; /* A visible edge. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui .opblock .opblock-summary-method
+    {
+        background: var(--g2ml-docs-text) !important; /* A solid patch. */
+        color: var(--g2ml-docs-bg) !important; /* Opposite text on it. */
+        text-shadow: none !important; /* No faint shading. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui a,
+    :root[data-g2ml-contrast="auto"] .swagger-ui a span
+    {
+        color: var(--g2ml-docs-link) !important; /* Strong link colour. */
+        text-decoration: underline; /* Not colour alone. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui svg
+    {
+        fill: var(--g2ml-docs-text); /* Arrows and padlocks in the text colour. */
+    }
+
+    :root[data-g2ml-contrast="auto"] *:focus-visible
+    {
+        outline: 5px solid var(--g2ml-docs-focus-ring) !important; /* A thick keyboard focus ring. */
+    }
+}
+
+/* "Reduce movement" chosen on the Display settings page. */
+
+:root[data-g2ml-motion="reduce"] *,
+:root[data-g2ml-motion="reduce"] *::before,
+:root[data-g2ml-motion="reduce"] *::after
+{
+    animation-duration: 0.001ms !important; /* Effectively no animation. */
+    animation-iteration-count: 1 !important; /* Once only. */
+    transition-duration: 0.001ms !important; /* No sliding. */
+    scroll-behavior: auto !important; /* No smooth scrolling. */
+}

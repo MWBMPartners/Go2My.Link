@@ -21,7 +21,7 @@
  * @subpackage Includes
  * @author     MWBM Partners Ltd (MWservices)
  * @version    0.7.0
- * @since      Phase 2 (theme toggle Phase 3, auth dropdown Phase 4, org link Phase 5, privacy Phase 6)
+ * @since      Phase 2 (display settings #354, auth dropdown Phase 4, org link Phase 5, privacy Phase 6)
  *
  * 📖 References:
  *     - Bootstrap Navbar: https://getbootstrap.com/docs/5.3/components/navbar/
@@ -179,19 +179,22 @@ if (function_exists('getCurrentRoute')) {
             <ul class="navbar-nav ms-auto mb-2 mb-lg-0">
 
                 <?php
-                // 🎨 Theme Toggle (auto / light / dark)
-                // 📖 Reference: https://getbootstrap.com/docs/5.3/customize/color-modes/
+                // 🎨 Display settings (#354). An ordinary link, so it works with the
+                // keyboard and without JavaScript. Each site has its own page;
+                // g2my.link and lnks.page follow the device, so they have none.
                 ?>
+                <?php if ($component === 'A' || $component === 'Admin') { ?>
                 <li class="nav-item">
-                    <button type="button"
-                            class="btn btn-link nav-link border-0"
-                            id="g2ml-theme-toggle"
-                            aria-label="<?php if (function_exists('__')) { echo __('nav.theme_toggle'); } else { echo 'Toggle theme (light/dark/auto)'; } ?>"
-                            title="<?php if (function_exists('__')) { echo __('nav.theme_toggle'); } else { echo 'Toggle theme'; } ?>">
-                        <i id="g2ml-theme-icon" class="fas fa-circle-half-stroke" aria-hidden="true"></i>
-                        <span class="visually-hidden" id="g2ml-theme-label"><?php if (function_exists('__')) { echo __('theme.auto'); } else { echo 'Auto (system)'; } ?></span>
-                    </button>
+                    <a class="nav-link<?php if ($currentRoute === 'display') { echo ' active'; } ?>"
+                       <?php if ($currentRoute === 'display') { echo 'aria-current="page"'; } ?>
+                       id="g2ml-display-link"
+                       href="/display"
+                       title="<?php echo g2ml_sanitiseOutput(g2ml_words('nav.display', 'Display settings')); // Shown on hover. ?>">
+                        <i class="fas fa-circle-half-stroke" aria-hidden="true"></i>
+                        <span class="ms-1"><?php echo g2ml_sanitiseOutput(g2ml_words('nav.display_short', 'Display')); // The link's words. ?></span>
+                    </a>
                 </li>
+                <?php } ?>
 
                 <?php
                 // Language switcher (included inline)

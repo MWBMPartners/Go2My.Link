@@ -60,7 +60,7 @@ Schema files are located in `web/_sql/schema/`.
 | --- | --- |
 | `tblSettings` | ⚙️ Settings dictionary + values merged, `isSensitive` flag, encrypted values |
 | `tblOrganisations` | 🏢 Organisations with custom domains, subscription tier, verification |
-| `tblUsers` | 👤 User accounts (Argon2id hashing, roles, 2FA, PassKey, avatar) |
+| `tblUsers` | 👤 User accounts (Argon2id hashing, roles, 2FA, PassKey, avatar). `displayPrefs` (#354, migration `054`) keeps the account's display choice as `scheme.contrast.colours.motion`; NULL means none |
 | `tblUserSocialLogins` | 🔗 OAuth provider links, encrypted tokens |
 | `tblUserSessions` | 🔐 Active session tracking |
 | `tblOrgDomains` | 🌐 ⚠️ **DEPRECATED (GT-6)** — legacy Phase 5 domain DNS verification; superseded by `tblOrgShortDomains`, gates no routing. See `web/_sql/migrations/018_deprecate_org_domains.sql`. |
@@ -148,7 +148,8 @@ Schema files are located in `web/_sql/schema/`.
 > - **Removed:** on `tblUsers` the email (a stand-in address), `username`
 >   (`[erased-<userUID>]`), names, password hash, avatar, every token and
 >   two-factor value, `lastLoginIP`/`lastLoginAt`, `userNotes`,
->   `suspendedReason`; `timezone`/`locale` go back to the defaults. The
+>   `suspendedReason`; `timezone`/`locale` go back to the defaults and
+>   `displayPrefs` is emptied (#354). The
 >   person's `tblUserSessions`, `tblUserSocialLogins` and `tblUserPassKeys`
 >   rows are deleted. Their own `tblAPIKeys` rows are deleted after their
 >   `tblAPIRequestLog` rows lose IP, browser string and request body; a key

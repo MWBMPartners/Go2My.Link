@@ -129,11 +129,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.cookies_s1_p2'); } else { echo 'In addition to cookies, we also use <strong>localStorage</strong>, a similar browser-based storage mechanism that allows websites to store data locally on your device. Unlike cookies, localStorage data is not sent to the server with every request, but it serves a similar purpose for preserving your preferences.'; } ?>
-                    </p>
-
-                    <p>
-                        <?php if (function_exists('__')) { echo __('legal.cookies_s1_p3'); } else { echo 'Throughout this policy, when we refer to "cookies", we include both traditional HTTP cookies and localStorage unless otherwise stated.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.cookies_s1_p2_v2'); } else { echo 'This site does not store anything in your browser\'s local storage. If an earlier version saved your theme there, it is deleted on a later visit.'; } ?>
                     </p>
 
                     <h3 class="h6 fw-bold mt-4 mb-2">
@@ -290,7 +286,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                             <tbody>
                                 <tr>
                                     <td><code>g2ml_theme</code></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_theme_purpose'); } else { echo 'Stores your display theme preference (light, dark, or auto/system) so the correct theme is applied on each visit, including on the initial page load before JavaScript runs.'; } ?></td>
+                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_theme_purpose_v2'); } else { echo 'Remembers your display choice (colour scheme, contrast, colours and movement) for a year. It is set only if you accept optional cookies. If you refuse, the choice is kept on our server until you close your browser. If you are signed in and save it on the Display settings page, it is also kept on your account. After you sign out, your choice is also kept on our server until you close your browser.'; } ?></td>
                                     <td><?php if (function_exists('__')) { echo __('legal.cookies_theme_duration'); } else { echo '1 year'; } ?></td>
                                     <td><?php if (function_exists('__')) { echo __('legal.cookies_type_http'); } else { echo 'HTTP Cookie'; } ?></td>
                                 </tr>
@@ -299,12 +295,6 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                                     <td><?php if (function_exists('__')) { echo __('legal.cookies_locale_purpose'); } else { echo 'Stores your preferred language so content is displayed in your chosen language on subsequent visits.'; } ?></td>
                                     <td><?php if (function_exists('__')) { echo __('legal.cookies_locale_duration'); } else { echo '1 year'; } ?></td>
                                     <td><?php if (function_exists('__')) { echo __('legal.cookies_type_http'); } else { echo 'HTTP Cookie'; } ?></td>
-                                </tr>
-                                <tr>
-                                    <td><code>g2ml-theme</code></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_ls_theme_purpose'); } else { echo 'A client-side mirror of your theme preference, used by JavaScript to apply the theme instantly without waiting for a server response, preventing a flash of unstyled content (FOUC).'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_ls_theme_duration'); } else { echo 'Persistent (until cleared)'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_type_localstorage'); } else { echo 'localStorage'; } ?></td>
                                 </tr>
                             </tbody>
                         </table>

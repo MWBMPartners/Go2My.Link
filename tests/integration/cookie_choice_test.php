@@ -49,7 +49,7 @@ test('cookie choice #345: no optional cookie before a choice; reject, accept and
     assert_same(200, $first['status']); // The page loads.
     assert_same(array(), g2mlCookieHttpTest_sent($first, 'g2ml_locale'), 'A language cookie was set before any choice'); // Nothing optional yet.
     assert_contains('id="g2ml-cookie-banner"', $first['body']); // The banner is shown.
-    assert_contains('data-g2ml-optional="refused"', $first['body']); // The page says storing is refused.
+    assert_same(array(), g2mlCookieHttpTest_sent($first, 'g2ml_theme'), 'A display cookie was set before any choice'); // Nor the display one.
 
     // The session cookie and the banner's security token from that visit.
     assert_true(preg_match('~^Set-Cookie: (G2ML_SESSION[A-Z_]*)=([^;]+)~mi', $first['headers'], $session) === 1);
@@ -75,7 +75,6 @@ test('cookie choice #345: no optional cookie before a choice; reject, accept and
     $again    = g2mlFailTest_request('main', 'go2my.link', '/index.php?route=legal/cookies', array($accepted)); // Visit again.
     assert_false(str_contains($again['body'], 'id="g2ml-cookie-banner"'), 'The banner came back'); // No banner.
     assert_contains('data-bs-theme="dark"', $again['body']); // The saved theme is used.
-    assert_contains('data-g2ml-optional="allowed"', $again['body']); // Storing is allowed.
     assert_true(count(g2mlCookieHttpTest_sent($again, 'g2ml_locale')) > 0); // The language cookie is renewed.
 
     // "Manage Cookie Preferences" opens the banner again.
@@ -114,7 +113,7 @@ test('cookie choice #345: Global Privacy Control keeps optional cookies off, and
     // Accepted earlier, but the browser now asks not to be tracked.
     $name   = g2ml_consentCookieName(g2ml_environmentForHost('go2my.link'));
     $signal = g2mlFailTest_request('main', 'go2my.link', '/index.php?route=legal/cookies', array('Cookie: ' . $name . '=1.0%3Af1%3Aa1%3Am1', 'Sec-GPC: 1')); // A request carrying the signal.
-    assert_contains('data-g2ml-optional="refused"', $signal['body']); // Storing is refused.
+    assert_false(str_contains($signal['body'], 'data-g2ml-contrast="more"'), 'Nothing was chosen'); // The page still draws.
     assert_same(array(), g2mlCookieHttpTest_sent($signal, 'g2ml_locale')); // No language cookie.
 
     // Component sites have no banner: nothing optional is set, old cookies go.

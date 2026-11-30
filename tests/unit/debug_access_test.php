@@ -145,7 +145,7 @@ test('debug access (#319): every file that starts the application switches error
 
             $source = (string) file_get_contents($path);
 
-            if (preg_match("/^define\\('G2ML_COMPONENT'|^\\\$mainSiteConsentEndpoint/m", $source) !== 1)
+            if (preg_match("/^define\\('G2ML_COMPONENT'|^\\\$mainSite(Consent|Display)Endpoint/m", $source) !== 1)
             {
                 continue;
             }
@@ -158,7 +158,7 @@ test('debug access (#319): every file that starts the application switches error
         }
     }
 
-    assert_same(14, $checked);
+    assert_same(16, $checked);
 });
 
 test('debug access (#319): nothing turns on-screen errors on except the administrator check', function (): void

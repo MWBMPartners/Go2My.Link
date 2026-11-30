@@ -13,8 +13,7 @@
  * ============================================================================
  *
  * The permission rule and the consent cookie are run in a separate PHP
- * process with stand-in settings. theme.js is run in node where it is
- * installed.
+ * process with stand-in settings. theme.js is tested in display_test.php.
  *
  * @package    Go2My.Link
  * @subpackage Tests
@@ -130,83 +129,6 @@ test('cookie choice #345: "Manage Cookie Preferences" is a working link, and the
 
     assert_contains('href="/legal/cookies?cookie_preferences=1"', $page); // It is a real link.
     assert_false(str_contains($page, 'G2MLCookieConsent'), 'The call to a script object that does not exist is still there'); // The old call has gone.
-});
-
-test('cookie choice #345: theme.js stores nothing without permission, removes on refusal, saves on acceptance (skipped without node)', function (): void // Run the real theme script.
-{
-    // Find node.
-    $found = array();
-    $exit  = -1; // Replaced by the real exit code.
-    exec('command -v node 2>/dev/null', $found, $exit); // Ask the shell for node.
-
-    if ($exit !== 0 || count($found) === 0) // Node is missing.
-    {
-        echo 'SKIPPED: node is not installed' . PHP_EOL; // Say so.
-        return; // Nothing to run.
-    }
-
-    // A stand-in page with storage, cookies and the toggle button.
-    $script = <<<'JS'
-var store = { 'g2ml-theme': 'dark' }; // An earlier saved theme.
-var jar = {}; // The cookies held.
-var attributes = { 'data-g2ml-optional': 'refused', 'data-g2ml-consent-cookie': 'g2ml_consent' }; // The page element's marks.
-var click = null; // The toggle's click handler.
-global.localStorage = { // Stand-in local storage.
-    getItem: function (k) { if (k in store) { return store[k]; } return null; }, // Read an item.
-    setItem: function (k, v) { store[k] = v; }, // Save an item.
-    removeItem: function (k) { delete store[k]; } // Delete an item.
-};
-global.window = {}; // An empty window object.
-global.document = { // Stand-in page.
-    readyState: 'complete', // It has finished loading.
-    documentElement: { // The page element.
-        getAttribute: function (n) { return attributes[n]; }, // Read a mark.
-        setAttribute: function (n, v) { attributes[n] = v; } // Write a mark.
-    },
-    getElementById: function (id) { // Only the toggle button exists.
-        if (id === 'g2ml-theme-toggle') { // The button asked for.
-            return { addEventListener: function (n, h) { click = h; }, setAttribute: function () {} }; // Capture its handler.
-        }
-        return null; // Anything else is missing.
-    },
-    get cookie() { return Object.keys(jar).map(function (k) { return k + '=' + jar[k]; }).join('; '); }, // The cookies as one string.
-    set cookie(text) { // Writing a cookie.
-        var pair = text.split(';')[0].split('='); // Split name and value.
-        if (text.indexOf('1970') !== -1) { delete jar[pair[0]]; } else { jar[pair[0]] = pair[1]; } // A 1970 date deletes; anything else saves.
-    }
-};
-JS;
-    // The real script, then three steps.
-    $script .= "\n" . (string) file_get_contents(dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/js/theme.js') . "\n";
-    // The steps and their results.
-    $script .= <<<'JS'
-var result = {}; // What each step saw.
-function snapshot() { return { store: Object.keys(store).length, cookie: Object.keys(jar).length, shown: attributes['data-bs-theme'] }; } // Count what is stored and what is shown.
-function themeCookie() { if ('g2ml_theme' in jar) { return jar['g2ml_theme']; } return null; } // The saved theme cookie, or null.
-result.start = snapshot(); // On load.
-click({ preventDefault: function () {} }); // Toggle while refused.
-result.refused = snapshot(); // What happened.
-attributes['data-g2ml-optional'] = 'allowed'; // The visitor accepts.
-G2ML_Theme.applyStorageChoice(); // The page tells the script.
-result.accepted = snapshot(); // What happened.
-jar['g2ml_consent'] = '1.0%3Af0%3Aa0%3Am0'; // Another tab refuses.
-click({ preventDefault: function () {} }); // Toggle again.
-result.otherTab = { store: Object.keys(store).length, theme: themeCookie(), shown: attributes['data-bs-theme'] }; // What happened.
-console.log(JSON.stringify(result)); // Hand the results back.
-JS;
-
-    $file = tempnam(sys_get_temp_dir(), 'g2mljs') . '.js'; // A temporary script file.
-    file_put_contents($file, $script); // Write it.
-    $lines = array(); // Its output lines.
-    exec(escapeshellarg(trim($found[0])) . ' ' . escapeshellarg($file) . ' 2>&1', $lines, $exit); // Run it.
-    unlink($file); // Tidy up.
-    assert_same(0, $exit, implode("\n", $lines)); // It must run cleanly.
-    $result = json_decode(implode("\n", $lines), true); // Decode the results.
-
-    assert_same(array('store' => 0, 'cookie' => 0, 'shown' => 'light'), $result['start'], 'An old stored theme must be removed'); // Load.
-    assert_same(array('store' => 0, 'cookie' => 0, 'shown' => 'light'), $result['refused'], 'The toggle works (auto to light) and stores nothing'); // Refused.
-    assert_same(array('store' => 1, 'cookie' => 1, 'shown' => 'light'), $result['accepted'], 'Accepting saves the theme chosen on this page'); // Accepted.
-    assert_same(array('store' => 0, 'theme' => null, 'shown' => 'dark'), $result['otherTab'], 'A refusal in another tab stops storing, and the toggle still works'); // Refused elsewhere.
 });
 
 test('cookie choice #345: the cookie is "Secure" by the sign-in cookie\'s rule', function (): void // The Secure flag in each environment.

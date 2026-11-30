@@ -415,6 +415,9 @@ require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'entitlements.php';
 
 // Layer 4 — Compliance, Privacy & Security Response (depend on Layers 1+2+3)
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'cookie_consent.php';
+
+// The visitor's display choice: colour scheme, contrast, colours, motion (#354)
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'display.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'data_rights.php';
 
 // Scheduled jobs (#163 GDPR deletion executor + #167 retention sweeps).
@@ -582,6 +585,9 @@ if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0 && getDB() !
         unset($_SESSION['user_org_handle'], $_SESSION['user_avatar'], $_SESSION['user_timezone']);
         unset($_SESSION['email_verified'], $_SESSION['session_token']);
 
+        // The account's display choice stays for this visit only (#354).
+        g2ml_displayAccountForget();
+
         // And any form result remembered for that person (#291).
         if (function_exists('g2ml_csrfForgetResults'))
         {
@@ -680,6 +686,12 @@ detectLocale();
 if (function_exists('g2ml_removeOptionalCookies'))
 {
     g2ml_removeOptionalCookies(); // Only the ones this request carried.
+}
+
+// An old display cookie for this host only is deleted once the shared one exists (#354).
+if (function_exists('g2ml_displayTidyCookies'))
+{
+    g2ml_displayTidyCookies(); // Does nothing for most requests.
 }
 
 // ============================================================================

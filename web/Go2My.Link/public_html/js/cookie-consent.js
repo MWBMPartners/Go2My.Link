@@ -109,8 +109,6 @@
             .then(function (response) { return response.json(); })
             .then(function (result) {
                 if (result.success) {
-                    // Tell the theme script what it may now store or must remove.
-                    applyStorageAnswer(result.optional_allowed);
                     // Take the "show the choices" request off the address.
                     forgetPreferencesRequest();
                     // The choice is in effect, so the banner can go.
@@ -128,27 +126,6 @@
             });
         } else {
             submitViaForm(data);
-        }
-    }
-
-    /**
-     * Pass the server's answer on to the page and the theme script.
-     *
-     * @param {boolean} allowed — whether preferences may now be stored
-     */
-    function applyStorageAnswer(allowed) {
-        // The word the page uses for "may store preferences".
-        var word = 'refused';
-        // Only an exact yes allows storing.
-        if (allowed === true) {
-            word = 'allowed'; // Storing is allowed.
-        }
-        // The theme script reads this mark on the page.
-        document.documentElement.setAttribute('data-g2ml-optional', word);
-        // Not every page loads the theme script.
-        if (typeof G2ML_Theme !== 'undefined') {
-            // Store the current theme, or remove the stored one.
-            G2ML_Theme.applyStorageChoice();
         }
     }
 

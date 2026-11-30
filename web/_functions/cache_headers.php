@@ -23,6 +23,8 @@
  *     reset, email verification, invitation), and the sign-in pages that
  *     carry such a link onwards.
  *
+ *   - every page that shows a visitor's own display choice (#354).
+ *
  * Other public pages are left as they were, and static files (CSS, images,
  * scripts) are sent by the web server without running PHP at all.
  *
@@ -100,9 +102,11 @@ function g2ml_requestCarriesOneTimeToken(array $query): bool
  * @param  bool   $isSignedIn  The visitor arrived with a signed-in session
  * @param  string $component   G2ML_COMPONENT ('A', 'B', 'C' or 'Admin')
  * @param  array  $query       The query string values (normally $_GET)
+ * @param  bool   $showsPersonalChoice  The page is drawn with this visitor's
+ *                             own display choice (#354)
  * @return array<string, string>  Header name => value; empty for a public page
  */
-function g2ml_privatePageCacheHeaders(bool $isSignedIn, string $component, array $query = []): array
+function g2ml_privatePageCacheHeaders(bool $isSignedIn, string $component, array $query = [], bool $showsPersonalChoice = false): array
 {
     $isPrivate = false;
 
@@ -113,6 +117,12 @@ function g2ml_privatePageCacheHeaders(bool $isSignedIn, string $component, array
     elseif (g2ml_requestCarriesOneTimeToken($query))
     {
         $isPrivate = true;
+    }
+
+    // One visitor's display choice must not be shown to the next (#354).
+    if ($showsPersonalChoice === true)
+    {
+        $isPrivate = true; // Do not store the page.
     }
 
     if ($isPrivate === false)
@@ -158,7 +168,16 @@ function g2ml_sendPrivatePageCacheHeaders(): void
         $component = 'Admin';
     }
 
-    foreach (g2ml_privatePageCacheHeaders($isSignedIn, $component, $_GET) as $name => $value)
+    // Whether the page is drawn with this visitor's display choice (#354).
+    $showsPersonalChoice = false;
+
+    // The display functions are loaded on real requests.
+    if (function_exists('g2ml_displayHasPersonalChoice'))
+    {
+        $showsPersonalChoice = g2ml_displayHasPersonalChoice(); // Cookie, session or account.
+    }
+
+    foreach (g2ml_privatePageCacheHeaders($isSignedIn, $component, $_GET, $showsPersonalChoice) as $name => $value)
     {
         header($name . ': ' . $value);
     }

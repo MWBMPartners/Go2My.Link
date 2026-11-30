@@ -147,55 +147,30 @@ if (!empty($_SERVER['DOCUMENT_ROOT'])) {
 }
 
 // ============================================================================
-// 🎨 Theme Preference (Dark/Light Mode)
+// 🎨 Display choice (#354, D-077)
 // ============================================================================
-// Read the theme cookie set by theme.js to prevent Flash of Unstyled Content.
-// Valid values: 'auto', 'light', 'dark'. For 'auto', default to 'light' —
-// the FOUC-prevention inline script corrects this before paint if system is dark.
+// The server prints the chosen settings on the <html> element, so an explicit
+// choice works without JavaScript. "auto" colour scheme is printed as light:
+// the small script below changes it before first paint when the device asks for
+// dark, and without scripts the noscript stylesheet does.
 //
-// 📖 Reference: https://getbootstrap.com/docs/5.3/customize/color-modes/
+// Reference: https://getbootstrap.com/docs/5.3/customize/color-modes/
 // ============================================================================
-// Whether this visitor lets the site remember preferences (#345, D-061).
-$optionalStorage = 'refused';
-if (function_exists('g2ml_isCookieAllowed') && g2ml_isCookieAllowed('functional')) // Ask the one permission check.
-{
-    $optionalStorage = 'allowed'; // Preferences may be stored.
-}
+// Without the display functions the page follows the device.
+$displaySettings   = ['scheme' => 'auto', 'contrast' => 'auto', 'colours' => 'standard', 'motion' => 'auto'];
+$displayAttributes = ' data-bs-theme="light" data-g2ml-theme-pref="auto" data-g2ml-contrast="auto" data-g2ml-palette="standard" data-g2ml-motion="auto"';
 
-// The consent cookie's name, which theme.js checks before storing anything.
-$consentCookieName = 'g2ml_consent';
-if (function_exists('g2ml_currentConsentCookieName')) // The consent functions are loaded.
+// The usual case: the functions are loaded.
+if (function_exists('g2ml_displayChoice'))
 {
-    $consentCookieName = g2ml_currentConsentCookieName(); // Test copies have their own name.
-}
-
-// Without an allowed, saved choice the theme follows the system.
-$themePref = 'auto';
-if ($optionalStorage === 'allowed' && isset($_COOKIE['g2ml_theme'])) // Allowed, and one was saved.
-{
-    $themePref = $_COOKIE['g2ml_theme']; // Checked against the list below.
-}
-$validThemes  = ['auto', 'light', 'dark'];
-
-if (!in_array($themePref, $validThemes, true))
-{
-    $themePref = 'auto';
-}
-
-if (($themePref === 'auto')) {
-    $initialTheme = 'light';
-} else {
-    $initialTheme = $themePref;
+    $displaySettings   = g2ml_displayChoice()['settings']; // Account, cookie, session or device.
+    $displayAttributes = g2ml_displayHtmlAttributes($displaySettings); // Ready to print.
 }
 ?>
 <!DOCTYPE html>
-<?php // The two data-g2ml marks tell theme.js whether it may store, and which cookie records a refusal. ?>
+<?php // The data attributes carry the visitor's display choice. ?>
 <html lang="<?php echo htmlspecialchars($locale, ENT_QUOTES, 'UTF-8'); ?>"
-      dir="<?php echo $textDir; ?>"
-      data-bs-theme="<?php echo $initialTheme; ?>"
-      data-g2ml-theme-pref="<?php echo $themePref; ?>"
-      data-g2ml-optional="<?php echo $optionalStorage; ?>"
-      data-g2ml-consent-cookie="<?php echo htmlspecialchars($consentCookieName, ENT_QUOTES, 'UTF-8'); ?>">
+      dir="<?php echo $textDir; ?>"<?php echo $displayAttributes; ?>>
 <head>
 <?php
 // Notes about the page head are PHP comments on purpose: a PHP comment never
@@ -277,7 +252,20 @@ if (($themePref === 'auto')) {
           id="fontawesome-css"
           onerror="var l=document.createElement('link');l.rel='stylesheet';l.href='/vendor/fontawesome/css/all.min.css';this.parentNode.insertBefore(l, this.nextSibling);">
 
-    <link rel="stylesheet" href="/css/style.css">
+    <?php
+    // The site's own stylesheets carry a version, so a new release is fetched at once.
+    $styleSheet  = '/css/style.css';
+    $noScriptCSS = '/css/noscript-dark.css';
+    if (function_exists('g2ml_assetURL')) // The helper is loaded on real requests.
+    {
+        $styleSheet  = g2ml_assetURL($styleSheet); // Adds ?v=...
+        $noScriptCSS = g2ml_assetURL($noScriptCSS); // The same for the second file.
+    }
+    ?>
+    <link rel="stylesheet" href="<?php echo htmlspecialchars($styleSheet, ENT_QUOTES, 'UTF-8'); ?>">
+    <?php if ($displaySettings['scheme'] === 'auto') { // Dark device colours when scripts are off. ?>
+    <noscript><link rel="stylesheet" href="<?php echo htmlspecialchars($noScriptCSS, ENT_QUOTES, 'UTF-8'); ?>"></noscript>
+    <?php } ?>
 
     <?php
     // Right-to-left languages also load Bootstrap's mirrored stylesheet, with
@@ -293,47 +281,24 @@ if (($themePref === 'auto')) {
     <?php
     }
 
-    // The next script runs before first paint. When the visitor allows saved
-    // preferences (#345) it reads the saved theme from localStorage (and
-    // otherwise removes it) and sets data-bs-theme straight away, so the page does not
-    // flash the wrong colours before theme.js (loaded deferred, below) takes
-    // over. Reference: https://getbootstrap.com/docs/5.3/customize/color-modes/
+    // The next script runs before first paint. It only turns "auto" into the
+    // device's light or dark, so the page does not flash the wrong colours
+    // before theme.js (loaded deferred, below) takes over. A chosen light or
+    // dark was already printed by the server.
+    // Reference: https://getbootstrap.com/docs/5.3/customize/color-modes/
     ?>
     <script>
         (function()
         {
-            var t = null;
-            try
+            var page = document.documentElement; // The element holding the choice.
+            if (page.getAttribute('data-g2ml-theme-pref') !== 'auto')
             {
-                // The server marked the page with whether preferences may be stored.
-                if (document.documentElement.getAttribute('data-g2ml-optional') === 'allowed')
-                {
-                    t = localStorage.getItem('g2ml-theme'); // The saved theme.
-                }
-                else
-                {
-                    localStorage.removeItem('g2ml-theme'); // Not allowed: delete it.
-                }
+                return; // A chosen scheme is already in place.
             }
-            catch (e)
+            if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
             {
+                page.setAttribute('data-bs-theme', 'dark'); // The device asks for dark.
             }
-            if (t === null || t === '')
-            {
-                t = 'auto';
-            }
-            if (t === 'auto')
-            {
-                if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
-                {
-                    t = 'dark';
-                }
-                else
-                {
-                    t = 'light';
-                }
-            }
-            document.documentElement.setAttribute('data-bs-theme', t);
         })();
     </script>
 

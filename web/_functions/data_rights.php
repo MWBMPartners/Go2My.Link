@@ -120,6 +120,12 @@ function g2ml_requestDataExport(int $userUID): array
         $userData['profile'] = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
+        // The display choice saved on the account (#354); null when there is
+        // none, or the database has no column for it yet.
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_query.php';
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'display.php';
+        $userData['profile']['displayPrefs'] = g2ml_displayAccountStored($userUID);
+
         // Gather short URLs
         $sql  = "SELECT urlUID, shortCode, destinationURL, title, isActive, clickCount,
                         createdAt, updatedAt, startDate, endDate
@@ -3964,6 +3970,16 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
             'sssssi',
             [$anonEmail, $erasedUsername, $placeholder, $placeholder, $placeholder, $userUID]
         );
+
+        // The display choice (#354). Its own statement, because a database
+        // without migration 054 has no such column.
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'display.php';
+
+        if (g2ml_displayColumnExists($db))
+        {
+            // Back to "no choice".
+            g2ml_erasureRun($db, 'UPDATE `tblUsers` SET `displayPrefs` = NULL WHERE `userUID` = ?', 'i', [$userUID]);
+        }
 
         // Sign-in records: nothing in them is worth keeping once the
         // account is gone.

@@ -38,7 +38,7 @@ Complete **all** items before beginning the migration:
 ### 📁 Application Files
 
 - [ ] All 21 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`) are current and tested
-- [ ] All 65 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
+- [ ] All 66 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
 - [ ] `auth_creds.php` populated with production database credentials
@@ -206,10 +206,11 @@ Step C62:  web/_sql/seeds/100_user_time_zone_translations.sql
 Step C63:  web/_sql/seeds/102_timed_jobs_problem_notice.sql
 Step C64:  web/_sql/seeds/103_masked_log_address_words.sql
 Step C65:  web/_sql/seeds/104_checking_page_countdown.sql
+Step C66:  web/_sql/seeds/106_display_settings_translations.sql
 ```
 
-⚠️ **All 65 must be loaded, in filename order.** The numbers have gaps (there
-is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088` or `101`); that is expected. Many
+⚠️ **All 66 must be loaded, in filename order.** The numbers have gaps (there
+is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101` or `105`); that is expected. Many
 features read settings these seeds define, and the later ones hold the words
 the pages show, so most pages without their seed show key names instead of
 text.
@@ -448,6 +449,8 @@ changes the old 90-day anonymise period to 0, so that activity records are not
 anonymised by age (D-065). A new install starts with the clean-up off (D-064).
 Run it only after the owner has confirmed the old data moved correctly (#253;
 checklist row A51).
+`054_display_prefs.sql` adds the column that keeps a signed-in person's display
+choice (#354; checklist row A63); run it on every existing database.
 
 🚨 **On a database made from older files, `016` and `019` are MANDATORY:**
 

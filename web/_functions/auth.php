@@ -675,6 +675,13 @@ function loginUser(string $email, string $password): array
     $_SESSION['user_timezone']     = $user['timezone'] ?? 'UTC';
     $_SESSION['email_verified']    = (int) $user['emailVerified'];
 
+    // The account's display choice; nothing before migration 054 (#354).
+    if (function_exists('g2ml_displayAccountStored')) // Loaded on real requests.
+    {
+        // Read this account's value and put it, or nothing, in the session.
+        g2ml_displayAccountRemember(['displayPrefs' => g2ml_displayAccountStored((int) $user['userUID'])]);
+    }
+
     // Load account types into session (multi-type support)
     if (function_exists('getUserAccountTypes'))
     {
@@ -716,6 +723,25 @@ function logoutUser(): void
 {
     $userUID = $_SESSION['user_uid'] ?? null;
 
+    // The display choice in use, to keep for the rest of the visit (#354).
+    $keptDisplay = null;
+
+    // The account's choice comes first.
+    if (isset($_SESSION['user_display_prefs']))
+    {
+        $keptDisplay = $_SESSION['user_display_prefs']; // From the account.
+
+        // An allowed cookie is brought up to it, because it is read before the session.
+        if (function_exists('g2ml_displayKeepAfterSignOut'))
+        {
+            g2ml_displayKeepAfterSignOut($keptDisplay); // Only with permission.
+        }
+    }
+    elseif (isset($_SESSION['g2ml_display']))
+    {
+        $keptDisplay = $_SESSION['g2ml_display']; // Chosen during this visit.
+    }
+
     // Destroy the session (DB + PHP)
     destroyUserSession();
 
@@ -725,6 +751,14 @@ function logoutUser(): void
         logActivity('logout', 'success', 200, [
             'userUID' => $userUID,
         ]);
+    }
+
+    // Start an empty session holding only the display choice (#354).
+    if ($keptDisplay !== null && session_status() === PHP_SESSION_NONE && !headers_sent())
+    {
+        session_start(); // A session with nothing in it.
+        session_regenerate_id(true); // A new ID, sent to the browser.
+        $_SESSION = ['g2ml_display' => $keptDisplay, '_g2ml_session_created' => time()]; // Nothing else is carried over.
     }
 }
 

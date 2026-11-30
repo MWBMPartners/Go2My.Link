@@ -56,6 +56,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 // Makes values fit their database columns, so a row is never refused (#331)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
 
+// The display choice moves between the cookie and the session with the answer (#354)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'display.php';
+
 // ============================================================================
 // 📋 Get Consent Status for a Category
 // ============================================================================
@@ -315,13 +318,13 @@ function g2ml_applyConsentChoice(array $choices): void
     // A cookie can only be sent before the page itself has gone out.
     if (!headers_sent())
     {
-        // Scripts may read it (not HttpOnly): theme.js checks it before storing anything.
+        // Not HttpOnly: it holds only the yes and no answers.
         setcookie($name, $value, [
             'expires'  => time() + (86400 * $expiryDays), // When the browser forgets it.
             'path'     => '/',                            // Every page of the site.
             'domain'   => $domain,                        // Shared with the dashboard on the live site.
             'secure'   => g2ml_consentCookieSecure(),     // HTTPS only, except on a local copy.
-            'httponly' => false,                          // Readable by the theme script.
+            'httponly' => false,                          // Readable by scripts.
             'samesite' => 'Lax',                          // Not sent with other sites' background requests.
         ]);
     }
@@ -329,7 +332,10 @@ function g2ml_applyConsentChoice(array $choices): void
     // When remembering preferences is now allowed...
     if (function_exists('g2ml_isCookieAllowed') && g2ml_isCookieAllowed('functional'))
     {
-        // ...remember the language being shown straight away.
+        // ...keep a display choice made for this visit in its cookie (#354)...
+        g2ml_displayConsentAccepted();
+
+        // ...and remember the language being shown straight away.
         if (function_exists('getLocale') && function_exists('g2ml_sendLocaleCookie'))
         {
             g2ml_sendLocaleCookie(getLocale()); // Send the language cookie.
@@ -344,10 +350,11 @@ function g2ml_applyConsentChoice(array $choices): void
 }
 
 /**
- * Delete the optional cookies, unless they are allowed.
+ * Delete the optional cookies, unless they are allowed. A display choice held
+ * in its cookie moves into the session first (#354, D-077).
  *
- * The theme item in the browser's local storage cannot be reached from the
- * server; theme.js removes that one.
+ * The theme item older releases kept in the browser's local storage cannot be
+ * reached from the server; theme.js removes that one.
  *
  * @param  bool $onlyIfSent  true = delete only the cookies this request carried.
  * @return void
@@ -360,8 +367,11 @@ function g2ml_removeOptionalCookies(bool $onlyIfSent = true): void
         return; // Keep them.
     }
 
-    // The language and theme cookies are the optional ones. Add later extras here.
-    foreach (['g2ml_locale', 'g2ml_theme'] as $name)
+    // The display cookie: keep its choice for the visit, then delete it (#354).
+    g2ml_displayConsentRefused($onlyIfSent);
+
+    // The language cookie is the other optional one. Add later extras here.
+    foreach (['g2ml_locale'] as $name)
     {
         // Do not send a deletion for a cookie the browser does not have.
         if ($onlyIfSent && !isset($_COOKIE[$name]))
