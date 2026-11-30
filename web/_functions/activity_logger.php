@@ -79,6 +79,8 @@ function g2ml_activityStaffActions(): array
         'timed_jobs_method_changed', // Staff changed how the jobs are started.
         'timed_jobs_actor_changed',  // Staff changed the account erasures are recorded under.
         'timed_jobs_periods_changed', // Staff changed how long things are kept.
+        'contact_message_handled',    // Staff marked a contact message handled (#352).
+        'contact_message_deleted',    // Staff deleted a contact message (#352).
     ];
 }
 

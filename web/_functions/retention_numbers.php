@@ -119,14 +119,18 @@ const G2ML_RETENTION_MAX_DAYS = 3650;
 // The longest period, in years, consent choice records can be set to (#346).
 const G2ML_RETENTION_MAX_YEARS = 100;
 
+// The longest period, in months, saved contact messages can be kept for (#352).
+const G2ML_RETENTION_MAX_MONTHS = 1200; // A hundred years.
+
 /**
  * A period after which old records are deleted (#346, D-062):
- * retention.error_log_days, retention.dead_invitation_days and
- * retention.consent_record_years. 0 means never.
+ * retention.error_log_days, retention.dead_invitation_days,
+ * retention.consent_record_years and retention.contact_message_months (#352,
+ * D-073). 0 means never.
  *
  * What cannot be read as a number, or is below 0, also means never: deleting
  * cannot be undone, so a missing or damaged setting deletes nothing. The
- * defaults of D-062 come from seed 098, not from here.
+ * defaults of D-062 and D-073 come from seeds 098 and 099, not from here.
  *
  * @param  mixed $value    The stored setting.
  * @param  int   $largest  The longest period accepted, in the setting's unit.

@@ -593,7 +593,7 @@ if ($confirmChange === 'retention_on')
     }
 }
 
-// What switching the clean-up on or off means for the three periods of #346.
+// What switching the clean-up on or off means for the periods of #346 and #352.
 $cleanUpDeletes = '';
 
 // Switching it on starts deleting old records.
@@ -605,12 +605,19 @@ if ($confirmChange === 'retention_on')
         'invitation_days' => (string) g2ml_retentionPeriod(getSetting('retention.dead_invitation_days', 0), G2ML_RETENTION_MAX_DAYS), // Invitations.
         'consent_years'   => (string) g2ml_retentionPeriod(getSetting('retention.consent_record_years', 0), G2ML_RETENTION_MAX_YEARS), // Cookie choices.
     ]);
+
+    // And the saved contact messages (#352), added as its own sentence.
+    $cleanUpDeletes .= ' ' . g2ml_timedJobsText('timed_jobs.confirm_retention_on_contact_text', 'Months saved contact form messages are kept: {contact_months}. 0 means never.', [
+        'contact_months' => (string) g2ml_retentionPeriod(getSetting('retention.contact_message_months', 0), G2ML_RETENTION_MAX_MONTHS), // Messages.
+    ]);
 }
 // Switching it off stops those deletions.
 elseif ($confirmChange === 'retention_off')
 {
     // Say that they stop too.
     $cleanUpDeletes = g2ml_timedJobsText('timed_jobs.confirm_retention_off_keeps_text', 'Old fault records, unaccepted invitations and cookie choice records are no longer deleted either.');
+    // The same for saved contact messages (#352).
+    $cleanUpDeletes .= ' ' . g2ml_timedJobsText('timed_jobs.confirm_retention_off_contact_text', 'Old saved contact form messages are no longer deleted either.');
 }
 
 // The current mode, shown on the confirmation of any change to the main switch
@@ -1013,7 +1020,10 @@ $cancelLink  = '/staff/timed-jobs';
                         'help'    => g2ml_timedJobsText('timed_jobs.switch_retention_help', 'Removes expired data downloads and old sign-in sessions. Activity records are not changed because of their age unless a number of days has been set for that; none is set to start with. Form attempt records are removed after a day whatever this says.'),
                         'on'      => $retentionOn,
                         // A second sentence, added by #346.
-                        'more'    => g2ml_timedJobsText('timed_jobs.switch_retention_more', 'It also deletes old fault records, unaccepted invitations and cookie choice records, after the periods set further down this page.'),
+                        // The #346 sentence first.
+                        'more'    => g2ml_timedJobsText('timed_jobs.switch_retention_more', 'It also deletes old fault records, unaccepted invitations and cookie choice records, after the periods set further down this page.')
+                            // And saved contact messages (#352).
+                            . ' ' . g2ml_timedJobsText('timed_jobs.switch_retention_contact', 'It also deletes old saved contact form messages, after the period set there.'),
                     ],
                     [
                         'id'      => 'deletion',

@@ -90,6 +90,7 @@ Schema files are located in `web/_sql/schema/`.
 | `tblActivityLog` | 📊 Request/redirect logging (InnoDB, structured geo/UA columns; monthly partitioning available but **not enabled**) + CueRCode scan attribution (`scanSource`, `qrCodeExternalID`) |
 | `tblDailyClickCounts` | 🗓️ One number per link per UTC day for clicks with no `tblActivityLog` row (Do Not Track, Global Privacy Control, logging off) and for clicks whose rows the purge deleted. No personal data; never deleted (#256, D-044). See "Daily click counts" below |
 | `tblErrorLog` | 🐛 PHP errors with backtrace |
+| `tblContactMessages` | 📬 One row per contact form message (#352): name, email address, subject, text, whether the email went (`emailStatus`), which copy of the site took it (`sourceCopy`), when, and who marked it handled. No IP address or browser details. Deleted after `retention.contact_message_months` (12; 0 = never) by the clean-up, by a global administrator, or by erasing the account with that confirmed address |
 | `tblScheduledJobRuns` | ⏰ One row per call that ran the timed jobs (#178): when (UTC), how long, which jobs, what started it (`triggerSource`: `dreamhost`, `github`, `webcron` or `unspecified`), the result (`ok`, `partial`, `error`, `skipped`) and the job reports' counts only, never request numbers. Written by the address `/cron` whatever `analytics.log_activity` says; rows older than 180 days are removed when a run is recorded. Read by the staff page `/staff/timed-jobs`. See `web/_sql/schema/045_scheduled_job_runs.sql` and `web/_functions/timed_jobs.php`. Existing databases: migration `051`. |
 
 #### 📡 API
@@ -253,6 +254,9 @@ Schema files are located in `web/_sql/schema/`.
 > `tblOrgInvitations` rows not accepted, `retention.dead_invitation_days` (30)
 > after `expiresAt` (cancelling is not dated); `tblConsentRecords` after
 > `retention.consent_record_years` (6), a person's only choice included.
+> `tblContactMessages` rows go after `retention.contact_message_months` (12,
+> seed `099`, #352), and account erasure deletes those whose `senderEmail` is
+> exactly the account's confirmed address (the data export includes them).
 > `tblUserSessions` rows go once expired and
 > `tblAPIRequestLog` rows after `api.request_log_retention_days`. The Privacy
 > Policy reads the same settings (`web/_functions/legal_facts.php`), the same on

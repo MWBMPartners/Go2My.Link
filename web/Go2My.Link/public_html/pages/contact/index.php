@@ -14,6 +14,7 @@
  *
  * Contact form with CSRF protection, optional CAPTCHA, and rate limiting.
  * Sends email via g2ml_sendEmail() (#212 — previously a raw PHP mail() call).
+ * Every message is saved first, then e-mailed (#352, D-067).
  *
  * @package    Go2My.Link
  * @subpackage ComponentA
@@ -33,8 +34,17 @@ if (function_exists('__')) {
     $pageDesc = 'Get in touch with the Go2My.Link team.';
 }
 
+// Saving messages (#352). dirname() four levels up is the web folder.
+require_once dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'contact_messages.php'; // Save, and record the e-mail.
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
+require_once dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Loaded here too.
+
 // Process form submission (no-JS fallback)
 $formSuccess = false;
+// What is said after a message was taken; empty means the usual "sent".
+$formNotice  = ''; // Set after sending.
+// The colour of that box: success, or warning when something did not work.
+$formNoticeClass = 'success'; // Set after sending.
 $formError   = '';
 
 // What the visitor typed, kept so a failed send does not wipe the form (#286).
@@ -139,6 +149,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $formError = 'Please enter a valid email address.';
             }
         }
+        elseif (count(g2ml_contactMessageTooLong($contactName, $contactSubject, $contactMessage)) > 0) // Something is too long (#352).
+        {
+            // Checked before the rate limit, so this uses up no attempt. The
+            // form keeps everything typed ($postedValues).
+            $tooLong = g2ml_contactMessageTooLong($contactName, $contactSubject, $contactMessage); // Field => limit.
+
+            // The words for each field that can be too long.
+            if (isset($tooLong['contact_name'])) // The name.
+            {
+                $fieldErrors['contact_name'] = g2ml_words('errors.contact_name_long', 'Please shorten your name. It can be up to {max} characters.', ['max' => number_format($tooLong['contact_name'])]); // Say how long it may be.
+            }
+
+            if (isset($tooLong['contact_subject'])) // The subject.
+            {
+                $fieldErrors['contact_subject'] = g2ml_words('errors.contact_subject_long', 'Please shorten the subject. It can be up to {max} characters.', ['max' => number_format($tooLong['contact_subject'])]); // Say how long it may be.
+            }
+
+            if (isset($tooLong['contact_message'])) // The message.
+            {
+                $fieldErrors['contact_message'] = g2ml_words('errors.contact_message_long', 'Please shorten your message. It can be up to {max} characters.', ['max' => number_format($tooLong['contact_message'])]); // Say how long it may be.
+            }
+
+            // The notice above the form says every thing to shorten.
+            $formError = implode(' ', $fieldErrors); // One sentence pair per field.
+        }
         else
         {
             // Rate limit check (#212). This USED TO count rows in
@@ -195,6 +230,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     $subject = '[Go2My.Link Contact] New Message';
                 }
 
+                // Which copy of the site this is; test copies share the
+                // database (D-029). Unknown counts as not live.
+                $isLiveCopy = false; // Assume not.
+
+                // environment.php answers it.
+                if (function_exists('g2ml_cleanupAllowed')) // The function is loaded.
+                {
+                    $isLiveCopy = g2ml_cleanupAllowed(); // True only on the live copy.
+                }
+
+                // Saved BEFORE the e-mail (#352, D-067), so that a message is
+                // not lost when sending fails. If saving fails the e-mail is
+                // still sent.
+                $savedUID = g2ml_contactMessageSave($contactName, $contactEmail, $contactSubject, $contactMessage, $isLiveCopy); // The number, or null.
+
                 // Sent through the shared g2ml_sendEmail() (#212) instead of
                 // a raw @mail() call, so this message gets the same
                 // multipart HTML/plain-text body, From/List-Unsubscribe
@@ -222,6 +272,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     ['Reply-To' => $contactEmail]
                 );
 
+                // Record on the saved message whether the e-mail went. If this
+                // fails, the staff page shows "not recorded".
+                if ($savedUID !== null && !g2ml_contactMessageRecordEmail($savedUID, $mailSent)) // Update the saved row.
+                {
+                    g2ml_serverLog('[Go2My.Link] WARNING: the contact page could not record whether a message was e-mailed (#352).'); // Note the failure.
+                }
+
                 // Log the activity regardless of mail success
                 if ($mailSent) {
                     $logStatus = 'success';
@@ -240,12 +297,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 logActivity('contact_form', $logStatus, $logCode, [
                     'logData' => [
                         'hasSubject' => ($safeSubject !== ''),
+                        // Whether a copy was saved (#352).
+                        'saved'      => ($savedUID !== null), // True or false only.
                     ],
                 ]);
 
-                if ($mailSent)
+                // The visitor is told what really happened (#352).
+                if ($mailSent && $savedUID !== null) // Both worked.
                 {
-                    $formSuccess = true;
+                    $formSuccess = true; // Sent and saved: the usual words.
+                }
+                elseif ($mailSent) // Only the e-mail worked.
+                {
+                    $formSuccess = true; // It reached the team by e-mail only.
+                    $formNotice  = g2ml_words('contact.sent_not_saved', 'Your message has been sent to our team by email. We could not also save a copy on our website.'); // Say so.
+                }
+                elseif ($savedUID !== null) // Only the save worked.
+                {
+                    $formSuccess     = true; // Kept, so sending it again is not needed.
+                    $formNoticeClass = 'warning'; // Something did not work.
+                    $formNotice      = g2ml_words('contact.saved_not_sent', 'We have saved your message, but we could not email it to our team. Our staff can read saved messages, but a reply may take longer. You do not need to send it again.'); // Say so.
                 }
                 else
                 {
@@ -298,9 +369,9 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                         </h2>
 
                         <?php if ($formSuccess) { ?>
-                        <div class="alert alert-success" role="status">
-                            <i class="fas fa-check-circle" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('contact.success'); } else { echo 'Your message has been sent. We\'ll get back to you as soon as possible.'; } ?>
+                        <div class="alert alert-<?php echo $formNoticeClass; // Fixed word. ?>" role="status">
+                            <i class="fas <?php if ($formNoticeClass === 'warning') { echo 'fa-exclamation-triangle'; } else { echo 'fa-check-circle'; } // The icon. ?>" aria-hidden="true"></i>
+                            <?php if ($formNotice !== '') { echo g2ml_sanitiseOutput($formNotice); } elseif (function_exists('__')) { echo __('contact.success'); } else { echo 'Your message has been sent. We\'ll get back to you as soon as possible.'; } // The special notice, or the usual one. ?>
                         </div>
                         <?php } else { ?>
 
@@ -333,6 +404,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'placeholder' => $fieldPlaceholder,
                                     'required'     => true,
                                     'autocomplete' => 'name',
+                                    'maxlength'    => G2ML_CONTACT_NAME_MAX, // The browser's limit (#352).
                                     'value'        => $postedValues['contact_name'],
                                     'error'        => $fieldErrors['contact_name'] ?? '',
                                 ]);
@@ -355,6 +427,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'placeholder' => $fieldPlaceholder,
                                     'required'     => true,
                                     'autocomplete' => 'email',
+                                    'maxlength'    => G2ML_CONTACT_EMAIL_MAX, // The browser's limit (#352).
                                     'value'        => $postedValues['contact_email'],
                                     'error'        => $fieldErrors['contact_email'] ?? '',
                                 ]);
@@ -376,6 +449,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'type'        => 'text',
                                     'placeholder' => $fieldPlaceholder,
                                     'required'    => false,
+                                    'maxlength'    => G2ML_CONTACT_SUBJECT_MAX, // The browser's limit (#352).
                                     'value'       => $postedValues['contact_subject'],
                                     'error'        => $fieldErrors['contact_subject'] ?? '',
                                 ]);
@@ -398,6 +472,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'placeholder' => $fieldPlaceholder,
                                     'required'    => true,
                                     'rows'        => 5,
+                                    'maxlength'    => G2ML_CONTACT_MESSAGE_MAX, // The browser's limit (#352).
                                     'value'       => $postedValues['contact_message'],
                                     'error'        => $fieldErrors['contact_message'] ?? '',
                                 ]);

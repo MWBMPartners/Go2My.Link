@@ -58,7 +58,7 @@ $g2mlOldRecordsLeft = function () use ($db): array
 test('old records (#346): only rows past their period are deleted, and only with the clean-up on', function () use ($db, $g2mlOldRecordsRun, $g2mlOldRecordsLeft): void
 {
     // The settings this test changes.
-    $names = ['retention.enforcement_enabled', 'retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years'];
+    $names = ['retention.enforcement_enabled', 'retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years', 'retention.contact_message_months'];
     // Their values as imported.
     $saved = [];
 
@@ -71,6 +71,8 @@ test('old records (#346): only rows past their period are deleted, and only with
 
     // The defaults of D-062 come from seed 098.
     assert_same([90, 30, 6], [$saved['retention.error_log_days'], $saved['retention.dead_invitation_days'], $saved['retention.consent_record_years']]);
+    // The contact message period comes from seed 099 (#352, D-073).
+    assert_same(12, $saved['retention.contact_message_months']);
 
     // Parents the invitations need; existing rows are left alone.
     $g2mlOldRecordsRun("INSERT IGNORE INTO `tblSubscriptionTiers` (`tierID`, `tierName`) VALUES ('free', 'Free')");

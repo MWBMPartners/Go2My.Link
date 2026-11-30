@@ -334,6 +334,15 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                 <p>
                     <?php if (function_exists('__')) { echo __('legal.privacy_s2_dnt_desc'); } else { echo 'We respect Do Not Track (DNT) and Global Privacy Control (GPC) signals sent by your browser. When we detect these signals, we limit data collection to what is strictly necessary for the Service to function. See Section 12 for more details.'; } ?>
                 </p>
+
+                <?php // #352: what the contact form collects. This wording needs legal review (D-014). ?>
+                <!-- 2.7 Contact Form Messages -->
+                <h3 class="h5 mt-4 mb-2">
+                    2.7 <?php if (function_exists('__')) { echo __('legal.privacy_s2_contact_title'); } else { echo 'Contact Form Messages'; } // The heading. ?>
+                </h3>
+                <p>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_contact_desc'); } else { echo 'When you send us a message with the contact form, we collect your name, email address, subject (if you give one) and message. We email it to our team and also save a copy, so that we can read it and reply. Our global administrators can read saved messages. Section 7 says how long they are kept.'; } // What is collected. ?>
+                </p>
             </div>
         </div>
     </div>
@@ -636,6 +645,12 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                                 <td><?php /* #346: what the row is about */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_invitations_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php /* #346: how long */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_invitations_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php /* #346: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_invitations_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <?php // #352: contact form messages, worded from the settings. Needs legal review. ?>
+                            <tr>
+                                <td><?php /* #352: what the row is about */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_messages_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #352: how long */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_messages_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #352: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_messages_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                             <?php // #346: cookie choice records, worded from the settings. ?>
                             <tr>

@@ -69,6 +69,8 @@ function g2mlLegalUnit_facts(array $changes = []): array
         'invitationDays' => 30,
         // Cookie choices.
         'consentYears'   => 6,
+        // Months saved contact messages are kept (#352).
+        'contactMonths'  => 12,
     ], $changes);
 }
 
@@ -87,11 +89,11 @@ function g2mlLegalUnit_key(string $base, array $changes = []): string
 test('retention wording (#253): the numbers come from the facts', function (): void
 {
     // Unusual numbers, so a typed-in one would be noticed.
-    $facts = g2mlLegalUnit_facts(['ipDays' => 7, 'purgeDays' => 400, 'graceDays' => 14, 'exportHours' => 12, 'apiDays' => 5, 'errorDays' => 3, 'invitationDays' => 4, 'consentYears' => 2]);
+    $facts = g2mlLegalUnit_facts(['ipDays' => 7, 'purgeDays' => 400, 'graceDays' => 14, 'exportHours' => 12, 'apiDays' => 5, 'errorDays' => 3, 'invitationDays' => 4, 'consentYears' => 2, 'contactMonths' => 11]);
 
     // The result must equal what is expected.
     assert_same(
-        ['ip_days' => 7, 'purge_days' => 400, 'grace_days' => 14, 'export_hours' => 12, 'api_days' => 5, 'error_days' => 3, 'invitation_days' => 4, 'consent_years' => 2],
+        ['ip_days' => 7, 'purge_days' => 400, 'grace_days' => 14, 'export_hours' => 12, 'api_days' => 5, 'error_days' => 3, 'invitation_days' => 4, 'consent_years' => 2, 'contact_months' => 11],
         g2ml_privacyRetentionReplacements($facts)
     );
     // Deletion switched on shows its own number of days.
@@ -229,7 +231,7 @@ test('retention wording (#253): every choice has a text, and no {name} place is 
                     foreach ([true, false] as $geo)
                     {
                         // Set $facts for the checks below.
-                        $facts = g2mlLegalUnit_facts(['enforcementOn' => $enforcement, 'timerOn' => $timer, 'pageLoadOn' => false, 'erasureOn' => $timer, 'ipDays' => $ipDays, 'purgeDays' => $other, 'apiDays' => $other, 'geoOn' => $geo, 'errorDays' => $other, 'invitationDays' => $other, 'consentYears' => $ipDays]);
+                        $facts = g2mlLegalUnit_facts(['enforcementOn' => $enforcement, 'timerOn' => $timer, 'pageLoadOn' => false, 'erasureOn' => $timer, 'ipDays' => $ipDays, 'purgeDays' => $other, 'apiDays' => $other, 'geoOn' => $geo, 'errorDays' => $other, 'invitationDays' => $other, 'consentYears' => $ipDays, 'contactMonths' => $other]);
 
                         // Take each value in turn.
                         foreach ($found[1] as $base)
@@ -288,6 +290,18 @@ test('retention wording (#253): seed 094 holds exactly the texts in the code', f
     {
         // No row may be in both seeds.
         assert_false(isset($rows[$match[1]]), 'In both seeds: ' . $match[1]);
+        // Keep this row.
+        $rows[$match[1]] = str_replace("''", "'", $match[2]);
+    }
+
+    // The rows #352 added are in seed 099.
+    preg_match_all("/\\('en-GB', '(legal\\.privacy_retention_[a-z0-9_]+)', '((?:[^']|'')*)',/", g2mlLegalUnit_read('web/_sql/seeds/099_contact_messages.sql'), $contact, PREG_SET_ORDER);
+
+    // Take each value in turn.
+    foreach ($contact as $match)
+    {
+        // No row may be in two seeds.
+        assert_false(isset($rows[$match[1]]), 'In two seeds: ' . $match[1]);
         // Keep this row.
         $rows[$match[1]] = str_replace("''", "'", $match[2]);
     }
@@ -497,7 +511,7 @@ test('retention numbers (#346): 0, a missing value and anything unreadable mean 
 test('retention wording (#346): each of the three rows is right with the clean-up on, off, impossible to start, and at 0', function (): void
 {
     // Row name => the fact holding its period.
-    foreach (['faults' => 'errorDays', 'invitations' => 'invitationDays', 'consent' => 'consentYears'] as $row => $fact)
+    foreach (['faults' => 'errorDays', 'invitations' => 'invitationDays', 'consent' => 'consentYears', 'messages' => 'contactMonths'] as $row => $fact)
     {
         // Both cells of the row.
         foreach ([$row . '_period', $row . '_notes'] as $base)
@@ -523,6 +537,8 @@ test('retention wording (#346): each of the three rows is right with the clean-u
     assert_same('Days kept: 7', g2ml_privacyRetentionText('legal.privacy_retention_faults_period', g2mlLegalUnit_facts(['errorDays' => 7])));
     // Invitations.
     assert_same('Days kept after expiry: 8', g2ml_privacyRetentionText('legal.privacy_retention_invitations_period', g2mlLegalUnit_facts(['invitationDays' => 8])));
+    // Contact messages (#352).
+    assert_same('Months kept: 10', g2ml_privacyRetentionText('legal.privacy_retention_messages_period', g2mlLegalUnit_facts(['contactMonths' => 10])));
     // Cookie choices.
     assert_same('Years kept: 9', g2ml_privacyRetentionText('legal.privacy_retention_consent_period', g2mlLegalUnit_facts(['consentYears' => 9])));
 });

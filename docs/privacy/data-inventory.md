@@ -25,7 +25,7 @@ This lists the personal data the code keeps or sends. It is **not legal advice**
 | Usage events (no personal detail) | Logging off; 90-day pruning exists | |
 
 - No code or workflow in this repository **calls** the timed-job address (`admin.go2my.link/cron`). The choice of caller ([D-008](../decisions/D-008-timed-jobs-trigger-configurable.md)) is not built.
-- A smaller clean-up also runs by chance on page requests (about 1 in 500). With enforcement on it deletes exports and the three kinds of old record (#346) and blanks activity rows if a period is set, but never purges. It never erases accounts.
+- A smaller clean-up also runs by chance on page requests (about 1 in 500). With enforcement on it deletes exports, the three kinds of old record (#346) and old contact messages (#352) and blanks activity rows if a period is set, but never purges. It never erases accounts.
 - Only a copy marked `live` runs clean-ups.
 
 ## 2. Regions and laws
@@ -76,6 +76,7 @@ The services are public, so any region can be served. Whether each law actually 
 
 | What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
 | --- | --- | --- | --- | --- | --- | --- |
+| Contact form messages: name, e-mail, subject, text, time, whether e-mailed, live or test copy, who marked it handled. **No IP address or browser details**: answering enquiries (#352, [D-067](../decisions/D-067-contact-messages-are-saved.md)) | LI / C | `tblContactMessages` | Host; global administrators. Included in the export of an account with that confirmed address | Retention job after `retention.contact_message_months` (12, 0 = never; [D-073](../decisions/D-073-contact-messages-kept-12-months.md)); deleted by a global administrator | Rows from the exact confirmed address deleted. A person without an account must ask | All |
 | **Activity log**: clicks, LinksPage views, sign-ins, changes, e-mails sent. Full IP, browser string and parsed browser/system/device, referring page, request path, host, account, organisation, destination, QR scan, free-form data (e-mail addresses masked since #347; older and moved rows hold them in full). Statistics and security | LI; Con may be required for click statistics | `tblActivityLog` | Host. Link owners see totals, referrers, countries, browsers and a count of distinct IPs (screen, CSV, API), not raw rows | With enforcement on, after 90 days **only** `ipAddress` and `requestUserAgent` are blanked. Referrer, parsed browser, place, account and e-mails in `logData` stay. Rows go only by the purge (off) | Identity fields removed (clicks made while signed in keep country, place, browser and system names and referrer for the link owner), e-mail, or its masked form, replaced with `[erased]`, staff and membership audit rows keep the account number; moved old rows cleaned ([D-038](../decisions/D-038-erasure-cleans-moved-history.md)) | All |
 | Country, region, city of a click (local MaxMind file; no IP sent out) | LI / Con | `countryCode`, `regionCode`, `cityName` | Country shown to owners on paid plans | **Off** (`analytics.geolocation_enabled` = 0). The bundled lookup is a country file. As activity log | Kept on click rows; cleared on the person's other rows | All |
 | Campaign tags and ad click IDs (`utm_*`, `gclid`, `fbclid`, `msclkid`) | Con likely | `logData.trackingParams` (not redacted) | Link owners if reported | **Off** by default. As activity log | As activity log | +Cookies |
@@ -118,8 +119,8 @@ The server-side session holds the sign-in details (e-mail, name, role, organisat
 | Item | Contents | Where it goes | Kept, and what deletes it | On erasure |
 | --- | --- | --- | --- | --- |
 | Service e-mails (confirm, reset, password changed, new sign-in with **IP and device**, invitation, export ready, deletion, organisation question, breach) | Name, address, links; basis C / LI / LO | PHP `mail()` through the host, then the recipient's provider | Mail logs and mailboxes: outside the code | Not reachable |
-| Contact form | Name, e-mail, subject, message; basis LI / C | E-mailed to `contact.email_recipient` (default `support@go2my.link`). **Not stored in the database** | **Nothing in code deletes the mailbox copy** | Not reachable |
-| Data export (JSON): profile, links, consents, sessions with IPs, LinksPages | Basis LO | `web/_uploads/exports/`, outside web roots; download needs sign-in | Link expires after 48 hours; **file deleted only if retention is on**, or at erasure | Deleted |
+| Contact form | Name, e-mail, subject, message; basis LI / C | E-mailed to `contact.email_recipient` (default `support@go2my.link`) and saved in `tblContactMessages` (section 3.4, #352) | **Nothing in code deletes the mailbox copy** | Mailbox copy not reachable; saved copy deleted (confirmed address only) |
+| Data export (JSON): profile, links, consents, sessions with IPs, LinksPages, contact messages from the confirmed address | Basis LO | `web/_uploads/exports/`, outside web roots; download needs sign-in | Link expires after 48 hours; **file deleted only if retention is on**, or at erasure | Deleted |
 | Analytics CSV and API results | Totals, referrers, countries | Downloaded by the user; not saved on the server | User's copy | Not reachable |
 | Breach tool log | Admin account, **IP**, reason, counts | `web/_logs/breach_response.log` and server error log | **Nothing** | Not touched |
 | Server PHP error log and web access logs | IPs, addresses (can include one-off tokens and `?token=`); the application's own lines mask e-mails (#347) | Host | Host settings: **not checked** | Not touched |
@@ -179,7 +180,7 @@ Compared with the English text built into `pages/legal/privacy/index.php` and `p
 | 12 | Download, modify or delete in the privacy dashboard (§8.4) | Export is partial; e-mail cannot be changed; deletion needs the job |
 | 13 | Standard Contractual Clauses and extra measures; regular reviews; incident procedures (§6, §10.2) | Cannot be shown from code; section 10 is all that exists |
 | 14 | Under-13s and under-16s protected (§9) | Sign-up asks no age |
-| 15 | Not listed (the error log, invitations and consent records now have their own rows, #346) | Sign-in IP, API request log, sign-in alert IP, contact messages, old imported data, legal retention for each |
+| 15 | Not listed (the error log, invitations and consent records now have their own rows, #346) | Sign-in IP, API request log, sign-in alert IP, old imported data, legal retention for each |
 
 ### Cookie Policy
 

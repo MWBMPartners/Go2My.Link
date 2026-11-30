@@ -100,7 +100,7 @@ const G2ML_TIMED_JOBS_KEEP_RUN_DAYS = 180;
  * limits match the ones that code applies when it reads them.
  *
  * Each entry: the smallest and largest value accepted, the value used when the
- * setting cannot be read, the unit ('hours', 'days' or 'years'), and the English label
+ * setting cannot be read, the unit ('hours', 'days', 'months' or 'years'), and the English label
  * and help (translation keys timed_jobs.period_<name>_label and _help, where
  * <name> is the setting name after its first dot).
  */
@@ -150,6 +150,14 @@ const G2ML_TIMED_JOBS_PERIODS = [
         'helpKey'  => 'timed_jobs.period_consent_record_years_help', // The help's key.
         'help'     => 'The clean-up of old records deletes a record of a cookie choice older than this, even when it is the person\'s most recent choice. What is deleted cannot be brought back. 0 means never. From 0 to 100 years.', // The help in English.
     ],
+    // #352, D-073: 0 means never, which is also used when it cannot be read.
+    'retention.contact_message_months' => [ // The setting.
+        'min' => 0, 'max' => G2ML_RETENTION_MAX_MONTHS, 'default' => 0, 'unit' => 'months', // Limits and unit.
+        'labelKey' => 'timed_jobs.period_contact_message_months_label', // The label's key.
+        'label'    => 'Months to keep saved contact form messages', // The label in English.
+        'helpKey'  => 'timed_jobs.period_contact_message_months_help', // The help's key.
+        'help'     => 'The clean-up of old records deletes saved contact form messages older than this, whether or not they are marked handled. The copy sent by e-mail is not affected. What is deleted cannot be brought back. 0 means never. From 0 to 1200 months.', // The help in English.
+    ],
 ];
 
 // The periods above after which the clean-up of old records deletes records.
@@ -157,6 +165,7 @@ const G2ML_TIMED_JOBS_DELETION_PERIODS = [
     'retention.error_log_days',       // Fault records.
     'retention.dead_invitation_days', // Invitations that were not accepted.
     'retention.consent_record_years', // Records of cookie choices.
+    'retention.contact_message_months', // Saved contact form messages (#352).
 ];
 
 /**

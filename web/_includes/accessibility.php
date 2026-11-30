@@ -332,6 +332,13 @@ function formField(array $options): string
         $sharedAttrs .= ' required aria-required="true"';
     }
 
+    // An optional limit on how many characters can be typed (#352):
+    // https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/maxlength
+    if (isset($options['maxlength'])) // A limit was given.
+    {
+        $sharedAttrs .= ' maxlength="' . (int) $options['maxlength'] . '"'; // A whole number only.
+    }
+
     if ($autocomplete !== '')
     {
         $sharedAttrs .= ' autocomplete="' . htmlspecialchars($autocomplete, ENT_QUOTES, 'UTF-8') . '"';

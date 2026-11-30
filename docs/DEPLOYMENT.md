@@ -701,12 +701,12 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 
 1. 🗄️ Create the MySQL database: `mwtools_Go2MyLink`
 2. 🚨 **Check its collation before importing anything** — see below
-3. 📋 Import all **20** schema files from `web/_sql/schema/`, in filename order
+3. 📋 Import all **21** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **64** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **65** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   forty-one later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   forty-two later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -743,16 +743,17 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `096_cookie_choice_translations.sql`,
    `097_email_confirmation_translations.sql`,
    `098_old_record_periods.sql`,
+   `099_contact_messages.sql`,
    `100_user_time_zone_translations.sql`,
    `102_timed_jobs_problem_notice.sql`,
    `103_masked_log_address_words.sql`,
    `104_checking_page_countdown.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 64 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 65 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 20 schema files, 2 stored procedures, 64 seeds,
-> 33 migrations. Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-11-30: 21 schema files, 2 stored procedures, 65 seeds,
+> 34 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -899,13 +900,14 @@ key names instead of words:
 | `096_cookie_choice_translations.sql` | 5 strings for #345: what the cookie banner says about the current choice and about a browser that asks not to be tracked, and the dashboard consent page's wording for a per-browser choice. No table change | The banner and the dashboard consent page show key names instead of those sentences |
 | `097_email_confirmation_translations.sql` | The setting `security.verify_resend_cooldown_seconds` (900) and 8 strings for #350: the sign-in refusal for an unconfirmed address, the registration message when the confirmation e-mail was not sent, the resend page's answer, the message when an address cannot be confirmed, the API's answer and the API Keys status for such an account's keys, and a help question and answer. No table change | The wait still applies (the code falls back to 900 seconds), but those places show key names (the API answers with the English written in the code) |
 | `098_old_record_periods.sql` | 3 settings and 40 strings for #346: how long fault records (90 days), unaccepted invitations (30 days after expiry) and cookie choice records (6 years) are kept, with the staff page and Privacy Policy words. **Where the clean-up is already on, its next run deletes what is older; this cannot be undone** | Nothing new is deleted, and the Privacy Policy and the Timed Jobs page show key names |
+| `099_contact_messages.sql` | The setting `retention.contact_message_months` (12; 0 = never) and the words for #352: the contact page, the staff Contact Messages page, the Timed Jobs page and the Privacy Policy (legal review needed). Apply with migration `055` | Saved messages are never deleted, and the new words show as key names |
 | `100_user_time_zone_translations.sql` | 20 strings for #353: which time zone each date on screen or in a date box is in, the messages for a date that cannot be used, the UTC notes on Analytics, its download, the data export page, public link information and the Help pages. No table change | Those places show key names instead of words, including the date boxes' help text and some times on the staff pages |
 | `102_timed_jobs_problem_notice.sql` | The setting `cron.problem_email_sent_at` (empty) and 12 strings for #342: the e-mail to global administrators when a timed job reports a problem, and the new warnings on the staff Timed Jobs page. No table change | The e-mail and the warnings show the English written in the code |
 | `103_masked_log_address_words.sql` | #347: the Privacy Policy's retention rows for the activity log and invitations say that logs hold a shortened form of an email address. Replaces rows of `094` and `098`. No table change | The page keeps the older wording, which says the log holds the address |
 | `104_checking_page_countdown.sql` | 5 strings for #337 (D-074): the Stop button on the safety check page and its words without JavaScript. Changes the setting `redirect.fallback_delay` from 5 to 30 only where value and default are both the old 5; a chosen number is kept. No table change | An existing database keeps its old countdown, and the new words show in the English written in the code |
 
-All forty-three are safe to run more than once and safe on a database that already has them.
-Thirty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097` and `103` write their
+All forty-four are safe to run more than once and safe on a database that already has them.
+Thirty-four are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097` and `103` write their
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `103` replaces six Privacy Policy texts, including any edited by hand.
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
@@ -1366,6 +1368,16 @@ SELECT `TABLE_NAME`, `TABLE_COLLATION` FROM `information_schema`.`TABLES`
 ```
 
 See owner action **A46** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
+
+#### 📬 Migration `055` — saved contact form messages (needed on an EXISTING database)
+
+`web/_sql/migrations/055_contact_messages.sql` creates `tblContactMessages`
+(#352). A new database gets it from schema `046_contact_messages.sql`. Run it,
+and seed `099_contact_messages.sql`, **before** the new code is used. Both are
+safe to run more than once. Without the table the contact form still emails
+messages but saves none; account data export and account erasure carry on,
+treating it as no messages. See owner action **A62** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
 ### 🔄 Migration (from MWlink)

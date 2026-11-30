@@ -252,14 +252,14 @@ test('retention (#253): the Privacy Policy page follows the settings', function 
         // This must not be so.
         assert_false(str_contains($response['body'], 'legal.privacy_retention_'), 'A key name is showing');
         // No {name} place may be left in the text.
-        assert_same(0, preg_match('/\{(ip|purge|grace|export|api|error|invitation|consent)_/', $response['body']), 'A number was not filled in');
+        assert_same(0, preg_match('/\{(ip|purge|grace|export|api|error|invitation|consent|contact)_/', $response['body']), 'A number was not filled in');
 
         // Hand back the result.
         return html_entity_decode($response['body'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
     };
 
     // The three periods of #346 are changed too, and put back with the rest.
-    foreach (['retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years'] as $name)
+    foreach (['retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years', 'retention.contact_message_months'] as $name)
     {
         // Remember it.
         $saved[$name] = getSetting($name, null);
@@ -392,6 +392,14 @@ test('retention (#253): the Privacy Policy page follows the settings', function 
         assert_contains('Days kept after expiry: 17', $periods);
         // Cookie choices.
         assert_contains('Years kept: 4', $periods);
+        // Contact messages (#352).
+        setSetting('retention.contact_message_months', 7, 'System');
+        // The page.
+        $messagePage = $page();
+        // The number, and what the form collects.
+        assert_contains('Months kept: 7', $messagePage);
+        // Section 2.7.
+        assert_contains('When you send us a message with the contact form', $messagePage);
 
         // 0 means never.
         setSetting('retention.error_log_days', 0, 'System');

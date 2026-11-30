@@ -305,6 +305,14 @@ if (function_exists('getCurrentRoute')) {
                         </a></li>
                         <?php } ?>
 
+                        <?php // Staff only: messages sent with the contact form (#352) ?>
+                        <?php if (function_exists('hasMinimumRole') && isset($_SESSION['user_role']) && hasMinimumRole($_SESSION['user_role'], 'GlobalAdmin')) { ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/contact-messages'); ?>">
+                            <i class="fas fa-inbox fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.staff_contact_messages'); } else { echo 'Staff: contact messages'; } // The menu words. ?>
+                        </a></li>
+                        <?php } // End of the staff entry. ?>
+
                         <?php // API Keys ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/api-keys'); ?>">
                             <i class="fas fa-key fa-fw" aria-hidden="true"></i>

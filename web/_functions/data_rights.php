@@ -57,6 +57,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'retention_numbers.php';
 // The masked form of e-mail addresses in logs, and the server-log writer (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
+// Saved contact-form messages, matched to an account by e-mail address (#352).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'contact_messages.php'; // Used by export and erasure.
+
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 
@@ -68,7 +71,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
  * Gather all user data and create a downloadable JSON export file.
  *
  * Collects data from: tblUsers, tblShortURLs, tblConsentRecords,
- * tblUserSessions, tblActivityLog (user's own entries), tblLinksPages and
+ * tblUserSessions, tblContactMessages (messages sent from the account's
+ * confirmed e-mail address, #352), tblActivityLog (user's own entries), tblLinksPages and
  * tblLinksPageItems (the user's own LinksPage profile pages and the links on
  * them — added for #219; before this, a subject-access export left out a
  * whole category of the person's own content, which is itself a GDPR
@@ -186,6 +190,61 @@ function g2ml_requestDataExport(int $userUID): array
         $stmt->execute();
         $userData['sessions'] = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
+
+        // Gather contact-form messages sent from this account's address
+        // (#352). Only a confirmed address counts: otherwise somebody who
+        // signed up with another person's address could read their messages.
+        // The account's address and whether it is confirmed.
+        $sql  = "SELECT `email`, `emailVerified` FROM `tblUsers` WHERE `userUID` = ?";
+        $stmt = $db->prepare($sql); // Prepare it.
+        $stmt->bind_param('i', $userUID); // The account number.
+        $stmt->execute(); // Run it.
+        $accountRow = $stmt->get_result()->fetch_assoc(); // The one row.
+        $stmt->close(); // Release it.
+
+        // Empty until a message is found.
+        $userData['contact_messages'] = [];
+
+        // The account exists and its address is confirmed.
+        if ($accountRow !== null && (int) $accountRow['emailVerified'] === 1)
+        {
+            // The address to look for.
+            $accountEmail = (string) $accountRow['email'];
+            // The database narrows the search; the exact test follows.
+            $sql  = "SELECT `senderName`, `senderEmail`, `subject`, `messageText`, `receivedAt`, `handledAt`
+                     FROM `tblContactMessages` WHERE `senderEmail` = ? ORDER BY `receivedAt`, `messageUID`";
+
+            // This try holds the one query on this table, nothing else.
+            try
+            {
+                $stmt = $db->prepare($sql); // Prepare it.
+                $stmt->bind_param('s', $accountEmail); // The address.
+                $stmt->execute(); // Run it.
+                $messageRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC); // Every candidate.
+                $stmt->close(); // Release it.
+            }
+            catch (\mysqli_sql_exception $e) // The database refused.
+            {
+                // Any fault but a missing table fails the export, as before.
+                if (!g2ml_contactMessageTableMissing($e)) // Something else.
+                {
+                    throw $e; // Handled by the outer catch.
+                }
+
+                $messageRows = []; // No table, so no messages.
+                g2ml_serverLog('[Go2My.Link] WARNING: data export found no contact message table; apply migration 055 (#352).'); // Say so.
+            }
+
+            // Look at each one.
+            foreach ($messageRows as $messageRow)
+            {
+                // Only the very same address, never a look-alike.
+                if (g2ml_contactMessageIsFrom((string) $messageRow['senderEmail'], $accountEmail))
+                {
+                    $userData['contact_messages'][] = $messageRow; // Theirs.
+                }
+            }
+        }
 
         // Gather LinksPages (#219). A LinksPage is the person's own public
         // profile page (page title, bio, avatar, colours, font, social
@@ -3727,6 +3786,9 @@ function g2ml_erasureFreeValue(mysqli $db, int $userUID, string $column, string 
  *   - tblErrorLog: see g2ml_eraseErrorLog().
  *   - tblConsentRecords: IP address, browser string and session ID cleared.
  *   - tblOrgInvitations: invitations sent TO their email address are DELETED.
+ *   - tblContactMessages: contact-form messages sent from their email address
+ *     are DELETED (#352), when that address was confirmed as theirs. The copy
+ *     already e-mailed to the team is not reached.
  *   - tblDataDeletionRequests: the free-text reason they gave is cleared, and
  *     their export files are deleted from disk (g2ml_eraseExportFiles()).
  *   - tblLinksPages: their pages are DELETED (#219, explained at the DELETE
@@ -3817,7 +3879,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
         // locked), because the log searches below need them.
         $people = g2ml_erasureSelect(
             $db,
-            "SELECT `email`, `username` FROM `tblUsers` WHERE `userUID` = ? FOR UPDATE",
+            "SELECT `email`, `username`, `emailVerified` FROM `tblUsers` WHERE `userUID` = ? FOR UPDATE",
             'i',
             [$userUID]
         );
@@ -3940,6 +4002,50 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
                     'i',
                     [(int) $invitation['invitationUID']]
                 );
+            }
+        }
+
+        // Contact-form messages sent from their address (#352), only when the
+        // address was confirmed as theirs. Found by SELECT, tested for the
+        // exact address, then deleted by primary key.
+        if (count($searchTerms) > 0 && (int) $people[0]['emailVerified'] === 1) // A confirmed, real address.
+        {
+            // This try holds the one search of this table, nothing else.
+            try
+            {
+                // The database narrows the search.
+                $messages = g2ml_erasureSelect( // Candidates only.
+                    $db, // The erasure's connection.
+                    "SELECT `messageUID`, `senderEmail` FROM `tblContactMessages` WHERE `senderEmail` = ?",
+                    's', // One text value.
+                    [$realEmail] // The address.
+                );
+            }
+            catch (\mysqli_sql_exception $e) // The database refused.
+            {
+                // Any fault but a missing table stops the erasure, as before.
+                if (!g2ml_contactMessageTableMissing($e)) // Something else.
+                {
+                    throw $e; // The outer catch rolls back.
+                }
+
+                $messages = []; // No table, so nothing to delete.
+                g2ml_serverLog('[Go2My.Link] WARNING: account erasure found no contact message table; apply migration 055 (#352).'); // Say so.
+            }
+
+            // One at a time.
+            foreach ($messages as $message)
+            {
+                // A look-alike address is somebody else's: leave it.
+                if (g2ml_contactMessageIsFrom((string) $message['senderEmail'], $realEmail))
+                {
+                    g2ml_erasureRun( // Delete it.
+                        $db, // Same transaction.
+                        "DELETE FROM `tblContactMessages` WHERE `messageUID` = ?",
+                        'i', // One number.
+                        [(int) $message['messageUID']] // Which row.
+                    );
+                }
             }
         }
 

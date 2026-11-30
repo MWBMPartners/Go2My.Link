@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📬 Contact form messages are saved, read by staff and deleted after 12 months (2026-11-30)
+
+- ✨ Each message (name, email address, subject, text) is saved first, then emailed. No IP address or
+  browser details are stored. If saving fails the email is still sent, and the visitor is told what
+  happened (#352, D-067).
+- ✨ New global-admin page `/staff/contact-messages`: list, read, mark handled, delete. Test sites
+  can read but not change.
+- 🧹 The clean-up of old records deletes saved messages after 12 months; the period is on the Timed
+  Jobs page and 0 means never (D-073).
+- 🔐 Account data export includes, and account erasure deletes, the messages sent from the account's
+  confirmed email address (the exact address only). A database without the new table counts as
+  holding none; any other database fault still stops them.
+- ✨ The form limits the name and subject to 200 characters and the message to 10,000. Anything
+  longer is refused with a note of what to shorten, and the typed text stays in the form.
+- 📝 The Privacy Policy describes the saved messages, including that each records which copy of the
+  site (live or test) took it. **The wording needs legal review.**
+- 🗄️ **On deploy:** apply migration `055_contact_messages.sql` and seed `099_contact_messages.sql`
+  before using the new code (checklist row A62).
+
 ### 🙈 E-mail addresses are masked in the logs (2026-11-30)
 
 - 🔐 The activity log, the error log table and the server error log no longer receive whole email

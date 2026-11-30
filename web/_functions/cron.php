@@ -719,8 +719,8 @@ function g2ml_cronFindDueDeletionRequests(int $graceDays, int $batchLimit): arra
  * erasure follow-ups always run (g2ml_retentionErasureFollowUps()); the
  * other sweeps are gated behind the single master switch
  * retention.enforcement_enabled. Under that switch, old error records, dead
- * invitations and old consent choice records are also deleted, each after its
- * own period (#346, D-062). All sweeps are idempotent — re-running
+ * invitations, old consent choice records and old contact-form messages are
+ * also deleted, each after its own period (#346, D-062; #352, D-073). All sweeps are idempotent — re-running
  * converges (their WHERE clauses exclude already-treated rows) — so there is
  * no harm in this being called from BOTH the endpoint and the probabilistic
  * page_init.php hook.
@@ -814,9 +814,12 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
     // Consent choice records, after the number of years set.
     $consentReport = g2ml_retentionPurgeConsentRecords(g2ml_retentionPeriod(getSetting('retention.consent_record_years', 0), G2ML_RETENTION_MAX_YEARS), $batchSize, $deadline);
 
+    // Saved contact-form messages, after the number of months set (#352, D-073).
+    $messagesReport = g2ml_retentionPurgeContactMessages(g2ml_retentionPeriod(getSetting('retention.contact_message_months', 0), G2ML_RETENTION_MAX_MONTHS), $batchSize, $deadline); // Delete what is too old.
+
     $partial = false;
 
-    $partialCandidates = [$anonymiseReport, $purgeReport, $exportReport, $formsReport, $erasureReport, $errorRecordsReport, $invitationsReport, $consentReport];
+    $partialCandidates = [$messagesReport, $anonymiseReport, $purgeReport, $exportReport, $formsReport, $erasureReport, $errorRecordsReport, $invitationsReport, $consentReport]; // Any of these may have run out of time.
 
     foreach ($partialCandidates as $subReport)
     {
@@ -840,11 +843,13 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         'errorRecords'   => $errorRecordsReport,
         'invitations'    => $invitationsReport,
         'consentRecords' => $consentReport,
+        // The contact-form messages (#352).
+        'contactMessages' => $messagesReport, // What was deleted.
     ];
 
     // Count every sweep that could not do its work, so that the run's record
     // and the address's answer say so (#342).
-    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport]);
+    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport]); // A failed delete is counted.
 }
 
 /**
@@ -950,6 +955,28 @@ function g2ml_retentionPurgeConsentRecords(int $olderThanYears, int $batchSize, 
         $batchSize,
         $deadline,
         'consent choice records'
+    );
+}
+
+/**
+ * Delete saved contact-form messages (tblContactMessages) older than
+ * $olderThanMonths (#352, D-073), handled or not. Uses the
+ * IDX_contact_received index.
+ *
+ * @param  int   $olderThanMonths  Age threshold in months. 0 means never.
+ * @param  int   $batchSize        LIMIT per DELETE chunk.
+ * @param  float $deadline         microtime(true) value to stop looping by.
+ * @return array                   As g2ml_retentionPurgeErrorLog().
+ */
+function g2ml_retentionPurgeContactMessages(int $olderThanMonths, int $batchSize, float $deadline): array // Declare the clean-up.
+{
+    // The age is counted from when the message was saved.
+    return g2ml_retentionDeleteInBatches( // The shared batch delete.
+        'DELETE FROM `tblContactMessages` WHERE `receivedAt` < DATE_SUB(NOW(), INTERVAL ? MONTH) LIMIT ?', // Age in months, then the batch size.
+        $olderThanMonths, // The age.
+        $batchSize, // Rows per batch.
+        $deadline, // When to stop.
+        'contact messages' // Words for the error log.
     );
 }
 

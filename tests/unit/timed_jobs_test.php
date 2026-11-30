@@ -925,6 +925,18 @@ test('timed jobs: seed 092 holds every key the page uses, with the same English 
         $rows[$match[1]] = str_replace("''", "'", $match[2]);
     }
 
+    // #352 added its rows in seed 099; no key may be in two seeds.
+    preg_match_all('/\(\'en-GB\', \'(timed_jobs\.[a-z0-9_]+)\', \'((?:[^\']|\'\')*)\',/', (string) file_get_contents($root . '_sql/seeds/099_contact_messages.sql'), $contact, PREG_SET_ORDER);
+
+    // Take each row in turn.
+    foreach ($contact as $match)
+    {
+        // Only one seed holds it.
+        assert_false(isset($rows[$match[1]]), 'In two seeds: ' . $match[1]);
+        // Keep it.
+        $rows[$match[1]] = str_replace("''", "'", $match[2]);
+    }
+
     // The page and, for the problem e-mail, the library (#342).
     $page = (string) file_get_contents($root . 'Go2My.Link/_admin/public_html/pages/staff/timed-jobs/index.php')
         . (string) file_get_contents($root . '_functions/timed_jobs.php');
@@ -1117,7 +1129,7 @@ test('timed jobs (#346): switching the clean-up on needs the tick when any delet
     $options = ['csrfName' => 'timed_jobs_change_retention_on'];
 
     // Each period on its own.
-    foreach (['retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years'] as $period)
+    foreach (['retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years', 'retention.contact_message_months'] as $period)
     {
         // Only this period is set.
         $settings = [$period => 6];
@@ -1169,7 +1181,7 @@ test('timed jobs page (#346): shortening a deletion period while the clean-up is
     $options = ['csrfName' => 'timed_jobs_periods'];
 
     // Each period, shortened from 60 and turned from never into a number.
-    foreach (['retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years'] as $period)
+    foreach (['retention.error_log_days', 'retention.dead_invitation_days', 'retention.consent_record_years', 'retention.contact_message_months'] as $period)
     {
         // The period now.
         foreach ([60, 0] as $old)

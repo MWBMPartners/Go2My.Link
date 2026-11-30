@@ -61,7 +61,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'timed_jobs.php';
  * @return array{enforcementOn: bool, timerOn: bool, pageLoadOn: bool,
  *               erasureOn: bool, ipDays: int, purgeDays: int,
  *               graceDays: int, exportHours: int, apiDays: int, geoOn: bool,
- *               errorDays: int, invitationDays: int, consentYears: int}
+ *               errorDays: int, invitationDays: int, consentYears: int,
+ *               contactMonths: int}
  */
 function g2ml_privacyRetentionFacts(): array
 {
@@ -121,6 +122,8 @@ function g2ml_privacyRetentionFacts(): array
         'invitationDays' => g2ml_retentionPeriod(g2ml_privacyRetentionRead('retention.dead_invitation_days', 0), G2ML_RETENTION_MAX_DAYS),
         // Years a consent choice record is kept; 0 means never deleted.
         'consentYears'   => g2ml_retentionPeriod(g2ml_privacyRetentionRead('retention.consent_record_years', 0), G2ML_RETENTION_MAX_YEARS),
+        // Months a saved contact form message is kept; 0 means never deleted (#352).
+        'contactMonths'  => g2ml_retentionPeriod(g2ml_privacyRetentionRead('retention.contact_message_months', 0), G2ML_RETENTION_MAX_MONTHS),
     ];
 }
 
@@ -228,7 +231,7 @@ function g2ml_privacyRetentionSwitchIsOn(mixed $value): bool
  *
  * @param  array $facts  From g2ml_privacyRetentionFacts().
  * @return array{ip_days: int, purge_days: int, grace_days: int, export_hours: int, api_days: int,
- *               error_days: int, invitation_days: int, consent_years: int}
+ *               error_days: int, invitation_days: int, consent_years: int, contact_months: int}
  */
 function g2ml_privacyRetentionReplacements(array $facts): array
 {
@@ -250,6 +253,8 @@ function g2ml_privacyRetentionReplacements(array $facts): array
         'invitation_days' => $facts['invitationDays'],
         // Years consent choice records are kept.
         'consent_years'   => $facts['consentYears'],
+        // Months saved contact messages are kept.
+        'contact_months'  => $facts['contactMonths'],
     ];
 }
 
@@ -462,6 +467,12 @@ function g2ml_privacyRetentionKey(string $base, array $facts): string
             // Chosen from that row's own period.
             return $base . g2ml_privacyRetentionAgeEnding($facts['consentYears'], $runs);
 
+        // The two cells of the contact form messages row (#352).
+        case 'legal.privacy_retention_messages_period': // How long.
+        case 'legal.privacy_retention_messages_notes': // The explanation.
+            // Chosen from that row's own period.
+            return $base . g2ml_privacyRetentionAgeEnding($facts['contactMonths'], $runs);
+
         // The note about other records holding an IP address.
         case 'legal.privacy_retention_network_notes':
             // 0 days means API request records are not deleted.
@@ -484,7 +495,8 @@ function g2ml_privacyRetentionKey(string $base, array $facts): string
 /**
  * The English for every text, word for word as seeds
  * web/_sql/seeds/094_privacy_retention_translations.sql and
- * web/_sql/seeds/098_old_record_periods.sql (the rows added by #346) hold it
+ * web/_sql/seeds/098_old_record_periods.sql (the rows added by #346) and
+ * web/_sql/seeds/099_contact_messages.sql (the rows added by #352) hold it
  * (a unit test compares them). Used only where the translation functions are
  * not loaded.
  *
@@ -614,6 +626,20 @@ function g2ml_privacyRetentionTexts(): array
         'legal.privacy_retention_consent_notes_pending' => 'A record of a cookie choice holds which kind, your answer, when, when it expires, how you made the choice, the version of our notice, the region detected for you, a session ID, your account number if you were signed in, and your IP address and browser details. The automatic clean-up is not running at present, so these records are kept with no time limit at present. Erasing your account removes your IP address, browser details and session ID from the records that carry your account number; a choice made while you were signed out is not connected to your account and is not changed. The activity log may also note a choice: see the activity log row.',
         // The English for legal.privacy_retention_consent_notes_kept.
         'legal.privacy_retention_consent_notes_kept' => 'A record of a cookie choice holds which kind, your answer, when, when it expires, how you made the choice, the version of our notice, the region detected for you, a session ID, your account number if you were signed in, and your IP address and browser details. These records are not deleted automatically. Erasing your account removes your IP address, browser details and session ID from the records that carry your account number; a choice made while you were signed out is not connected to your account and is not changed. The activity log may also note a choice: see the activity log row.',
+        // The English for legal.privacy_retention_messages_label.
+        'legal.privacy_retention_messages_label' => 'Contact form messages',
+        // The English for legal.privacy_retention_messages_period.
+        'legal.privacy_retention_messages_period' => 'Months kept: {contact_months}',
+        // The English for legal.privacy_retention_messages_period_pending.
+        'legal.privacy_retention_messages_period_pending' => 'No time limit at present',
+        // The English for legal.privacy_retention_messages_period_kept.
+        'legal.privacy_retention_messages_period_kept' => 'No time limit',
+        // The English for legal.privacy_retention_messages_notes.
+        'legal.privacy_retention_messages_notes' => 'A contact form message holds the name, email address, subject and message you typed, when it was received, whether it was emailed to our team, whether our staff have marked it handled, and which copy of the site (live or test) took it. We do not store your IP address or browser details with it. An automatic clean-up deletes a saved message once it is older than the number of months kept ({contact_months}). The clean-up runs from time to time, so this can happen later than that. Our staff can also delete a message. Erasing your account deletes the saved messages sent from your account\'s confirmed email address. The copy sent by email to our team is not deleted by these steps.',
+        // The English for legal.privacy_retention_messages_notes_pending.
+        'legal.privacy_retention_messages_notes_pending' => 'A contact form message holds the name, email address, subject and message you typed, when it was received, whether it was emailed to our team, whether our staff have marked it handled, and which copy of the site (live or test) took it. We do not store your IP address or browser details with it. The automatic clean-up is not running at present, so saved messages are kept with no time limit at present. Our staff can also delete a message. Erasing your account deletes the saved messages sent from your account\'s confirmed email address. The copy sent by email to our team is not deleted by these steps.',
+        // The English for legal.privacy_retention_messages_notes_kept.
+        'legal.privacy_retention_messages_notes_kept' => 'A contact form message holds the name, email address, subject and message you typed, when it was received, whether it was emailed to our team, whether our staff have marked it handled, and which copy of the site (live or test) took it. We do not store your IP address or browser details with it. Saved messages are not deleted automatically. Our staff can also delete a message. Erasing your account deletes the saved messages sent from your account\'s confirmed email address. The copy sent by email to our team is not deleted by these steps.',
         // The English for legal.privacy_retention_deletion.
         'legal.privacy_retention_deletion' => 'You may request deletion of your data at any time (see Section 8). Once a request is at least {grace_days} days old, a scheduled job carries it out when it next runs. It takes a limited number of requests each time, so this can be later. This is subject to any legal obligations that require us to retain certain data.',
         // The English for legal.privacy_retention_deletion_waiting.
