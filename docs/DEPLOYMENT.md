@@ -1392,6 +1392,70 @@ messages but saves none; account data export and account erasure carry on,
 treating it as no messages. See owner action **A62** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
+### ⏪ Undoing a migration (#340)
+
+Every file in `web/_sql/migrations/` has an undo file with the same name in
+`web/_sql/migrations_undo/`. Nothing runs them on a real database by itself: the
+installer and the data move do not use them, and the upload script does not send
+them to the server, so run them from your own copy of the repository. The
+automatic checks (CI) do run them, on throwaway databases only.
+
+**The real undo is the backup.** Take one, and check it can be restored, before
+running any migration. An undo file cannot bring back anything that was deleted
+or overwritten.
+
+**When to use an undo file.** Only when a migration has just been run, something
+is wrong, and restoring the backup would throw away newer data worth keeping.
+Running one on a live database needs the owner's approval each time.
+
+**How.**
+
+1. Stop everything that writes to the database:
+   - close the site;
+   - stop the g2my.link redirects too, because each visit adds to the daily
+     click counts;
+   - close the alpha, beta and release-candidate copies, because they share the
+     live database
+     ([D-029](decisions/D-029-test-sites-shared-database.md));
+   - switch the timed jobs off.
+
+   There is no single switch for this, so do it at the web host.
+2. Take another backup.
+3. Put back the older code and stored procedures first if they read what the
+   undo removes (the file's header says so).
+4. Undo the newest migration first. Select the database (the file names none):
+   `mysql DATABASE_NAME < web/_sql/migrations_undo/045_deletion_link_choice.sql`,
+   or choose the database in phpMyAdmin and import the file.
+5. Read each file's `outcome` line, and check that the `database` beside it is
+   the one you meant. **Stop at the first `REFUSED`**: nothing was changed by that
+   file, because something would have been lost, so do not go on to older ones.
+   Stop too at `NOT COMPLETED`, at an error, or if no line appears: that file may
+   be partly done.
+
+Each file is safe to run twice. They need the same rights as the migrations,
+including the right to create a stored procedure.
+
+| Migration | What its undo does |
+| --- | --- |
+| `000` | Removes the two data move record tables only when both are empty |
+| `001`, `002`, `003`, `004`, `006`, `007` | Changes nothing; restore the backup |
+| `008` | Removes only the account type grants the move made that are still unchanged |
+| `042`, `048` | Changes nothing, because the old value was never recorded |
+| `052` | Switches the clean-up off; removed records stay removed and the periods are left alone |
+| `021`, `049` | Removes only plan values (and unused features) that are still unchanged |
+| `020` | Removes the pricing tables only when nothing was added or changed; undo `049` and `021` first |
+| `019` | Puts the old key back; the deleted duplicate settings are not restored |
+| `011`, `012`, `014`, `017`, `018` | Puts the old index or table description back |
+| `010` | Puts the old key back, unless existing invitations would break it |
+| `009`, `013`, `015`, `016`, `043` to `047`, `050`, `051`, `053`, `054`, `055` | Removes the new columns or tables only when they hold nothing that would be lost |
+
+On a database that has been in use, many of the guarded files will refuse. That
+is intended.
+
+**A new migration needs its undo file in the same change**, and
+`tests/unit/migration_undo_files_test.php` fails without it. Add it to
+`tests/integration/migrations_undo_test.php` as well.
+
 ### 🔄 Migration (from MWlink)
 
 > 📋 **See [MIGRATION_PLAN.md](MIGRATION_PLAN.md) for the comprehensive step-by-step migration execution plan**, including pre-migration checklist, DNS cutover, rollback procedures, and post-launch monitoring.

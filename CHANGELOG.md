@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⏪ Undo files for database migrations (#340)
+
+- ✨ Every migration now has an undo file in `web/_sql/migrations_undo/`. Where something would be
+  lost it changes nothing and says so; the real undo remains the backup. See `docs/DEPLOYMENT.md`,
+  "Undoing a migration".
+
 ### 🎨 Display settings (2026-11-30)
 
 - ✨ A Display settings page on go2my.link and the dashboard, linked from the menu and the profile,

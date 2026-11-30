@@ -123,6 +123,10 @@ EXCLUDES=(
     '(^|/)\.g2ml-service-folder$'
     # Written by this script itself, one per copy
     '(^|/)\.g2ml-channel$'
+    # The migration undo files (#340) are run by hand and stay off the server.
+    # The pattern covers both uploads that can see them: all of web/ and the
+    # owned folder _sql.
+    '^(_sql/)?migrations_undo/'
     # The GeoIP database is uploaded on its own, without removing anything
     '\.mmdb$'
 )

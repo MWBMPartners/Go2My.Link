@@ -1,0 +1,531 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🧪 Integration tests — undoing migrations (#340)
+ * ============================================================================
+ *
+ * Uses two throwaway databases with made-up names and invented data: one
+ * filled as the installer fills a new site, and one holding the invented old
+ * data for the data move. For each structural migration it runs the undo, the
+ * migration, the undo (twice) and the migration again, and compares the
+ * database's shape each time. It then puts data in the way and checks the undo
+ * refuses and changes nothing.
+ *
+ * Helper names start g2ml_undo_ so they cannot clash with other test files.
+ *
+ * @package    Go2My.Link
+ * @subpackage Tests
+ * @since      #340
+ * ============================================================================
+ */
+
+// Types are checked strictly.
+declare(strict_types=1);
+
+// $db and the connection settings come from tests/run_integration.php.
+if (!isset($db) || !($db instanceof mysqli))
+{
+    // Without a database there is nothing to test.
+    return;
+}
+
+// Load the data move's functions without running the program.
+if (!defined('G2ML_MOVE_FUNCTIONS_ONLY'))
+{
+    // Say so.
+    define('G2ML_MOVE_FUNCTIONS_ONLY', true);
+}
+
+// Load the installer's functions without showing its pages.
+if (!defined('G2ML_INSTALLER_FUNCTIONS_ONLY'))
+{
+    // Say so.
+    define('G2ML_INSTALLER_FUNCTIONS_ONLY', true);
+}
+
+// The move functions.
+require_once dirname(__DIR__, 2) . '/web/_sql/move_old_data.php';
+// The installer's import and file runner.
+require_once dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/install/index.php';
+
+// A random ending, so two runs cannot use the same names.
+$g2mlUndoSuffix = bin2hex(random_bytes(5));
+// Everything the tests share.
+$g2mlUndo = [
+    'new'  => 'g2ml_undo_new_' . $g2mlUndoSuffix,
+    'old'  => 'g2ml_undo_old_' . $g2mlUndoSuffix,
+    'sql'  => dirname(__DIR__, 2) . '/web/_sql',
+    'conn' => g2ml_test_connect($socket, $host, $port, '', $user, $password),
+];
+
+/**
+ * Run one statement on the tests' own connection.
+ *
+ * @param  string $sql  The statement.
+ * @return array<int, array<int, string|null>>  Its rows, if it has any.
+ */
+function g2ml_undo_query(string $sql): array
+{
+    // The shared details.
+    global $g2mlUndo;
+
+    // Send it.
+    $result = mysqli_query($g2mlUndo['conn'], $sql);
+
+    // A refusal stops the test with the database's reason.
+    if ($result === false)
+    {
+        // Say what failed.
+        throw new RuntimeException(mysqli_error($g2mlUndo['conn']) . ' — SQL: ' . $sql);
+    }
+
+    // A statement with no rows.
+    if ($result === true)
+    {
+        // Nothing to hand back.
+        return [];
+    }
+
+    // All the rows.
+    $rows = mysqli_fetch_all($result, MYSQLI_NUM);
+    // Release them.
+    mysqli_free_result($result);
+
+    // Hand them back.
+    return $rows;
+}
+
+/**
+ * The first value of the first row, as text.
+ *
+ * @param  string $sql  The query.
+ * @return string
+ */
+function g2ml_undo_value(string $sql): string
+{
+    // Run it.
+    $rows = g2ml_undo_query($sql);
+
+    // Hand back the value.
+    return (string) $rows[0][0];
+}
+
+/**
+ * Run a migration or undo file on the selected database. USE lines are left
+ * out, so a migration stays in the throwaway database.
+ *
+ * @param  string $folder  migrations or migrations_undo.
+ * @param  string $number  The three-digit number.
+ * @return string          The undo's outcome line ('' for a migration).
+ */
+function g2ml_undo_run(string $folder, string $number): string
+{
+    // The shared details.
+    global $g2mlUndo;
+
+    // The one file with that number.
+    $paths = glob($g2mlUndo['sql'] . '/' . $folder . '/' . $number . '_*.sql');
+    // It must be there.
+    assert_same(1, count($paths), $folder . ' ' . $number);
+    // Forget any earlier outcome.
+    g2ml_undo_query('SET @g2ml_undo_outcome = NULL');
+    // The file without its commented-out blocks (migration 018 has some, and the splitter reads line comments only).
+    $sql = (string) preg_replace('#^/\*.*?^\*/#ms', '', (string) file_get_contents($paths[0]));
+
+    // Run each statement in turn.
+    foreach (g2ml_install_split_sql($sql) as $statement)
+    {
+        // The throwaway database stays selected.
+        if (preg_match('/^USE\b/i', $statement) === 1)
+        {
+            // Leave it out.
+            continue;
+        }
+
+        // Rows a statement prints are read and released.
+        g2ml_undo_query($statement);
+    }
+
+    // The outcome the undo set.
+    $outcome = g2ml_undo_value('SELECT @g2ml_undo_outcome');
+    // A file that ran every statement has replaced the unfinished line.
+    assert_false(str_starts_with($outcome, 'NOT COMPLETED'), $folder . ' ' . $number . ': ' . $outcome);
+
+    // Hand it back.
+    return $outcome;
+}
+
+/**
+ * Describe the selected database: its shape, and the rows the migrations seed.
+ * Column positions are left out, because a column added again can come back in
+ * a different place when a later migration's column is still there.
+ *
+ * @return array<string, array<int, array<int, string|null>>>
+ */
+function g2ml_undo_snapshot(): array
+{
+    // Each part and the query that reads it.
+    $queries = [
+        'database'    => 'SELECT `DEFAULT_COLLATION_NAME` FROM `information_schema`.`SCHEMATA` WHERE `SCHEMA_NAME` = DATABASE()',
+        'tables'      => 'SELECT `TABLE_NAME`, `TABLE_TYPE`, `TABLE_COLLATION`, `TABLE_COMMENT` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() ORDER BY 1',
+        'columns'     => 'SELECT `TABLE_NAME`, `COLUMN_NAME`, `COLUMN_TYPE`, `IS_NULLABLE`, `COLUMN_DEFAULT`, `EXTRA`, `COLLATION_NAME`, `GENERATION_EXPRESSION` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE() ORDER BY 1, 2',
+        'indexes'     => 'SELECT `TABLE_NAME`, `INDEX_NAME`, `SEQ_IN_INDEX`, `COLUMN_NAME`, `NON_UNIQUE` FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = DATABASE() ORDER BY 1, 2, 3',
+        'constraints' => 'SELECT `TABLE_NAME`, `CONSTRAINT_NAME`, `CONSTRAINT_TYPE` FROM `information_schema`.`TABLE_CONSTRAINTS` WHERE `CONSTRAINT_SCHEMA` = DATABASE() ORDER BY 1, 2',
+        'routines'    => 'SELECT `ROUTINE_NAME` FROM `information_schema`.`ROUTINES` WHERE `ROUTINE_SCHEMA` = DATABASE() ORDER BY 1',
+        'settings'    => 'SELECT `settingID`, `settingScope`, `settingScopeRef`, `settingValue`, `settingDefault` FROM `tblSettings` ORDER BY 1, 2, 3, 4',
+        'tiers'       => 'SELECT * FROM `tblSubscriptionTiers` ORDER BY `tierID`',
+    ];
+    // The answers.
+    $snapshot = [];
+
+    // One part at a time.
+    foreach ($queries as $part => $sql)
+    {
+        // Read it.
+        $snapshot[$part] = g2ml_undo_query($sql);
+    }
+
+    // Plan values only exist while the pricing tables do.
+    if (g2ml_undo_value("SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblTierFeatures'") === '1')
+    {
+        // Compare them by name, not by row number.
+        $snapshot['planValues'] = g2ml_undo_query('SELECT `f`.`featureSlug`, `t`.`tierID`, `t`.`valueBoolean`, `t`.`valueInt`, `t`.`isUnlimited` FROM `tblTierFeatures` AS `t` INNER JOIN `tblFeatures` AS `f` ON `f`.`featureUID` = `t`.`featureUID` ORDER BY 1, 2');
+    }
+
+    // The tier rows hold change times, which differ from run to run.
+    $snapshot['tiers'] = g2ml_undo_query('SELECT `tierID` FROM `tblSubscriptionTiers` ORDER BY 1');
+
+    // Custom HTML values, while that column exists.
+    if (g2ml_undo_value("SELECT COUNT(*) FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblSubscriptionTiers' AND `COLUMN_NAME` = 'hasCustomHTML'") === '1')
+    {
+        // Add them.
+        $snapshot['customHTML'] = g2ml_undo_query('SELECT `tierID`, `hasCustomHTML` FROM `tblSubscriptionTiers` ORDER BY 1');
+    }
+
+    // Hand it back.
+    return $snapshot;
+}
+
+/**
+ * Compare two descriptions part by part, so a failure names the part.
+ *
+ * @param  array<string, mixed> $expected  What it should be.
+ * @param  array<string, mixed> $actual    What it is.
+ * @param  string               $when      Which step.
+ * @return void
+ */
+function g2ml_undo_same(array $expected, array $actual, string $when): void
+{
+    // The same parts.
+    assert_same(array_keys($expected), array_keys($actual), $when);
+
+    // One at a time.
+    foreach ($expected as $part => $rows)
+    {
+        // Show only the rows that differ.
+        $lost = array_diff(array_map('json_encode', $rows), array_map('json_encode', $actual[$part]));
+        // And the new ones.
+        $new = array_diff(array_map('json_encode', $actual[$part]), array_map('json_encode', $rows));
+        // Equal, or say how.
+        assert_true($rows === $actual[$part], $when . ' — ' . $part . ' differs. Missing: ' . implode(' ', $lost) . ' Extra: ' . implode(' ', $new));
+    }
+}
+
+/**
+ * Migration, undo, undo again, migration: the shape must come back each time.
+ *
+ * @param  string $number   The migration.
+ * @param  bool   $changes  Whether the undo is expected to change anything.
+ * @return void
+ */
+function g2ml_undo_round_trip(string $number, bool $changes = true): void
+{
+    // Start from before the migration: today's database already has it.
+    g2ml_undo_run('migrations_undo', $number);
+    // The shape without it.
+    $without = g2ml_undo_snapshot();
+    // Run the migration.
+    g2ml_undo_run('migrations', $number);
+    // The shape with it.
+    $with = g2ml_undo_snapshot();
+
+    // An undo that works must make a difference.
+    if ($changes)
+    {
+        // The two shapes differ.
+        assert_true($with !== $without, $number . ': the undo changed nothing');
+    }
+
+    // Undo it.
+    $outcome = g2ml_undo_run('migrations_undo', $number);
+    // It must not have refused.
+    assert_false(str_starts_with($outcome, 'REFUSED'), $number . ': ' . $outcome);
+    // Back to the shape without it.
+    g2ml_undo_same($without, g2ml_undo_snapshot(), $number . ' undone');
+    // Safe to run twice.
+    g2ml_undo_run('migrations_undo', $number);
+    // Still the same.
+    g2ml_undo_same($without, g2ml_undo_snapshot(), $number . ' undone twice');
+    // Run the migration again.
+    g2ml_undo_run('migrations', $number);
+    // Back to the shape with it.
+    g2ml_undo_same($with, g2ml_undo_snapshot(), $number . ' run again');
+}
+
+/**
+ * Put something in the way, check the undo refuses and changes nothing, then
+ * take it away again.
+ *
+ * @param  string $number  The migration.
+ * @param  string $put     Statement that adds the information.
+ * @param  string $kept    Query that counts it.
+ * @param  string $remove  Statement that takes it away.
+ * @return void
+ */
+function g2ml_undo_refuses(string $number, string $put, string $kept, string $remove): void
+{
+    // Add it.
+    g2ml_undo_query($put);
+    // How much there is.
+    $count = g2ml_undo_value($kept);
+    // There is something to lose.
+    assert_true((int) $count > 0, $number . ': nothing was put in the way');
+    // The shape before.
+    $before = g2ml_undo_snapshot();
+    // Try the undo.
+    $outcome = g2ml_undo_run('migrations_undo', $number);
+    // It says no.
+    assert_true(str_starts_with($outcome, 'REFUSED'), $number . ': ' . $outcome);
+    // Nothing changed.
+    g2ml_undo_same($before, g2ml_undo_snapshot(), $number . ' refused');
+    // The information is still there.
+    assert_same($count, g2ml_undo_value($kept), $number);
+    // Take it away.
+    g2ml_undo_query($remove);
+}
+
+// The runner has closed its own connection by the end; use the tests' own.
+register_shutdown_function(function (): void
+{
+    // The shared details.
+    global $g2mlUndo;
+
+    // Both throwaway databases.
+    foreach (['new', 'old'] as $which)
+    {
+        // Remove it.
+        mysqli_query($g2mlUndo['conn'], 'DROP DATABASE IF EXISTS `' . $g2mlUndo[$which] . '`');
+    }
+});
+
+test('undo (#340) set-up: a new site made as the installer makes it', function () use (&$g2mlUndo): void
+{
+    // The same character set as a real install.
+    g2ml_undo_query('CREATE DATABASE `' . $g2mlUndo['new'] . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    // Select it.
+    assert_true(mysqli_select_db($g2mlUndo['conn'], $g2mlUndo['new']));
+    // Text is sent as the application sends it.
+    assert_true(mysqli_set_charset($g2mlUndo['conn'], 'utf8mb4'));
+    // Schema, procedures and seeds.
+    $import = g2ml_install_import($g2mlUndo['conn'], $g2mlUndo['sql']);
+    // The last line names a failure.
+    $last = $import['log'][count($import['log']) - 1];
+    // It worked.
+    assert_true($import['ok'], $last['file']);
+});
+
+test('undo (#340) 042, 043, 045 to 055: undo and run again, newest first', function (): void
+{
+    // Empty tables and untouched columns.
+    foreach (['055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
+    {
+        // The full circle.
+        g2ml_undo_round_trip($number);
+    }
+
+    // A new database has no old dead-link address and the old collation is unknown.
+    foreach (['048', '042'] as $number)
+    {
+        // These change nothing.
+        g2ml_undo_round_trip($number, false);
+    }
+
+    // Statistics rows are removed and put back.
+    g2ml_undo_round_trip('049');
+    // The clean-up switch goes on and off.
+    g2ml_undo_round_trip('052');
+});
+
+test('undo (#340) 044 and 009 to 019: undo and run again, newest first', function (): void
+{
+    // The new database's own short address is verified, which 013's undo rightly protects.
+    g2ml_undo_query("UPDATE `tblOrgShortDomains` SET `verificationStatus` = 'pending', `verificationToken` = NULL, `verifiedAt` = NULL, `tlsStatus` = 'none', `isActive` = 0");
+
+    // Newest first.
+    foreach (['044', '019', '018', '017', '016', '015', '014', '013', '012', '011', '010', '009'] as $number)
+    {
+        // The full circle.
+        g2ml_undo_round_trip($number);
+    }
+});
+
+test('undo (#340) 020 and 021: the pricing engine, after its later rows are undone', function (): void
+{
+    // A new database's pricing rows are all untouched. 021 first.
+    g2ml_undo_round_trip('021');
+    // 020 will not go while the later rows are there.
+    assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '020'), 'REFUSED'));
+    // Take the later rows away.
+    g2ml_undo_run('migrations_undo', '049');
+    // And 021's.
+    g2ml_undo_run('migrations_undo', '021');
+    // A new site's seed gives plan values to features 020 only registers.
+    g2ml_undo_query('DELETE `t` FROM `tblTierFeatures` AS `t` INNER JOIN `tblFeatures` AS `f` ON `f`.`featureUID` = `t`.`featureUID` WHERE `f`.`legacyColumn` IS NULL');
+    // The full circle.
+    g2ml_undo_round_trip('020');
+    // Put the later rows back.
+    g2ml_undo_run('migrations', '021');
+    // And the statistics rows.
+    g2ml_undo_run('migrations', '049');
+});
+
+test('undo (#340): an undo refuses, and changes nothing, when information would be lost', function (): void
+{
+    // Organisation and link used below.
+    g2ml_undo_query("INSERT INTO `tblShortURLs` (`orgHandle`, `shortCode`, `destinationURL`) VALUES ('[default]', 'undo-test', 'https://example.test/undo')");
+    // Which links are the test's.
+    $link = "FROM `tblShortURLs` WHERE `shortCode` = 'undo-test'";
+    // Changes that link.
+    $set = "UPDATE `tblShortURLs` SET %s WHERE `shortCode` = 'undo-test'";
+    // QR record number.
+    g2ml_undo_refuses('009', sprintf($set, '`qrCodeExternalID` = 7'), 'SELECT COUNT(`qrCodeExternalID`) ' . $link, sprintf($set, '`qrCodeExternalID` = NULL'));
+    // Shared code.
+    g2ml_undo_refuses('044', sprintf($set, '`sharedShortCode` = `shortCode`'), 'SELECT COUNT(`sharedShortCode`) ' . $link, sprintf($set, '`sharedShortCode` = NULL'));
+    // Staff block.
+    g2ml_undo_refuses('046', sprintf($set, "`isActive` = 0, `staffDisableReason` = 'invented'"), 'SELECT COUNT(`staffDisableReason`) ' . $link, sprintf($set, '`staffDisableReason` = NULL'));
+    // Kept link.
+    g2ml_undo_refuses('047', sprintf($set, '`keptByDeletionRequestUID` = 3'), 'SELECT COUNT(`keptByDeletionRequestUID`) ' . $link, sprintf($set, '`keptByDeletionRequestUID` = NULL'));
+    // Verified address.
+    g2ml_undo_refuses('013', "UPDATE `tblOrgShortDomains` SET `verificationStatus` = 'verified'", "SELECT COUNT(*) FROM `tblOrgShortDomains` WHERE `verificationStatus` = 'verified'", "UPDATE `tblOrgShortDomains` SET `verificationStatus` = 'pending'");
+    // A plan an operator changed.
+    g2ml_undo_refuses('016', "UPDATE `tblSubscriptionTiers` SET `hasCustomHTML` = 1 WHERE `tierID` = 'free'", "SELECT COUNT(*) FROM `tblSubscriptionTiers` WHERE `tierID` = 'free' AND `hasCustomHTML` = 1", "UPDATE `tblSubscriptionTiers` SET `hasCustomHTML` = 0 WHERE `tierID` = 'free'");
+    // A recorded attempt.
+    g2ml_undo_refuses('043', "INSERT INTO `tblFormAttempts` (`formKey`, `ipHash`) VALUES ('contact', REPEAT('a', 64))", 'SELECT COUNT(*) FROM `tblFormAttempts`', 'DELETE FROM `tblFormAttempts`');
+    // A daily total.
+    g2ml_undo_refuses('050', "INSERT INTO `tblDailyClickCounts` (`orgHandle`, `shortCode`, `statDate`) VALUES ('[default]', 'undo-test', '2026-01-01')", 'SELECT COUNT(*) FROM `tblDailyClickCounts`', 'DELETE FROM `tblDailyClickCounts`');
+    // A recorded run.
+    g2ml_undo_refuses('051', "INSERT INTO `tblScheduledJobRuns` (`startedAt`, `jobName`, `runResult`) VALUES (NOW(), 'all', 'ok')", 'SELECT COUNT(*) FROM `tblScheduledJobRuns`', 'DELETE FROM `tblScheduledJobRuns`');
+    // A saved contact message.
+    g2ml_undo_refuses('055', "INSERT INTO `tblContactMessages` (`senderName`, `senderEmail`, `subject`, `messageText`) VALUES ('Invented', 'invented@example.com', '', 'Invented')", 'SELECT COUNT(*) FROM `tblContactMessages`', 'DELETE FROM `tblContactMessages`');
+    // A saved display choice.
+    g2ml_undo_refuses('054', "INSERT INTO `tblUsers` (`email`, `username`, `passwordHash`, `displayPrefs`) VALUES ('undo-054@example.invalid', 'undo-054', 'x', 'dark.auto.standard.auto')", "SELECT COUNT(*) FROM `tblUsers` WHERE `username` = 'undo-054' AND `displayPrefs` IS NOT NULL", "DELETE FROM `tblUsers` WHERE `username` = 'undo-054'");
+    // A test copy difference.
+    g2ml_undo_refuses('053', "INSERT INTO `tblTestCopyValues` (`copyName`, `dataKind`, `rowKey`, `changedColumns`) VALUES ('alpha', 'setting', 'System|invented', '{}')", 'SELECT COUNT(*) FROM `tblTestCopyValues`', 'DELETE FROM `tblTestCopyValues`');
+    // An edited feature stops the whole pricing undo.
+    g2ml_undo_refuses('020', "INSERT INTO `tblFeatures` (`featureSlug`, `featureName`) VALUES ('invented.extra', 'Invented')", "SELECT COUNT(*) FROM `tblFeatures` WHERE `featureSlug` = 'invented.extra'", "DELETE FROM `tblFeatures` WHERE `featureSlug` = 'invented.extra'");
+});
+
+test('undo (#340) 021 and 049: a plan value somebody changed is kept', function (): void
+{
+    // The Free plan's two values.
+    $where = "`tierID` = 'free' AND `featureUID` IN (SELECT `featureUID` FROM `tblFeatures` WHERE `featureSlug` IN ('analytics.retention_days', 'linkspage.analytics_retention_days'))";
+    // An operator raises both.
+    g2ml_undo_query('UPDATE `tblTierFeatures` SET `valueInt` = 45 WHERE ' . $where);
+    // Undo both.
+    g2ml_undo_run('migrations_undo', '049');
+    // The other one.
+    g2ml_undo_run('migrations_undo', '021');
+    // Both changed rows are still there.
+    assert_same('2', g2ml_undo_value('SELECT COUNT(*) FROM `tblTierFeatures` WHERE `valueInt` = 45'));
+    // The feature the kept row uses is still there.
+    assert_same('1', g2ml_undo_value("SELECT COUNT(*) FROM `tblFeatures` WHERE `featureSlug` = 'linkspage.analytics_retention_days'"));
+});
+
+test('undo (#340) 000 to 008: after the data move, nothing is lost; only unchanged account types go', function () use (&$g2mlUndo): void
+{
+    // Start again from a clean new site.
+    g2ml_undo_query('DROP DATABASE `' . $g2mlUndo['new'] . '`');
+    // Make it.
+    g2ml_undo_query('CREATE DATABASE `' . $g2mlUndo['new'] . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    // The invented old database.
+    g2ml_undo_query('CREATE DATABASE `' . $g2mlUndo['old'] . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci');
+    // Fill the old one.
+    assert_true(mysqli_select_db($g2mlUndo['conn'], $g2mlUndo['old']));
+    // From the fixture.
+    $filled = g2ml_move_run_sql($g2mlUndo['conn'], (string) file_get_contents(dirname(__DIR__) . '/fixtures/legacy_mwlink_fixture.sql'));
+    // It worked.
+    assert_true($filled['ok'], $filled['error']);
+    // Fill the new one.
+    assert_true(mysqli_select_db($g2mlUndo['conn'], $g2mlUndo['new']));
+    // As the installer does.
+    assert_true(g2ml_install_import($g2mlUndo['conn'], $g2mlUndo['sql'])['ok']);
+    // Before any move the record tables can be made.
+    g2ml_undo_run('migrations', '000');
+    // Undo the empty tables.
+    assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '000'), 'Undone'));
+    // Twice is safe.
+    assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '000'), 'Nothing'));
+    // The whole move, with no named link owner.
+    $moved = g2ml_move_move($g2mlUndo['conn'], $g2mlUndo['sql'], $g2mlUndo['old'], null);
+    // It worked.
+    assert_true($moved['ok'], $moved['error']);
+    // Counts every table the move writes to.
+    $counts = function (): array
+    {
+        // The answers.
+        $found = [];
+
+        // Each table.
+        foreach (['tblOrganisations', 'tblOrgShortDomains', 'tblUsers', 'tblCategories', 'tblShortURLs', 'tblSettings', 'tblActivityLog', 'tblLegacyImportMap', 'tblLegacyImportSkipped', 'tblUserAccountTypes'] as $table)
+        {
+            // Its row count.
+            $found[$table] = g2ml_undo_value('SELECT COUNT(*) FROM `' . $table . '`');
+        }
+
+        // Hand them back.
+        return $found;
+    };
+    // After the move.
+    $after = $counts();
+    // One grant is changed by hand, so it must be kept.
+    // Pick the newest grant, which belongs to a moved account.
+    $changed = g2ml_undo_value('SELECT MAX(`userAccountTypeUID`) FROM `tblUserAccountTypes`');
+    // Revoke it.
+    g2ml_undo_query('UPDATE `tblUserAccountTypes` SET `isActive` = 0 WHERE `userAccountTypeUID` = ' . (int) $changed);
+    // Undo 008.
+    assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '008'), 'Undone'));
+    // Some grants went.
+    assert_true((int) $counts()['tblUserAccountTypes'] < (int) $after['tblUserAccountTypes']);
+    // The changed one stayed.
+    assert_same('1', g2ml_undo_value('SELECT COUNT(*) FROM `tblUserAccountTypes` WHERE `userAccountTypeUID` = ' . (int) $changed));
+    // After the first undo.
+    $once = $counts();
+    // Twice is safe.
+    g2ml_undo_run('migrations_undo', '008');
+    // Nothing more went.
+    assert_same($once, $counts());
+
+    // Every other step of the move.
+    foreach (['007', '006', '004', '003', '002', '001', '000'] as $number)
+    {
+        // It refuses.
+        assert_true(str_starts_with(g2ml_undo_run('migrations_undo', $number), 'REFUSED'), $number);
+        // And changes no row.
+        assert_same($once, $counts(), $number);
+    }
+
+    // Running the move again puts the grants back and adds nothing else.
+    $again = g2ml_move_move($g2mlUndo['conn'], $g2mlUndo['sql'], $g2mlUndo['old'], null);
+    // It worked.
+    assert_true($again['ok'], $again['error']);
+    // Everything is as it was.
+    assert_same($after, $counts());
+});
