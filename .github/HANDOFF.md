@@ -13,20 +13,20 @@ and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most
 ## Where the work is
 
 - **Working branch:** `feat/2026-09-21-linkspage-and-sweep` (push finished pieces, D-005). One pull
-  request to `alpha` when everything below is done (D-016). Last code commit: `3cffcd8` (#342).
+  request to `alpha` when everything below is done (D-016). Last code commit: `9550253` (#347).
 - **Done:** see the closed and commented issues and `CHANGELOG.md` → Unreleased.
 - **In flight** (`.claude/worktrees/w<issue>`, branch `wip/launch-<issue>`, nothing committed):
-  #347 e-mail masking (seed 103) · `w158b`: #158 steps 1–3, test-copy table and settings (migration
-  053, row A58; review findings being fixed) · #337 groups 1–2, checking page and landing pages
-  (seed 104, row A61).
+  `w354` display modes steps 1–7 (migration 054, seed 106, row A63) · `w352` saved contact messages
+  (migration 055, seed 099, row A62; reviewed, small fixes) · `w340` migration undo scripts (needs
+  undo files for 054 and 055 at merge).
 
 ## Next, in order
 
-#348, #349, #351 · #354 display modes (D-077, D-078; plan first) · #352 saved contact messages (seed 099, D-067, D-073) · #158 steps 4–10 · #337
-groups 3–8 (`docs/ACCESSIBILITY_AUDIT_2.2.md`) · #321 spelling sweep (alone) · #318 install guide ·
-#322 legal-review list · #340 undo scripts · #341 GitHub checks · #336 convert all code (last,
-alone) · goals, requirements and plan documents and the documentation sweep (#315) · pull request,
-then read the first GitHub run · rehearsal with the owner's old-database export.
+#348, #349, #351 · #158 steps 4–10 (plan is on the issue) · #354 steps 8–9 · #337 fix-list groups
+3–8 left over (`docs/ACCESSIBILITY_AUDIT_2.2.md`) · #321 spelling sweep (alone) · #318 install
+guide · #322 legal-review list · #341 GitHub checks · #336 convert all code (last, alone) · goals,
+requirements and plan documents and the documentation sweep (#315) · pull request, then read the
+first GitHub run · rehearsal with the owner's old-database export.
 
 ## How to work
 
@@ -43,12 +43,12 @@ then read the first GitHub run · rehearsal with the owner's old-database export
 
 ## Last verified
 
-1390 unit and 544 database tests, PHP 8.4, 8.5 and 8.6, MySQL 8.4 and MariaDB 11.4: all passed
-(#342). Nothing has run on GitHub. No page has been checked in the owner's browser.
+1417 unit and 551 database tests, PHP 8.4, 8.5 and 8.6, MySQL 8.4 and MariaDB 11.4: all passed
+(#347). Nothing has run on GitHub. No page has been checked in the owner's browser.
 
 ## Waiting on the owner
 
 The old database export (D-010) · outgoing e-mail with SPF and DKIM · security@go2my.link receiving
 mail (D-059) · legal review (D-014) · Dreamhost folder and GitHub environment (`docs/DEPLOYMENT.md`,
 "Owner set-up") · CAPTCHA keys · retiring the old database user (D-015) ·
-`PRE_LAUNCH_CHECKLIST.md` rows A1 to A59 · approval for a disk clean-up (this Mac is 99% full).
+`PRE_LAUNCH_CHECKLIST.md` rows A1 to A61 · a disk clean-up (this Mac is 99% full; about 23 GB free).
