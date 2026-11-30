@@ -61,6 +61,8 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
 // The retention numbers and wording come from the same settings the clean-up
 // job reads (#253). THE WORDING NEEDS THE OWNER'S LEGAL REVIEW (D-014).
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'legal_facts.php';
+// The one list of cookies and stored files, shared with the Cookie Policy (#349).
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'browser_storage.php';
 // Read those settings once for the whole page.
 $retentionFacts = g2ml_privacyRetentionFacts();
 ?>
@@ -286,7 +288,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_time'); } else { echo 'Date and time of access (timestamps)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_referrer'); } else { echo 'Referring URL (the page that linked you to us)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_pages'); } else { echo 'Pages and features you access within the Service'; } ?></li>
-                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_device'); } else { echo 'Device type, operating system, and screen resolution'; } ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_usage_device_v2', 'Type of device, browser and operating system, worked out from what your browser sends')); ?></li>
                 </ul>
 
                 <!-- 2.3 Short URL Data -->
@@ -333,7 +335,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                     2.5 <?php if (function_exists('__')) { echo __('legal.privacy_s2_cookies_title'); } else { echo 'Cookies &amp; Local Storage'; } ?>
                 </h3>
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_cookies_desc_v2'); } else { echo 'We use cookies to provide essential functionality. This includes session management, your display choice (such as dark or light mode) and CSRF protection tokens. We do not store anything in your browser\'s local storage. For full details, see our'; } ?>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_cookies_desc_v3', 'We use cookies for your session, your cookie answers, age confirmation on some LinksPages and, only while optional cookies are allowed, your display choice and language. The main website and dashboard also keep a few of their own files in your browser for offline use. We do not store anything in your browser\'s local storage. Security tokens for forms are kept on our server, not in cookies. For full details, see our')); ?>
                     <a href="/legal/cookies"><?php if (function_exists('__')) { echo __('legal.cookie_policy_link'); } else { echo 'Cookie Policy'; } ?></a>.
                 </p>
 
@@ -342,7 +344,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                     2.6 <?php if (function_exists('__')) { echo __('legal.privacy_s2_dnt_title'); } else { echo 'Do Not Track &amp; Global Privacy Control Signals'; } ?>
                 </h3>
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_dnt_desc'); } else { echo 'We respect Do Not Track (DNT) and Global Privacy Control (GPC) signals sent by your browser. When we detect these signals, we limit data collection to what is strictly necessary for the Service to function. See Section 12 for more details.'; } ?>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_dnt_desc_v2', 'We respect Do Not Track (DNT) and Global Privacy Control (GPC) signals sent by your browser. When we detect either, and we are set to honour them (our normal setting), we set no optional cookies. We still keep some records that include your IP address, such as security records, fault records and records of your cookie choices. See Section 12 for more details.')); ?>
                 </p>
 
                 <?php // #352: what the contact form collects. This wording needs legal review (D-014). ?>
@@ -522,6 +524,16 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                         </tbody>
                     </table>
                 </div>
+
+                <p>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s5_direct', 'Your browser also contacts some companies directly, which gives them your IP address and details of your browser: jsDelivr and cdnjs (Cloudflare), which deliver design files for our pages; whoever hosts a picture or icon that a LinksPage owner has added to their page; Redocly, which supplies a logo on our API reference page; Gravatar, only if we switch on its profile pictures; and, when a CAPTCHA check is switched on for a form, Cloudflare or Google.')); ?>
+                </p>
+                <?php if (!$hideReviewPlaceholders) { // Flagged until a lawyer has reviewed it (#349). ?>
+                <div class="alert alert-warning" role="alert">
+                    <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s5_direct_review', 'How these companies are described, and the safeguards for sending data to them, needs legal review.')); // What needs reviewing. ?>
+                </div>
+                <?php } // End of the review flag. ?>
 
                 <h3 class="h5 mt-4 mb-2">
                     5.2 <?php if (function_exists('__')) { echo __('legal.privacy_s5_law_title'); } else { echo 'Law Enforcement &amp; Legal Requirements'; } ?>
@@ -891,7 +903,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                     </li>
                     <li>
                         <strong><?php if (function_exists('__')) { echo __('legal.privacy_s10_passwords'); } else { echo 'Password Hashing'; } ?></strong> &mdash;
-                        <?php if (function_exists('__')) { echo __('legal.privacy_s10_passwords_desc'); } else { echo 'User passwords are stored using industry-standard one-way cryptographic hashing (bcrypt). We never store or have access to your plaintext password.'; } ?>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s10_passwords_desc_v2', 'Passwords are stored only as a one-way hash (Argon2id, or bcrypt on a server where Argon2id is not available). We never store your plaintext password.')); ?>
                     </li>
                     <li>
                         <strong><?php if (function_exists('__')) { echo __('legal.privacy_s10_sessions'); } else { echo 'Secure Sessions'; } ?></strong> &mdash;
@@ -899,7 +911,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                     </li>
                     <li>
                         <strong><?php if (function_exists('__')) { echo __('legal.privacy_s10_csrf'); } else { echo 'CSRF Protection'; } ?></strong> &mdash;
-                        <?php if (function_exists('__')) { echo __('legal.privacy_s10_csrf_desc'); } else { echo 'All forms and state-changing API requests are protected with Cross-Site Request Forgery (CSRF) tokens.'; } ?>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s10_csrf_desc_v2', 'Forms on our websites that change something are protected with Cross-Site Request Forgery (CSRF) tokens. The public API is protected by API keys instead, and the address that starts automated maintenance by a secret token.')); ?>
                     </li>
                     <li>
                         <strong><?php if (function_exists('__')) { echo __('legal.privacy_s10_input'); } else { echo 'Input Validation'; } ?></strong> &mdash;
@@ -947,34 +959,14 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                     <?php if (function_exists('__')) { echo __('legal.privacy_s11_intro'); } else { echo 'We use cookies and similar technologies to provide essential functionality and improve your experience. Here is a brief summary:'; } ?>
                 </p>
 
-                <div class="table-responsive">
-                    <table class="table table-bordered table-striped">
-                        <thead class="table-dark">
-                            <tr>
-                                <th scope="col"><?php if (function_exists('__')) { echo __('legal.privacy_s11_col_cookie'); } else { echo 'Cookie / Storage'; } ?></th>
-                                <th scope="col"><?php if (function_exists('__')) { echo __('legal.privacy_s11_col_type'); } else { echo 'Type'; } ?></th>
-                                <th scope="col"><?php if (function_exists('__')) { echo __('legal.privacy_s11_col_purpose'); } else { echo 'Purpose'; } ?></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td><code>PHPSESSID</code></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_essential'); } else { echo 'Essential'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_session_desc'); } else { echo 'Session management &mdash; maintains your authenticated state'; } ?></td>
-                            </tr>
-                            <tr>
-                                <td><code>g2ml_theme</code></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_functional'); } else { echo 'Functional'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_theme_desc_v2'); } else { echo 'Remembers your display choice for a year, only if you accept optional cookies. Otherwise, and after you sign out, it is kept on our server until you close your browser'; } ?></td>
-                            </tr>
-                            <tr>
-                                <td><code>g2ml_csrf</code></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_essential'); } else { echo 'Essential'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_csrf_desc'); } else { echo 'CSRF protection token for form submissions'; } ?></td>
-                            </tr>
-                        </tbody>
-                    </table>
+                <?php g2ml_browserStorageTable(['essential', 'functional', 'offline']); // From the shared list (#349). ?>
+
+                <?php if (!$hideReviewPlaceholders) { // Flagged until a lawyer has reviewed it (#349). ?>
+                <div class="alert alert-warning" role="alert">
+                    <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.storage_review', 'The list of cookies and stored files, and the wording that goes with it, needs legal review, including which of them need consent.')); // What needs reviewing. ?>
                 </div>
+                <?php } // End of the review flag. ?>
 
                 <p>
                     <?php if (function_exists('__')) { echo __('legal.privacy_s11_full_policy'); } else { echo 'For a comprehensive list of all cookies, their lifetimes, and your options for managing them, please see our full'; } ?>

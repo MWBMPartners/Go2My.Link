@@ -738,9 +738,9 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 3. 📋 Import all **21** schema files from `web/_sql/schema/`, in filename order
 4. 🔧 Import both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **69** seed files from `web/_sql/seeds/`, in order — the
+5. 🌱 Import all **70** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   forty-six later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   forty-seven later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -785,12 +785,13 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
    `106_display_settings_translations.sql`,
    `107_security_record_words.sql`,
    `108_test_copy_warning.sql`,
-   `109_sign_up_terms_translations.sql` (see the table below for
+   `109_sign_up_terms_translations.sql`,
+   `111_cookie_list_translations.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 69 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 70 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 21 schema files, 2 stored procedures, 69 seeds,
+> 📝 Counts as at 2026-11-30: 21 schema files, 2 stored procedures, 70 seeds,
 > 36 migrations. Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -947,9 +948,10 @@ key names instead of words:
 | `107_security_record_words.sql` | #348: the Privacy Policy's retention rows for the activity log now say that security events (including failed sign-ins for addresses with no account) are recorded even with activity logging off or when the browser asks not to be tracked. Replaces three rows of `103`. New legal wording, needs the owner's review. No table change | The page keeps the older wording, which does not mention these records |
 | `108_test_copy_warning.sql` | 2 strings for #158 (D-071): the red warning a global administrator sees when a test copy cannot read its own values. No table change | The warning shows in the English written in the code |
 | `109_sign_up_terms_translations.sql` | 9 strings for #355: the two sign-up boxes and their messages, and the age statements in the Terms and Privacy Policy (new legal wording, needs review) |
+| `111_cookie_list_translations.sql` | 42 strings for #349: the cookie and stored-file tables on the Cookie and Privacy Policies, and sentences on those pages corrected to match the code (new legal wording, needs review). No table change | Those places show key names instead of words |
 
-All forty-eight are safe to run more than once and safe on a database that already has them.
-Thirty-seven are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
+All forty-nine are safe to run more than once and safe on a database that already has them.
+Thirty-eight are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103` and `107` write their
 `ON DUPLICATE KEY UPDATE`, so a value you chose is kept (their texts are `INSERT IGNORE`).
 `103` replaces six Privacy Policy texts, including any edited by hand, and `107` three.
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.

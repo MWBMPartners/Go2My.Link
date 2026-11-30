@@ -56,6 +56,10 @@ if (function_exists('getSetting')) {
 }
 // getSetting() returns this boolean setting as true/false, never the text '1' (#284).
 $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hide_review_placeholders', false) === true;
+
+// The one list of cookies and stored files, shared with the Privacy Policy (#349).
+// THE WORDING NEEDS THE OWNER'S LEGAL REVIEW (D-014).
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'browser_storage.php';
 ?>
 
 <!-- ====================================================================== -->
@@ -139,11 +143,11 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     <ul>
                         <li>
                             <strong><?php if (function_exists('__')) { echo __('legal.cookies_first_party'); } else { echo 'First-party cookies'; } ?></strong> —
-                            <?php if (function_exists('__')) { echo __('legal.cookies_first_party_desc'); } else { echo 'Set by the website you are visiting (in this case, go2my.link, g2my.link, or lnks.page). All cookies we currently use are first-party cookies.'; } ?>
+                            <?php echo g2ml_sanitiseOutput(g2ml_words('legal.cookies_first_party_desc_v2', 'Set by the website you are visiting. The cookies listed in section 3 are all set by our own sites.')); ?>
                         </li>
                         <li>
                             <strong><?php if (function_exists('__')) { echo __('legal.cookies_third_party'); } else { echo 'Third-party cookies'; } ?></strong> —
-                            <?php if (function_exists('__')) { echo __('legal.cookies_third_party_desc'); } else { echo 'Set by a domain other than the one you are visiting. We do not currently use any third-party cookies.'; } ?>
+                            <?php echo g2ml_sanitiseOutput(g2ml_words('legal.cookies_third_party_desc_v2', 'Set by another company. Our own code sets none. When a CAPTCHA check (Cloudflare Turnstile or Google reCAPTCHA) is switched on for a form, that company\'s script runs in the page and may set its own cookies or store its own data. We have not checked which.')); ?>
                         </li>
                     </ul>
                 </section>
@@ -193,7 +197,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.cookies_s3_intro'); } else { echo 'Below is a complete inventory of the cookies and similar technologies used by our service, organised by category.'; } ?>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.cookies_s3_intro_v2', 'Below are the cookies and stored files that our own code places in your browser. On test sites, some names end with the test site\'s name.')); ?>
                     </p>
 
                     <!-- ======================================================== -->
@@ -205,61 +209,10 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </h3>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.cookies_s3a_desc'); } else { echo 'These cookies are strictly necessary for the operation of our service. They cannot be disabled as the service would not function correctly without them. They do not store any personally identifiable information.'; } ?>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.cookies_s3a_desc_v2', 'These are needed for parts of the service to work, and the cookie banner does not switch them off. They hold a random session number, your cookie answers or a signed age confirmation, not your name or email address.')); ?>
                     </p>
 
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-striped table-sm">
-                            <thead class="table-dark">
-                                <tr>
-                                    <th scope="col"><?php if (function_exists('__')) { echo __('legal.cookies_col_name'); } else { echo 'Name'; } ?></th>
-                                    <th scope="col"><?php if (function_exists('__')) { echo __('legal.cookies_col_purpose'); } else { echo 'Purpose'; } ?></th>
-                                    <th scope="col"><?php if (function_exists('__')) { echo __('legal.cookies_col_duration'); } else { echo 'Duration'; } ?></th>
-                                    <th scope="col"><?php if (function_exists('__')) { echo __('legal.cookies_col_type'); } else { echo 'Type'; } ?></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr>
-                                    <td><code><?php // The consent cookie's name on this copy.
-                                        // The name in use: test copies have their own (#158).
-                                        if (function_exists('g2ml_getEnvironment'))
-                                        {
-                                            echo htmlspecialchars(g2ml_sessionCookieName(g2ml_getEnvironment()), ENT_QUOTES, 'UTF-8');
-                                        }
-                                        else
-                                        {
-                                            echo 'G2ML_SESSION';
-                                        }
-                                    ?></code></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_session_purpose'); } else { echo 'Maintains your server-side session, keeping you logged in and preserving your state across page requests.'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_session_duration'); } else { echo 'Session (deleted when you close your browser)'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_type_http'); } else { echo 'HTTP Cookie'; } ?></td>
-                                </tr>
-                                <tr>
-                                    <td><code><?php
-                                        // The name in use: test copies have their own (#345).
-                                        if (function_exists('g2ml_currentConsentCookieName'))
-                                        {
-                                            echo htmlspecialchars(g2ml_currentConsentCookieName(), ENT_QUOTES, 'UTF-8'); // This copy's own name.
-                                        }
-                                        else
-                                        {
-                                            echo 'g2ml_consent'; // The live name.
-                                        }
-                                    ?></code></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_consent_purpose'); } else { echo 'Records your cookie consent preferences so we respect your choices on subsequent visits.'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_consent_duration'); } else { echo '1 year'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_type_http'); } else { echo 'HTTP Cookie'; } ?></td>
-                                </tr>
-                                <tr>
-                                    <td><code>g2ml_csrf</code></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_csrf_purpose'); } else { echo 'Provides cross-site request forgery (CSRF) protection by validating that form submissions originate from our service.'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_csrf_duration'); } else { echo 'Session (deleted when you close your browser)'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_type_http'); } else { echo 'HTTP Cookie'; } ?></td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
+                    <?php g2ml_browserStorageTable(['essential']); // From the shared list (#349). ?>
 
                     <!-- ======================================================== -->
                     <!-- 3b. Functional Cookies                                    -->
@@ -270,35 +223,27 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </h3>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.cookies_s3b_desc'); } else { echo 'These cookies enable enhanced functionality and personalisation. They may be set by us or by third-party providers whose services we have added to our pages. If you disable these cookies, some or all of these features may not function properly.'; } ?>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.cookies_s3b_desc_v2', 'These remember your preferences. They are set only while optional cookies are allowed.')); ?>
                     </p>
 
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-striped table-sm">
-                            <thead class="table-dark">
-                                <tr>
-                                    <th scope="col"><?php if (function_exists('__')) { echo __('legal.cookies_col_name'); } else { echo 'Name'; } ?></th>
-                                    <th scope="col"><?php if (function_exists('__')) { echo __('legal.cookies_col_purpose'); } else { echo 'Purpose'; } ?></th>
-                                    <th scope="col"><?php if (function_exists('__')) { echo __('legal.cookies_col_duration'); } else { echo 'Duration'; } ?></th>
-                                    <th scope="col"><?php if (function_exists('__')) { echo __('legal.cookies_col_type'); } else { echo 'Type'; } ?></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr>
-                                    <td><code>g2ml_theme</code></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_theme_purpose_v2'); } else { echo 'Remembers your display choice (colour scheme, contrast, colours and movement) for a year. It is set only if you accept optional cookies. If you refuse, the choice is kept on our server until you close your browser. If you are signed in and save it on the Display settings page, it is also kept on your account. After you sign out, your choice is also kept on our server until you close your browser.'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_theme_duration'); } else { echo '1 year'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_type_http'); } else { echo 'HTTP Cookie'; } ?></td>
-                                </tr>
-                                <tr>
-                                    <td><code>g2ml_locale</code></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_locale_purpose'); } else { echo 'Stores your preferred language so content is displayed in your chosen language on subsequent visits.'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_locale_duration'); } else { echo '1 year'; } ?></td>
-                                    <td><?php if (function_exists('__')) { echo __('legal.cookies_type_http'); } else { echo 'HTTP Cookie'; } ?></td>
-                                </tr>
-                            </tbody>
-                        </table>
+                    <?php g2ml_browserStorageTable(['functional']); // From the shared list (#349). ?>
+
+                    <h3 class="h5 fw-bold mt-4 mb-3" id="cookies-storage">
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.storage_heading', 'Files Stored for Offline Use')); ?>
+                    </h3>
+
+                    <p>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.storage_desc', 'The main website and the dashboard also keep a few of their own files in your browser. These are not cookies.')); ?>
+                    </p>
+
+                    <?php g2ml_browserStorageTable(['offline']); // From the shared list (#349). ?>
+
+                    <?php if (!$hideReviewPlaceholders) { // Flagged until a lawyer has reviewed it (#349). ?>
+                    <div class="alert alert-warning" role="alert">
+                        <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.storage_review', 'The list of cookies and stored files, and the wording that goes with it, needs legal review, including which of them need consent.')); // What needs reviewing. ?>
                     </div>
+                    <?php } // End of the review flag. ?>
 
                     <!-- ======================================================== -->
                     <!-- 3c. Analytics Cookies                                     -->
@@ -340,7 +285,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </h3>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.cookies_s4_banner_desc'); } else { echo 'When you first visit our service, you will be presented with a cookie consent banner that allows you to accept or decline non-essential cookies. Essential cookies cannot be disabled as they are required for the service to function.'; } ?>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.cookies_s4_banner_desc_v2', 'While the cookie banner is switched on, the main website and the dashboard show it until you answer, so that you can accept or decline optional cookies. g2my.link and lnks.page show no banner. Essential cookies cannot be switched off in the banner.')); ?>
                     </p>
 
                     <h3 class="h6 fw-bold mt-4 mb-2">
@@ -371,7 +316,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                         <li><?php if (function_exists('__')) { echo __('legal.cookies_browser_view'); } else { echo 'Viewing all cookies stored on your device'; } ?></li>
                         <li><?php if (function_exists('__')) { echo __('legal.cookies_browser_delete'); } else { echo 'Deleting some or all cookies'; } ?></li>
                         <li><?php if (function_exists('__')) { echo __('legal.cookies_browser_block'); } else { echo 'Blocking all cookies or only third-party cookies'; } ?></li>
-                        <li><?php if (function_exists('__')) { echo __('legal.cookies_browser_clear_ls'); } else { echo 'Clearing localStorage data via your browser\'s developer tools'; } ?></li>
+                        <li><?php echo g2ml_sanitiseOutput(g2ml_words('legal.cookies_browser_clear_data', 'Clearing a website\'s stored data, including files kept for offline use')); ?></li>
                     </ul>
 
                     <div class="alert alert-warning" role="alert">
@@ -402,6 +347,10 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
 
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.cookies_s5_p2'); } else { echo 'We also honour the <strong>Global Privacy Control (GPC)</strong> signal, a newer standard that communicates your privacy preferences to websites. When we detect a GPC signal, we treat it as a request to opt out of non-essential cookies and any data sharing.'; } ?>
+                    </p>
+
+                    <p>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.cookies_s5_records', 'With either signal we still set the essential cookies, and still keep some records that include your IP address, such as security records, fault records and records of your cookie choices.')); ?>
                     </p>
 
                     <p>

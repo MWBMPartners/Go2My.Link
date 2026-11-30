@@ -102,19 +102,25 @@ The services are public, so any region can be served. Whether each law actually 
 
 ## 4. Cookies and browser storage
 
-| Name | What it holds and why | Lasts | Set when | Basis (review) |
-| --- | --- | --- | --- | --- |
-| `G2ML_SESSION` (test copies add the copy's name) | Session ID. Live go2my.link cookie covers `.go2my.link` | Until the browser closes | Page requests on all sites, **including g2my.link redirects** and lnks.page | Strictly necessary; doubtful for redirects |
-| `g2ml_locale` | Language | 30 days | Only after optional cookies are accepted; removed otherwise (#345) | Functional |
-| `g2ml_theme` (test copies add the copy's name) | Display choice. Live cookie covers `.go2my.link` | 365 days | Set by the server, only after optional cookies are accepted; moved into the server session and removed on refusal (#354) | Functional |
-| `g2ml-theme` (local storage) | Theme saved by earlier releases | Until a page removes it | **No longer written** (#354); only deleted | None |
-| `g2ml_consent` (test copies add the copy's name) | The cookie choice and policy version. Live cookie covers `.go2my.link` | 1 year (setting) | When a choice is made | Strictly necessary (review) |
-| `g2ml_agegate` | Signed "confirmed" flag, no birth date | 24 hours | After confirming on an age-gated LinksPage | Strictly necessary |
-| Service worker cache | The site's own static files and offline page | Until replaced | Registered by the shared page header (main and admin sites) | Functional |
+The list the public pages print is `web/_functions/browser_storage.php` (#349). `tests/unit/browser_storage_test.php` compares it with the code. Change both with this table.
+
+| Name | What it holds and why | Lasts | Addresses | Set when | Basis (review) |
+| --- | --- | --- | --- | --- | --- |
+| `G2ML_SESSION` (test copies `G2ML_SESSION_ALPHA`, `_BETA`, `_RC`) | Random session ID. HttpOnly, SameSite=Lax, Secure on live | Until the browser closes; deleted at sign-out (a new one holds a display choice if needed) | Live go2my.link and its subdomains share `.go2my.link`; otherwise that address only | Every page or request the program handles, **including g2my.link redirects**, lnks.page and the API | Strictly necessary; doubtful for redirects |
+| `g2ml_consent` (test copies add `_alpha`, `_beta`, `_rc`) | The cookie answers and policy version. Readable by scripts | `compliance.consent_expiry_days`, default 365 days | As the session cookie | When a choice is made | Strictly necessary (review) |
+| `g2ml_agegate` | Signed expiry time, no birth date. HttpOnly, Secure | 24 hours | That address only | After confirming on an age-gated LinksPage | Strictly necessary (review) |
+| `g2ml_theme` (test copies add `_alpha`, `_beta`, `_rc`) | Display choice. HttpOnly | 365 days from last set; deleted on refusal | As the session cookie; g2my.link and lnks.page never set it | Only while optional cookies are allowed: choice saved, cookies accepted after choosing, or sign-out | Functional |
+| `g2ml_locale` | Language. Readable by scripts, Secure | 30 days from the latest page; deleted on refusal | That address only | Only while optional cookies are allowed (#345) | Functional |
+| `go2mylink-v4`, `go2mylink-admin-v4` (service worker caches) | The site's own offline page, style sheet, script, icons and manifest; no visited pages | Until replaced or cleared | Main site; dashboard | Registered by the shared page header. Not covered by the cookie choice | Functional (review) |
+| `g2ml-theme` (local storage) | Theme saved by earlier releases | Until a page removes it | | **No longer written** (#354); only deleted | None |
+| `PHPSESSID` (installer; PHP's default name unless the host changes it) | Installer's session | Host default | The installing address | Only on a site not yet installed. **Not in the public policies** | Operator only |
+| `lnkspage-v2` | `Lnks.page/public_html/sw.js` exists but **no page registers it**. Not in the public policies | | | Never by current code | None |
+
+"Optional cookies are allowed" means: the visitor accepted them, or the banner is switched off and nothing was refused; never with DNT/GPC (unless `analytics.respect_dnt` is switched off).
 
 The server-side session holds the sign-in details (e-mail, name, role, organisation), security tokens and consent cache, and a display choice made without accepting optional cookies, or kept after sign-out (until the browser closes). How long the host keeps session files is set outside this code. All are in **+Cookies**.
 
-**The choice controls the optional items** (#345, [D-061](../decisions/D-061-cookie-choice-made-real.md)): nothing optional before a choice or with DNT/GPC. Click logging still does not depend on it. The service worker cache is not covered by the choice.
+**The choice controls the optional items** (#345, [D-061](../decisions/D-061-cookie-choice-made-real.md)): nothing optional before a choice or with DNT/GPC. Click logging still does not depend on it. The service worker cache is not covered by the choice. Cookies set by an outside script (a CAPTCHA, when on) were not checked.
 
 ## 5. E-mail and files
 
@@ -162,39 +168,35 @@ Test copies share the live database ([D-029](../decisions/D-029-test-sites-share
 
 ## 8. Privacy and cookie pages against the code
 
-Compared with the English text built into `pages/legal/privacy/index.php` and `pages/legal/cookies/index.php`. Wording stored in the translation table can replace it and was not compared line by line.
+Compared with the English text built into the two pages and the seeded settings-driven retention wording. Wording stored in the translation table can replace it and was not compared line by line. Not browser-tested. All wording changed by #349 **needs legal review**.
 
-### Privacy Policy
-
-| No. | The page says | The code does |
-| --- | --- | --- |
-| 1 | Account erased after 30 days (§7) | At default settings nobody is erased |
-| 2 | Detailed click logs kept 90 days then aggregated; audit logs purged after 90 days (§7) | Retention off; purge off. Even when on, only IP and browser string are blanked |
-| 3 | With DNT/GPC, collection limited to what is strictly necessary; only essential cookies (§2.6, §12) | Optional cookies are not set (#345), but consent, error, API and session records still keep IPs. Security records (such as failed sign-ins) are kept for these visitors, with the IP address. Since #348 the retention table of the Privacy Policy says so (seed 107, needs legal review); §2.6, §12 and the Cookie Policy do not |
-| 4 | Expired links soft-deleted, removed after 30 days; anonymous links follow a retention policy (§7) | Neither exists |
-| 5 | Session data deleted at log-out or expiry (§7) | Log-out only switches the row off; clean-up deletes it later |
-| 6 | IP may be truncated or anonymised; screen resolution collected (§2.2) | Full IP stored; no screen resolution collected |
-| 7 | Only service provider is DreamHost (§5.1) | Also the content delivery networks, remote LinksPage images, and CAPTCHA when on |
-| 8 | Passwords use bcrypt (§10.1) | Argon2id where available |
-| 9 | All state-changing API requests use CSRF tokens (§10.1) | The public API uses API keys; the timed-job address uses a token |
-| 10 | Cookies are `PHPSESSID`, `g2ml_theme`, `g2ml_csrf` (§11) | No `PHPSESSID` or `g2ml_csrf`; `G2ML_SESSION`, `g2ml_locale`, `g2ml_agegate` missing |
-| 11 | Consent covers analytics and non-essential cookies (§4) | Click logging does not wait for consent |
-| 12 | Download, modify or delete in the privacy dashboard (§8.4) | Export is partial; e-mail cannot be changed; deletion needs the job |
-| 13 | Standard Contractual Clauses and extra measures; regular reviews; incident procedures (§6, §10.2) | Cannot be shown from code; section 10 is all that exists |
-| 14 | Under-13s and under-16s protected (§9) | Sign-up asks no age |
-| 15 | Not listed (the error log, invitations and consent records now have their own rows, #346) | Sign-in IP, API request log, sign-in alert IP, old imported data, legal retention for each |
-
-### Cookie Policy
+### Still open (needs the owner or a lawyer)
 
 | No. | The page says | The code does |
 | --- | --- | --- |
-| 16 | `g2ml_consent` and `g2ml_csrf` cookies exist | `g2ml_consent` now exists (#345); `g2ml_csrf` does not |
-| 17 | Consent remembered 1 year | Now true: kept in `g2ml_consent` (#345). **Not browser-tested** |
-| 18 | `g2ml_locale` lasts 1 year | 30 days |
-| 19 | All cookies are first-party; none third-party | CAPTCHA providers, when on, may set their own; not checked |
-| 20 | "Manage Cookie Preferences" button | Fixed (#345): a link that reopens the banner |
-| 21 | With DNT/GPC no non-essential cookies | Now true for the language and theme items (#345) |
-| 22 | Age-gate cookie and offline cache not listed | Both exist |
+| 3 | §12 and Cookie Policy §5: GPC is treated as an opt-out of "any data sharing" and of sale | The signal stops optional cookies and detailed click records; content delivery networks are still contacted |
+| 7 | §5.1: providers act only on our instructions; only DreamHost is in the table | #349 added a sentence naming those the browser contacts directly. Whether they are processors, and the safeguards, is not decided |
+| 11 | §4: consent covers analytics and non-essential cookies | Click logging does not wait for consent |
+| 12 | §8.4: download, modify or delete in the privacy dashboard | Export is partial; e-mail cannot be changed; deletion needs the job |
+| 13 | §6, §10.2: Standard Contractual Clauses, extra measures, regular reviews, incident procedures | Cannot be shown from code; section 10 is all that exists |
+| 14 | §9: nothing knowingly from under-13s; under-16s only with parental consent; data deleted on discovery | Sign-up requires confirming 16 or over (#355). Visitors are asked nothing |
+| 15 | Lawful basis and retention not listed for: sign-in IP, API request log, sign-in alert IP, old imported data | |
+| 23 | Cookie Policy and banner call some cookies essential, including the session cookie on redirects | Whether each needs consent is question 13 in section 11 |
+| 24 | Both pages show a version and "Last updated" date from settings | #349 did not change them |
+| 25 | Cookie Policy §1: cookies used for CSRF protection and "preserving your state" | Tokens are kept in the server session, reached through the session cookie |
+
+§8.4 and §14 also promise response times and a data protection officer that code cannot show.
+
+### Matched to the code
+
+| No. | Fault found on 2026-11-29 | Now |
+| --- | --- | --- |
+| 1, 2, 4, 5 | Fixed deletion times and soft deletion in §7 | §7 is worded from the settings (#253); checked in the seed wording, no change by #349 |
+| 3 (part) | §2.6: collection limited to what is strictly necessary | §2.6 and Cookie Policy §5 say which records are still kept (#349) |
+| 6 | IP truncated; screen resolution collected | IP wording from settings (#253); screen resolution removed (#349) |
+| 8, 9 | bcrypt; CSRF tokens on all API requests | Argon2id or bcrypt; API keys and the timed-job token stated (#349) |
+| 10, 16, 18, 19, 22 | Wrong, missing or unused cookies; wrong language duration; "no third-party cookies" | Both tables come from the shared list; outside scripts mentioned (#349) |
+| 17, 20, 21 | Consent memory, preferences button, DNT/GPC cookies | Fixed by #345. **Not browser-tested** |
 
 Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in the lnks.page page renderer.
 
@@ -203,7 +205,7 @@ Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in th
 1. Clean-ups and erasure are off, with nothing built to start them (section 1).
 2. No retention clean-up for: rights requests, links, accepted invitations, breach log. The error log, consent records and other invitations have one (#346), off until the clean-up is switched on.
 3. Logs: rows written before #347, moved rows and the API request body can still hold whole e-mail addresses; the host's own logs are not covered.
-4. Consent choices have no effect; banner memory looks broken; preferences button is dead (#345).
+4. Consent choices do not control click logging (the rest of #345 is fixed).
 5. Export, correction and erasure are incomplete (sections 5 and 7).
 6. I found no log of staff reading personal data (B5 point 8).
 

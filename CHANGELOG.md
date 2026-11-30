@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🍪 The cookie lists match the code (2026-11-30)
+
+- 🔒 The Cookie Policy and the Privacy Policy now print their cookie tables from one list in the code,
+  with each cookie's name, purpose, duration, addresses and conditions, plus the files the main site
+  and dashboard store for offline use (#349). `g2ml_csrf` and `PHPSESSID` are no longer listed;
+  the session, language and age-check cookies are.
+- ✅ A test fails when code sets a cookie or stored files that the list does not have, or the list
+  names one no code sets. It cannot see cookies set by outside scripts or bundled libraries.
+- 📝 Corrected on those pages: password hashing, which requests use security tokens, screen size
+  (not collected), companies the browser contacts directly, and records kept despite Do Not Track.
+  All of this wording needs legal review (D-014).
+- 🗄️ **On deploy:** apply seed `111_cookie_list_translations.sql` (checklist row A69).
+
 ### 🧪 Test sites keep their own wording, plans and LinksPage designs (2026-11-30)
 
 - ✨ A test copy's own page wording, plans, features, plan values and LinksPage designs are now laid

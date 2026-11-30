@@ -1,0 +1,381 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🍪 Go2My.Link — What the sites keep in a visitor's browser (#349)
+ * ============================================================================
+ *
+ * ONE list of every cookie and browser store this code sets. The Cookie Policy
+ * and the Privacy Policy print their tables from it, and
+ * tests/unit/browser_storage_test.php fails when code sets something the list
+ * does not have, or the list names something no code sets.
+ *
+ * When you add, change or remove a cookie or browser store, change this list in
+ * the same piece of work, add the words to a new seed file, and update
+ * docs/privacy/data-inventory.md section 4. The wording needs legal review.
+ *
+ * @package    Go2My.Link
+ * @subpackage Functions
+ * @author     MWBM Partners Ltd (MWservices)
+ * @since      #349
+ * ============================================================================
+ */
+
+// ============================================================================
+// 🛡️ Direct Access Guard
+// ============================================================================
+// The real paths are compared, not just the file names (#198).
+$g2mlGuardScriptPath = ''; // The script being run, when the server says.
+
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The server named it.
+{
+    $g2mlGuardScriptPath = (string) $_SERVER['SCRIPT_FILENAME']; // Its path.
+}
+
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__)) // Opened directly.
+{
+    header('Location: https://go2my.link'); // Send the visitor to the site.
+    exit; // Run nothing else.
+}
+unset($g2mlGuardScriptPath); // Tidy up.
+
+// The files that own the cookie names.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php'; // The sign-in cookie's name.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'cookie_consent.php'; // The cookie-answer cookie's name.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'display.php'; // The display cookie's name.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'adult_content.php'; // The age-check cookie's name.
+
+/**
+ * Every cookie and browser store the code sets.
+ *
+ * Each entry has:
+ *   'name'     the name the browser shows, on the copy asked about;
+ *   'kind'     'cookie' or 'cache' (a service worker's stored files);
+ *   'category' 'essential', 'functional' or 'offline';
+ *   'public'   false for entries the public policies leave out (see 'note');
+ *   'set_by'   the code that sends it: "file under web/|call" => how often.
+ *              The test compares this with the code. Cache entries use
+ *              'file' (the service worker) instead;
+ *   'purpose', 'duration', 'scope', 'condition'
+ *              [translation key, English], shown on the public pages.
+ *
+ * @param  string $environment  From g2ml_getEnvironment().
+ * @param  int    $consentDays  How long a cookie answer is remembered.
+ * @return array<string, array<string, mixed>>
+ */
+function g2ml_browserStorageList(string $environment, int $consentDays): array
+{
+    // Two cookies share one rule about which addresses receive them.
+    $sharedScope = [
+        'legal.storage_scope_shared', // The key.
+        'On go2my.link and admin.go2my.link, one cookie is sent to go2my.link and all its subdomains. On g2my.link, lnks.page, custom domains and test sites it belongs to that address only.',
+    ];
+
+    // Cookies that never reach another address.
+    $hostScope = [
+        'legal.storage_scope_host', // The key.
+        'The address that set it only.',
+    ];
+
+    // The two preference cookies share one rule about when they may be set.
+    $optionalWords = 'Only while optional cookies are allowed: after you accept them, or, where we have switched the cookie banner off, unless you refused them. Never when your browser sends Do Not Track or Global Privacy Control while we are set to honour those signals (our normal setting).';
+
+    return [
+        // The sign-in cookie: web/_includes/page_init.php (Step 7).
+        'session' => [
+            'name'     => g2ml_sessionCookieName($environment), // Test copies add their own name.
+            'kind'     => 'cookie', // A cookie.
+            'category' => 'essential', // Needed for features to work (needs legal review).
+            'public'   => true, // Listed on the public pages.
+            'set_by'   => [
+                '_includes/page_init.php|session_start' => 1, // Every page and request.
+                '_functions/auth.php|session_start' => 1, // After signing out, to hold the display choice.
+                '_functions/session.php|setcookie(session_name())' => 1, // Deletes it at sign-out.
+                'Go2My.Link/public_html/api/docs/swagger/index.php|session_start' => 1, // Reads it; sends no cookie.
+            ],
+            'purpose'  => [
+                'legal.storage_session_purpose', // The key.
+                'Holds a random number that links your browser to information kept on our server: your sign-in, security tokens for forms, your language, and a display choice made while optional cookies are not allowed.',
+            ],
+            'duration' => [
+                'legal.storage_session_duration', // The key.
+                'Until you close your browser. Signing out deletes it, and a new one is set straight away.',
+            ],
+            'scope'    => $sharedScope, // Shared on the live main site.
+            'condition' => [
+                'legal.storage_session_condition', // The key.
+                'When our program handles a page or request on any of our sites, including opening a short link or a LinksPage. The cookie choice does not switch it off.',
+            ],
+        ],
+        // The cookie answer: g2ml_applyConsentChoice().
+        'consent' => [
+            'name'     => g2ml_consentCookieName($environment), // Test copies add their own name.
+            'kind'     => 'cookie', // A cookie.
+            'category' => 'essential', // Needed to remember the answer (needs legal review).
+            'public'   => true, // Listed on the public pages.
+            'set_by'   => ['_functions/cookie_consent.php|setcookie($name)' => 1], // When a choice is made.
+            'purpose'  => [
+                'legal.storage_consent_purpose', // The key.
+                'Remembers your yes or no for functional, analytics and marketing cookies, and the policy version you answered.',
+            ],
+            'duration' => [
+                'legal.storage_consent_duration', // The key.
+                '{days} days from when you choose. You are asked again sooner if we change the policy version.',
+                ['days' => $consentDays], // The administrator's figure.
+            ],
+            'scope'    => $sharedScope, // Shared on the live main site.
+            'condition' => [
+                'legal.storage_consent_condition', // The key.
+                'When you answer the cookie banner or save your cookie preferences.',
+            ],
+        ],
+        // The age check: g2ml_ageGateSetConfirmedCookie().
+        'agegate' => [
+            'name'     => G2ML_AGEGATE_COOKIE_NAME, // The same on every copy.
+            'kind'     => 'cookie', // A cookie.
+            'category' => 'essential', // Needed to show the page asked for (needs legal review).
+            'public'   => true, // Listed on the public pages.
+            'set_by'   => ['_functions/adult_content.php|setcookie(G2ML_AGEGATE_COOKIE_NAME)' => 1], // After confirming.
+            'purpose'  => [
+                'legal.storage_agegate_purpose', // The key.
+                'Remembers that you confirmed your age, so age-restricted LinksPages at that address open without asking again. It holds a signed expiry time, not your date of birth.',
+            ],
+            'duration' => [
+                'legal.storage_agegate_duration', // The key.
+                '24 hours.',
+            ],
+            'scope'    => $hostScope, // lnks.page or the owner's own domain.
+            'condition' => [
+                'legal.storage_agegate_condition', // The key.
+                'Only when you confirm your age on a LinksPage that asks. The cookie choice does not switch it off.',
+            ],
+        ],
+        // The display choice: g2ml_displaySendCookie().
+        'display' => [
+            'name'     => g2ml_displayCookieName($environment), // Test copies add their own name.
+            'kind'     => 'cookie', // A cookie.
+            'category' => 'functional', // Optional.
+            'public'   => true, // Listed on the public pages.
+            'set_by'   => ['_functions/display.php|setcookie($name)' => 1], // Sets and deletes it.
+            'purpose'  => [
+                'legal.storage_display_purpose', // The key.
+                'Remembers your display choice: colour scheme, contrast, colours and movement. If optional cookies are not allowed, the choice is kept on our server until you close your browser.',
+            ],
+            'duration' => [
+                'legal.storage_display_duration', // The key.
+                '365 days from when it was last set. Deleted if you refuse optional cookies.',
+            ],
+            'scope'    => $sharedScope, // g2my.link and lnks.page keep no choice.
+            'condition' => [
+                'legal.storage_display_condition', // The key.
+                $optionalWords . ' Set when you save a display choice, accept optional cookies after choosing, or sign out. g2my.link and lnks.page do not set it.',
+            ],
+        ],
+        // The language: g2ml_sendLocaleCookie().
+        'locale' => [
+            'name'     => 'g2ml_locale', // The same on every copy.
+            'kind'     => 'cookie', // A cookie.
+            'category' => 'functional', // Optional.
+            'public'   => true, // Listed on the public pages.
+            'set_by'   => [
+                '_functions/i18n.php|setcookie(\'g2ml_locale\')' => 1, // Sets it.
+                '_functions/cookie_consent.php|setcookie($name)' => 1, // Deletes it when refused.
+            ],
+            'purpose'  => [
+                'legal.storage_locale_purpose', // The key.
+                'Remembers your language.',
+            ],
+            'duration' => [
+                'legal.storage_locale_duration', // The key.
+                '30 days from your latest visit to a page. Deleted if you refuse optional cookies.',
+            ],
+            'scope'    => $hostScope, // No shared domain.
+            'condition' => [
+                'legal.storage_locale_condition', // The key.
+                $optionalWords,
+            ],
+        ],
+        // #357: the test-site pass cookie goes here, with its 'set_by' entry
+        // and its words in that change's seed file.
+
+        // The main site's stored files: web/Go2My.Link/public_html/sw.js.
+        'cache_main' => [
+            'name'     => 'go2mylink-v4', // CACHE_NAME in the service worker.
+            'kind'     => 'cache', // Stored files.
+            'category' => 'offline', // Not covered by the cookie choice.
+            'public'   => true, // Listed on the public pages.
+            'file'     => 'Go2My.Link/public_html/sw.js', // The service worker.
+            'purpose'  => [
+                'legal.storage_cache_purpose', // The key.
+                'Copies of a few of our own files (an offline page, a style sheet, a script, icons and the app description file), so an offline page can be shown. Pages you visit are not stored.',
+            ],
+            'duration' => [
+                'legal.storage_cache_duration', // The key.
+                'Until a newer version replaces it or you clear the site\'s data in your browser.',
+            ],
+            'scope'    => $hostScope, // Browser storage is per address.
+            'condition' => [
+                'legal.storage_cache_main_condition', // The key.
+                'When you open a page on the main website in a browser that supports service workers. The cookie choice does not switch it off.',
+            ],
+        ],
+        // The dashboard's stored files: web/Go2My.Link/_admin/public_html/sw.js.
+        'cache_admin' => [
+            'name'     => 'go2mylink-admin-v4', // CACHE_NAME in the service worker.
+            'kind'     => 'cache', // Stored files.
+            'category' => 'offline', // Not covered by the cookie choice.
+            'public'   => true, // Listed on the public pages.
+            'file'     => 'Go2My.Link/_admin/public_html/sw.js', // The service worker.
+            'purpose'  => [
+                'legal.storage_cache_purpose', // The key.
+                'Copies of a few of our own files (an offline page, a style sheet, a script, icons and the app description file), so an offline page can be shown. Pages you visit are not stored.',
+            ],
+            'duration' => [
+                'legal.storage_cache_duration', // The key.
+                'Until a newer version replaces it or you clear the site\'s data in your browser.',
+            ],
+            'scope'    => $hostScope, // Browser storage is per address.
+            'condition' => [
+                'legal.storage_cache_admin_condition', // The key.
+                'When you open a page on the dashboard in a browser that supports service workers. The cookie choice does not switch it off.',
+            ],
+        ],
+        // Not public: no page registers this service worker, so no browser is
+        // asked to store it by the current code.
+        'cache_linkspage' => [
+            'name'     => 'lnkspage-v2', // CACHE_NAME in the service worker.
+            'kind'     => 'cache', // Stored files.
+            'category' => 'offline', // Not covered by the cookie choice.
+            'public'   => false, // Nothing registers it.
+            'file'     => 'Lnks.page/public_html/sw.js', // The service worker.
+            'note'     => 'No page registers this service worker.', // Why it is left out.
+        ],
+        // Not public: only the person installing the software receives it, and
+        // the installer stops working once the site is installed.
+        'installer' => [
+            'name'     => 'PHPSESSID', // PHP's usual name; the installer sets none of its own.
+            'kind'     => 'cookie', // A cookie.
+            'category' => 'essential', // Needed to install.
+            'public'   => false, // Never sent to visitors of an installed site.
+            'set_by'   => ['Go2My.Link/public_html/install/index.php|session_start' => 1], // The installer.
+            'note'     => 'Installer only.', // Why it is left out.
+        ],
+    ];
+}
+
+/**
+ * The list for the running copy and its settings.
+ *
+ * @return array<string, array<string, mixed>>
+ */
+function g2ml_currentBrowserStorageList(): array
+{
+    // Without environment detection use the live names.
+    $environment = 'production';
+
+    // Ask which copy is running when that can be known.
+    if (function_exists('g2ml_getEnvironment'))
+    {
+        $environment = g2ml_getEnvironment(); // The running copy.
+    }
+
+    // One year unless the setting says otherwise.
+    $consentDays = 365;
+
+    // Read the administrator's figure when there are settings.
+    if (function_exists('getSetting'))
+    {
+        $consentDays = (int) getSetting('compliance.consent_expiry_days', 365); // The same setting the cookie uses.
+    }
+
+    // Build the list.
+    return g2ml_browserStorageList($environment, $consentDays);
+}
+
+/**
+ * One translated, escaped piece of an entry.
+ *
+ * @param  array<int, mixed> $words  [key, English, optional replacements].
+ * @return string                    Safe to print in a page.
+ */
+function g2ml_browserStorageWords(array $words): string
+{
+    // Most sentences have nothing to fill in.
+    $replacements = [];
+
+    // Some carry a number.
+    if (isset($words[2]))
+    {
+        $replacements = $words[2]; // What to fill in.
+    }
+
+    // Translate, then escape.
+    return g2ml_sanitiseOutput(g2ml_words($words[0], $words[1], $replacements));
+}
+
+/**
+ * Print a table of the public entries in the given categories.
+ *
+ * @param  array<int, string> $categories  'essential', 'functional', 'offline'.
+ * @return void
+ */
+function g2ml_browserStorageTable(array $categories): void
+{
+    // The column headings: [key, English].
+    $headings = [
+        ['legal.cookies_col_name', 'Name'], // What the browser shows.
+        ['legal.cookies_col_purpose', 'Purpose'], // Why.
+        ['legal.cookies_col_duration', 'Duration'], // How long.
+        ['legal.storage_col_scope', 'Where it applies'], // Which addresses.
+        ['legal.storage_col_condition', 'When it is set'], // Under what conditions.
+    ];
+
+    // The word for each category: [key, English].
+    $categoryWords = [
+        'essential'  => ['legal.privacy_s11_essential', 'Essential'], // Needed.
+        'functional' => ['legal.privacy_s11_functional', 'Functional'], // Optional.
+        'offline'    => ['legal.storage_type_offline', 'Stored files (service worker cache)'], // Not a cookie.
+    ];
+
+    // Open the table.
+    echo '<div class="table-responsive"><table class="table table-bordered table-striped table-sm">';
+    echo '<thead class="table-dark"><tr>'; // The heading row.
+
+    // One heading cell each.
+    foreach ($headings as $heading)
+    {
+        echo '<th scope="col">' . g2ml_browserStorageWords($heading) . '</th>'; // The heading.
+    }
+
+    echo '</tr></thead><tbody>'; // The rows follow.
+
+    // One row for each entry asked for.
+    foreach (g2ml_currentBrowserStorageList() as $entry)
+    {
+        // Leave out private entries and other categories.
+        if ($entry['public'] !== true || !in_array($entry['category'], $categories, true))
+        {
+            continue; // Next entry.
+        }
+
+        echo '<tr><td><code>' . g2ml_sanitiseOutput($entry['name']) . '</code>'; // The name.
+        echo '<br><small>' . g2ml_browserStorageWords($categoryWords[$entry['category']]) . '</small></td>'; // The category.
+
+        // The four sentences, in the order of the headings.
+        foreach (['purpose', 'duration', 'scope', 'condition'] as $part)
+        {
+            echo '<td>' . g2ml_browserStorageWords($entry[$part]) . '</td>'; // One cell.
+        }
+
+        echo '</tr>'; // End of the row.
+    }
+
+    echo '</tbody></table></div>'; // Close the table.
+}

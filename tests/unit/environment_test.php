@@ -307,7 +307,10 @@ test('environment: the installer, the cookie page and page_init use the shared r
     assert_contains("\$result['notices'][] = \$markNotice;", $installer);
 
     $cookiePage = (string) file_get_contents($web . '/Go2My.Link/public_html/pages/legal/cookies/index.php');
-    assert_contains('g2ml_sessionCookieName(g2ml_getEnvironment())', $cookiePage);
+    assert_contains('g2ml_browserStorageTable(', $cookiePage); // The page prints the shared list (#349).
+    $storageList = (string) file_get_contents($web . '/_functions/browser_storage.php'); // The list.
+    assert_contains('g2ml_sessionCookieName($environment)', $storageList); // The name comes from the shared rule.
+    assert_contains('$environment = g2ml_getEnvironment();', $storageList); // For the running copy.
 
     $pageInit = (string) file_get_contents($web . '/_includes/page_init.php');
     assert_contains('g2ml_cronReportUnknownCopy(g2ml_getEnvironment(), g2ml_currentCopyChannel());', $pageInit);
