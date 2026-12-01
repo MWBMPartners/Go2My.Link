@@ -60,7 +60,7 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-037](D-037-limit-check-fault-allows.md) | 2026-11-28 | If the limit cannot be checked, the link is allowed | In force |
 | [D-038](D-038-erasure-cleans-moved-history.md) | 2026-11-28 | Erasing a moved person removes their identifiers from old history | In force |
 | [D-039](D-039-removed-address-shows-not-found.md) | 2026-11-28 | A removed organisation's own web address keeps answering "not found" | In force |
-| [D-040](D-040-org-choice-asked-later.md) | 2026-11-28 | The account is erased on time; an unanswered organisation choice is asked for by e-mail | In force; narrowed by D-092 and D-116 |
+| [D-040](D-040-org-choice-asked-later.md) | 2026-11-28 | The account is erased on time; an unanswered organisation choice is asked for by e-mail | In force; narrowed by D-092, D-116 and D-119 |
 | [D-041](D-041-deleted-organisation-keeps-links-inactive.md) | 2026-11-28 | A deleted organisation keeps its links and QR codes, marked inactive | In force |
 | [D-042](D-042-fix-captcha-before-launch.md) | 2026-11-28 | The CAPTCHA is fixed before launch, allowing the provider's addresses | In force |
 | [D-043](D-043-free-click-counts-30-days.md) | 2026-11-28 | Free click counts show the last 30 days | In force |
@@ -139,3 +139,5 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-116](D-116-silence-never-removes-a-left-organisation.md) | 2026-12-01 | Not answering never removes an organisation the person has left | In force |
 | [D-117](D-117-new-checks-block-after-first-clean-run.md) | 2026-12-01 | New automatic checks block merges once they have run cleanly | In force |
 | [D-118](D-118-checks-may-contact-osv-and-semgrep.md) | 2026-12-01 | Two checks may contact osv.dev and semgrep.dev | In force |
+| [D-119](D-119-a-later-joiner-blocks-removal-by-silence.md) | 2026-12-01 | Anyone joining since the question blocks removal by silence | In force |
+| [D-120](D-120-leaked-passwords-refused-before-launch.md) | 2026-12-01 | New passwords are checked against known leaked passwords before launch | In force |
