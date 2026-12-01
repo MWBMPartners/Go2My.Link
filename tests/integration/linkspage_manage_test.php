@@ -167,8 +167,8 @@ function g2ml_lpm_test_insert_user(mysqli $db, string $orgHandle, string $marker
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `isActive`) '
-        . 'VALUES (?, ?, ?, ?, 1)'
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `isActive`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, 1, NOW())'
     );
 
     $username     = $marker;
@@ -899,7 +899,7 @@ PHP;
     // — including this one).
     $scriptBody .= '$orgHandle = ' . var_export($g2mlLpmOrgHandle, true) . ';' . "\n";
     $scriptBody .= '$marker    = ' . var_export($marker, true) . ';' . "\n";
-    $scriptBody .= '$userStatement = mysqli_prepare($childDb, "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `isActive`) VALUES (?, ?, ?, ?, 1)");' . "\n";
+    $scriptBody .= '$userStatement = mysqli_prepare($childDb, "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `isActive`, `termsAcceptedAt`) VALUES (?, ?, ?, ?, 1, NOW())");' . "\n";
     $scriptBody .= '$username = $marker; $email = $marker . "@lpm48.test"; $passwordHash = "x";' . "\n";
     $scriptBody .= 'mysqli_stmt_bind_param($userStatement, "ssss", $orgHandle, $username, $email, $passwordHash);' . "\n";
     $scriptBody .= 'mysqli_stmt_execute($userStatement);' . "\n";

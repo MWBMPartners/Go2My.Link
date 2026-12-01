@@ -146,7 +146,7 @@ function g2mlGateTest_user(mysqli $db, string $role, string $password = 'Gate-35
     $email  = $marker . '@gate357.test'; // Its address.
     $hash   = g2ml_hashPassword($password); // As the site stores it.
 
-    $statement = $db->prepare("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `isSuspended`, `emailVerified`) VALUES ('[default]', ?, ?, ?, 'Gate', 'Tester', ?, 1, 0, 1)"); // The account.
+    $statement = $db->prepare("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `isSuspended`, `emailVerified`, `termsAcceptedAt`) VALUES ('[default]', ?, ?, ?, 'Gate', 'Tester', ?, 1, 0, 1, NOW())"); // The account.
     $statement->bind_param('ssss', $marker, $email, $hash, $role); // Its values.
     $statement->execute(); // Made.
     $userUID = (int) $statement->insert_id; // Its number.

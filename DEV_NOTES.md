@@ -19,8 +19,12 @@
   waiting for a forced reset. Anything else deletes the cookie; a database fault keeps it. A plainly
   different browser or system (`parseDeviceInfo()`) ends the row and writes the security record
   `login` / `kept_signin_device_changed`. No new-device e-mail.
-- ⚠️ **Two-step sign-in and D-095 (Terms at next sign-in) are not checked on rebuild**, because neither
-  is built. Whoever builds either must add it to `g2ml_signInRebuild()` too, or the cookie gets round it.
+- ⚠️ **Two-step sign-in is not checked on rebuild**, because it is not built. Whoever builds it must add
+  it to `g2ml_signInRebuild()` too, or the cookie gets round it.
+- 📜 **D-095 (Terms at next sign-in, #365) is deliberately not checked on rebuild.** The account is signed
+  in again, and `g2ml_termsGateEnforce()` (terms.php, page_init Step 9.6, after the rebuild and the test
+  gate) then holds it on `/accept-terms` like any other sign-in. One check on every request covers the
+  password sign-in, running sign-ins, the cookie, the test-site hand-over and the gate's own sign-in form.
 - ✅ **Every request** checks the account (on, not suspended, confirmed, no forced reset) in
   `validateUserSession()` and reads the role and organisation again; a change renews the PHP session
   number and reloads the account types. `loadSettingsCache()` now runs before that check.

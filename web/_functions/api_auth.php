@@ -40,6 +40,9 @@
  * passes every check above, but whose owner must set a new password, is
  * "paused". It is refused until the new password is set. Nothing on the key is
  * changed. The reason is only given to a caller who presented the whole key.
+ * Two more reasons pause a key in the same way: an owner whose e-mail address
+ * is not confirmed (#350, D-063), and an owner who has not yet accepted the
+ * Terms (#365, D-095), until they tick both boxes at their next sign-in.
  *
  * Whether the plan allows API access at all (#328) is also decided here, by
  * g2ml_apiPlanAccess(). It is separate from verification on purpose: a good key
@@ -648,6 +651,39 @@ function g2ml_apiKeyUnconfirmedMessage(): string
 }
 
 /**
+ * The plain sentence shown when a key is paused because its owner has not yet
+ * accepted the Terms (#365, owner decision D-095). Short links keep working;
+ * the API does not, because using it is using the service under the Terms.
+ *
+ * If the translation is missing (seed 120 not applied), the English below is
+ * used rather than the key name, because an API caller sees this text as it is.
+ *
+ * @return string  Plain text, not escaped.
+ */
+function g2ml_apiKeyTermsMessage(): string
+{
+    // The English used when no translation can be had.
+    $english = 'This API key is paused until the account that owns it accepts the Terms. The owner can do this by signing in at go2my.link.';
+
+    // The translation function is not loaded in every script.
+    if (function_exists('__'))
+    {
+        // Look the sentence up.
+        $translated = __('api.error_key_terms');
+
+        // A missing translation comes back as the key name itself.
+        if ($translated !== 'api.error_key_terms')
+        {
+            // Use the translated sentence.
+            return $translated;
+        }
+    }
+
+    // Fall back to the English sentence.
+    return $english;
+}
+
+/**
  * Verify a presented API key and return its tblAPIKeys row (with `permissions`
  * decoded to an array) on success, or null on ANY failure.
  *
@@ -668,9 +704,10 @@ function g2ml_apiKeyUnconfirmedMessage(): string
  *                             paused: 'email_unconfirmed' until its owner
  *                             confirms their e-mail address (#350, D-063),
  *                             'password_reset' until its owner sets a new
- *                             password (#344, D-060), 'test_copy' when the
- *                             owner may not use this test copy (#357);
- *                             otherwise null.
+ *                             password (#344, D-060), 'terms_pending' until
+ *                             its owner accepts the Terms (#365, D-095),
+ *                             'test_copy' when the owner may not use this test
+ *                             copy (#357); otherwise null.
  * @param  int|null $refusedKeyUID  Set with $refusalReason to the paused key's
  *                             number (never the key), for the request log (#351).
  * @return array|null          The key row (permissions decoded to an array),
@@ -839,6 +876,24 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null, ?i
     {
         // Tell the caller why this key was refused.
         $refusalReason = 'password_reset';
+        // Name the key in the request log, by its number only.
+        $refusedKeyUID = (int) $row['apiKeyUID'];
+
+        // Refuse the key.
+        return null;
+    }
+
+    // The key is paused while its owner has not accepted the Terms (#365,
+    // D-095): accounts moved from the old service, made before the sign-up
+    // boxes, or made by the installer, until they tick both boxes at their
+    // next sign-in. Nothing is written, so the key works again as soon as the
+    // Terms are accepted. When the acceptance cannot be read (before migration
+    // 056, or a database fault) the answer is not 'pending', so no key is
+    // paused for that reason (fail-safe).
+    if (function_exists('g2ml_termsAcceptanceState') && g2ml_termsAcceptanceState((int) $row['userUID']) === 'pending')
+    {
+        // Tell the caller why this key was refused.
+        $refusalReason = 'terms_pending';
         // Name the key in the request log, by its number only.
         $refusedKeyUID = (int) $row['apiKeyUID'];
 
@@ -1036,7 +1091,9 @@ function g2ml_apiRevokeKey(int $apiKeyUID, string $orgHandle): bool
  *                             key while `ownerPasswordPending` is 1: the owner
  *                             must set a new password first (#344), and while
  *                             `ownerEmailPending` is 1: the owner must confirm
- *                             their e-mail address first (#350).
+ *                             their e-mail address first (#350), and while
+ *                             `ownerTermsPending` is 1: the owner must accept
+ *                             the Terms first (#365, D-095).
  */
 function g2ml_apiListKeys(string $orgHandle): array
 {
@@ -1063,6 +1120,9 @@ function g2ml_apiListKeys(string $orgHandle): array
         return [];
     }
 
+    // Each owner's acceptance of the Terms, asked once per owner (#365).
+    $ownerTermsStates = [];
+
     foreach ($rows as $index => $row)
     {
         $decodedPermissions = json_decode((string) $row['permissions'], true);
@@ -1073,6 +1133,32 @@ function g2ml_apiListKeys(string $orgHandle): array
         }
 
         $rows[$index]['permissions'] = $decodedPermissions;
+
+        // 1 while the owner has not accepted the Terms, so the key is paused
+        // (#365, D-095). Read through terms.php rather than in the statement
+        // above, so the list still works on a database without migration 056.
+        $rows[$index]['ownerTermsPending'] = 0;
+
+        // Asked once per owner, however many keys they hold.
+        if (function_exists('g2ml_termsAcceptanceState'))
+        {
+            // This owner's number.
+            $ownerUID = (int) $row['userUID'];
+
+            // Not asked yet on this call.
+            if (!isset($ownerTermsStates[$ownerUID]))
+            {
+                // 'accepted', 'pending' or 'unknown'.
+                $ownerTermsStates[$ownerUID] = g2ml_termsAcceptanceState($ownerUID);
+            }
+
+            // Paused only when the answer is certain.
+            if ($ownerTermsStates[$ownerUID] === 'pending')
+            {
+                // Paused.
+                $rows[$index]['ownerTermsPending'] = 1;
+            }
+        }
     }
 
     return $rows;

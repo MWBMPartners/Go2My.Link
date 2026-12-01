@@ -232,8 +232,8 @@ function g2ml_iso_seed_user(mysqli $db, int $userUID, string $orgHandle): void
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`userUID`, `orgHandle`, `username`, `email`, `passwordHash`) '
-        . 'VALUES (?, ?, ?, ?, ?) '
+        'INSERT INTO `tblUsers` (`userUID`, `orgHandle`, `username`, `email`, `passwordHash`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, ?, NOW()) '
         . 'ON DUPLICATE KEY UPDATE `orgHandle` = VALUES(`orgHandle`)'
     );
 

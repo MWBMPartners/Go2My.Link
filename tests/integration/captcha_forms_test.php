@@ -258,8 +258,8 @@ function g2mlCaptchaTest_user(mysqli $db): string
 
     g2mlCaptchaTest_run(
         $db,
-        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `emailVerified`) "
-        . "VALUES ('[default]', ?, ?, ?, 'Captcha', 'Tester', 'User', 1, 1)",
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `emailVerified`, `termsAcceptedAt`) "
+        . "VALUES ('[default]', ?, ?, ?, 'Captcha', 'Tester', 'User', 1, 1, NOW())",
         array($marker, $email, $hash)
     );
 

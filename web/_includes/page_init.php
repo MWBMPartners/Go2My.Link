@@ -790,6 +790,24 @@ if (function_exists('g2ml_displayTidyCookies'))
 g2ml_testGateEnforce(); // Returns only when the request may carry on.
 
 // ============================================================================
+// 📜 Step 9.6: Accounts That Never Accepted the Terms (#365, D-095)
+// ============================================================================
+// Runs after the sign-in check, the "Keep me signed in" rebuild and the test
+// site gate, so it sees whoever is signed in by any of those routes. An account
+// with no acceptance recorded reaches only the acceptance page and the places
+// listed in terms.php → g2ml_termsGatePlaceAllowed(); everything else is sent
+// to that page (or refused, for JSON). It reads the account on every request,
+// so sign-ins already running are covered too. It does nothing on the
+// short-link site and LinksPages, and lets everyone through when the
+// acceptance cannot be read (before migration 056, or a database fault).
+// ============================================================================
+
+if (function_exists('g2ml_termsGateEnforce'))
+{
+    g2ml_termsGateEnforce(); // Returns only when the request may carry on.
+}
+
+// ============================================================================
 // 📋 Step 10 (continued): Debug Info Collection
 // ============================================================================
 // Provide a function that the debug panel (in footer.php) can call to get

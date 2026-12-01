@@ -249,8 +249,8 @@ function g2ml_dataexport_test_insert_user(mysqli $db, string $orgHandle, string 
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, 1)'
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, 1, NOW())'
     );
 
     $username     = $marker;

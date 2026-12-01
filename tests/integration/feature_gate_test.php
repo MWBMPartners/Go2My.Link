@@ -609,7 +609,7 @@ test('feature gate (#216): a real GlobalAdmin session and the [default] org are 
         // tests/integration/entitlements_test.php's g2ml_ent_login_as()).
         g2ml_fg_int_exec(
             $db,
-            'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `emailVerified`) VALUES (?, ?, ?, ?, ?, ?, 1)',
+            'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `emailVerified`, `termsAcceptedAt`) VALUES (?, ?, ?, ?, ?, ?, 1, NOW())',
             'sssssi',
             ['[default]', $marker, $marker . '@featuregate.test', 'x', 'GlobalAdmin', 1]
         );

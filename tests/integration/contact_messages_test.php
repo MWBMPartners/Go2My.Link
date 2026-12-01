@@ -214,7 +214,7 @@ test('contact messages (#352): export and erasure take only the exact confirmed 
         foreach ([[1, true], [0, false]] as [$verified, $takes]) // Confirmed, then unconfirmed.
         {
             g2mlContactTest_tidy($db); // Start clean.
-            $db->query("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`, `emailVerified`) VALUES ('[default]', 'contact352u" . $verified . "', '" . $mine . "', 'x', 'Jose', 'Tester', 1, " . $verified . ")"); // The account.
+            $db->query("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`, `emailVerified`, `termsAcceptedAt`) VALUES ('[default]', 'contact352u" . $verified . "', '" . $mine . "', 'x', 'Jose', 'Tester', 1, " . $verified . ", NOW())"); // The account.
             $userUID = (int) $db->insert_id; // Its number.
             $made[]  = $userUID; // Remember it.
 
@@ -324,7 +324,7 @@ test('contact messages (#352): export and erasure carry on without the table, an
 
     try
     {
-        $db->query("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`, `emailVerified`) VALUES ('[default]', 'contact352f', 'fault@contact352.test', 'x', 'Fay', 'Tester', 1, 1)"); // A confirmed account.
+        $db->query("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`, `emailVerified`, `termsAcceptedAt`) VALUES ('[default]', 'contact352f', 'fault@contact352.test', 'x', 'Fay', 'Tester', 1, 1, NOW())"); // A confirmed account.
         $userUID = (int) $db->insert_id; // Its number.
 
         // A different fault: a column the queries need is gone (error 1054).

@@ -422,8 +422,8 @@ test('sign-in CAPTCHA (#332): a successful sign-in is not counted, and nothing i
 
     g2mlLimitsTest_query(
         $db,
-        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `isSuspended`, `emailVerified`)
-         VALUES ('[default]', ?, ?, ?, 'Limit', 'Tester', 'User', 1, 0, 1)",
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `isSuspended`, `emailVerified`, `termsAcceptedAt`)
+         VALUES ('[default]', ?, ?, ?, 'Limit', 'Tester', 'User', 1, 0, 1, NOW())",
         [$marker, $email, g2ml_hashPassword('Right-password-332!')]
     );
 

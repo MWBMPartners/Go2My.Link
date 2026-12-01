@@ -352,6 +352,13 @@ if ($g2mlApiKeyRow === null)
         $g2mlApiRefusalMessage = g2ml_apiKeyPausedMessage();
     }
 
+    // A key paused until its owner accepts the Terms says so (#365, D-095).
+    if ($g2mlApiRefusalReason === 'terms_pending')
+    {
+        // The sentence about accepting the Terms.
+        $g2mlApiRefusalMessage = g2ml_apiKeyTermsMessage();
+    }
+
     // A key whose owner may not use this test copy says so (#357).
     if ($g2mlApiRefusalReason === 'test_copy')
     {

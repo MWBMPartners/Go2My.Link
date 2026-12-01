@@ -81,8 +81,8 @@ function g2ml_session_test_exec(mysqli $db, string $sql): void
 function g2ml_session_test_insert_user(mysqli $db, string $username, string $email): int
 {
     $sql = 'INSERT INTO `tblUsers` '
-        . '(`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `emailVerified`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, 1)';
+        . '(`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `emailVerified`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, 1, NOW())';
 
     $statement = mysqli_prepare($db, $sql);
 

@@ -611,6 +611,14 @@ foreach ($apiKeys as $listedKey)
                             // The warning colour, as for other keys that are refused for now.
                             $statusBadge = 'bg-warning text-dark';
                         }
+                        // The owner must accept the Terms first (#365, D-095).
+                        elseif (isset($keyRow['ownerTermsPending']) && (int) $keyRow['ownerTermsPending'] === 1)
+                        {
+                            // The words for a key paused for this reason.
+                            $statusLabel = g2ml_termsText('apikeys.status_terms', 'Paused: Terms not accepted');
+                            // The warning colour, as for other keys that are refused for now.
+                            $statusBadge = 'bg-warning text-dark';
+                        }
                         // The owner must set a new password first (#344, D-060).
                         elseif (isset($keyRow['ownerPasswordPending']) && (int) $keyRow['ownerPasswordPending'] === 1)
                         {

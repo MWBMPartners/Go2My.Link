@@ -59,8 +59,8 @@ function g2mlConfirmTest_user(mysqli $db): array
     // The same columns registration fills, with the address not confirmed.
     g2mlLimitsTest_query(
         $db,
-        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `emailVerified`) "
-        . "VALUES ('[default]', ?, ?, ?, 'Confirm', 'Tester', 'User', 1, 0)",
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `emailVerified`, `termsAcceptedAt`) "
+        . "VALUES ('[default]', ?, ?, ?, 'Confirm', 'Tester', 'User', 1, 0, NOW())",
         [$marker, $email, g2ml_hashPassword(G2ML_CONFIRM_TEST_PASSWORD)]
     );
 

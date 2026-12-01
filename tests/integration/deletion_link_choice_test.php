@@ -192,8 +192,8 @@ function g2ml_linkchoice_test_user(mysqli $db, array &$world, string $orgHandle 
     $name    = $world['marker'] . 'u' . count($world['users']);
     $userUID = g2ml_linkchoice_test_run(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`) '
-        . 'VALUES (?, ?, ?, \'x\', \'Link\', \'Tester\', 1)',
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, \'x\', \'Link\', \'Tester\', 1, NOW())',
         [$orgHandle, $name, $name . '@linkchoice246.test']
     );
     $world['users'][] = $userUID;

@@ -71,6 +71,18 @@ if (function_exists('getCurrentRoute')) {
 } else {
     $currentRoute = '';
 }
+
+// Whether the person signed in still has to accept the Terms (#365, D-095).
+// Their menu then offers only what is open to them, not links that would
+// all lead back to the acceptance page.
+$g2mlNavTermsPending = false;
+
+// Set by terms.php → g2ml_termsGateEnforce() on this request.
+if (function_exists('g2ml_termsPending'))
+{
+    // True or false.
+    $g2mlNavTermsPending = g2ml_termsPending();
+}
 ?>
 
 <?php
@@ -262,6 +274,26 @@ if (function_exists('getCurrentRoute')) {
                         </li>
                         <li><hr class="dropdown-divider"></li>
 
+                        <?php if ($g2mlNavTermsPending) { // Terms not yet accepted: only what is open (#365). ?>
+                        <?php // The acceptance page, on this same site ?>
+                        <li><a class="dropdown-item" href="/accept-terms">
+                            <i class="fas fa-file-signature fa-fw" aria-hidden="true"></i>
+                            <?php echo g2ml_sanitiseOutput(g2ml_termsText('terms_accept.nav_link', 'Accept the Terms')); // The menu words. ?>
+                        </a></li>
+
+                        <?php // Privacy & Data: the data download and account deletion stay open ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/privacy'); ?>">
+                            <i class="fas fa-shield-halved fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.privacy'); } else { echo 'Privacy & Data'; } ?>
+                        </a></li>
+
+                        <?php // Profile: correcting one's details stays open (D-109) ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/profile'); ?>">
+                            <i class="fas fa-user-cog fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.profile'); } else { echo 'Profile'; } ?>
+                        </a></li>
+                        <?php } else { // The full menu. ?>
+
                         <?php // Dashboard ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/'); ?>">
                             <i class="fas fa-tachometer-alt fa-fw" aria-hidden="true"></i>
@@ -365,6 +397,7 @@ if (function_exists('getCurrentRoute')) {
                             <i class="fas fa-user-cog fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.profile'); } else { echo 'Profile'; } ?>
                         </a></li>
+                        <?php } // End of the full menu. ?>
 
                         <li><hr class="dropdown-divider"></li>
 

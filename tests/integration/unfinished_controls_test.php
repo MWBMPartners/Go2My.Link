@@ -127,8 +127,8 @@ function g2mlUnfinishedTest_user(mysqli $db, int $verified): string
 
     g2mlCaptchaTest_run(
         $db,
-        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `emailVerified`) "
-        . "VALUES ('[default]', ?, ?, 'x', 'Unfinished', 'Tester', 'User', 1, " . $verified . ')',
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `emailVerified`, `termsAcceptedAt`) "
+        . "VALUES ('[default]', ?, ?, 'x', 'Unfinished', 'Tester', 'User', 1, " . $verified . ', NOW())',
         array($marker, $email)
     );
 

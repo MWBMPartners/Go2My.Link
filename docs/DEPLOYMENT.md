@@ -920,9 +920,9 @@ reference. No migration is part of a new installation.
 2. 📋 All **22** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **79** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **80** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   fifty-six later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   fifty-seven later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -977,12 +977,13 @@ reference. No migration is part of a new installation.
    `116_signin_length.sql`,
    `117_policy_storage_words.sql`,
    `118_captcha_settings_words.sql`,
-   `119_data_download_copy_words.sql` (see the table below for
+   `119_data_download_copy_words.sql`,
+   `120_terms_next_sign_in_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 79 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 80 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 79 seeds,
+> 📝 Counts as at 2026-12-01: 22 schema files, 2 stored procedures, 80 seeds,
 > 38 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1024,6 +1025,10 @@ reference. No migration is part of a new installation.
 > Schema `057`, migration `057` and seed `110`, who may use each test copy, were added for #357.
 >
 > Migration `058` and seed `116`, "Keep me signed in" and how long sign-ins last, were added for #368.
+>
+> Seed `120`, the words for accepting the Terms at the next sign-in, was added for #365. It needs no
+> migration of its own (it uses migration `056`'s columns). Seeds `118` and `119` belong to other
+> branches not yet merged.
 > (Seeds `114` and `115` belong to other branches not yet merged.)
 
 #### 🚨 The collation check — do this first, every time
@@ -1154,9 +1159,10 @@ key names instead of words:
 | `117_policy_storage_words.sql` | 5 strings for #367: the Privacy and Cookie Policies say that a display choice saved while signed in is stored on the account whatever the cookie choice, and that sending the contact form makes activity records. Replaces three rows of `111`, including any edited by hand. New legal wording, needs the owner's review. No table change | Three places keep the older wording and the two new paragraphs show key names |
 | `118_captcha_settings_words.sql` | The setting `captcha.provider` (empty) and 55 strings for #374: the staff page `/staff/captcha` for the CAPTCHA keys and the choice of service (D-107), and its menu entry. No table change | The page and the menu entry show key names; a choice made on the page is still saved |
 | `119_data_download_copy_words.sql` | 4 strings for #371: what the Export page says on a copy that makes no data downloads, and the Timed Jobs page's sentence about stray download files. No table change | The Export page shows key names on such a copy; the Timed Jobs page shows the English written in the code |
+| `120_terms_next_sign_in_words.sql` | 27 strings for #365 (D-095): the `/accept-terms` page that asks accounts with no acceptance of the Terms to tick both sign-up boxes, its menu entry, the answer a script gets meanwhile, and the API's message and the API Keys page's label for a key paused until its owner accepts. No table change | Those places show the English written in the code |
 
-All fifty-eight are safe to run more than once and safe on a database that already has them.
-Forty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All fifty-nine are safe to run more than once and safe on a database that already has them.
+Forty-six are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -1639,7 +1645,9 @@ See owner action **A46** in
 and `tblUsers.termsVersion` (#355). On an existing database run it, after `054`,
 and apply seed `109_sign_up_terms_translations.sql` **before** the new code is
 uploaded: sign-up fails without the columns. It is safe to run again. Existing,
-installer-made and moved accounts are left empty. See checklist row A65.
+installer-made and moved accounts are left empty; since #365 they are asked to
+accept at their next sign-in (see "Accepting the Terms at the next sign-in"
+below). See checklist row A65.
 
 #### 📬 Migration `055` — saved contact form messages (needed on an EXISTING database)
 
@@ -1660,6 +1668,52 @@ treating it as no messages. See owner action **A62** in
 once. Without the table only global administrators can use the test copies, and
 `/staff/test-access` says the list cannot be read. The live site does not use
 either table. See owner action **A68** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
+
+#### 📜 Accepting the Terms at the next sign-in (#365, D-095) — no migration of its own
+
+Accounts with no acceptance of the Terms recorded (`tblUsers.termsAcceptedAt`
+empty: accounts moved from the old service, accounts made before #355, and the
+installer's first administrator) are asked to tick the two sign-up boxes the
+next time they use the site. Until they do:
+
+- every page of the dashboard and the main site sends them to `/accept-terms`
+  (on the same address they are signed in on), except: signing out, the legal
+  pages, the pages opened from e-mailed links (confirming an address, a new
+  confirmation link, the organisation choice sent before an erasure), the
+  public information pages (about, features, pricing, help, contact), display
+  settings, the error pages, and on the dashboard the privacy pages (the data
+  download, including the file itself, deleting the account and cookie choices)
+  and the profile pages (correcting their name and time zone, changing their
+  password and signing other devices out, D-109). The "forgotten password" page
+  sends a signed-in person to that profile page, as it always has;
+- the home page's link form, sent by script, is answered `403` with a sentence
+  saying what to do;
+- their API keys are paused (`401`, with their own message, D-108), with nothing
+  written to the key, and work again as soon as they accept;
+- their short links and LinksPages keep working.
+
+This is checked on **every request**, so it also covers sign-ins already running
+when the code arrives, sign-ins rebuilt from the "Keep me signed in" cookie, and
+the test-site hand-over. Ticking both boxes saves the time and the Terms version
+(the `legal.terms_version` setting) in migration `056`'s two columns; a date
+already saved is never changed.
+
+Publishing a new version of the Terms does not ask anyone again: only an empty
+acceptance does (D-110; asking again is not built before launch).
+
+The check knows which page is asked for from a constant each entry point sets
+before `page_init.php` (`G2ML_PAGE_ROUTER` in the two `index.php` page routers,
+`G2ML_TERMS_GATE_OPEN` in the endpoints that stay open), never from the web
+server's `SCRIPT_NAME`, which differs between hosts.
+
+Upload order: migration `056` first (already required by #355), then the code,
+and seed `120_terms_next_sign_in_words.sql` at any time (without it the page
+shows the English written in the code). **Fail-safe:** if the code arrives
+before migration `056`, nobody is held back and no key is paused; the check
+starts working as soon as the columns exist. On the test copies, which share
+the live database, accepting on a test copy is the same as accepting on the
+live site. See owner action **A78** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
 #### 🔑 Migration `058` — "Keep me signed in" (needed on an EXISTING database)

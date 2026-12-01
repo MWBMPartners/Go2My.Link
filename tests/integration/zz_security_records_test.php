@@ -201,7 +201,7 @@ test('security records (#348): the account lock works as before while its record
     g2mlLimitsTest_query($db, "DELETE FROM `tblUsers` WHERE `email` = ?", [$email]);
     g2mlLimitsTest_query(
         $db,
-        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `isActive`, `isSuspended`, `createdAt`) VALUES ('[default]', 'locked348', ?, ?, 'Lock', 'Test', 'Lock Test', 'User', 1, 1, 0, NOW())",
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `isActive`, `isSuspended`, `createdAt`, `termsAcceptedAt`) VALUES ('[default]', 'locked348', ?, ?, 'Lock', 'Test', 'Lock Test', 'User', 1, 1, 0, NOW(), NOW())",
         [$email, password_hash('Right-Password-348', PASSWORD_DEFAULT)]
     );
     $restore = [
@@ -317,7 +317,7 @@ test('security records (#348): role refusals and wrong current passwords are cap
     g2mlLimitsTest_query($db, 'DELETE FROM `tblUsers` WHERE `email` = ?', [$email]);
     g2mlLimitsTest_query(
         $db,
-        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `isActive`, `isSuspended`, `createdAt`) VALUES ('[default]', 'flood348', ?, ?, 'Flood', 'Test', 'Flood Test', 'User', 1, 1, 0, NOW())",
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `isActive`, `isSuspended`, `createdAt`, `termsAcceptedAt`) VALUES ('[default]', 'flood348', ?, ?, 'Flood', 'Test', 'Flood Test', 'User', 1, 1, 0, NOW(), NOW())",
         [$email, password_hash('Right-Password-348', PASSWORD_DEFAULT)]
     );
     $userUID = (int) g2mlLimitsTest_query($db, 'SELECT `userUID` AS `n` FROM `tblUsers` WHERE `email` = ?', [$email])[0]['n'];
@@ -364,7 +364,7 @@ test('security records (#348): a switched-off account takes as long to refuse as
     g2mlLimitsTest_query($db, 'DELETE FROM `tblUsers` WHERE `email` = ?', [$email]);
     g2mlLimitsTest_query(
         $db,
-        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `isActive`, `isSuspended`, `createdAt`) VALUES ('[default]', 'off348', ?, ?, 'Off', 'Test', 'Off Test', 'User', 1, 0, 0, NOW())",
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `isActive`, `isSuspended`, `createdAt`, `termsAcceptedAt`) VALUES ('[default]', 'off348', ?, ?, 'Off', 'Test', 'Off Test', 'User', 1, 0, 0, NOW(), NOW())",
         [$email, g2ml_hashPassword('Right-Password-348')]
     );
 

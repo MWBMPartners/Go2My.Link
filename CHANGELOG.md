@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📜 Older accounts accept the Terms at their next sign-in (2026-12-01, #365)
+
+- ✨ Accounts with no acceptance of the Terms recorded (moved from the old service, made before the
+  sign-up boxes of #355, or the installer's first administrator) are shown a new page, "Accept the
+  Terms to carry on", with the same two boxes as sign-up: "I accept the Terms and have read the
+  Privacy Policy" (with links) and "I confirm that I am 16 or over" (D-095, D-084, D-085). Ticking
+  both saves the date and the Terms version on the account, as sign-up does, and goes on to where
+  the person was heading. A date already saved is never changed.
+- 🔒 Until then the person reaches only that page, signing out, the legal pages, the pages opened from
+  e-mailed links (confirming an address, the organisation choice before an erasure), the public
+  information pages, display settings and, on the dashboard, Privacy & Data (the data download and
+  the file itself, deleting the account, cookie choices) and their profile (correcting their details,
+  changing their password, signing other devices out; D-109).
+  Every other page and form sends them to the acceptance page; the home page's link form answers by
+  script with a 403. The menu shows only what is open. Their short links and LinksPages keep working.
+- 🔒 Checked on every request, so it also covers sign-ins already running, sign-ins rebuilt from the
+  "Keep me signed in" cookie (#368) and the test-site hand-over (#357).
+- 🔑 Their API keys are paused (D-108: 401 with their own message, and "Paused: Terms not accepted" on the API
+  Keys page) and work again as soon as they accept; nothing is written to the key. The API manual
+  says so.
+- 🛟 Fail-safe: if the code is uploaded before migration `056`, nobody is held back and no key is paused.
+  The check is told which page is asked for by the entry points themselves, not by the web server's
+  `SCRIPT_NAME`, so a host that sets it differently cannot close the acceptance page.
+- ℹ️ A new version of the Terms does not ask anyone again (D-110; not built before launch).
+- 🗄️ Seed `120` (the words). No migration of its own.
+
 ### 🧹 Data download files are no longer left behind (#371)
 
 - 🔒 Test copies (alpha, beta, release-candidate) and copies nothing identifies no longer make or send

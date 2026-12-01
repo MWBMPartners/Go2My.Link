@@ -492,7 +492,7 @@ function _g2mlNoPhpTestScanFile(string $filePath): array
  * text. An entry covers every occurrence of that exact text in that one
  * file, and nothing else — the match is not narrowed by line number.
  *
- * Empty as of 2026-09-25: scanning the current tree found no offender and no
+ * Empty from 2026-09-25 until #365: scanning the tree found no offender and no
  * false positive. Add an entry only for a real false positive — a value
  * that matched the pattern but is not actually a web address — with the
  * plain-English reason.
@@ -501,7 +501,13 @@ function _g2mlNoPhpTestScanFile(string $filePath): array
  */
 function _g2mlNoPhpTestAllowList(): array
 {
-    return array();
+    return array(
+        // The Terms check names the script the web server ran (SCRIPT_NAME), and
+        // works out which page an address would open; '/index.php' there is the
+        // page router's file name, compared with the server's value, and is never
+        // sent to a browser as an address (#365).
+        array('file' => 'web/_functions/terms.php', 'match' => '/index.php', 'reason' => 'SCRIPT_NAME comparison, not a web address (#365)'),
+    );
 }
 
 // ============================================================================

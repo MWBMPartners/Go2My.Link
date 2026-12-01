@@ -71,6 +71,11 @@ define('G2ML_COMPONENT',        'A');
 define('G2ML_COMPONENT_NAME',   'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');
 
+// This file is the page router (pages are chosen by ?route=). Saying so here
+// lets the Terms check (terms.php, #365) know which page is asked for without
+// trusting the web server's SCRIPT_NAME, which differs between hosts.
+define('G2ML_PAGE_ROUTER', true);
+
 // Define G2ML_ROOT before page_init.php (web/ directory)
 define('G2ML_ROOT', dirname(__DIR__, 2));
 

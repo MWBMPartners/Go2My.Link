@@ -68,6 +68,11 @@ if (function_exists('header_remove'))
 define('G2ML_COMPONENT', 'A');
 define('G2ML_COMPONENT_NAME', 'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');
+
+// This entry point stays usable for someone who has not yet accepted the Terms
+// (#365, D-095). The Terms check (terms.php) reads this rather than the web
+// server's SCRIPT_NAME, which differs between hosts.
+define('G2ML_TERMS_GATE_OPEN', true);
 // Tells the 500 and 503 answers what kind of reply to send (#292).
 define('G2ML_ERROR_FORMAT', 'api-consent');
 

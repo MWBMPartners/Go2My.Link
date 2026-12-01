@@ -31,7 +31,8 @@ info:
     6. Key verification (`401` when the key is invalid, expired, revoked,
        suspended, its owning user/organisation is inactive, its owner is no
        longer an administrator of that organisation, or the key is paused
-       until its owner confirms their email address or sets a new password).
+       until its owner confirms their email address, sets a new password or
+       accepts the Terms).
     7. Rate limiting (`429` with `Retry-After`).
     8. Plan check (`403` when the organisation's plan does not include API
        access; `503` with `Retry-After` when that cannot be checked — see
@@ -85,6 +86,15 @@ info:
     email address. A key that would otherwise work is answered `401` with the
     message "This API key is paused until the account that owns it confirms
     its email address." It works once the address is confirmed.
+
+    A key is also **paused** while the account that owns it has not accepted
+    the Terms. This applies to accounts made before sign-up asked for it and
+    accounts moved from the old service. A key that would otherwise work is
+    answered `401` with the message "This API key is paused until the account
+    that owns it accepts the Terms. The owner can do this by signing in at
+    go2my.link." The owner is asked to accept at their next sign-in, and the
+    key works again as soon as they do. Short links made with the key keep
+    working throughout.
 
     ### Which plans include API access
 
@@ -957,8 +967,8 @@ components:
         its owning user/organisation is inactive or suspended, or its owner
         is no longer an administrator of the organisation. Each of those
         reasons maps to the same generic message. A key that is paused until
-        its owner confirms their email address, or sets a new password, has
-        its own message.
+        its owner confirms their email address, sets a new password or
+        accepts the Terms has its own message.
       content:
         application/json:
           schema:
@@ -991,6 +1001,13 @@ components:
                 error:
                   code: 401
                   message: "This API key is paused until the account that owns it confirms its email address."
+                  field: null
+            termsPendingOwnerKey:
+              value:
+                status: error
+                error:
+                  code: 401
+                  message: "This API key is paused until the account that owns it accepts the Terms. The owner can do this by signing in at go2my.link."
                   field: null
         application/xml:
           schema:

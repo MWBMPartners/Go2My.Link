@@ -269,15 +269,15 @@ function g2ml_c6_seed(mysqli $db): array
     // Users (owners of the pages). Unique emails/usernames keep re-runs clean.
     g2ml_c6_exec(
         $db,
-        "INSERT INTO tblUsers (orgHandle, username, email, passwordHash, role, isActive)
-         VALUES ('c6org_prem', 'c6_prem_user', 'c6_prem_user@example.test', 'x', 'User', 1)
-         ON DUPLICATE KEY UPDATE isActive = 1"
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `termsAcceptedAt`)
+         VALUES ('c6org_prem', 'c6_prem_user', 'c6_prem_user@example.test', 'x', 'User', 1, NOW())
+         ON DUPLICATE KEY UPDATE `isActive` = 1"
     );
     g2ml_c6_exec(
         $db,
-        "INSERT INTO tblUsers (orgHandle, username, email, passwordHash, role, isActive)
-         VALUES ('c6org_free', 'c6_free_user', 'c6_free_user@example.test', 'x', 'User', 1)
-         ON DUPLICATE KEY UPDATE isActive = 1"
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `termsAcceptedAt`)
+         VALUES ('c6org_free', 'c6_free_user', 'c6_free_user@example.test', 'x', 'User', 1, NOW())
+         ON DUPLICATE KEY UPDATE `isActive` = 1"
     );
 
     $premUserRow = mysqli_fetch_assoc(mysqli_query($db, "SELECT userUID FROM tblUsers WHERE username = 'c6_prem_user' LIMIT 1"));

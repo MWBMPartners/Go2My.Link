@@ -215,8 +215,8 @@ function g2ml_lppreview_test_insert_user(mysqli $db, string $orgHandle, string $
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `isActive`) '
-        . 'VALUES (?, ?, ?, ?, 1)'
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `isActive`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, 1, NOW())'
     );
 
     $username     = $marker;

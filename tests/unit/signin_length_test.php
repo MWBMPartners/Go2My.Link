@@ -504,7 +504,8 @@ test('#368: the cookie is refused, and deleted, on every failed rule; a database
 
     assert_false(str_contains($rebuild, 'g2ml_sendEmail') || str_contains($rebuild, '_g2ml_sendNewLoginAlert'), 'No new-device e-mail'); // None.
     assert_contains('two-step sign-in', $rebuild); // The note for later.
-    assert_contains('D-095', $rebuild); // The note for later.
+    assert_contains('D-095', $rebuild); // Says where D-095 is enforced instead (#365).
+    assert_contains('g2ml_termsGateEnforce()', $rebuild); // Names the check that does it.
 
     $fresh = g2mlSignInTest_function(g2mlSignInTest_read('web/_functions/session.php'), 'g2ml_signInFreshStart'); // The first steps.
 

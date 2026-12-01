@@ -2112,10 +2112,17 @@ function g2ml_signInKeepUp(array $session, string $plainToken): bool
  * record. A database fault keeps the cookie, so a short outage signs nobody
  * out.
  *
- * Not checked here, because nothing uses them yet: two-step sign-in (the
- * twoFactor* columns of tblUsers are never set) and D-095 (accounts that never
- * accepted the Terms are asked at their next sign-in, #365). WHEN EITHER IS
- * BUILT, IT MUST BE CHECKED HERE TOO, or this cookie becomes a way round it.
+ * Not checked here, because nothing uses it yet: two-step sign-in (the
+ * twoFactor* columns of tblUsers are never set). WHEN IT IS BUILT, IT MUST BE
+ * CHECKED HERE TOO, or this cookie becomes a way round it.
+ *
+ * D-095 (accounts that never accepted the Terms, #365) is not checked here on
+ * purpose: such an account IS signed in again, and then terms.php →
+ * g2ml_termsGateEnforce(), which page_init.php runs after this on every
+ * request, lets it reach only the acceptance page and the few places that
+ * stay open (signing out, its data download, deleting the account). Refusing
+ * the cookie instead would only make the person type their password to be
+ * asked the same question.
  *
  * @return bool  True when the person is now signed in.
  */
@@ -2261,9 +2268,11 @@ function g2ml_signInRebuild(): bool
         return false; // Refused.
     }
 
-    // ⚠️ NOT YET CHECKED, because nothing uses them yet: two-step sign-in (the
-    // twoFactor* columns of tblUsers) and D-095 (Terms not yet accepted, #365).
-    // When either is built it must be checked here as well as in loginUser().
+    // ⚠️ NOT YET CHECKED, because nothing uses it yet: two-step sign-in (the
+    // twoFactor* columns of tblUsers). When it is built it must be checked here
+    // as well as in loginUser(). D-095 (Terms not yet accepted, #365) is
+    // enforced after this, on every request, by g2ml_termsGateEnforce(): see
+    // this function's description.
 
     // A new session number, and nothing kept from whoever used this browser.
     g2ml_signInFreshStart((int) $row['userUID']);

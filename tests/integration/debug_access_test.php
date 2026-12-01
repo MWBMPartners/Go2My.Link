@@ -336,8 +336,8 @@ function g2mlDebugTest_signIn(mysqli $db, string $databaseRole, string $sessionR
     $email  = $marker . '@debug319.test';
 
     $statement = $db->prepare(
-        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `isSuspended`, `emailVerified`) "
-        . "VALUES ('[default]', ?, ?, 'x', 'Debug', 'Tester', ?, ?, ?, 1)"
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `isSuspended`, `emailVerified`, `termsAcceptedAt`) "
+        . "VALUES ('[default]', ?, ?, 'x', 'Debug', 'Tester', ?, ?, ?, 1, NOW())"
     );
     $statement->bind_param('sssii', $marker, $email, $databaseRole, $active, $suspended);
 

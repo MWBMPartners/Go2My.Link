@@ -151,6 +151,11 @@ else
 define('G2ML_COMPONENT',        'Admin');
 define('G2ML_COMPONENT_NAME',   'Admin Dashboard');
 define('G2ML_COMPONENT_DOMAIN', 'admin.go2my.link');
+
+// This entry point stays usable for someone who has not yet accepted the Terms
+// (#365, D-095). The Terms check (terms.php) reads this rather than the web
+// server's SCRIPT_NAME, which differs between hosts.
+define('G2ML_TERMS_GATE_OPEN', true);
 define('G2ML_ROOT', dirname(__DIR__, 3));
 
 // ============================================================================

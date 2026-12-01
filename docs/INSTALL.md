@@ -331,8 +331,11 @@ project folder and upload it nowhere (D-010).
     **Check:** `https://go2my.link/install/` no longer shows the installer.
 25. **Check the site.** Open `https://go2my.link/`; sign in at
     `https://go2my.link/login` with the account from step 21; then open
-    `https://admin.go2my.link/`. Path B: make no short links yet.
-    **Check:** the home page loads and the dashboard opens. Opening
+    `https://admin.go2my.link/`. The installer does not ask the first
+    administrator to accept the Terms, so the dashboard first shows "Accept the
+    Terms to carry on" (D-095, #365): tick both boxes and press the button. Path
+    B: make no short links yet.
+    **Check:** the home page loads and, after accepting, the dashboard opens. Opening
     `https://go2my.link/_functions/security.php` shows a refusal or "not found"
     page, never code. This shows no row marked `error`, `critical` or
     `exception` that you cannot explain:
@@ -696,9 +699,14 @@ database selected.
     **Check:** `PASS` or `PASS (accepted)`, and step 38's lists read again.
 48. **Path B: tell moved users to use "Forgot password".** Old passwords do not
     work (they were stored as plain text). Moved e-mail addresses count as
-    confirmed (D-034). D-095 says they will also be asked to accept the Terms at
-    sign-in; **that is not built yet** (#365).
-    **Check:** one moved account you control can set a password and sign in.
+    confirmed (D-034). After signing in they are asked to accept the Terms and
+    confirm they are 16 or over (D-095, #365); until they tick both boxes they
+    can reach only that page, their profile (to correct their details or
+    change their password), their data download, account deletion and signing
+    out, and their API keys are paused. Their short links keep working.
+    **Check:** one moved account you control can set a password and sign in,
+    is shown the "Accept the Terms to carry on" page, and reaches the dashboard
+    after ticking both boxes.
 
 ## 7️⃣ Part 7 — Retire the old user, then switch on the rest
 

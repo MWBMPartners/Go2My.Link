@@ -150,7 +150,7 @@ function g2ml_stafflink_test_world(): array
     foreach (['owner', 'staff'] as $who)
     {
         $uid = dbInsert(
-            'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`) VALUES (\'[default]\', ?, ?, \'x\', \'Staff\', \'Tester\', 1)',
+            'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`, `termsAcceptedAt`) VALUES (\'[default]\', ?, ?, \'x\', \'Staff\', \'Tester\', 1, NOW())',
             'ss',
             [$marker . $who, $marker . $who . '@staff325.test']
         );

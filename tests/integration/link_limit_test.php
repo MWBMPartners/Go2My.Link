@@ -148,7 +148,7 @@ function g2ml_limit_test_world(): array
     foreach (['person', 'other'] as $who)
     {
         $uid = dbInsert(
-            'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`) VALUES (\'[default]\', ?, ?, \'x\', \'Limit\', \'Tester\', 1)',
+            'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`, `termsAcceptedAt`) VALUES (\'[default]\', ?, ?, \'x\', \'Limit\', \'Tester\', 1, NOW())',
             'ss',
             [$marker . $who, $marker . $who . '@limit327.test']
         );

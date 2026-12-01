@@ -193,8 +193,8 @@ function g2ml_edl_test_insert_user(mysqli $db, string $orgHandle, string $marker
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, 1)'
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `isActive`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, 1, NOW())'
     );
 
     $username     = $marker;

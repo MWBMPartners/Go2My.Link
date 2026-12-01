@@ -165,10 +165,15 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   other ages in the pages be brought into line?
 - **Today:** Since #355 (commit `ec375f8`) the sign-up form has a box to tick, "I confirm that I am
   16 or over", and the sign-up form makes no account without it. No date of birth is asked or
-  stored. Three kinds of account never ticked it, and nothing asks them later: accounts that existed
-  before this change, accounts copied from the old service (box 10), and the first administrator
-  made by the installer. A LinksPage with a link marked as adult content asks visitors to confirm
-  they are 18 or older; nothing else checks age.
+  stored. Three kinds of account never ticked it: accounts that existed before this change,
+  accounts copied from the old service (box 10), and the first administrator made by the installer.
+  Since #365 (D-095) those accounts are shown the same box, with the Terms box, the next time they
+  use the site, and cannot use their dashboard, make links or use their API keys until both are
+  ticked. Until then their short links and LinksPages keep working, and they can still download
+  their data, delete their account, correct their details on their profile (D-109) and sign out. Nothing is done about someone who never comes
+  back, and nothing checks whether an existing account holder is under 16; the page does not say
+  what someone under 16 should do. A LinksPage with a link marked as adult content asks visitors to
+  confirm they are 18 or older; nothing else checks age.
 - **Wording:** Privacy, Section 2.1, and Terms, Section 3 (new): "You must be 16 or over to create an
   account..." The older sentences below are still on the pages. Privacy, Section 9: "The Service is
   not directed at children." "We do not knowingly collect personal information from children under
@@ -184,7 +189,7 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   Terms). Both are in the newer code line's `docs/decisions/`.
 - **Risk if wrong:** Children's data held unlawfully; a self-declared age check may not be enough.
 - **For the developer:** privacy and terms pages, `pages/register/index.php`,
-  `web/_functions/adult_content.php`.
+  `web/_includes/terms_accept_page.php` (#365), `web/_functions/adult_content.php`.
 - **Answer:**
 
 ---
@@ -812,17 +817,26 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   have read the Privacy Policy", with a link to each, and the sign-up form makes no account without
   it. The date and time and the Terms version are saved on the account. Accounts that existed before
   this change, accounts copied from the old service and the installer's first administrator have no
-  acceptance recorded, and nothing asks them to accept later. Links are in the footer of the main site. None
-  was found in the lnks.page page builder or the short-link page program (not checked again).
+  acceptance recorded. Since #365 (D-095) they are shown both boxes (the same words, with links to the
+  Terms and the Privacy Policy) at their next use of the site, on every page and every way of being
+  signed in, and the date and version are saved in the same way when they tick them; until then
+  only the acceptance page, the legal and help pages, pages opened from e-mailed links, their
+  profile (correcting their details, D-109), the data download, account deletion and signing out
+  are open to them, their API keys are paused (D-108), and their short links and LinksPages keep
+  working. Until they come back they have accepted nothing, yet their links stay live. Changing the
+  Terms version does not ask anyone again (D-110: not built before launch). Links are in the footer of the main
+  site. None was found in the lnks.page page builder or the short-link page program (not checked
+  again).
 - **Wording:** Terms, Section 1: "By accessing or using the services... you agree to be bound by
   these Terms of Use". Privacy, Section 1: "If you do not agree with our data practices, please do
   not use the Service." Terms, Section 13, and Privacy, Section 13: continued use "constitutes your
   acceptance" of changes. All pages show version 1.0, last updated 2026-02-23, although the text has
   changed since; Privacy Section 13 promises both change with the policy.
-- **Owner decision:** D-084 (sign-up requires accepting the Terms), in the newer code line's
-  `docs/decisions/`.
+- **Owner decision:** D-084 (sign-up requires accepting the Terms) and D-095 (older accounts are
+  asked at their next sign-in), in the newer code line's `docs/decisions/`.
 - **Risk if wrong:** Terms not binding; notice not given.
-- **For the developer:** `pages/register/index.php`, `web/_functions/terms.php`, migration `056`
+- **For the developer:** `pages/register/index.php`, `web/_includes/terms_accept_page.php`,
+  `web/_functions/terms.php` (#365), migration `056`
   (adds the empty columns), `web/_sql/migrations/002_migrate_users.sql`, `install/index.php`,
   `linkspage_renderer.php`, settings
   `legal.*_version` and `legal.last_updated` (checklist row A3).

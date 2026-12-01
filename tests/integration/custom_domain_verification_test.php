@@ -268,8 +268,8 @@ function g2ml_cdv_insert_user(mysqli $db, string $orgHandle, string $username, s
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `emailVerified`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, 1)'
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `emailVerified`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, 1, NOW())'
     );
 
     $passwordHash = 'x';

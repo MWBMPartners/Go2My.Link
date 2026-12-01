@@ -44,6 +44,11 @@ define('G2ML_COMPONENT', 'A');
 define('G2ML_COMPONENT_NAME', 'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');
 
+// This entry point stays usable for someone who has not yet accepted the Terms
+// (#365, D-095). The Terms check (terms.php) reads this rather than the web
+// server's SCRIPT_NAME, which differs between hosts.
+define('G2ML_TERMS_GATE_OPEN', true);
+
 // api/display/index.php -> public_html -> Go2My.Link -> web
 define('G2ML_ROOT', dirname(__DIR__, 4));
 

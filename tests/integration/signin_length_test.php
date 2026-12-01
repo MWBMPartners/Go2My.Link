@@ -214,7 +214,7 @@ function g2mlSignInIt_user(mysqli $db, string $role, array $flags = [], string $
     $email  = $marker . '@signin368.test'; // Its address.
     $hash   = g2ml_hashPassword($password); // As the site stores it.
 
-    $statement = $db->prepare("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `isSuspended`, `emailVerified`, `forcePasswordReset`) VALUES ('[default]', ?, ?, ?, 'Sign', 'Tester', ?, ?, ?, ?, ?)"); // The account.
+    $statement = $db->prepare("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `isSuspended`, `emailVerified`, `forcePasswordReset`, `termsAcceptedAt`) VALUES ('[default]', ?, ?, ?, 'Sign', 'Tester', ?, ?, ?, ?, ?, NOW())"); // The account.
     $statement->bind_param('ssssiiii', $marker, $email, $hash, $role, $values['isActive'], $values['isSuspended'], $values['emailVerified'], $values['forcePasswordReset']); // Its values.
     $statement->execute(); // Made.
     $userUID = (int) $statement->insert_id; // Its number.

@@ -94,6 +94,14 @@ if (g2ml_testGateCopyFor(g2ml_copyChannel(dirname(__DIR__)), $g2mlGateHost, PHP_
         exit; // Nothing else runs.
     }
 
+    // These pages only inform and act for nobody, so someone who has not yet
+    // accepted the Terms is not held back from them (#365). A copy may have no
+    // acceptance page at the address they are served from.
+    if (!defined('G2ML_TERMS_GATE_OPEN')) // Not already said.
+    {
+        define('G2ML_TERMS_GATE_OPEN', true); // Open to every signed-in person.
+    }
+
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'page_init.php'; // The start-up; the gate runs at its end.
 }
 

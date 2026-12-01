@@ -69,6 +69,11 @@ define('G2ML_COMPONENT',        'Admin');
 define('G2ML_COMPONENT_NAME',   'Admin Dashboard');
 define('G2ML_COMPONENT_DOMAIN', 'admin.go2my.link');
 
+// This file is the page router (pages are chosen by ?route=). Saying so here
+// lets the Terms check (terms.php, #365) know which page is asked for without
+// trusting the web server's SCRIPT_NAME, which differs between hosts.
+define('G2ML_PAGE_ROUTER', true);
+
 // Define G2ML_ROOT before page_init.php (web/ directory)
 // From _admin/public_html → _admin → Go2My.Link → web
 define('G2ML_ROOT', dirname(__DIR__, 3));

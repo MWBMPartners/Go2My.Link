@@ -98,8 +98,8 @@ function g2ml_authlogin_test_exec(mysqli $db, string $sql): void
 function g2ml_authlogin_test_insert_user(mysqli $db, string $username, string $email, string $passwordHash): int
 {
     $sql = 'INSERT INTO `tblUsers` '
-        . '(`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `isActive`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+        . '(`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `isActive`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())';
 
     $statement = mysqli_prepare($db, $sql);
 
