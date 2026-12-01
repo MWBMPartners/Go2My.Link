@@ -342,10 +342,10 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     assert_true($import['ok'], $last['file']);
 });
 
-test('undo (#340) 042, 043, 045 to 057: undo and run again, newest first', function (): void
+test('undo (#340) 042, 043, 045 to 058: undo and run again, newest first', function (): void
 {
     // Empty tables and untouched columns.
-    foreach (['057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
+    foreach (['058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
     {
         // The full circle.
         g2ml_undo_round_trip($number);
@@ -429,6 +429,17 @@ test('undo (#340): an undo refuses, and changes nothing, when information would 
     g2ml_undo_refuses('056', "INSERT INTO `tblUsers` (`email`, `username`, `passwordHash`, `termsVersion`) VALUES ('undo-056@example.invalid', 'undo-056', 'x', '1.0')", "SELECT COUNT(*) FROM `tblUsers` WHERE `username` = 'undo-056' AND `termsVersion` IS NOT NULL", "DELETE FROM `tblUsers` WHERE `username` = 'undo-056'");
     // A saved display choice.
     g2ml_undo_refuses('054', "INSERT INTO `tblUsers` (`email`, `username`, `passwordHash`, `displayPrefs`) VALUES ('undo-054@example.invalid', 'undo-054', 'x', 'dark.auto.standard.auto')", "SELECT COUNT(*) FROM `tblUsers` WHERE `username` = 'undo-054' AND `displayPrefs` IS NOT NULL", "DELETE FROM `tblUsers` WHERE `username` = 'undo-054'");
+    // A kept sign-in that is still on (#368): needs an account to belong to.
+    g2ml_undo_query("INSERT INTO `tblUsers` (`email`, `username`, `passwordHash`) VALUES ('undo-058@example.invalid', 'undo-058', 'x')");
+    g2ml_undo_refuses('058', "INSERT INTO `tblUserSessions` (`userUID`, `sessionToken`, `expiresAt`, `isActive`, `staysSignedIn`) SELECT `userUID`, REPEAT('5', 64), DATE_ADD(NOW(), INTERVAL 1 DAY), 1, 1 FROM `tblUsers` WHERE `username` = 'undo-058'", 'SELECT COUNT(*) FROM `tblUserSessions` WHERE `staysSignedIn` = 1', 'DELETE FROM `tblUserSessions` WHERE `sessionToken` = REPEAT(\'5\', 64)');
+    // An ended or unticked sign-in is no reason to refuse.
+    g2ml_undo_query("INSERT INTO `tblUserSessions` (`userUID`, `sessionToken`, `expiresAt`, `isActive`, `staysSignedIn`) SELECT `userUID`, REPEAT('6', 64), DATE_ADD(NOW(), INTERVAL 1 DAY), 0, 1 FROM `tblUsers` WHERE `username` = 'undo-058'");
+    // The undo goes ahead.
+    assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '058'), 'Undone'));
+    // And the migration puts the columns back, every sign-in unticked.
+    g2ml_undo_run('migrations', '058');
+    // Remove the account and its sign-ins.
+    g2ml_undo_query("DELETE FROM `tblUsers` WHERE `username` = 'undo-058'");
     // A person named for a test site (#357).
     g2ml_undo_refuses('057', "INSERT INTO `tblTestCopyAccess` (`userUID`, `copyName`) VALUES (1, 'alpha')", 'SELECT COUNT(*) FROM `tblTestCopyAccess`', 'DELETE FROM `tblTestCopyAccess`');
     // A test copy difference.

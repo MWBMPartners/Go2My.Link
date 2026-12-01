@@ -491,8 +491,8 @@ function g2ml_sendMassResetEmails(string $reason): array
                 continue;
             }
 
-            // Build the reset URL
-            $resetURL = g2ml_currentSiteURL('main', '/reset-password?token=' . urlencode($token));
+            // Build the reset URL (the live address, even if this ever ran on a test copy)
+            $resetURL = g2ml_accountLinkURL('/reset-password?token=' . urlencode($token));
 
             // Determine the display name to greet the user with in the email
             if ($user['firstName'])

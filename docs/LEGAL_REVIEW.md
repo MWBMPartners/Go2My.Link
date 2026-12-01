@@ -195,12 +195,16 @@ described as being in the United Kingdom, with hosting in the United States (Dre
 
 ### 6. The cookie list and the Cookie Policy (review boxes: Cookie Policy, Section 3; Privacy, Section 11)
 
-- **Question:** Is the list below enough, and which items need consent?
+- **Question:** Is the list below enough, and which items need consent? In particular, is the
+  "Keep me signed in" cookie (`G2ML_SIGNIN`, #368) strictly necessary because the person asked for it
+  by ticking the box, or must the cookie choice also allow it? Today it is listed as essential and the
+  tick alone decides (D-100).
 - **Today:**
 
 | Name | Holds | Lasts | When set |
 | --- | --- | --- | --- |
 | `G2ML_SESSION` | A random session number. On our server it leads to the sign-in (for a signed-in person: e-mail address, name, role, organisation and more; see M6), form security tokens, the language, and a display choice: one made while optional cookies are not allowed, the account's saved choice while signed in, or the one carried on after sign-out (box 8) | Until the browser closes. Signing out deletes it and a new one is set at once | Every page or request on all sites, including short links and LinksPages, whatever the cookie choice |
+| `G2ML_SIGNIN` | A random sign-in code matching a record of the sign-in on our server (no name, e-mail address or password). Keeps the person signed in after the browser closes (#368) | Until sign-out, or 30 days after the last use (global administrators: 24 hours); both are settings. Using the site renews it at most once a day | Only when the person ticks "Keep me signed in" as they sign in (the box starts unticked, D-100), whatever the cookie choice |
 | `g2ml_consent` | The cookie answers and the policy version answered | 365 days (a setting) | When a choice is made |
 | `g2ml_locale` | Language | 30 days from the latest page visit | Only while optional cookies are allowed |
 | `g2ml_theme` | The display choice: colour scheme, contrast, colour-blind colours, reduced movement | 365 days | Only while optional cookies are allowed; main site and dashboard only |

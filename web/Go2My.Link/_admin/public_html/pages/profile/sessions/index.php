@@ -158,6 +158,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                         $actionSuccess = 'No other active sessions to revoke.';
                     }
 
+                    // This device gets a new sign-in token, so a copy of its
+                    // "Keep me signed in" cookie stops working too (#368).
+                    g2ml_signInRotateToken();
+
                     // Record the sign-out.
                     logActivity('revoke_all_sessions', 'success', 200, [
                         // Whose account.

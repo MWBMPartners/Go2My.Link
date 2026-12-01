@@ -186,6 +186,14 @@ test('accessibility statement: it exists, is linked, and matches its seeded word
         $seeded[$row[1]] = str_replace("''", "'", $row[2]); // Undo the doubled quote.
     }
 
+    // Seed 116 rewrites the sentence about sign-in times (#368); it runs later, so its words win.
+    preg_match_all("~^\\('en-GB', '(accessibility\\.[a-z0-9_.]+)', '((?:[^']|'')*)',~m", g2mlFixListTest_read('web/_sql/seeds/116_signin_length.sql'), $laterRows, PREG_SET_ORDER); // Its rows for this page.
+
+    foreach ($laterRows as $row) // Each row.
+    {
+        $seeded[$row[1]] = str_replace("''", "'", $row[2]); // Undo the doubled quote.
+    }
+
     assert_true(count($calls) > 20, 'The page should have its sentences'); // Not an empty page.
 
     foreach ($calls as $call) // Each sentence.

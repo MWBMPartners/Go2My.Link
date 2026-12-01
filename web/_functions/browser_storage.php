@@ -66,11 +66,14 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'adult_content.php'; // The age-che
  *   'purpose', 'duration', 'scope', 'condition'
  *              [translation key, English], shown on the public pages.
  *
- * @param  string $environment  From g2ml_getEnvironment().
- * @param  int    $consentDays  How long a cookie answer is remembered.
+ * @param  string $environment       From g2ml_getEnvironment().
+ * @param  int    $consentDays       How long a cookie answer is remembered.
+ * @param  int    $signInDays        How long a "Keep me signed in" sign-in
+ *                                   lasts after its last use (#368).
+ * @param  int    $signInAdminHours  The same for global administrators.
  * @return array<string, array<string, mixed>>
  */
-function g2ml_browserStorageList(string $environment, int $consentDays): array
+function g2ml_browserStorageList(string $environment, int $consentDays, int $signInDays = 30, int $signInAdminHours = 24): array
 {
     // Two cookies share one rule about which addresses receive them.
     $sharedScope = [
@@ -112,6 +115,28 @@ function g2ml_browserStorageList(string $environment, int $consentDays): array
             'condition' => [
                 'legal.storage_session_condition', // The key.
                 'When our program handles a page or request on any of our sites, including opening a short link or a LinksPage. The cookie choice does not switch it off.',
+            ],
+        ],
+        // The "Keep me signed in" cookie: g2ml_signInCookieSend() (#368, D-100).
+        'signin' => [
+            'name'     => g2ml_signInCookieName($environment), // Test copies add their own name.
+            'kind'     => 'cookie', // A cookie.
+            'category' => 'essential', // Asked for by the person, to stay signed in (needs legal review).
+            'public'   => true, // Listed on the public pages.
+            'set_by'   => ['_functions/session.php|setcookie($cookieName)' => 1], // Sets, renews and deletes it.
+            'purpose'  => [
+                'legal.storage_signin_purpose', // The key.
+                'Keeps you signed in on this browser after you close it, when you tick "Keep me signed in". It holds a random code that matches a record of your sign-in on our server, not your name, email address or password.',
+            ],
+            'duration' => [
+                'legal.storage_signin_duration', // The key.
+                'Until you sign out, or until you have not used the site for {days} days ({hours} hours for global administrators). Using the site renews it, at most once a day. Signing out deletes it.',
+                ['days' => $signInDays, 'hours' => $signInAdminHours], // The administrator's figures.
+            ],
+            'scope'    => $sharedScope, // Shared on the live main site, like the session cookie.
+            'condition' => [
+                'legal.storage_signin_condition', // The key.
+                'Only when you tick "Keep me signed in" as you sign in. Never set otherwise. The cookie choice does not switch it off.',
             ],
         ],
         // The cookie answer: g2ml_applyConsentChoice().
@@ -303,8 +328,19 @@ function g2ml_currentBrowserStorageList(): array
         $consentDays = (int) getSetting('compliance.consent_expiry_days', 365); // The same setting the cookie uses.
     }
 
+    // The sign-in lengths, from the settings when they are loaded (#368).
+    $signInDays       = 30; // The starting value.
+    $signInAdminHours = 24; // The starting value.
+
+    // Read and checked the same way the sign-in itself reads them.
+    if (function_exists('getSetting') && function_exists('g2ml_signInDaysFrom'))
+    {
+        $signInDays       = g2ml_signInDaysFrom(getSetting('security.signin_lifetime_days', 30)); // Everyone else.
+        $signInAdminHours = g2ml_signInAdminHoursFrom(getSetting('security.signin_lifetime_admin_hours', 24)); // Global administrators.
+    }
+
     // Build the list.
-    return g2ml_browserStorageList($environment, $consentDays);
+    return g2ml_browserStorageList($environment, $consentDays, $signInDays, $signInAdminHours);
 }
 
 /**

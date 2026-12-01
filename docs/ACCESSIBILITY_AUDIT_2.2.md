@@ -115,8 +115,9 @@ Stop button and does not move without JavaScript; the landing pages no longer re
 **Fixed in the code (#337, D-093, D-094), not checked on the live server:** a form token lasts 24
 hours (`g2ml_formTokenLifetime()`), and each copy keeps its session files in its own `_sessions/`
 folder for 25 idle hours with PHP's own clean-up switched on (`g2ml_sessionStorageSetUp()`). The
-sign-in itself today ends 24 hours after it starts, even while in use (D-099 will make it 30 days renewed with use; not built yet); 2.2.1's 20-hour exception
-covers that, so no warning is added. A form refused for its time, or because the sign-in ran out, is
+sign-in itself ends 24 hours after it starts, even while in use, unless "Keep me signed in" was
+ticked; then it lasts 30 days after its last use (D-099, D-100, #368; global administrators 24 hours,
+D-101). 2.2.1's 20-hour exception covers both, so no warning is added. A form refused for its time, or because the sign-in ran out, is
 filled in again (see 3.3.7). `docs/ACCESSIBILITY.md` no longer claims a warning.
 
 - `G2My.Link/public_html/validating.php:327-351` (and the no-script refresh at `:150`) sends the

@@ -241,6 +241,85 @@ function g2ml_renderAccessDenied(string $deniedMessage): void
 // ============================================================================
 
 /**
+ * Whether an account is a global administrator, by its stored role or by the
+ * 'global-admin' account type (the same test changeMemberRole() uses, #328).
+ *
+ * @param  int $userUID  The account.
+ * @return bool
+ */
+function g2ml_orgIsGlobalAdmin(int $userUID): bool
+{
+    // The stored role.
+    $row = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [$userUID]);
+
+    // Stored as a global administrator.
+    if (is_array($row) && $row['role'] === 'GlobalAdmin')
+    {
+        return true; // Yes.
+    }
+
+    // Or holding the account type that makes one.
+    if (function_exists('getEffectiveRole'))
+    {
+        return (getEffectiveRole($userUID) === 'GlobalAdmin'); // As the account types say.
+    }
+
+    // Neither.
+    return false;
+}
+
+/**
+ * The role to store when an organisation change gives an account an
+ * organisation role. A global administrator's role is not an organisation
+ * role, so joining, creating or leaving an organisation never lowers it
+ * (#368 review: since #368 the role is read again on every request, so a
+ * lowered role would take effect at once).
+ *
+ * @param  bool   $isGlobalAdmin  From g2ml_orgIsGlobalAdmin(), read before the change.
+ * @param  string $orgRole        'Admin' or 'User'.
+ * @return string
+ */
+function g2ml_orgRoleToStore(bool $isGlobalAdmin, string $orgRole): string
+{
+    // A global administrator stays one.
+    if ($isGlobalAdmin)
+    {
+        return 'GlobalAdmin'; // Never lowered here.
+    }
+
+    // Anyone else gets the organisation role.
+    return $orgRole;
+}
+
+/**
+ * Put a global administrator's role back after the account-type changes of an
+ * organisation change. Those changes work the role out again from the account
+ * types (syncEffectiveRole()), which lowers a global administrator who holds
+ * no 'global-admin' type row (for example one whose role was set directly).
+ *
+ * @param  int  $userUID        The account.
+ * @param  bool $isGlobalAdmin  From g2ml_orgIsGlobalAdmin(), read before the change.
+ * @return void
+ */
+function g2ml_orgKeepGlobalAdmin(int $userUID, bool $isGlobalAdmin): void
+{
+    // Nothing to keep.
+    if (!$isGlobalAdmin)
+    {
+        return; // Done.
+    }
+
+    // Back to global administrator, only if something lowered it.
+    dbUpdate("UPDATE `tblUsers` SET `role` = 'GlobalAdmin' WHERE `userUID` = ? AND `role` <> 'GlobalAdmin'", 'i', [$userUID]);
+
+    // The signed-in person's own session says the same.
+    if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] === $userUID)
+    {
+        $_SESSION['user_role'] = 'GlobalAdmin'; // As stored.
+    }
+}
+
+/**
  * Create a new organisation.
  *
  * Validates the handle, creates the org record, and moves the creator
@@ -325,11 +404,16 @@ function createOrganisation(string $name, string $handle, array $options = []): 
         return ['success' => false, 'error' => g2ml_words('errors.org_create', 'Your organisation was not created. Please try again. If it keeps happening, contact us.')];
     }
 
-    // Move creator to the new org and promote to Admin
+    // Whether the creator is a global administrator, read before anything
+    // changes: that role is never lowered here (#368 review).
+    $creatorIsGlobalAdmin = g2ml_orgIsGlobalAdmin((int) $currentUser['userUID']);
+
+    // Move creator to the new org and make them its Admin (a global
+    // administrator keeps that role).
     $moveResult = dbUpdate(
-        "UPDATE tblUsers SET orgHandle = ?, role = 'Admin' WHERE userUID = ?",
-        'si',
-        [$handle, $currentUser['userUID']]
+        "UPDATE tblUsers SET orgHandle = ?, role = ? WHERE userUID = ?",
+        'ssi',
+        [$handle, g2ml_orgRoleToStore($creatorIsGlobalAdmin, 'Admin'), $currentUser['userUID']]
     );
 
     if ($moveResult === false)
@@ -343,6 +427,10 @@ function createOrganisation(string $name, string $handle, array $options = []): 
         revokeAccountType($currentUser['userUID'], 'user', '[default]');
         assignAccountType($currentUser['userUID'], 'admin', $handle, $currentUser['userUID']);
     }
+
+    // The account-type changes work the role out again; a global
+    // administrator's role is put back if they lowered it.
+    g2ml_orgKeepGlobalAdmin((int) $currentUser['userUID'], $creatorIsGlobalAdmin);
 
     // Update session data
     $_SESSION['user_org_handle'] = $handle;
@@ -565,10 +653,14 @@ function removeMember(string $orgHandle, int $userUID): array
         return ['success' => false, 'error' => 'Only a GlobalAdmin can remove other administrators.'];
     }
 
+    // A global administrator removed from an organisation stays a global
+    // administrator (#368 review).
+    $memberIsGlobalAdmin = g2ml_orgIsGlobalAdmin($userUID);
+
     $result = dbUpdate(
-        "UPDATE tblUsers SET orgHandle = '[default]', role = 'User' WHERE userUID = ? AND orgHandle = ?",
-        'is',
-        [$userUID, $orgHandle]
+        "UPDATE tblUsers SET orgHandle = '[default]', role = ? WHERE userUID = ? AND orgHandle = ?",
+        'sis',
+        [g2ml_orgRoleToStore($memberIsGlobalAdmin, 'User'), $userUID, $orgHandle]
     );
 
     if ($result === false)
@@ -586,6 +678,9 @@ function removeMember(string $orgHandle, int $userUID): array
         );
         assignAccountType($userUID, 'user', '[default]');
     }
+
+    // Put a global administrator's role back if the account types lowered it.
+    g2ml_orgKeepGlobalAdmin($userUID, $memberIsGlobalAdmin);
 
     logActivity('remove_org_member', 'success', 200, [
         'userUID' => $currentUser['userUID'],
@@ -848,7 +943,10 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
     $orgName = $org['orgName'] ?? $orgHandle;
 
     // Send invitation email
-    $acceptURL = g2ml_currentSiteURL('main', '/invite?token=' . urlencode($token));
+    // A test copy sends the live address: its gate would stop an invitee who is
+    // not yet named for it, and the invitation is in the shared database, so
+    // the live site accepts it (#368 review; main_site_url.php).
+    $acceptURL = g2ml_accountLinkURL('/invite?token=' . urlencode($token));
     $subject   = str_replace('{orgName}', $orgName, getSetting(
         'org.invitation_email_subject',
         "You've been invited to join {orgName} on Go2My.Link"
@@ -918,11 +1016,18 @@ function acceptInvitation(string $token): array
         return ['success' => false, 'error' => 'This invitation was sent to a different email address.'];
     }
 
+    // Whether the invitee is a global administrator, read before anything
+    // changes: that role is never lowered by joining (#368 review).
+    $inviteeIsGlobalAdmin = g2ml_orgIsGlobalAdmin((int) $currentUser['userUID']);
+
+    // The role to store: the invitation's, unless a global administrator.
+    $storedRole = g2ml_orgRoleToStore($inviteeIsGlobalAdmin, (string) $invitation['role']);
+
     // Move user to the org with assigned role
     $moveResult = dbUpdate(
         "UPDATE tblUsers SET orgHandle = ?, role = ? WHERE userUID = ?",
         'ssi',
-        [$invitation['orgHandle'], $invitation['role'], $currentUser['userUID']]
+        [$invitation['orgHandle'], $storedRole, $currentUser['userUID']]
     );
 
     if ($moveResult === false)
@@ -960,9 +1065,12 @@ function acceptInvitation(string $token): array
         [$invitation['invitationUID']]
     );
 
+    // Put a global administrator's role back if the account types lowered it.
+    g2ml_orgKeepGlobalAdmin((int) $currentUser['userUID'], $inviteeIsGlobalAdmin);
+
     // Update session
     $_SESSION['user_org_handle'] = $invitation['orgHandle'];
-    $_SESSION['user_role']       = $invitation['role'];
+    $_SESSION['user_role']       = $storedRole;
 
     if (function_exists('refreshSessionAccountTypes'))
     {

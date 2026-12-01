@@ -276,6 +276,12 @@ CREATE TABLE IF NOT EXISTS `tblUserSessions` (
     `isActive`              TINYINT(1) UNSIGNED NOT NULL DEFAULT 1
         COMMENT 'Whether this session is active (0 = logged out)',
 
+    `copyName`              VARCHAR(16)         DEFAULT NULL
+        COMMENT 'Copy of the site the sign-in was made on: production, alpha, beta, rc or local; NULL before migration 058 (#368)',
+
+    `staysSignedIn`         TINYINT(1) UNSIGNED NOT NULL DEFAULT 0
+        COMMENT '1 when "Keep me signed in" was ticked: kept by the sign-in cookie and renewed by use (#368, D-100)',
+
     `createdAt`             DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (`sessionUID`),

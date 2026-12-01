@@ -276,6 +276,10 @@ test('browser storage #349: test copies show their own cookie names', function (
     $list = g2ml_browserStorageList('beta', 30); // A test copy.
 
     assert_same('G2ML_SESSION_BETA', $list['session']['name']); // Sign-in.
+    assert_same('G2ML_SIGNIN_BETA', $list['signin']['name']); // "Keep me signed in" (#368).
+    assert_same('G2ML_SIGNIN', g2ml_browserStorageList('production', 30)['signin']['name']); // The live name.
+    assert_same(['days' => 30, 'hours' => 24], $list['signin']['duration'][2]); // The starting lengths reach the words.
+    assert_same(['days' => 10, 'hours' => 6], g2ml_browserStorageList('beta', 30, 10, 6)['signin']['duration'][2]); // The settings reach the words.
     assert_same('g2ml_consent_beta', $list['consent']['name']); // Cookie answer.
     assert_same('g2ml_theme_beta', $list['display']['name']); // Display.
     assert_same(['days' => 30], $list['consent']['duration'][2]); // The setting reaches the words.
@@ -291,6 +295,16 @@ test('browser storage #349: both policies print the shared list, and seeds 111 a
     $seeded = []; // key => English.
 
     foreach ($rows as $row) // Each row.
+    {
+        $seeded[$row[1]] = str_replace('\'\'', '\'', $row[2]); // Undo the doubled quotes.
+    }
+
+    // The "Keep me signed in" cookie's words came later, in seed 116 (#368).
+    $later = (string) file_get_contents($root . '_sql/seeds/116_signin_length.sql'); // Its words.
+
+    preg_match_all('/^\(\'en-GB\', \'(legal\.storage_[a-z0-9_.]+)\', \'((?:[^\']|\'\')*)\',/m', $later, $laterRows, PREG_SET_ORDER); // Only the cookie list's rows.
+
+    foreach ($laterRows as $row) // Each row.
     {
         $seeded[$row[1]] = str_replace('\'\'', '\'', $row[2]); // Undo the doubled quotes.
     }

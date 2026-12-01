@@ -202,7 +202,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             $email    = trim($_POST['email'] ?? '');
             $password = $_POST['password'] ?? '';
 
-            $result = loginUser($email, $password);
+            // "Keep me signed in" (D-100): only an exact "1" counts as ticked.
+            $staysSignedIn = (isset($_POST['stay_signed_in']) && $_POST['stay_signed_in'] === '1');
+
+            $result = loginUser($email, $password, $staysSignedIn);
 
             // A successful sign-in is not counted. A forced password reset or an
             // unconfirmed address (#350) also means the password was right.
@@ -385,7 +388,31 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                 'required'     => true,
                                 'autocomplete' => 'current-password',
                             ]);
+
+                            // "Keep me signed in" (#368, D-100): unticked unless the person
+                            // ticked it on the form just sent, so a refused attempt does not
+                            // make them tick it again (WCAG 3.3.7).
+                            $staySignedInTicked = (isset($_POST['stay_signed_in']) && $_POST['stay_signed_in'] === '1');
+
+                            // How long a ticked sign-in lasts, from the setting (D-099).
+                            $staySignedInDays = G2ML_SIGNIN_DEFAULT_DAYS;
+
+                            // The settings are loaded on every real page.
+                            if (function_exists('getSetting'))
+                            {
+                                $staySignedInDays = g2ml_signInDaysFrom(getSetting('security.signin_lifetime_days', G2ML_SIGNIN_DEFAULT_DAYS)); // Checked.
+                            }
                             ?>
+
+                            <div class="form-check mb-3">
+                                <input class="form-check-input" type="checkbox" name="stay_signed_in" id="login-stay-signed-in" value="1" aria-describedby="login-stay-signed-in-help"<?php if ($staySignedInTicked) { echo ' checked="checked"'; } // Never ticked to begin with (D-100). ?>>
+                                <label class="form-check-label" for="login-stay-signed-in">
+                                    <?php echo g2ml_sanitiseOutput(g2ml_words('login.stay_signed_in', 'Keep me signed in')); // The box's words. ?>
+                                </label>
+                                <div id="login-stay-signed-in-help" class="form-text">
+                                    <?php echo g2ml_sanitiseOutput(g2ml_words('login.stay_signed_in_help', 'You stay signed in on this browser, even after closing it, until you sign out or have not used the site for {days} days. Staff accounts are signed out sooner. Do not tick this on a shared or public computer.', ['days' => $staySignedInDays])); // What it does, and when not to use it. ?>
+                                </div>
+                            </div>
 
                             <div class="d-flex justify-content-end mb-3">
                                 <a href="/forgot-password" class="small">

@@ -324,6 +324,14 @@ if (function_exists('getCurrentRoute')) {
                         </a></li>
                         <?php } // End of the staff entry. ?>
 
+                        <?php // Staff only: how long sign-ins last (#368) ?>
+                        <?php if (function_exists('hasMinimumRole') && isset($_SESSION['user_role']) && hasMinimumRole($_SESSION['user_role'], 'GlobalAdmin')) { ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/sign-in-length'); ?>">
+                            <i class="fas fa-user-clock fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.staff_signin_length'); } else { echo 'Staff: how long sign-ins last'; } // The menu words. ?>
+                        </a></li>
+                        <?php } // End of the staff entry. ?>
+
                         <?php // On a test site only: carry the sign-in to its other addresses (#357) ?>
                         <?php if (function_exists('g2ml_testGateCurrentCopy') && g2ml_testGateCurrentCopy() !== null) { ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('main', '/test-sites'); ?>">

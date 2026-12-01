@@ -444,15 +444,19 @@ function registerUser(string $email, string $password, string $firstName, string
  * session, and populates $_SESSION with user data. Uses timing-safe
  * comparisons and generic error messages to prevent enumeration.
  *
- * @param  string $email     User's email address
- * @param  string $password  Plaintext password
+ * @param  string $email          User's email address
+ * @param  string $password       Plaintext password
+ * @param  bool   $staysSignedIn  True when "Keep me signed in" was ticked
+ *                                (D-100): the sign-in then lasts
+ *                                security.signin_lifetime_days, renewed by
+ *                                use, through the sign-in cookie (#368)
  * @return array             ['success' => bool, 'error' => string, 'locked' => bool, 'lockSeconds' => int]
  *                           A refusal after a correct password also carries
  *                           'emailUnconfirmed' (#350) or 'forcePasswordReset'.
  *
  * 📖 Reference: https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html
  */
-function loginUser(string $email, string $password): array
+function loginUser(string $email, string $password, bool $staysSignedIn = false): array
 {
     $email = strtolower(trim($email));
 
@@ -725,32 +729,15 @@ function loginUser(string $email, string $password): array
         );
     }
 
-    // Regenerate PHP session ID to prevent session fixation
-    // 📖 Reference: https://www.php.net/manual/en/function.session-regenerate-id.php
-    session_regenerate_id(true);
-    $_SESSION['_g2ml_session_created'] = time();
+    // A new PHP session number (against session fixation), and nothing kept
+    // from whoever used this browser before: remembered form results (#291),
+    // other accounts' typed values (D-094) and the "sign-in just ran out" mark.
+    // One function for every way of signing in (session.php, #368).
+    g2ml_signInFreshStart((int) $user['userUID']);
 
-    // A new person may be signing in on a browser someone else used. Throw
-    // away any form result remembered for the previous person (#291, for
-    // example a new API key kept for a double click).
-    // 📖 Reference: security.php → g2ml_csrfForgetResults()
-    if (function_exists('g2ml_csrfForgetResults'))
-    {
-        g2ml_csrfForgetResults();
-    }
-
-    // Typed values kept when a sign-in ran out are for that account only: a
-    // different account signing in removes them (form_refill.php, D-094).
-    if (function_exists('g2ml_formStashKeepOnlyFor'))
-    {
-        g2ml_formStashKeepOnlyFor((int) $user['userUID']);
-    }
-
-    // Someone is signed in again, so no sign-in has "just run out" any more.
-    unset($_SESSION['_g2ml_signin_ended_uid']);
-
-    // Create a database-backed session
-    $sessionToken = createUserSession($user['userUID']);
+    // Create a database-backed session; ticked, it also sends the sign-in
+    // cookie (D-100), and its length follows the role (D-099, D-101).
+    $sessionToken = createUserSession((int) $user['userUID'], $staysSignedIn, (string) $user['role']);
 
     if ($sessionToken === false)
     {
@@ -767,33 +754,10 @@ function loginUser(string $email, string $password): array
     // A forced-reset link left by an earlier attempt in this browser is of no further use (#351).
     unset($_SESSION['forced_reset_token'], $_SESSION['unmailed_reset_hash']);
 
-    // Populate $_SESSION with user data
-    $_SESSION['user_uid']          = (int) $user['userUID'];
-    $_SESSION['user_email']        = $user['email'];
-    $_SESSION['user_display_name'] = $user['displayName'] ?? ($user['firstName'] . ' ' . $user['lastName']);
-    $_SESSION['user_first_name']   = $user['firstName'];
-    $_SESSION['user_last_name']    = $user['lastName'];
-    $_SESSION['user_role']         = $user['role'];
-    $_SESSION['user_org_handle']   = $user['orgHandle'];
-    $_SESSION['user_avatar']       = $user['avatarPath'] ?? '';
-    $_SESSION['user_timezone']     = $user['timezone'] ?? 'UTC';
-    $_SESSION['email_verified']    = (int) $user['emailVerified'];
-
-    // The account's display choice; nothing before migration 054 (#354).
-    if (function_exists('g2ml_displayAccountStored')) // Loaded on real requests.
-    {
-        // Read this account's value and put it, or nothing, in the session.
-        g2ml_displayAccountRemember(['displayPrefs' => g2ml_displayAccountStored((int) $user['userUID'])]);
-    }
-
-    // Load account types into session (multi-type support)
-    if (function_exists('getUserAccountTypes'))
-    {
-        $_SESSION['user_account_types'] = getUserAccountTypes(
-            (int) $user['userUID'],
-            $user['orgHandle']
-        );
-    }
+    // Populate $_SESSION with user data: the account's details, its display
+    // choice and its account types. The same function fills the session after
+    // a test-site hand-over and from the sign-in cookie (session.php, #368).
+    g2ml_signInFillSession($user);
 
     // Log successful login
     logActivity('login', 'success', 200, [
@@ -1172,7 +1136,9 @@ function g2ml_releaseVerificationCooldown(string $email): void
  */
 function g2ml_sendVerificationEmail(string $email, string $firstName, string $token): bool
 {
-    $verifyURL = g2ml_currentSiteURL('main', '/verify-email?token=' . urlencode($token));
+    // A test copy sends the live address: its gate would stop an unconfirmed
+    // person, and the database (and so the token) is shared (main_site_url.php).
+    $verifyURL = g2ml_accountLinkURL('/verify-email?token=' . urlencode($token));
 
     // Hand the message to the mail system.
     $sent = g2ml_sendEmail(
@@ -1585,8 +1551,10 @@ function generatePasswordResetToken(string $email): array
             [$tokenHash, $expiry, $user['userUID']]
         );
 
-        // Send the reset email
-        $resetURL = g2ml_currentSiteURL('main', '/reset-password?token=' . urlencode($token));
+        // Send the reset email. A test copy sends the live address: its gate
+        // would stop someone who cannot sign in, and the database (and so the
+        // token) is shared (main_site_url.php).
+        $resetURL = g2ml_accountLinkURL('/reset-password?token=' . urlencode($token));
 
         g2ml_sendEmail(
             $user['email'],
@@ -1864,6 +1832,14 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
     {
         // Record it and tell the person nothing changed.
         return g2ml_passwordNotSaved($outcome, 'change_password', $userUID);
+    }
+
+    // This device stays signed in, with a new token (#368): a copy of its
+    // sign-in cookie, if somebody had made one, stops working with the
+    // other sessions. A failure is logged and does not undo the new password.
+    if ($keepToken !== '')
+    {
+        g2ml_signInRotateToken(); // session.php.
     }
 
     // Send password changed notification

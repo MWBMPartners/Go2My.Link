@@ -2,11 +2,49 @@
 
 > Working notes, decisions, gotchas, and tips for the development team.
 
-## 🔑 Planned: sign-ins last 30 days (D-099, #368)
+## 🔑 "Keep me signed in" (D-099, D-100, D-101, #368)
 
-- Default 30 days, renewed by use as in iHymns; a global administrator sets the length. Also for CueRCode (#213) and SIGNula.id (#151).
-- Not built. Today a sign-in ends 24 hours after signing in. Sign-out, password change, suspension and the breach response must still end sign-ins at once.
-- PHP's own session data is short-lived, so the long sign-in has to rebuild the session from the stored sign-in token.
+- 🧭 **Two kinds of sign-in.** Unticked (the default): as before, the PHP session only, ending when the
+  browser closes or `security.session_lifetime` (24 hours) after signing in. Ticked: also a cookie,
+  `G2ML_SIGNIN` (`G2ML_SIGNIN_ALPHA`, `_BETA`, `_RC` on test copies), holding the same random token
+  whose SHA-256 is in `tblUserSessions`. It lasts `security.signin_lifetime_days` (30) after its last
+  use, renewed at most once a day, like iHymns. Global administrators always get
+  `security.signin_lifetime_admin_hours` (24), ticked or not, including after a promotion. Both are set
+  on `/staff/sign-in-length`. All in `web/_functions/session.php`, section "Keep me signed in".
+- 🍪 **One place sends the cookie:** `g2ml_signInCookieSend()`. HttpOnly, SameSite=Lax, path `/`,
+  Secure and Domain by the session cookie's own rules. A test checks nothing else under `web/` sends it.
+- 🔁 **Rebuild** (`g2ml_signInRebuild()`, page_init Step 7.2): only on the main site and dashboard,
+  only when nobody is signed in, only for a 64-hex value, and only for a row that is on, in date,
+  ticked and of this copy (`copyName`), of an account that is on, not suspended, confirmed and not
+  waiting for a forced reset. Anything else deletes the cookie; a database fault keeps it. A plainly
+  different browser or system (`parseDeviceInfo()`) ends the row and writes the security record
+  `login` / `kept_signin_device_changed`. No new-device e-mail.
+- ⚠️ **Two-step sign-in and D-095 (Terms at next sign-in) are not checked on rebuild**, because neither
+  is built. Whoever builds either must add it to `g2ml_signInRebuild()` too, or the cookie gets round it.
+- ✅ **Every request** checks the account (on, not suspended, confirmed, no forced reset) in
+  `validateUserSession()` and reads the role and organisation again; a change renews the PHP session
+  number and reloads the account types. `loadSettingsCache()` now runs before that check.
+- 🛑 **Ending a sign-in** is always `isActive = 0` or deleting the row: sign-out (which also deletes the
+  cookie and, on a test copy, ends that account's other sign-ins on the same copy), reset, e-mail
+  confirmation, breach response, erasure, removal from a test site. Renewal and token rotation update
+  only rows still on and in date, in the same statement, so an ended sign-in cannot come back.
+  Password change and "Sign Out All Others" give this device a new token (`g2ml_signInRotateToken()`).
+- 🗄️ Migration `058` adds `copyName` and `staysSignedIn`; the code works without them (every sign-in is
+  then unticked and no cookie is sent).
+- ✂️ A ticked sign-in with more time left than its account may now have is cut to its **last use**
+  plus the length, never renewed from it; if that has passed it ends. `syncEffectiveRole()` also
+  cuts back a new global administrator's sign-ins at once (`g2ml_signInCapAccount()`).
+- 📱 The device check treats iOS/macOS and Android/Linux as one family each (a phone's "desktop
+  site" mode); the browser name must still match.
+- 🔌 `/api/v1` (`G2ML_NO_LONG_SESSION`) starts no session at all, so it never touches a browser's
+  session or sign-in cookie. On a test copy an API call needs a key.
+- ✉️ Confirmation, password-reset and organisation-invitation e-mails sent from a test copy link to
+  the live site (`g2ml_accountLinkURL()`); the test gate would stop the person otherwise.
+- 👑 `org.php` never lowers a global administrator: creating, joining or leaving an organisation
+  stores `GlobalAdmin` (`g2ml_orgRoleToStore()`) and puts it back after the account-type sync
+  (`g2ml_orgKeepGlobalAdmin()`), because `syncEffectiveRole()` lowers one who holds no
+  `global-admin` type row.
+- 🧰 Also to do for CueRCode (#213) and SIGNula.id (#151): not part of this repository.
 
 ## 🙈 Writing to logs (#347)
 
@@ -157,6 +195,8 @@ All auth tokens (session, email verification, password reset) are stored as `has
 Sessions are dual-layered: PHP session + database-backed token in `tblUserSessions`. Every authenticated request validates the `$_SESSION['session_token']` against the DB hash. Sessions can be revoked remotely (the sessions management page at `/profile/sessions`).
 
 Cross-subdomain session sharing uses cookie domain `.go2my.link` in production (set in `page_init.php`). This enables users to log in on go2my.link and access admin.go2my.link without re-authenticating.
+
+Since #368 a sign-in can also be kept by the "Keep me signed in" cookie; see the section at the top of this file.
 
 ### 🛡️ Form Security Tokens (CSRF, #291)
 

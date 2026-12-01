@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔑 "Keep me signed in" (2026-11-30, #368)
+
+- ✨ The sign-in page has a "Keep me signed in" box, unticked (D-100). Unticked, nothing changes: the
+  sign-in ends when the browser is closed or 24 hours after signing in. Ticked, a cookie keeps the
+  person signed in on that browser until they sign out or have not used the site for 30 days; using
+  it renews it, at most once a day (D-099).
+- ✨ Global administrators have their own length, 24 hours, ticked or not, also when promoted while
+  signed in (D-101). A new staff page, `/staff/sign-in-length`, sets both lengths (1 to 365 days, 1 to
+  720 hours); a shorter length applies at once; every change is logged; read-only on test copies.
+- 🔒 The cookie is refused and deleted unless its sign-in is still on, in date, ticked and made on the
+  same copy of the site, and the account is on, not suspended, confirmed and not waiting for a forced
+  new password. A cookie used by a plainly different browser or system ends the sign-in and is
+  recorded as a security event.
+- 🔒 Every request now checks that the account is still on, not suspended, confirmed and not waiting
+  for a forced new password, and reads the role and organisation again, so a staff change reaches a
+  long sign-in at once.
+- 🔒 Changing the password and "Sign Out All Others" give this device a new sign-in token. Signing out
+  on a test copy ends that account's sign-ins on all of that copy's addresses. Removing someone from a
+  test site ends their sign-ins there.
+- 🗄️ Migration `058` (two columns on `tblUserSessions`) and seed `116` (two settings and the words).
+  The settings now load before the sign-in check.
+- 🔒 A sign-in longer than its account may now have (after a promotion to global administrator, or
+  a shorter length) is cut back to its last use plus the new length, and ends if that has passed,
+  so an old unused cookie never comes back to life. Promotion cuts back running sign-ins at once.
+- 🐛 A phone switching to its "desktop site" mode (iPhone or iPad shown as macOS, Android shown as
+  Linux) is not treated as another device.
+- 🐛 The staff page says so, and records it as failed, when sign-ins already running could not be
+  shortened; saving the same lengths again retries.
+- 🐛 Calling the programming interface (`/api/v1`) from a signed-in browser no longer replaces the
+  browser's session cookie and signs the person out: the API starts no session at all.
+- 🐛 On a test site, the e-mails that confirm an address and set a new password link to the live
+  site (the accounts are shared), because the test site's gate stops anyone not signed in. The
+  gate's sign-in page links to the live site's pages for both.
+- ✅ Demoted or suspended staff lose staff pages at their next request, because every request reads
+  the role and account status again; tested on all staff pages.
+- 🔒 A kept sign-in unused for longer than the length it may have now is refused, even when its own
+  expiry is later (for example after a shortening that failed).
+- 🐛 Creating, joining or leaving an organisation no longer lowers a global administrator's role.
+- 🐛 Organisation invitations sent from a test site link to the live site, like the confirmation
+  and password e-mails.
+
 ### 🧰 One installation runbook (2026-11-30)
 
 - 📝 `docs/INSTALL.md` is now the one set of steps for a new installation, with or without the old data,

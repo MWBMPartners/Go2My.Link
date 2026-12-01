@@ -47,7 +47,7 @@ Complete **all** items before beginning the migration:
 ### 📁 Application Files
 
 - [ ] All 22 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`) are current and tested
-- [ ] All 76 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
+- [ ] All 77 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
 - [ ] After installing: the installer wrote `auth_creds.php` and made the encryption keys; a private copy is kept ([INSTALL.md](INSTALL.md), steps 22 and 23)
@@ -232,11 +232,12 @@ Step C72:  web/_sql/seeds/112_session_signout_org_link_words.sql
 Step C73:  web/_sql/seeds/113_accessibility_statement_translations.sql
 Step C74:  web/_sql/seeds/114_display_help_words.sql
 Step C75:  web/_sql/seeds/115_data_export_contents_words.sql
-Step C76:  web/_sql/seeds/117_policy_storage_words.sql
+Step C76:  web/_sql/seeds/116_signin_length.sql
+Step C77:  web/_sql/seeds/117_policy_storage_words.sql
 ```
 
-⚠️ **All 76 must be loaded, in filename order.** The numbers have gaps (there
-is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105` or `116`); that is expected. Many
+⚠️ **All 77 must be loaded, in filename order.** The numbers have gaps (there
+is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101` or `105`); that is expected. Many
 features read settings these seeds define, and the later ones hold the words
 the pages show, so most pages without their seed show key names instead of
 text.
@@ -479,6 +480,9 @@ choice (#354; checklist row A63); run it on every existing database.
 `056_terms_acceptance.sql` adds when each new account accepted the Terms and
 which version (#355; checklist row A65); run it after `054`, before the new code.
 Accounts moved from the old system are left empty.
+`058_signin_length.sql` adds the two "Keep me signed in" columns to
+`tblUserSessions` (#368; checklist row A74); run it on every existing database,
+before or after the upload. Sign-ins that exist when it runs carry on unticked.
 
 🚨 **On a database made from older files, `016` and `019` are MANDATORY:**
 

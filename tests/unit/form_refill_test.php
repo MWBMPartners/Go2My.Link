@@ -602,7 +602,9 @@ test('D-093/D-094: page_init sets the storage before session_start and remembers
 
     $auth = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/auth.php');
     assert_contains("g2ml_formStashAfterSignInEnded(\$_SESSION['_g2ml_signin_ended_uid']);", $auth);
-    assert_contains("g2ml_formStashKeepOnlyFor((int) \$user['userUID']);", $auth);
+    // Since #368 every way of signing in starts with the shared g2ml_signInFreshStart().
+    assert_contains("g2ml_signInFreshStart((int) \$user['userUID']);", $auth);
+    assert_contains('g2ml_formStashKeepOnlyFor($userUID);', (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/session.php'));
 });
 
 test('D-094: every covered form calls the shared helper in its refusal branch', function (): void

@@ -555,6 +555,13 @@ function syncEffectiveRole(int $userUID): bool
         $_SESSION['user_role'] = $effectiveRole;
     }
 
+    // A new global administrator has a shorter sign-in (D-101): their running
+    // sign-ins are cut back at once, not only when next used (#368 review).
+    if ($updated !== false && $effectiveRole === 'GlobalAdmin' && function_exists('g2ml_signInCapAccount'))
+    {
+        g2ml_signInCapAccount($userUID, $effectiveRole); // Never lengthens; a refusal is logged by the database layer.
+    }
+
     return ($updated !== false);
 }
 

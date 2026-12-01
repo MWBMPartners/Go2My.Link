@@ -534,10 +534,17 @@ test('CSRF results #291: signing in, or losing a signed-in session, forgets ever
     assert_false(isset($_SESSION['_csrf_results']), 'g2ml_csrfForgetResults() must clear every remembered result');
     assert_same(null, g2ml_csrfRecallResult($token, 'pool_results_forget', 'user:7|org:acme'), 'Nothing comes back after it');
 
+    // Since #368 every way of signing in starts with the shared g2ml_signInFreshStart().
     $auth = g2mlCsrfPoolTest_read('web/_functions/auth.php');
     assert_true(
-        preg_match('/function loginUser\(.*?session_regenerate_id\(true\);.*?g2ml_csrfForgetResults\(\);.*?createUserSession\(/s', $auth) === 1,
-        'loginUser() must forget remembered results when it starts the new session'
+        preg_match('/function loginUser\(.*?g2ml_signInFreshStart\(.*?createUserSession\(/s', $auth) === 1,
+        'loginUser() must start the new session with g2ml_signInFreshStart() before creating it'
+    );
+
+    $session = g2mlCsrfPoolTest_read('web/_functions/session.php');
+    assert_true(
+        preg_match('/function g2ml_signInFreshStart\(.*?session_regenerate_id\(true\);.*?g2ml_csrfForgetResults\(\);.*?\n}/s', $session) === 1,
+        'g2ml_signInFreshStart() must give a new session number and forget remembered results'
     );
 
     $pageInit = g2mlCsrfPoolTest_read('web/_includes/page_init.php');

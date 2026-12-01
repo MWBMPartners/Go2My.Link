@@ -83,6 +83,7 @@ function g2ml_activityStaffActions(): array
         'contact_message_deleted',    // Staff deleted a contact message (#352).
         'test_access_granted',        // Staff named someone for a test site (#357).
         'test_access_removed',        // Staff removed someone from a test site (#357).
+        'signin_length_changed',      // Staff changed how long sign-ins last (#368).
     ];
 }
 
@@ -102,7 +103,7 @@ function g2ml_activitySecurityRecords(): array
 {
     return [ // Action name => statuses to keep (null means all).
         // Sign-in: only the refused and failed attempts.
-        'login' => ['wrong_password', 'unknown_email', 'inactive', 'account_locked', 'locked_out', 'suspended', 'force_password_reset', 'email_unconfirmed'],
+        'login' => ['wrong_password', 'unknown_email', 'inactive', 'account_locked', 'locked_out', 'suspended', 'force_password_reset', 'email_unconfirmed', 'kept_signin_device_changed'],
         'revoke_session'            => null, // One other device was signed out.
         'revoke_all_sessions'       => null, // All other devices were signed out.
         'data_export_requested'     => null, // A copy of a person's data was made.

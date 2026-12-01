@@ -23,8 +23,9 @@
  *   5. Load all _functions/*.php in dependency order
  *   6. Register error/exception/shutdown handlers (done as soon as the error
  *      handler is loaded), then answer 503 if the database cannot be reached
- *   7. Start session (secure config)
- *   8. Load settings cache (Default + System)
+ *   7. Start session (secure config), load the settings cache (Default +
+ *      System; step 8, moved before the session check by #368), check the
+ *      sign-in, then 7.2: sign in again from the "Keep me signed in" cookie
  *   9. Detect and set locale
  *  10. Record start time/memory for debug panel
  *  9.5 (run last). Only named people may use a test copy (#357)
@@ -464,7 +465,19 @@ if (!defined('G2ML_ALLOW_NO_DATABASE') && getDB() === null)
 // 📖 Reference: https://www.php.net/manual/en/session.configuration.php
 // ============================================================================
 
-if (session_status() === PHP_SESSION_NONE)
+// The programming interface (api/v1, G2ML_NO_LONG_SESSION) starts no session
+// at all (#368 review). Nothing there uses one, and starting one was harmful:
+// it kept its files in the host's folder, not the copy's _sessions folder, so
+// a signed-in browser calling the API sent a session number that folder did
+// not know, strict mode gave it a new one, and the browser's sign-in cookie was
+// replaced, signing the person out. Now the API neither reads nor sets the
+// session or sign-in cookies, and leaves no files. $_SESSION is an empty list
+// that is never saved, so code that looks at it finds nobody signed in.
+if (defined('G2ML_NO_LONG_SESSION'))
+{
+    $_SESSION = []; // Nobody, and nothing kept.
+}
+elseif (session_status() === PHP_SESSION_NONE)
 {
     // Session name unique to the application (prevents conflicts on shared hosts)
     // Test copies use their own name, so the live go2my.link cookie, which a
@@ -548,9 +561,9 @@ if (session_status() === PHP_SESSION_NONE)
     // 25 hours by default (D-093, #337). g2my.link and lnks.page keep the
     // host's short lifetime. See session.php → g2ml_sessionStorageWanted()
     // and g2ml_sessionStorageSetUp() for why, and what happens when the host
-    // does not allow it. The programming interface (api/v1) asks to be left
-    // out (G2ML_NO_LONG_SESSION): nothing there uses a session, so its many
-    // calls must not each leave a file for a day.
+    // does not allow it. The programming interface (api/v1,
+    // G2ML_NO_LONG_SESSION) never reaches this point: it starts no session
+    // at all (see just above); the check below is kept as a second guard.
     if (function_exists('g2ml_sessionStorageSetUp') && defined('G2ML_COMPONENT') && g2ml_sessionStorageWanted((string) G2ML_COMPONENT) && !defined('G2ML_NO_LONG_SESSION'))
     {
         // The folder sits beside _uploads, outside every web folder.
@@ -592,6 +605,21 @@ if (function_exists('g2ml_sendPrivatePageCacheHeaders'))
     g2ml_sendPrivatePageCacheHeaders();
 }
 
+// ============================================================================
+// ⚙️ Step 8 (moved up): Load Settings Cache
+// ============================================================================
+// Loads Default and System scope settings into memory. Org/User settings are
+// loaded lazily on first getSetting() call.
+//
+// This used to run after the session check below. Since #368 that check needs
+// the sign-in lengths (security.session_lifetime,
+// security.signin_lifetime_days and security.signin_lifetime_admin_hours), so
+// the settings are loaded first. Before this move the check would have read
+// only the defaults written in the code.
+// ============================================================================
+
+loadSettingsCache();
+
 // Validate and refresh authenticated sessions against the database. With no
 // database nothing can be checked, so nobody is signed out for that reason.
 // 📖 Reference: session.php → validateUserSession(), refreshUserSession()
@@ -625,6 +653,27 @@ if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0 && getDB() !
     elseif (function_exists('refreshUserSession'))
     {
         refreshUserSession();
+    }
+}
+
+// ============================================================================
+// 🍪 Step 7.2: "Keep me signed in" (#368, D-099, D-100)
+// ============================================================================
+// PHP throws session data away when the browser is closed (its cookie ends)
+// or when the data has not been used for a while. A sign-in made with "Keep
+// me signed in" ticked also left a sign-in cookie holding its token. When
+// nobody is signed in now, that cookie is checked against the database and,
+// if the sign-in and the account are still good, the person is signed in
+// again. Anything wrong deletes the cookie. Only on the main site and the
+// dashboard; the rules are in session.php → g2ml_signInRebuild().
+// ============================================================================
+
+if (function_exists('g2ml_signInRebuild') && getDB() !== null && (!isset($_SESSION['user_uid']) || (int) $_SESSION['user_uid'] <= 0))
+{
+    // Signed in again: note the use, as for any signed-in request.
+    if (g2ml_signInRebuild() && function_exists('refreshUserSession'))
+    {
+        refreshUserSession(); // lastActivityAt is now.
     }
 }
 
@@ -673,13 +722,10 @@ else
 }
 
 // ============================================================================
-// ⚙️ Step 8: Load Settings Cache
+// ⚙️ Step 8: Load Settings Cache — now done before the session check (#368)
 // ============================================================================
-// Loads Default and System scope settings into memory.
-// Org/User settings are loaded lazily on first getSetting() call.
+// See "Step 8 (moved up)" above Step 7's session check.
 // ============================================================================
-
-loadSettingsCache();
 
 // ============================================================================
 // 🧹 Step 8.5: Probabilistic Retention Fallback (#167 / #178)

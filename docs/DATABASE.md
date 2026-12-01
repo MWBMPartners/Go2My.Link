@@ -62,7 +62,7 @@ Schema files are located in `web/_sql/schema/`.
 | `tblOrganisations` | 🏢 Organisations with custom domains, subscription tier, verification |
 | `tblUsers` | 👤 User accounts (Argon2id hashing, roles, 2FA, PassKey, avatar). `displayPrefs` (#354, migration `054`) keeps the account's display choice as `scheme.contrast.colours.motion`; NULL means none. `termsAcceptedAt` and `termsVersion` (#355, migration `056`) record acceptance of the Terms at sign-up; NULL for installer-made, moved and older accounts |
 | `tblUserSocialLogins` | 🔗 OAuth provider links, encrypted tokens |
-| `tblUserSessions` | 🔐 Active session tracking |
+| `tblUserSessions` | 🔐 Active session tracking. `copyName` and `staysSignedIn` (#368, migration `058`): which copy of the site the sign-in was made on (`production`, `alpha`, `beta`, `rc` or `local`; the test copies share this database) and whether "Keep me signed in" was ticked. Only a ticked row of the same copy can be picked up again from the `G2ML_SIGNIN` cookie, and only a ticked row is renewed by use. Lengths: `security.session_lifetime` (unticked, from signing in), `security.signin_lifetime_days` (ticked, from the last use) and `security.signin_lifetime_admin_hours` (global administrators) |
 | `tblOrgDomains` | 🌐 ⚠️ **DEPRECATED (GT-6)** — legacy Phase 5 domain DNS verification; superseded by `tblOrgShortDomains`, gates no routing. See `web/_sql/migrations/018_deprecate_org_domains.sql`. |
 | `tblOrgShortDomains` | 🔗 Organisation custom short domains — the ONLY table the redirect resolver and LinksPage custom-domain fallback (#46) read (`isActive` + `verificationStatus='verified'`, #91) |
 | `tblAccountTypes` | 🏷️ Reference table of available account types (system + custom) |

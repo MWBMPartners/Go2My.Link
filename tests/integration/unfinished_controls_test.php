@@ -204,7 +204,7 @@ test('#293: asking for a new link is limited per connection', function () use ($
     }
 });
 
-test('#293/#294: the e-mail sent on a test copy carries that copy\'s link, and the link confirms the address', function () use ($db): void
+test('#293/#294/#368 review: the confirmation e-mail sent on a test copy links to the live site, and the link confirms the address', function () use ($db): void
 {
     $web     = g2mlDebugTest_site()['web'];
     $capture = dirname($web) . '/mail293';
@@ -236,8 +236,10 @@ test('#293/#294: the e-mail sent on a test copy carries that copy\'s link, and t
             $mail .= base64_decode($block);
         }
 
-        assert_same(1, preg_match('~https://alpha\.go2my\.link/verify-email\?token=([a-f0-9]{64})~', $mail, $link), 'No alpha link in the e-mail');
-        assert_false(strpos($mail, 'https://go2my.link/verify-email') !== false, 'The live address is in the e-mail');
+        // Since the #368 review the link opens the live site: the test site's
+        // gate stops anyone not signed in, and the database is shared.
+        assert_same(1, preg_match('~https://go2my\.link/verify-email\?token=([a-f0-9]{64})~', $mail, $link), 'No live link in the e-mail');
+        assert_false(strpos($mail, 'https://alpha.go2my.link/verify-email') !== false, 'The test-site address is in the e-mail');
         assert_same(hash('sha256', $link[1]), g2mlUnfinishedTest_tokenHash($db, $waiting));
     }
     finally

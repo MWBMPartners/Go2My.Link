@@ -18,9 +18,11 @@
  *
  * Every authenticated request validates the PHP session token against the DB.
  * Tokens are stored as SHA-256 hashes in the database; the plaintext token
- * lives only in $_SESSION.
+ * lives in $_SESSION and, for a sign-in made with "Keep me signed in" ticked,
+ * in the HttpOnly sign-in cookie too (#368; section "Keep me signed in").
  *
- * Dependencies: db_query.php (dbSelect, dbInsert, dbUpdate, dbDelete),
+ * Dependencies: environment.php (cookie names and rules),
+ *               db_query.php (dbSelect, dbInsert, dbUpdate, dbDelete),
  *               security.php (g2ml_generateToken, g2ml_getClientIP),
  *               settings.php (getSetting),
  *               activity_logger.php (logActivity)
@@ -59,6 +61,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 // Makes values fit their database columns, so a row is never refused (#331)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
+
+// The cookie names and the rules for which copy is running (#368)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
 
 // ============================================================================
 // 🍪 Session Cookie Domain
@@ -375,12 +380,20 @@ function g2ml_sessionStorageSetUp(string $folder, int $idleSeconds): bool
  * Generates a cryptographic token, stores its SHA-256 hash in tblUserSessions
  * alongside device metadata, and stores the plaintext token in $_SESSION.
  *
- * @param  int          $userUID  The authenticated user's UID
- * @return string|false           The plaintext session token, or false on failure
+ * A ticked "Keep me signed in" box (D-100) also sends the sign-in cookie, which
+ * holds the same token, so the sign-in survives PHP throwing the session data
+ * away. Without migration 058 the choice cannot be stored, so the sign-in is
+ * treated as unticked and no cookie is sent.
+ *
+ * @param  int         $userUID        The authenticated user's UID
+ * @param  bool        $staysSignedIn  True when "Keep me signed in" was ticked
+ * @param  string|null $role           The account's role, when the caller has
+ *                                     already read it; null reads it here
+ * @return string|false                The plaintext session token, or false on failure
  *
  * 📖 Reference: https://www.php.net/manual/en/function.hash.php
  */
-function createUserSession(int $userUID): string|false
+function createUserSession(int $userUID, bool $staysSignedIn = false, ?string $role = null): string|false
 {
     // Generate a cryptographically secure token (64 hex chars)
     // 📖 Reference: security.php → g2ml_generateToken()
@@ -390,21 +403,49 @@ function createUserSession(int $userUID): string|false
     // 📖 Reference: https://www.php.net/manual/en/function.hash.php
     $tokenHash = hash('sha256', $plainToken);
 
-    // Gather request metadata
-    $ipAddress = g2ml_clientIpOrDefault($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
-    $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? '';
-    $deviceInfo = parseDeviceInfo($userAgent);
+    // Gather request metadata: the address, and the browser's own description.
+    $remoteAddress = '0.0.0.0'; // Used when the server gives none.
 
-    // Get session lifetime from settings (default 24 hours)
-    if (function_exists('getSetting')) {
-        $lifetime = (int) getSetting('security.session_lifetime', 86400);
-    } else {
-        $lifetime = 86400;
+    // The server gave one.
+    if (isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR']))
+    {
+        $remoteAddress = $_SERVER['REMOTE_ADDR']; // As given.
     }
 
-    // Calculate expiry timestamp
-    // 📖 Reference: https://www.php.net/manual/en/function.date.php
-    $expiresAt = date('Y-m-d H:i:s', time() + $lifetime);
+    // The visitor's address, through the shared helper.
+    $ipAddress = g2ml_clientIpOrDefault($remoteAddress);
+
+    // The browser's description, or nothing.
+    $userAgent = '';
+
+    // Sent by the browser.
+    if (isset($_SERVER['HTTP_USER_AGENT']) && is_string($_SERVER['HTTP_USER_AGENT']))
+    {
+        $userAgent = $_SERVER['HTTP_USER_AGENT']; // As sent.
+    }
+
+    // A short summary such as "Chrome on Windows".
+    $deviceInfo = parseDeviceInfo($userAgent);
+
+    // The role decides the length: global administrators have their own (D-101).
+    if ($role === null)
+    {
+        // Read it, because the caller did not say.
+        $role = g2ml_signInAccountRole($userUID);
+    }
+
+    // Whether the tick can be kept: the columns must exist (migration 058) and
+    // this must be a site that keeps sign-ins (the main site or the dashboard).
+    $columnsExist = g2ml_signInColumnsExist();
+
+    // Without either, the sign-in is an unticked one.
+    if ($staysSignedIn && (!$columnsExist || !g2ml_signInKeptHere()))
+    {
+        $staysSignedIn = false; // Treated as unticked; no cookie is sent.
+    }
+
+    // How long this sign-in lasts, from the settings (D-099, D-101).
+    $lifetime = g2ml_signInLengthNow($staysSignedIn, $role);
 
     // Make the request values valid UTF-8 and cut them to their column sizes,
     // on a character boundary (#331). Otherwise the database refuses the row
@@ -413,13 +454,37 @@ function createUserSession(int $userUID): string|false
     $userAgent  = g2ml_fitCharacters($userAgent, 500);
     $deviceInfo = g2ml_fitCharacters($deviceInfo, 255);
 
-    // Insert the session into tblUserSessions
-    $sessionUID = dbInsert(
-        "INSERT INTO tblUserSessions (userUID, sessionToken, ipAddress, userAgent, deviceInfo, expiresAt, isActive)
-         VALUES (?, ?, ?, ?, ?, ?, 1)",
-        'isssss',
-        [$userUID, $tokenHash, $ipAddress, $userAgent, $deviceInfo, $expiresAt]
-    );
+    // The tick as the number the column holds.
+    $tickValue = 0;
+
+    // Ticked.
+    if ($staysSignedIn)
+    {
+        $tickValue = 1; // Kept by the cookie.
+    }
+
+    // The expiry is worked out by the database clock, the same clock that
+    // checks it, so the two can never disagree.
+    if ($columnsExist)
+    {
+        // With the copy the sign-in belongs to and the tick (migration 058).
+        $sessionUID = dbInsert(
+            'INSERT INTO `tblUserSessions` (`userUID`, `sessionToken`, `ipAddress`, `userAgent`, `deviceInfo`, `expiresAt`, `isActive`, `copyName`, `staysSignedIn`)
+             VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), 1, ?, ?)',
+            'issssisi',
+            [$userUID, $tokenHash, $ipAddress, $userAgent, $deviceInfo, $lifetime, g2ml_signInCopyName(), $tickValue]
+        );
+    }
+    else
+    {
+        // The table as it was before migration 058.
+        $sessionUID = dbInsert(
+            'INSERT INTO `tblUserSessions` (`userUID`, `sessionToken`, `ipAddress`, `userAgent`, `deviceInfo`, `expiresAt`, `isActive`)
+             VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), 1)',
+            'issssi',
+            [$userUID, $tokenHash, $ipAddress, $userAgent, $deviceInfo, $lifetime]
+        );
+    }
 
     if ($sessionUID === false)
     {
@@ -429,6 +494,21 @@ function createUserSession(int $userUID): string|false
 
     // Store the plaintext token in the PHP session
     $_SESSION['session_token'] = $plainToken;
+
+    // The once-a-request upkeep is not needed for a sign-in made just now.
+    $GLOBALS['_g2ml_signin_kept_up'][$tokenHash] = true;
+
+    // Ticked: the cookie holds the same token, until the sign-in's expiry.
+    if ($staysSignedIn)
+    {
+        // Sent with the same lifetime as the row.
+        g2ml_signInCookieSend($plainToken, time() + $lifetime);
+    }
+    else
+    {
+        // Unticked: a cookie left by an earlier sign-in on this browser goes.
+        g2ml_signInCookieForget();
+    }
 
     return $plainToken;
 }
@@ -441,33 +521,52 @@ function createUserSession(int $userUID): string|false
  * Validate the current PHP session token against the database.
  *
  * Hashes the plaintext token from $_SESSION, looks it up in tblUserSessions,
- * and checks that it's active and not expired, and that the account's e-mail
- * address is confirmed (#350, D-063).
+ * and checks that it's active and not expired, and that the account is still
+ * open: switched on, not suspended, its e-mail address confirmed (#350, D-063)
+ * and not waiting for a forced new password (#368).
+ *
+ * The first successful check of a request also does the sign-in's upkeep
+ * (g2ml_signInKeepUp()): the role and organisation are read again from the
+ * account, a ticked sign-in is renewed at most once a day, and a sign-in
+ * longer than its account may now have is cut back.
  *
  * @return bool  True if the session is valid, false otherwise
  */
 function validateUserSession(): bool
 {
     // Check that a session token exists in the PHP session
-    if (!isset($_SESSION['session_token']) || $_SESSION['session_token'] === '')
+    if (!isset($_SESSION['session_token']) || !is_string($_SESSION['session_token']) || $_SESSION['session_token'] === '')
     {
         return false;
     }
 
+    // The token itself, kept for the upkeep below.
+    $plainToken = $_SESSION['session_token'];
+
     // Hash the token for DB lookup
-    $tokenHash = hash('sha256', $_SESSION['session_token']);
+    $tokenHash = hash('sha256', $plainToken);
 
     // Look up the session in the database. The join ends any session of an
     // account whose address is not confirmed, including one that was signed in
-    // before confirming became required (#350, D-063).
+    // before confirming became required (#350, D-063), and, since #368, any
+    // session of an account that was switched off, suspended or told to set a
+    // new password. All columns of the session are read ("s".*) so that the
+    // tick added by migration 058 is there when the column exists, and simply
+    // missing when it does not.
     $session = dbSelectOne(
-        'SELECT `s`.`sessionUID`, `s`.`userUID`, `s`.`expiresAt`, `s`.`isActive`
+        'SELECT `s`.*, `u`.`role` AS `accountRole`, `u`.`orgHandle` AS `accountOrgHandle`,
+                TIMESTAMPDIFF(SECOND, NOW(), `s`.`expiresAt`) AS `secondsLeft`,
+                TIMESTAMPDIFF(SECOND, `s`.`createdAt`, NOW()) AS `secondsUsed`,
+                TIMESTAMPDIFF(SECOND, `s`.`lastActivityAt`, NOW()) AS `secondsIdle`
          FROM `tblUserSessions` AS `s`
          INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID`
          WHERE `s`.`sessionToken` = ?
            AND `s`.`isActive` = 1
            AND `s`.`expiresAt` > NOW()
            AND `u`.`emailVerified` = 1
+           AND `u`.`isActive` = 1
+           AND `u`.`isSuspended` = 0
+           AND `u`.`forcePasswordReset` = 0
          LIMIT 1',
         's',
         [$tokenHash]
@@ -488,6 +587,22 @@ function validateUserSession(): bool
     // fixation where the token and the stored identity could diverge.
     // 📖 Reference: createUserSession() / loginUser() use 'user_uid' (int).
     $_SESSION['user_uid'] = (int) $session['userUID'];
+
+    // The upkeep runs once a request, on the first check that passes.
+    if (!isset($GLOBALS['_g2ml_signin_kept_up'][$tokenHash]))
+    {
+        // Remembered first, so a second check in the same request skips it.
+        $GLOBALS['_g2ml_signin_kept_up'][$tokenHash] = true;
+
+        // The sign-in may end here: too long for the account it belongs to.
+        if (!g2ml_signInKeepUp($session, $plainToken))
+        {
+            // Treated exactly like a session that has run out.
+            unset($_SESSION['session_token']);
+            unset($_SESSION['user_uid']);
+            return false;
+        }
+    }
 
     return true;
 }
@@ -554,6 +669,38 @@ function destroyUserSession(): void
             [$tokenHash]
         );
     }
+
+    // The "Keep me signed in" cookie may hold a different sign-in of this
+    // browser (for example one whose PHP session was lost). Signing out ends
+    // whatever this browser holds (#368).
+    $cookieToken = g2ml_signInCookieValue();
+
+    // Only a value of the right shape can be a token.
+    if (g2ml_signInTokenShapeOK($cookieToken))
+    {
+        // Ended in the database, so the cookie can never bring it back.
+        dbUpdate(
+            'UPDATE `tblUserSessions` SET `isActive` = 0 WHERE `sessionToken` = ?',
+            's',
+            [hash('sha256', $cookieToken)]
+        );
+    }
+
+    // On a test copy, signing out on one of its addresses ends the account's
+    // sign-ins on all of that copy's addresses (each has its own host-only
+    // cookie, joined by the hand-over, #357).
+    if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0 && function_exists('g2ml_isTestEnvironment') && g2ml_isTestEnvironment(g2ml_signInCopyName()) && g2ml_signInColumnsExist())
+    {
+        // Every sign-in of this account that belongs to this test copy.
+        dbUpdate(
+            'UPDATE `tblUserSessions` SET `isActive` = 0 WHERE `userUID` = ? AND `copyName` = ? AND `isActive` = 1',
+            'is',
+            [(int) $_SESSION['user_uid'], g2ml_signInCopyName()]
+        );
+    }
+
+    // The cookie itself is deleted from the browser.
+    g2ml_signInCookieForget();
 
     // Clear all session data
     // 📖 Reference: https://www.php.net/manual/en/function.session-unset.php
@@ -970,4 +1117,1323 @@ function g2ml_flashTake(string $key): string
     unset($_SESSION['_g2ml_flash'][$key]);
 
     return $value;
+}
+
+// ============================================================================
+// 🍪 "Keep me signed in" (#368, D-099, D-100, D-101)
+// ============================================================================
+// The sign-in page has a "Keep me signed in" box, unticked (D-100).
+//
+// UNTICKED: nothing changes from before. The sign-in lives in the PHP session,
+// whose cookie ends when the browser closes, and it ends anyway after
+// security.session_lifetime seconds (24 hours by default), counted from the
+// moment of signing in.
+//
+// TICKED: a second cookie (g2ml_signInCookieName()) holds the same random
+// token whose SHA-256 fingerprint is in tblUserSessions. When PHP has thrown
+// the session data away (the browser was closed, or the data sat unused for
+// longer than PHP keeps it), g2ml_signInRebuild() uses that cookie to sign the
+// person in again, after checking the sign-in and the account. The sign-in
+// lasts security.signin_lifetime_days (30 by default) and using it renews it,
+// at most once a day, like the iHymns sign-in the owner pointed to (D-099).
+// Global administrators have their own, shorter length,
+// security.signin_lifetime_admin_hours (24 by default, D-101), which also caps
+// their unticked sign-ins.
+//
+// The code works before migration 058: the tick then cannot be stored, so
+// every sign-in is an unticked one and no cookie is sent.
+// ============================================================================
+
+if (!defined('G2ML_SIGNIN_DEFAULT_DAYS'))
+{
+    // A ticked sign-in lasts 30 days from its last use (D-099).
+    define('G2ML_SIGNIN_DEFAULT_DAYS', 30);
+}
+
+if (!defined('G2ML_SIGNIN_MAX_DAYS'))
+{
+    // The longest a global administrator may set: one year.
+    define('G2ML_SIGNIN_MAX_DAYS', 365);
+}
+
+if (!defined('G2ML_SIGNIN_DEFAULT_ADMIN_HOURS'))
+{
+    // A global administrator's sign-in lasts 24 hours (D-101).
+    define('G2ML_SIGNIN_DEFAULT_ADMIN_HOURS', 24);
+}
+
+if (!defined('G2ML_SIGNIN_MAX_ADMIN_HOURS'))
+{
+    // The longest a global administrator's own length may be set: 30 days.
+    define('G2ML_SIGNIN_MAX_ADMIN_HOURS', 720);
+}
+
+if (!defined('G2ML_SIGNIN_DEFAULT_UNTICKED_SECONDS'))
+{
+    // An unticked sign-in lasts 24 hours from signing in, as before #368.
+    define('G2ML_SIGNIN_DEFAULT_UNTICKED_SECONDS', 86400);
+}
+
+if (!defined('G2ML_SIGNIN_RENEW_GAP_SECONDS'))
+{
+    // A ticked sign-in is renewed at most once a day.
+    define('G2ML_SIGNIN_RENEW_GAP_SECONDS', 86400);
+}
+
+if (!defined('G2ML_SIGNIN_SLACK_SECONDS'))
+{
+    // A minute's leeway before a sign-in counts as longer than it may be,
+    // so a second or two between two clocks never cuts one short.
+    define('G2ML_SIGNIN_SLACK_SECONDS', 60);
+}
+
+/**
+ * PURE — read a whole number from a setting or a form, inside limits. Anything
+ * else (text, a fraction, a negative number, a number outside the limits)
+ * gives the fallback, so a bad value never shortens or lengthens a sign-in by
+ * accident.
+ *
+ * @param  mixed $value     The value as stored or sent.
+ * @param  int   $lowest    The smallest allowed.
+ * @param  int   $highest   The largest allowed.
+ * @param  int   $fallback  What to use instead.
+ * @return int
+ */
+function g2ml_signInWholeNumber(mixed $value, int $lowest, int $highest, int $fallback): int
+{
+    // Nothing usable until proved otherwise.
+    $number = null;
+
+    // A number stored as a number.
+    if (is_int($value))
+    {
+        $number = $value; // Used as it is.
+    }
+    elseif (is_string($value) && preg_match('/\A\s*[0-9]{1,9}\s*\z/', $value) === 1)
+    {
+        $number = (int) trim($value); // Digits only, so the conversion is exact.
+    }
+
+    // Not a whole number at all.
+    if ($number === null)
+    {
+        return $fallback; // The safe value.
+    }
+
+    // Outside the limits.
+    if ($number < $lowest || $number > $highest)
+    {
+        return $fallback; // The safe value.
+    }
+
+    // A good value.
+    return $number;
+}
+
+/**
+ * PURE — how many days a ticked sign-in lasts, from the setting's value.
+ *
+ * @param  mixed $value  security.signin_lifetime_days as read.
+ * @return int           1 to 365; 30 when the value is missing or bad.
+ */
+function g2ml_signInDaysFrom(mixed $value): int
+{
+    // Whole days, one to a year.
+    return g2ml_signInWholeNumber($value, 1, G2ML_SIGNIN_MAX_DAYS, G2ML_SIGNIN_DEFAULT_DAYS);
+}
+
+/**
+ * PURE — how many hours a global administrator's sign-in lasts, from the
+ * setting's value.
+ *
+ * @param  mixed $value  security.signin_lifetime_admin_hours as read.
+ * @return int           1 to 720; 24 when the value is missing or bad.
+ */
+function g2ml_signInAdminHoursFrom(mixed $value): int
+{
+    // Whole hours, one to thirty days.
+    return g2ml_signInWholeNumber($value, 1, G2ML_SIGNIN_MAX_ADMIN_HOURS, G2ML_SIGNIN_DEFAULT_ADMIN_HOURS);
+}
+
+/**
+ * PURE — how many seconds an unticked sign-in lasts, from the setting's value.
+ *
+ * @param  mixed $value  security.session_lifetime as read.
+ * @return int           60 seconds to a year; 24 hours when missing or bad.
+ */
+function g2ml_signInUntickedSecondsFrom(mixed $value): int
+{
+    // At least a minute, at most a year.
+    return g2ml_signInWholeNumber($value, 60, 31536000, G2ML_SIGNIN_DEFAULT_UNTICKED_SECONDS);
+}
+
+/**
+ * PURE — how long one sign-in may last, in seconds.
+ *
+ * Ticked: the days setting, or a global administrator's own hours. Unticked:
+ * the older session length, but never longer than a global administrator's
+ * own length (D-101 gives them a shorter sign-in whatever the box says).
+ *
+ * @param  bool $staysSignedIn     Whether "Keep me signed in" was ticked.
+ * @param  bool $isGlobalAdmin     Whether the account is a global administrator now.
+ * @param  int  $untickedSeconds   From g2ml_signInUntickedSecondsFrom().
+ * @param  int  $days              From g2ml_signInDaysFrom().
+ * @param  int  $adminHours        From g2ml_signInAdminHoursFrom().
+ * @return int
+ */
+function g2ml_signInLengthFor(bool $staysSignedIn, bool $isGlobalAdmin, int $untickedSeconds, int $days, int $adminHours): int
+{
+    // A global administrator's own length, in seconds.
+    $adminSeconds = $adminHours * 3600;
+
+    // Ticked.
+    if ($staysSignedIn)
+    {
+        // A global administrator.
+        if ($isGlobalAdmin)
+        {
+            return $adminSeconds; // Their own length (D-101).
+        }
+
+        return $days * 86400; // Everybody else (D-099).
+    }
+
+    // Unticked, for a global administrator: the shorter of the two.
+    if ($isGlobalAdmin)
+    {
+        return min($untickedSeconds, $adminSeconds); // Never longer than their own length.
+    }
+
+    // Unticked, for everybody else: as before #368.
+    return $untickedSeconds;
+}
+
+/**
+ * How long one sign-in may last now, in seconds, from this site's settings.
+ *
+ * @param  bool   $staysSignedIn  Whether "Keep me signed in" was ticked.
+ * @param  string $role           The account's role now.
+ * @return int
+ */
+function g2ml_signInLengthNow(bool $staysSignedIn, string $role): int
+{
+    // The settings' values; nothing until read.
+    $unticked   = null; // security.session_lifetime.
+    $days       = null; // security.signin_lifetime_days.
+    $adminHours = null; // security.signin_lifetime_admin_hours.
+
+    // The settings are loaded on every real request.
+    if (function_exists('getSetting'))
+    {
+        $unticked   = getSetting('security.session_lifetime', G2ML_SIGNIN_DEFAULT_UNTICKED_SECONDS); // Unticked length.
+        $days       = getSetting('security.signin_lifetime_days', G2ML_SIGNIN_DEFAULT_DAYS); // Ticked length.
+        $adminHours = getSetting('security.signin_lifetime_admin_hours', G2ML_SIGNIN_DEFAULT_ADMIN_HOURS); // Staff length.
+    }
+
+    // Each value is checked; a bad one falls back to its default.
+    return g2ml_signInLengthFor(
+        $staysSignedIn,                              // Ticked or not.
+        ($role === 'GlobalAdmin'),                   // A global administrator.
+        g2ml_signInUntickedSecondsFrom($unticked),   // Checked.
+        g2ml_signInDaysFrom($days),                  // Checked.
+        g2ml_signInAdminHoursFrom($adminHours)       // Checked.
+    );
+}
+
+/**
+ * PURE — whether a ticked sign-in is due to be renewed. It is renewed when
+ * less is left than its full length minus a day (or minus half its length,
+ * when that is shorter than a day), so a sign-in in steady use is written to
+ * at most about once a day.
+ *
+ * @param  int $secondsLeft  Seconds until it ends.
+ * @param  int $length       Its full length in seconds.
+ * @return bool
+ */
+function g2ml_signInRenewalDue(int $secondsLeft, int $length): bool
+{
+    // A day, or half the length when that is shorter.
+    $gap = min(G2ML_SIGNIN_RENEW_GAP_SECONDS, intdiv($length, 2));
+
+    // Due once that much has been used up.
+    return ($secondsLeft < $length - $gap);
+}
+
+/**
+ * PURE — whether a value has the shape of a sign-in token: exactly 64
+ * lower-case hexadecimal characters, as g2ml_generateToken(32) makes them.
+ * Anything else in the cookie is thrown away without asking the database.
+ *
+ * @param  mixed $value  The cookie's value.
+ * @return bool
+ */
+function g2ml_signInTokenShapeOK(mixed $value): bool
+{
+    // Text of exactly that shape.
+    return (is_string($value) && preg_match('/\A[0-9a-f]{64}\z/', $value) === 1);
+}
+
+/**
+ * PURE — whether a device summary such as "Chrome on Windows" names both the
+ * browser and the system. parseDeviceInfo() says "Unknown" for anything it
+ * cannot tell.
+ *
+ * @param  string $deviceInfo  A summary from parseDeviceInfo().
+ * @return bool
+ */
+function g2ml_signInDeviceKnown(string $deviceInfo): bool
+{
+    // Empty, or partly unknown.
+    if (trim($deviceInfo) === '' || str_contains($deviceInfo, 'Unknown'))
+    {
+        return false; // Not known well enough to compare.
+    }
+
+    // Both parts known.
+    return true;
+}
+
+/**
+ * PURE — the family a system belongs to, for the device comparison. A phone
+ * or tablet asked to "show the desktop site" describes itself as the desktop
+ * system of the same maker: an iPhone or iPad as macOS, an Android device as
+ * Linux. Those pairs are one family, so switching that mode is not a new
+ * device (#368 review).
+ *
+ * @param  string $system  The system part of a summary, such as "iOS".
+ * @return string
+ */
+function g2ml_signInSystemFamily(string $system): string
+{
+    // Apple: iPhone and iPad in desktop mode say macOS.
+    if ($system === 'iOS' || $system === 'macOS')
+    {
+        return 'Apple'; // One family.
+    }
+
+    // Android in desktop mode says Linux.
+    if ($system === 'Android' || $system === 'Linux')
+    {
+        return 'Android or Linux'; // One family.
+    }
+
+    // Every other system is its own family.
+    return $system;
+}
+
+/**
+ * PURE — whether the browser now using a sign-in cookie is plainly not the one
+ * that signed in: both summaries are known, and the browser differs or the
+ * system is of another family. A cookie copied to another kind of browser or
+ * system is then refused (#368). A browser update keeps the same summary,
+ * because the summary has no version numbers, and a phone switching to its
+ * desktop mode stays in the same family (g2ml_signInSystemFamily()).
+ *
+ * @param  string $stored   The summary saved at sign-in.
+ * @param  string $current  The summary of this request.
+ * @return bool
+ */
+function g2ml_signInDeviceChanged(string $stored, string $current): bool
+{
+    // Either one unknown: nothing to compare.
+    if (!g2ml_signInDeviceKnown($stored) || !g2ml_signInDeviceKnown($current))
+    {
+        return false; // Not treated as a change.
+    }
+
+    // Each summary is "browser on system".
+    $storedParts  = explode(' on ', $stored, 2);
+    $currentParts = explode(' on ', $current, 2);
+
+    // Not in that shape: compared as a whole.
+    if (count($storedParts) !== 2 || count($currentParts) !== 2)
+    {
+        return ($stored !== $current); // Different text, different device.
+    }
+
+    // Another browser.
+    if ($storedParts[0] !== $currentParts[0])
+    {
+        return true; // Changed.
+    }
+
+    // The same browser: changed only when the system is of another family.
+    return (g2ml_signInSystemFamily($storedParts[1]) !== g2ml_signInSystemFamily($currentParts[1]));
+}
+
+/**
+ * Which copy of the site this is, as written in tblUserSessions.copyName:
+ * 'production', 'alpha', 'beta', 'rc' or 'local'. The test copies share the
+ * live database (D-029), so a sign-in made on one copy is never picked up by
+ * another.
+ *
+ * @return string
+ */
+function g2ml_signInCopyName(): string
+{
+    // page_init.php has worked the environment out.
+    if (function_exists('g2ml_getEnvironment'))
+    {
+        return g2ml_getEnvironment(); // Its answer.
+    }
+
+    // Outside a page (a command or a test): the live site.
+    return 'production';
+}
+
+/**
+ * Whether this request is on a site that keeps sign-ins: the main site or the
+ * dashboard, not the programming interface (which uses no session), g2my.link
+ * or lnks.page. Only these send, renew or read the sign-in cookie.
+ *
+ * @return bool
+ */
+function g2ml_signInKeptHere(): bool
+{
+    // No component named: a command or a test, never a page.
+    if (!defined('G2ML_COMPONENT'))
+    {
+        return false; // Nothing to keep.
+    }
+
+    // The programming interface asks for no long session.
+    if (defined('G2ML_NO_LONG_SESSION'))
+    {
+        return false; // Nothing to keep.
+    }
+
+    // The main site and the dashboard only (session.php, D-093).
+    return g2ml_sessionStorageWanted((string) constant('G2ML_COMPONENT'));
+}
+
+/**
+ * Whether tblUserSessions has the columns from migration 058 (copyName and
+ * staysSignedIn). Asked once a request, and only when something is to be
+ * written to them.
+ *
+ * @return bool
+ */
+function g2ml_signInColumnsExist(): bool
+{
+    // The answer, once known for this request.
+    static $known = null;
+
+    // Already asked.
+    if ($known !== null)
+    {
+        return $known; // The same answer.
+    }
+
+    // Without the query helper nothing can be asked.
+    if (!function_exists('dbSelectOne'))
+    {
+        return false; // Treated as missing; not remembered.
+    }
+
+    // Ask the database about its own table.
+    $row = dbSelectOne(
+        "SELECT COUNT(*) AS `found` FROM `information_schema`.`COLUMNS`
+         WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblUserSessions'
+           AND `COLUMN_NAME` IN ('copyName', 'staysSignedIn')",
+        '',
+        []
+    );
+
+    // Both columns are there only when both are counted.
+    $known = (is_array($row) && (int) $row['found'] === 2);
+
+    // Missing: say once a request what to do about it.
+    if (!$known)
+    {
+        g2ml_serverLog('[Go2My.Link] WARNING: tblUserSessions has no copyName or staysSignedIn column, so "Keep me signed in" works as unticked. Apply migration 058 (#368).');
+    }
+
+    // The answer.
+    return $known;
+}
+
+/**
+ * The role an account has now, or 'User' when it cannot be read.
+ *
+ * @param  int $userUID  The account.
+ * @return string
+ */
+function g2ml_signInAccountRole(int $userUID): string
+{
+    // Without the query helper nothing can be read.
+    if (!function_exists('dbSelectOne'))
+    {
+        return 'User'; // The lowest role.
+    }
+
+    // The account's role.
+    $row = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [$userUID]);
+
+    // Not read.
+    if (!is_array($row))
+    {
+        return 'User'; // The ordinary length; the per-request check corrects it once the role can be read.
+    }
+
+    // As stored.
+    return (string) $row['role'];
+}
+
+/**
+ * The value of this copy's sign-in cookie in the request, or ''.
+ *
+ * @return string
+ */
+function g2ml_signInCookieValue(): string
+{
+    // This copy's cookie name.
+    $cookieName = g2ml_signInCookieName(g2ml_signInCopyName());
+
+    // Sent, as text.
+    if (isset($_COOKIE[$cookieName]) && is_string($_COOKIE[$cookieName]))
+    {
+        return $_COOKIE[$cookieName]; // Its value.
+    }
+
+    // Not sent.
+    return '';
+}
+
+/**
+ * Send the sign-in cookie, or delete it. This is the ONLY place the cookie is
+ * sent (web/_functions/browser_storage.php and its test rely on that).
+ *
+ * HttpOnly (scripts cannot read it), Secure as for the session cookie,
+ * SameSite=Lax, for the whole site, and with the same Domain rule as the
+ * session cookie: shared by go2my.link and admin.go2my.link on the live site,
+ * that address only everywhere else.
+ *
+ * @param  string $token    The token, or '' to delete the cookie.
+ * @param  int    $expires  When the browser should drop it (Unix seconds).
+ * @return bool             False when headers have already gone, or PHP refused.
+ *
+ * 📖 Reference: https://www.php.net/manual/en/function.setcookie.php
+ */
+function g2ml_signInCookieSend(string $token, int $expires): bool
+{
+    // A cookie can only travel in the headers.
+    if (headers_sent())
+    {
+        return false; // Too late in this request.
+    }
+
+    // Which copy, for the name and the rules.
+    $environment = g2ml_signInCopyName();
+
+    // The component's address decides the Domain, as for the session cookie.
+    $componentDomain = '';
+
+    // Every real entry point defines it.
+    if (defined('G2ML_COMPONENT_DOMAIN'))
+    {
+        $componentDomain = (string) constant('G2ML_COMPONENT_DOMAIN'); // For example go2my.link.
+    }
+
+    // This copy's cookie name.
+    $cookieName = g2ml_signInCookieName($environment);
+
+    // Send it.
+    $sent = setcookie($cookieName, $token, [
+        'expires'  => $expires,                                               // The sign-in's own expiry.
+        'path'     => '/',                                                    // The whole site.
+        'domain'   => g2ml_sessionCookieDomain($environment, $componentDomain), // As for the session cookie.
+        'secure'   => g2ml_sessionCookieSecure($environment, $_SERVER),       // HTTPS only where the session cookie is.
+        'httponly' => true,                                                   // Never readable by a script.
+        'samesite' => 'Lax',                                                  // Not sent with forms posted from other sites.
+    ]);
+
+    // The rest of this request sees what the browser will hold.
+    if ($sent)
+    {
+        // Deleted.
+        if ($token === '')
+        {
+            unset($_COOKIE[$cookieName]); // Gone.
+        }
+        else
+        {
+            $_COOKIE[$cookieName] = $token; // The new value.
+        }
+    }
+
+    // Whether PHP accepted it.
+    return $sent;
+}
+
+/**
+ * Delete this copy's sign-in cookie, if the request carried one.
+ *
+ * @return void
+ */
+function g2ml_signInCookieForget(): void
+{
+    // Nothing to delete.
+    if (g2ml_signInCookieValue() === '')
+    {
+        return; // No header needed.
+    }
+
+    // An empty value with a time in the past deletes it.
+    g2ml_signInCookieSend('', time() - 42000);
+}
+
+/**
+ * The first steps of every sign-in, by password, by test-site hand-over or
+ * from the sign-in cookie: a new PHP session number (against fixation), and
+ * nothing kept for whoever used this browser before.
+ *
+ * @param  int $userUID  The account signing in.
+ * @return void
+ */
+function g2ml_signInFreshStart(int $userUID): void
+{
+    // A new session number; the old one stops working at once.
+    // 📖 Reference: https://www.php.net/manual/en/function.session-regenerate-id.php
+    if (session_status() === PHP_SESSION_ACTIVE && !headers_sent())
+    {
+        session_regenerate_id(true); // The old data file is deleted.
+    }
+
+    // When this session number began.
+    $_SESSION['_g2ml_session_created'] = time();
+
+    // A form result remembered for the previous person (#291), for example a
+    // new API key kept for a double click, is thrown away.
+    // 📖 Reference: security.php → g2ml_csrfForgetResults()
+    if (function_exists('g2ml_csrfForgetResults'))
+    {
+        g2ml_csrfForgetResults(); // Forgotten.
+    }
+
+    // Typed values kept when a sign-in ran out are for that account only: a
+    // different account signing in removes them (form_refill.php, D-094).
+    if (function_exists('g2ml_formStashKeepOnlyFor'))
+    {
+        g2ml_formStashKeepOnlyFor($userUID); // Only this account's stay.
+    }
+
+    // Someone is signed in again, so no sign-in has "just run out" any more.
+    unset($_SESSION['_g2ml_signin_ended_uid']);
+}
+
+/**
+ * Fill the PHP session with a signed-in account's details. One function for
+ * every way of signing in (loginUser(), the test-site hand-over and the
+ * sign-in cookie), so they can never drift apart.
+ *
+ * @param  array<string, mixed> $user  userUID, orgHandle, email, firstName,
+ *                                     lastName, displayName, role,
+ *                                     emailVerified, avatarPath, timezone.
+ * @return void
+ */
+function g2ml_signInFillSession(array $user): void
+{
+    // The account's number.
+    $userUID = (int) $user['userUID'];
+
+    // The chosen name, or the first and last name when none was chosen.
+    $displayName = '';
+
+    // A chosen name.
+    if (isset($user['displayName']) && (string) $user['displayName'] !== '')
+    {
+        $displayName = (string) $user['displayName']; // As chosen.
+    }
+    else
+    {
+        $displayName = trim((string) $user['firstName'] . ' ' . (string) $user['lastName']); // First and last name.
+    }
+
+    // The picture, if any.
+    $avatar = '';
+
+    // One is stored.
+    if (isset($user['avatarPath']))
+    {
+        $avatar = (string) $user['avatarPath']; // Its path.
+    }
+
+    // The time zone, if set.
+    $timezone = 'UTC';
+
+    // One is stored.
+    if (isset($user['timezone']) && (string) $user['timezone'] !== '')
+    {
+        $timezone = (string) $user['timezone']; // As set.
+    }
+
+    $_SESSION['user_uid']          = $userUID;                       // The account.
+    $_SESSION['user_email']        = (string) $user['email'];        // Its address.
+    $_SESSION['user_display_name'] = $displayName;                   // Its name.
+    $_SESSION['user_first_name']   = (string) $user['firstName'];    // First name.
+    $_SESSION['user_last_name']    = (string) $user['lastName'];     // Last name.
+    $_SESSION['user_role']         = (string) $user['role'];         // Its role.
+    $_SESSION['user_org_handle']   = (string) $user['orgHandle'];    // Its organisation.
+    $_SESSION['user_avatar']       = $avatar;                        // Its picture.
+    $_SESSION['user_timezone']     = $timezone;                      // Its time zone.
+    $_SESSION['email_verified']    = (int) $user['emailVerified'];   // Confirmed.
+
+    // The account's display choice; nothing before migration 054 (#354).
+    if (function_exists('g2ml_displayAccountStored') && function_exists('g2ml_displayAccountRemember'))
+    {
+        g2ml_displayAccountRemember(['displayPrefs' => g2ml_displayAccountStored($userUID)]); // Carried over.
+    }
+
+    // The account types (multi-type support).
+    if (function_exists('getUserAccountTypes'))
+    {
+        $_SESSION['user_account_types'] = getUserAccountTypes($userUID, (string) $user['orgHandle']); // As at sign-in.
+    }
+}
+
+/**
+ * Bring the role and organisation in the PHP session up to date with the
+ * account (#368). A sign-in can now last 30 days, so a change made by staff
+ * must reach it at once, not at the next sign-in. When either changed, the
+ * account types are read again and the PHP session gets a new number.
+ *
+ * @param  string $role       The account's role now.
+ * @param  string $orgHandle  The account's organisation now.
+ * @return void
+ */
+function g2ml_signInRefreshAccount(string $role, string $orgHandle): void
+{
+    // Whether anything held before has changed.
+    $changed = false;
+
+    // The role: changed only when a different one was held.
+    if (isset($_SESSION['user_role']) && $_SESSION['user_role'] !== $role)
+    {
+        $changed = true; // A promotion or a demotion.
+    }
+
+    // The organisation, the same way.
+    if (isset($_SESSION['user_org_handle']) && $_SESSION['user_org_handle'] !== $orgHandle)
+    {
+        $changed = true; // Moved to another organisation.
+    }
+
+    // Always as the account says.
+    $_SESSION['user_role']       = $role;      // The role now.
+    $_SESSION['user_org_handle'] = $orgHandle; // The organisation now.
+
+    // Nothing changed: nothing more to do.
+    if (!$changed)
+    {
+        return; // Done.
+    }
+
+    // The account types depend on both.
+    if (function_exists('getUserAccountTypes') && isset($_SESSION['user_uid']))
+    {
+        $_SESSION['user_account_types'] = getUserAccountTypes((int) $_SESSION['user_uid'], $orgHandle); // Read again.
+    }
+
+    // A change of access gets a new session number, as a sign-in does.
+    if (session_status() === PHP_SESSION_ACTIVE && !headers_sent())
+    {
+        session_regenerate_id(true); // The old number stops working.
+        $_SESSION['_g2ml_session_created'] = time(); // When this one began.
+    }
+}
+
+/**
+ * Renew a ticked sign-in: its expiry becomes now plus its length. Only a
+ * sign-in that is still on and still in date is renewed, inside the same
+ * statement, so one that was ended a moment ago (signed out, password changed)
+ * can never be brought back by a renewal that was already on its way.
+ *
+ * @param  int $sessionUID  The sign-in's row.
+ * @param  int $length      Its length in seconds.
+ * @return bool             True when the row was renewed.
+ */
+function g2ml_signInRenew(int $sessionUID, int $length): bool
+{
+    // The new expiry, by the database's own clock.
+    $renewed = dbUpdate(
+        'UPDATE `tblUserSessions` SET `expiresAt` = DATE_ADD(NOW(), INTERVAL ? SECOND) WHERE `sessionUID` = ? AND `isActive` = 1 AND `expiresAt` > NOW()',
+        'ii',
+        [$length, $sessionUID]
+    );
+
+    // Renewed only when a row changed.
+    return ($renewed !== false && $renewed > 0);
+}
+
+/**
+ * Shorten an unticked sign-in to its length counted from when it began. Used
+ * when the account became a global administrator, or the length was cut.
+ *
+ * @param  int $sessionUID  The sign-in's row.
+ * @param  int $length      Its length in seconds.
+ * @return void
+ */
+function g2ml_signInCapFromStart(int $sessionUID, int $length): void
+{
+    // Never lengthened: the earlier of the two.
+    dbUpdate(
+        'UPDATE `tblUserSessions` SET `expiresAt` = LEAST(`expiresAt`, DATE_ADD(`createdAt`, INTERVAL ? SECOND)) WHERE `sessionUID` = ? AND `isActive` = 1',
+        'ii',
+        [$length, $sessionUID]
+    );
+}
+
+/**
+ * PURE — how long a sign-in that is longer than it may now be has left once it
+ * is cut back to its last use plus its length.
+ *
+ * @param  int $secondsLeft  Seconds until it ends now.
+ * @param  int $secondsIdle  Seconds since it was last used.
+ * @param  int $length       The longest it may now last, in seconds.
+ * @return int               Seconds left; 0 or less means it has ended.
+ */
+function g2ml_signInCappedSecondsLeft(int $secondsLeft, int $secondsIdle, int $length): int
+{
+    // The earlier of its own end and its last use plus the length.
+    return min($secondsLeft, $length - $secondsIdle);
+}
+
+/**
+ * PURE — whether a ticked sign-in ends later than its last use plus the
+ * length it may have now, with a minute of leeway between clocks.
+ *
+ * @param  int $secondsLeft  Seconds until it ends.
+ * @param  int $secondsIdle  Seconds since it was last used.
+ * @param  int $length       The longest it may now last, in seconds.
+ * @return bool
+ */
+function g2ml_signInPastLastUseLimit(int $secondsLeft, int $secondsIdle, int $length): bool
+{
+    // Its end is more than a minute after last use plus the length.
+    return ($secondsLeft > $length - $secondsIdle + G2ML_SIGNIN_SLACK_SECONDS);
+}
+
+/**
+ * Shorten a ticked sign-in to its last use plus its length. Never lengthens.
+ *
+ * @param  int $sessionUID  The sign-in's row.
+ * @param  int $length      Its length in seconds.
+ * @return void
+ */
+function g2ml_signInCapFromLastUse(int $sessionUID, int $length): void
+{
+    // The earlier of the two.
+    dbUpdate(
+        'UPDATE `tblUserSessions` SET `expiresAt` = LEAST(`expiresAt`, DATE_ADD(`lastActivityAt`, INTERVAL ? SECOND)) WHERE `sessionUID` = ? AND `isActive` = 1',
+        'ii',
+        [$length, $sessionUID]
+    );
+}
+
+/**
+ * Cut back every running sign-in of one account to the lengths its role now
+ * allows (#368 review). Called when an account becomes a global administrator,
+ * so an old, unused sign-in does not keep the everyday length until it is
+ * next used. Ticked sign-ins count from their last use, unticked ones from
+ * when they began. Nothing is lengthened.
+ *
+ * @param  int    $userUID  The account.
+ * @param  string $role     Its role now.
+ * @return bool             False when the database refused.
+ */
+function g2ml_signInCapAccount(int $userUID, string $role): bool
+{
+    // The two lengths this role may have now.
+    $tickedLength   = g2ml_signInLengthNow(true, $role);
+    $untickedLength = g2ml_signInLengthNow(false, $role);
+
+    // Before migration 058 every sign-in is an unticked one.
+    if (!g2ml_signInColumnsExist())
+    {
+        $all = dbUpdate(
+            'UPDATE `tblUserSessions` SET `expiresAt` = LEAST(`expiresAt`, DATE_ADD(`createdAt`, INTERVAL ? SECOND)) WHERE `userUID` = ? AND `isActive` = 1',
+            'ii',
+            [$untickedLength, $userUID]
+        );
+
+        // Refused, or done.
+        return ($all !== false);
+    }
+
+    // Ticked: from the last use.
+    $ticked = dbUpdate(
+        'UPDATE `tblUserSessions` SET `expiresAt` = LEAST(`expiresAt`, DATE_ADD(`lastActivityAt`, INTERVAL ? SECOND)) WHERE `userUID` = ? AND `isActive` = 1 AND `staysSignedIn` = 1',
+        'ii',
+        [$tickedLength, $userUID]
+    );
+
+    // Unticked: from when it began.
+    $unticked = dbUpdate(
+        'UPDATE `tblUserSessions` SET `expiresAt` = LEAST(`expiresAt`, DATE_ADD(`createdAt`, INTERVAL ? SECOND)) WHERE `userUID` = ? AND `isActive` = 1 AND `staysSignedIn` = 0',
+        'ii',
+        [$untickedLength, $userUID]
+    );
+
+    // Both must have worked.
+    return ($ticked !== false && $unticked !== false);
+}
+
+/**
+ * The once-a-request upkeep of a sign-in that has just passed its check.
+ *
+ * - The role and organisation are read again from the account.
+ * - Ticked: cut back to its last use plus its length when it has more time
+ *   left than the account may now have (and ended when that has passed);
+ *   renewed when due (at most once a day); the cookie is sent again whenever
+ *   it is missing, different, cut back or renewed.
+ * - Unticked: cut back to its length from when it began, and ended at once
+ *   when that has passed; a sign-in cookie left in the browser is deleted.
+ *
+ * @param  array<string, mixed> $session     The row read by validateUserSession().
+ * @param  string               $plainToken  The sign-in token.
+ * @return bool                              False when the sign-in has ended.
+ */
+function g2ml_signInKeepUp(array $session, string $plainToken): bool
+{
+    // The account as it is now.
+    $role = (string) $session['accountRole'];
+
+    // The session follows the account (#368).
+    g2ml_signInRefreshAccount($role, (string) $session['accountOrgHandle']);
+
+    // Whether the box was ticked; missing before migration 058.
+    $staysSignedIn = (isset($session['staysSignedIn']) && (int) $session['staysSignedIn'] === 1);
+
+    // The longest this sign-in may last now.
+    $length = g2ml_signInLengthNow($staysSignedIn, $role);
+
+    // Seconds until it ends, and since it began, by the database clock.
+    $secondsLeft = (int) $session['secondsLeft'];
+    $secondsUsed = (int) $session['secondsUsed'];
+
+    // The row.
+    $sessionUID = (int) $session['sessionUID'];
+
+    // Unticked.
+    if (!$staysSignedIn)
+    {
+        // Its whole length has passed: it ends now.
+        if ($secondsUsed >= $length)
+        {
+            g2ml_signInCapFromStart($sessionUID, $length); // Its expiry is now in the past.
+            return false; // Signed out.
+        }
+
+        // It would last longer than it may now.
+        if ($secondsUsed + $secondsLeft > $length + G2ML_SIGNIN_SLACK_SECONDS)
+        {
+            g2ml_signInCapFromStart($sessionUID, $length); // Cut back.
+        }
+
+        // A sign-in cookie does not belong with an unticked sign-in.
+        if (g2ml_signInKeptHere())
+        {
+            g2ml_signInCookieForget(); // Deleted, if there is one.
+        }
+
+        // Still signed in.
+        return true;
+    }
+
+    // Ticked: whether the cookie needs sending.
+    $sendCookie = (g2ml_signInCookieValue() !== $plainToken);
+
+    // Seconds since it was last used, by the database clock.
+    $secondsIdle = 0;
+
+    // Read with the row.
+    if (isset($session['secondsIdle']))
+    {
+        $secondsIdle = (int) $session['secondsIdle']; // As read.
+    }
+
+    // Longer than its last use plus the length it may have now (the length
+    // was cut and cutting running sign-ins failed, or the account became a
+    // global administrator). It is cut back to that, never renewed from it: a
+    // cookie nobody has used for longer than that must not come back to life
+    // (#368 review). Ordinary use never trips this: each renewal sets the
+    // expiry to "now plus the length" and the same request then records "now"
+    // as the last use, so the expiry is never later than last use plus length.
+    if (g2ml_signInPastLastUseLimit($secondsLeft, $secondsIdle, $length))
+    {
+        // Cut back in the database, so the row says the same.
+        g2ml_signInCapFromLastUse($sessionUID, $length);
+
+        // What is left after the cut.
+        $secondsLeft = g2ml_signInCappedSecondsLeft($secondsLeft, $secondsIdle, $length);
+
+        // Already past: the sign-in has ended.
+        if ($secondsLeft <= 0)
+        {
+            return false; // Signed out; the rebuild deletes the cookie.
+        }
+
+        // The cookie gets the shorter expiry.
+        $sendCookie = true;
+    }
+
+    // Due for renewal: a day (or half its length) has passed since it was
+    // last renewed, and it is being used now.
+    if (g2ml_signInRenewalDue($secondsLeft, $length))
+    {
+        // Renewed only while still on and in date.
+        if (g2ml_signInRenew($sessionUID, $length))
+        {
+            $secondsLeft = $length; // The new time left.
+            $sendCookie  = true; // With the new expiry.
+        }
+    }
+
+    // The cookie, on the sites that keep sign-ins only.
+    if ($sendCookie && g2ml_signInKeptHere())
+    {
+        g2ml_signInCookieSend($plainToken, time() + $secondsLeft); // Same token, the row's expiry.
+    }
+
+    // Still signed in.
+    return true;
+}
+
+/**
+ * Sign a person in again from the "Keep me signed in" cookie, after PHP has
+ * thrown the session data away. Called by page_init.php after the session
+ * check, only when nobody is signed in.
+ *
+ * Refused, and the cookie deleted, unless: the cookie is 64 hexadecimal
+ * characters; its sign-in is on, in date, ticked and belongs to this copy; and
+ * the account is switched on, not suspended, its address confirmed and not
+ * waiting for a new password. A browser whose kind (browser and system) plainly
+ * differs from the one that signed in ends the sign-in and writes a security
+ * record. A database fault keeps the cookie, so a short outage signs nobody
+ * out.
+ *
+ * Not checked here, because nothing uses them yet: two-step sign-in (the
+ * twoFactor* columns of tblUsers are never set) and D-095 (accounts that never
+ * accepted the Terms are asked at their next sign-in, #365). WHEN EITHER IS
+ * BUILT, IT MUST BE CHECKED HERE TOO, or this cookie becomes a way round it.
+ *
+ * @return bool  True when the person is now signed in.
+ */
+function g2ml_signInRebuild(): bool
+{
+    // Only the main site and the dashboard keep sign-ins.
+    if (!g2ml_signInKeptHere())
+    {
+        return false; // Nothing to do here.
+    }
+
+    // Someone is already signed in.
+    if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0)
+    {
+        return false; // Nothing to rebuild.
+    }
+
+    // The cookie, if any.
+    $cookieToken = g2ml_signInCookieValue();
+
+    // No cookie.
+    if ($cookieToken === '')
+    {
+        return false; // Nothing to rebuild.
+    }
+
+    // Not the shape of a token: never looked up.
+    if (!g2ml_signInTokenShapeOK($cookieToken))
+    {
+        g2ml_signInCookieForget(); // Deleted.
+        return false; // Refused.
+    }
+
+    // There must be a session to fill.
+    if (session_status() !== PHP_SESSION_ACTIVE)
+    {
+        return false; // Nothing to fill.
+    }
+
+    // The sign-in and its account, with every condition in the one statement.
+    $row = dbSelectOne(
+        'SELECT `s`.*, `u`.`orgHandle` AS `accountOrgHandle`, `u`.`role` AS `accountRole`,
+                `u`.`email`, `u`.`firstName`, `u`.`lastName`, `u`.`displayName`,
+                `u`.`emailVerified`, `u`.`avatarPath`, `u`.`timezone`,
+                TIMESTAMPDIFF(SECOND, NOW(), `s`.`expiresAt`) AS `secondsLeft`,
+                TIMESTAMPDIFF(SECOND, `s`.`createdAt`, NOW()) AS `secondsUsed`,
+                TIMESTAMPDIFF(SECOND, `s`.`lastActivityAt`, NOW()) AS `secondsIdle`
+         FROM `tblUserSessions` AS `s`
+         INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID`
+         WHERE `s`.`sessionToken` = ?
+           AND `s`.`isActive` = 1
+           AND `s`.`expiresAt` > NOW()
+           AND `u`.`isActive` = 1
+           AND `u`.`isSuspended` = 0
+           AND `u`.`emailVerified` = 1
+           AND `u`.`forcePasswordReset` = 0
+         LIMIT 1',
+        's',
+        [hash('sha256', $cookieToken)]
+    );
+
+    // The database could not answer: try again on the next request.
+    if ($row === false)
+    {
+        return false; // The cookie is kept.
+    }
+
+    // No such sign-in, or it has ended, or the account is closed.
+    if (!is_array($row))
+    {
+        g2ml_signInCookieForget(); // Deleted.
+        return false; // Refused.
+    }
+
+    // Only a ticked sign-in may come back from the cookie.
+    if (!isset($row['staysSignedIn']) || (int) $row['staysSignedIn'] !== 1)
+    {
+        g2ml_signInCookieForget(); // Deleted.
+        return false; // Refused.
+    }
+
+    // Only a sign-in made on this copy (the test copies share the database).
+    if (!isset($row['copyName']) || (string) $row['copyName'] !== g2ml_signInCopyName())
+    {
+        g2ml_signInCookieForget(); // Deleted.
+        return false; // Refused.
+    }
+
+    // The kind of browser and system now, from the request.
+    $userAgent = '';
+
+    // Sent by the browser.
+    if (isset($_SERVER['HTTP_USER_AGENT']) && is_string($_SERVER['HTTP_USER_AGENT']))
+    {
+        $userAgent = $_SERVER['HTTP_USER_AGENT']; // As sent.
+    }
+
+    // Summarised as at sign-in, and cut to the column's size.
+    $deviceNow = g2ml_fitCharacters(parseDeviceInfo($userAgent), 255);
+
+    // The summary saved at sign-in.
+    $deviceThen = '';
+
+    // Saved.
+    if (isset($row['deviceInfo']))
+    {
+        $deviceThen = (string) $row['deviceInfo']; // As saved.
+    }
+
+    // A cookie used by another kind of browser or system: ended.
+    if (g2ml_signInDeviceChanged($deviceThen, $deviceNow))
+    {
+        // The sign-in ends, so the cookie is no use to whoever holds it.
+        dbUpdate('UPDATE `tblUserSessions` SET `isActive` = 0 WHERE `sessionUID` = ?', 'i', [(int) $row['sessionUID']]);
+
+        // Kept as a security record, whatever the tracking preference.
+        if (function_exists('logActivity'))
+        {
+            logActivity('login', 'kept_signin_device_changed', 403, [
+                'userUID' => (int) $row['userUID'],                                    // Whose sign-in.
+                'logData' => ['deviceThen' => $deviceThen, 'deviceNow' => $deviceNow], // The two summaries.
+            ]);
+        }
+
+        // Deleted from this browser.
+        g2ml_signInCookieForget();
+
+        // Refused.
+        return false;
+    }
+
+    // Unused for longer than the length the account may have now (for example
+    // an old cookie of someone since made a global administrator, or after a
+    // shorter length whose cut of running sign-ins failed): refused, and cut
+    // back so the row says so too, whatever its own expiry (#368 review).
+    $lengthNow = g2ml_signInLengthNow(true, (string) $row['accountRole']);
+
+    // Last use plus that length has passed.
+    if (g2ml_signInCappedSecondsLeft((int) $row['secondsLeft'], (int) $row['secondsIdle'], $lengthNow) <= 0)
+    {
+        g2ml_signInCapFromLastUse((int) $row['sessionUID'], $lengthNow); // Its expiry is now in the past.
+        g2ml_signInCookieForget(); // Deleted.
+        return false; // Refused.
+    }
+
+    // ⚠️ NOT YET CHECKED, because nothing uses them yet: two-step sign-in (the
+    // twoFactor* columns of tblUsers) and D-095 (Terms not yet accepted, #365).
+    // When either is built it must be checked here as well as in loginUser().
+
+    // A new session number, and nothing kept from whoever used this browser.
+    g2ml_signInFreshStart((int) $row['userUID']);
+
+    // A forced-reset link left by an earlier attempt in this browser is of no further use (#351).
+    unset($_SESSION['forced_reset_token'], $_SESSION['unmailed_reset_hash']);
+
+    // The token goes back into the session, as at sign-in.
+    $_SESSION['session_token'] = $cookieToken;
+
+    // The account's details, read from the database just now.
+    g2ml_signInFillSession([
+        'userUID'       => $row['userUID'],          // The account.
+        'orgHandle'     => $row['accountOrgHandle'], // Its organisation.
+        'email'         => $row['email'],            // Its address.
+        'firstName'     => $row['firstName'],        // First name.
+        'lastName'      => $row['lastName'],         // Last name.
+        'displayName'   => $row['displayName'],      // Chosen name.
+        'role'          => $row['accountRole'],      // Its role.
+        'emailVerified' => $row['emailVerified'],    // Confirmed.
+        'avatarPath'    => $row['avatarPath'],       // Picture.
+        'timezone'      => $row['timezone'],         // Time zone.
+    ]);
+
+    // Recorded as a sign-in, without the token. No new-device e-mail: the
+    // device signed in before, with its password.
+    if (function_exists('logActivity'))
+    {
+        logActivity('login', 'success', 200, [
+            'userUID' => (int) $row['userUID'],     // Whose sign-in.
+            'logData' => ['method' => 'kept_sign_in'], // How.
+        ]);
+    }
+
+    // This request's upkeep is done here, not again by the session check.
+    $GLOBALS['_g2ml_signin_kept_up'][hash('sha256', $cookieToken)] = true;
+
+    // Renewed when due, and the cookie sent again with the row's expiry.
+    if (!g2ml_signInKeepUp($row, $cookieToken))
+    {
+        // Ended by the length check after all (a safety net: the check above
+        // should have caught it): signed out again, the cookie deleted.
+        $_SESSION = ['_g2ml_session_created' => time()]; // Nothing of the account is kept.
+        g2ml_signInCookieForget(); // Deleted.
+        return false;
+    }
+
+    // Signed in.
+    return true;
+}
+
+/**
+ * Give this device a new sign-in token, keeping it signed in (#368). Used after
+ * a password change and after "Sign Out All Others": if somebody had copied
+ * this browser's sign-in cookie, their copy stops working too. The PHP session
+ * also gets a new number, and a ticked sign-in's cookie is sent again.
+ *
+ * @return bool  True when the token was replaced.
+ */
+function g2ml_signInRotateToken(): bool
+{
+    // The token in use.
+    if (!isset($_SESSION['session_token']) || !is_string($_SESSION['session_token']) || $_SESSION['session_token'] === '')
+    {
+        return false; // Nothing signed in.
+    }
+
+    // The old and the new token.
+    $oldToken = $_SESSION['session_token'];
+    $newToken = g2ml_generateToken(32);
+
+    // Swapped only on a sign-in still on and in date.
+    $swapped = dbUpdate(
+        'UPDATE `tblUserSessions` SET `sessionToken` = ? WHERE `sessionToken` = ? AND `isActive` = 1 AND `expiresAt` > NOW()',
+        'ss',
+        [hash('sha256', $newToken), hash('sha256', $oldToken)]
+    );
+
+    // Exactly one row must change.
+    if ($swapped !== 1)
+    {
+        g2ml_serverLog('[Go2My.Link] WARNING: the sign-in token could not be replaced after a security change (#368).');
+        return false; // The old one stays.
+    }
+
+    // The session holds the new token.
+    $_SESSION['session_token'] = $newToken;
+
+    // Already checked this request.
+    $GLOBALS['_g2ml_signin_kept_up'][hash('sha256', $newToken)] = true;
+
+    // A new PHP session number too.
+    if (session_status() === PHP_SESSION_ACTIVE && !headers_sent())
+    {
+        session_regenerate_id(true); // The old number stops working.
+        $_SESSION['_g2ml_session_created'] = time(); // When this one began.
+    }
+
+    // Whether the sign-in is ticked, and how long it has left.
+    $row = dbSelectOne(
+        'SELECT `s`.*, TIMESTAMPDIFF(SECOND, NOW(), `s`.`expiresAt`) AS `secondsLeft` FROM `tblUserSessions` AS `s` WHERE `s`.`sessionToken` = ? LIMIT 1',
+        's',
+        [hash('sha256', $newToken)]
+    );
+
+    // Ticked: the cookie holds the new token.
+    if (is_array($row) && isset($row['staysSignedIn']) && (int) $row['staysSignedIn'] === 1 && g2ml_signInKeptHere())
+    {
+        g2ml_signInCookieSend($newToken, time() + (int) $row['secondsLeft']); // Same expiry.
+    }
+
+    // Replaced.
+    return true;
+}
+
+/**
+ * Apply a shorter length at once to sign-ins already running (#368). Each one
+ * ends no later than its last use plus the new length; none is lengthened.
+ *
+ * @param  bool $forGlobalAdmins  True for global administrators' sign-ins
+ *                                (ticked and unticked); false for everybody
+ *                                else's ticked sign-ins.
+ * @param  int  $seconds          The new length in seconds.
+ * @return int|false              Rows changed, or false when the database refused.
+ */
+function g2ml_signInApplyShorterLength(bool $forGlobalAdmins, int $seconds): int|false
+{
+    // Without migration 058 there are no ticked sign-ins to shorten; an
+    // administrator's unticked one is cut back at its next use.
+    if (!g2ml_signInColumnsExist())
+    {
+        return 0; // Nothing to do.
+    }
+
+    // Everybody else: their ticked sign-ins.
+    if (!$forGlobalAdmins)
+    {
+        return dbUpdate(
+            "UPDATE `tblUserSessions` AS `s` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID`
+             SET `s`.`expiresAt` = LEAST(`s`.`expiresAt`, DATE_ADD(`s`.`lastActivityAt`, INTERVAL ? SECOND))
+             WHERE `s`.`isActive` = 1 AND `s`.`staysSignedIn` = 1 AND `u`.`role` <> 'GlobalAdmin'",
+            'i',
+            [$seconds]
+        );
+    }
+
+    // Global administrators: ticked ones from their last use.
+    $ticked = dbUpdate(
+        "UPDATE `tblUserSessions` AS `s` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID`
+         SET `s`.`expiresAt` = LEAST(`s`.`expiresAt`, DATE_ADD(`s`.`lastActivityAt`, INTERVAL ? SECOND))
+         WHERE `s`.`isActive` = 1 AND `s`.`staysSignedIn` = 1 AND `u`.`role` = 'GlobalAdmin'",
+        'i',
+        [$seconds]
+    );
+
+    // Unticked ones from when they began, as they are counted.
+    $unticked = dbUpdate(
+        "UPDATE `tblUserSessions` AS `s` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID`
+         SET `s`.`expiresAt` = LEAST(`s`.`expiresAt`, DATE_ADD(`s`.`createdAt`, INTERVAL ? SECOND))
+         WHERE `s`.`isActive` = 1 AND `s`.`staysSignedIn` = 0 AND `u`.`role` = 'GlobalAdmin'",
+        'i',
+        [$seconds]
+    );
+
+    // Either refused.
+    if ($ticked === false || $unticked === false)
+    {
+        return false; // Say so.
+    }
+
+    // How many changed.
+    return $ticked + $unticked;
 }

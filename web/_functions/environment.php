@@ -280,6 +280,30 @@ function g2ml_sessionCookieName(string $environment): string
 }
 
 /**
+ * The name of the "keep me signed in" cookie (#368, D-099, D-100). It holds the
+ * random sign-in token whose fingerprint is stored in tblUserSessions, so a
+ * ticked sign-in can be picked up again after PHP has thrown the session data
+ * away. Each test copy has its own name, for the same reason as the session
+ * cookie above: a browser also sends the live go2my.link cookies to the test
+ * addresses under go2my.link.
+ *
+ * @param  string $environment  From g2ml_resolveEnvironment().
+ * @return string
+ */
+function g2ml_signInCookieName(string $environment): string
+{
+    // A test copy adds its own name, so it never reads the live cookie.
+    if (g2ml_isTestEnvironment($environment))
+    {
+        // For example G2ML_SIGNIN_ALPHA.
+        return 'G2ML_SIGNIN_' . strtoupper($environment);
+    }
+
+    // The live site and local development.
+    return 'G2ML_SIGNIN';
+}
+
+/**
  * Whether the sign-in cookie is marked "Secure" (sent over HTTPS only). Always
  * on the live site; on a test copy whenever the request came over HTTPS; never
  * on a local address.

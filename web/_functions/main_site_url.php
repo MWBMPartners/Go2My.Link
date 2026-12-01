@@ -135,6 +135,54 @@ function g2ml_currentSiteURL(string $site, string $path = ''): string
 }
 
 /**
+ * PURE — the address an e-mailed account link (confirming an e-mail address,
+ * setting a new password) must open, for the copy that sends it.
+ *
+ * The test copies (alpha, beta, rc) send people to the LIVE main site: their
+ * gate (#357) lets only signed-in, named people through, so somebody who is
+ * not confirmed or has lost their password could never use such a link on a
+ * test address. The test copies share the live database (D-029), so the live
+ * site holds the same account and the same token. Every other environment
+ * keeps its own address.
+ *
+ * @param  string $environment  'production', 'alpha', 'beta', 'rc' or 'local'.
+ * @return string               No trailing slash.
+ */
+function g2ml_accountLinkBaseURL(string $environment): string
+{
+    // A test copy: the live main site.
+    if (in_array($environment, ['alpha', 'beta', 'rc'], true))
+    {
+        return g2ml_siteBaseURL('main', 'production'); // https://go2my.link
+    }
+
+    // Anything else: its own main site, as for other e-mailed links.
+    return g2ml_siteBaseURL('main', $environment);
+}
+
+/**
+ * g2ml_accountLinkBaseURL() for the copy that is running now, with a path
+ * added. Used for the confirmation and password-reset e-mails.
+ *
+ * @param  string $path  Starting with a slash.
+ * @return string
+ */
+function g2ml_accountLinkURL(string $path): string
+{
+    // The live site, unless page_init.php says otherwise.
+    $environment = 'production';
+
+    // Worked out by page_init.php.
+    if (defined('G2ML_ENVIRONMENT'))
+    {
+        $environment = (string) constant('G2ML_ENVIRONMENT'); // Which copy.
+    }
+
+    // The address and the path.
+    return g2ml_accountLinkBaseURL($environment) . $path;
+}
+
+/**
  * PURE — the main site's own address for the environment the code runs in,
  * for links that leave the site (e-mails, for example) and so cannot be
  * relative. The test sites share the production database (D-029), so the

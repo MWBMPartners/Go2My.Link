@@ -480,7 +480,10 @@ test('debug output (#319): a signed-in global administrator sees the panel on te
 
         assert_contains('g2ml-debug-panel', $response['body'], $host);
         assert_contains('PHP ' . PHP_VERSION, $response['body'], $host);
-        assert_contains('tblSettings', $response['body'], $host);
+        // The query list is there. Since #368 the settings load before the
+        // session check, so before debug mode is decided, and their query is
+        // no longer listed; the words' queries come after it.
+        assert_contains('tblTranslations', $response['body'], $host);
     }
 
     $response = g2mlDebugTest_get('admin', 'alpha.go2my.link', '/index.php', $sessionID);

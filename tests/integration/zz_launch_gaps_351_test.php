@@ -116,9 +116,11 @@ test('#351: changing the password keeps this session and ends the others', funct
         {
             assert_true(changePassword($account['userUID'], 'Old-Pass-344-word!', 'New-Pass-351-word!')['success']); // This must be true.
         });
-        // Only this one stays on.
+        // Only this one stays on, with a new token since #368, so a copy of
+        // this browser's sign-in cookie stops working too.
         $on = dbSelect('SELECT `sessionToken` FROM `tblUserSessions` WHERE `userUID` = ? AND `isActive` = 1', 'i', [$account['userUID']]);
-        assert_same([['sessionToken' => hash('sha256', $mine)]], $on); // These must match.
+        assert_same([['sessionToken' => hash('sha256', (string) $_SESSION['session_token'])]], $on); // This browser's sign-in, and no other.
+        assert_not_same($mine, $_SESSION['session_token']); // A new token.
     }
     finally
     {

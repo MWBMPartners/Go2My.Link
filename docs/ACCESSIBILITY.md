@@ -24,7 +24,7 @@ This is the target. The sites are **not** yet shown to meet it (#337).
 | Requirement | How we aim to meet it |
 | --- | --- |
 | **⌨️ Keyboard** (2.1.1) | All interactive elements focusable; no keyboard traps |
-| **⏱️ Timing** (2.2) | The short-link checking page can be stopped. A form lasts 24 hours and idle session data 25 hours, set by the code (D-093); today a sign-in ends 24 hours after it starts (owner decision D-099 will change that to 30 days renewed with use; not built yet). No warning is shown: 2.2.1 allows that at 20 hours or more. A form refused for its time, or after the sign-in ran out, is filled in again with what was typed (D-094, `web/_functions/form_refill.php`). **Not yet checked on the live server** |
+| **⏱️ Timing** (2.2) | The short-link checking page can be stopped. A form lasts 24 hours and idle session data 25 hours, set by the code (D-093); a sign-in without "Keep me signed in" ends 24 hours after it starts; with it ticked it lasts 30 days after its last use, renewed by use (D-099, D-100, #368; global administrators 24 hours, D-101). No warning is shown: 2.2.1 allows that at 20 hours or more. A form refused for its time, or after the sign-in ran out, is filled in again with what was typed (D-094, `web/_functions/form_refill.php`). **Not yet checked on the live server** |
 | **⚡ Seizures** (2.3) | No flashing content |
 | **🧭 Navigable** (2.4) | Skip-to-content link; descriptive page titles; focus visible |
 

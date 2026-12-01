@@ -155,6 +155,14 @@ function g2ml_sendPrivatePageCacheHeaders(): void
         $isSignedIn = true;
     }
 
+    // The programming interface starts no session (#368 review), so it cannot
+    // tell a signed-in browser; its answers may belong to a key, so they are
+    // always treated as private.
+    if (defined('G2ML_NO_LONG_SESSION'))
+    {
+        $isSignedIn = true; // Never stored.
+    }
+
     $component = '';
 
     if (defined('G2ML_COMPONENT'))

@@ -73,7 +73,9 @@ if (function_exists('header_remove'))
 // as part of its Layer 2 function load order).
 // ============================================================================
 define('G2ML_COMPONENT', 'A');
-// Nothing here uses a session, so do not keep session files for a day (#337).
+// Nothing here uses a session: page_init.php starts none for the API, so it
+// never reads or replaces a signed-in browser's session or sign-in cookie and
+// leaves no session files (#337, #368 review).
 define('G2ML_NO_LONG_SESSION', true);
 define('G2ML_COMPONENT_NAME', 'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');

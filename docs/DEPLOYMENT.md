@@ -619,12 +619,23 @@ settings:
   ([D-056](decisions/D-056-test-copies-of-four-kinds-of-data.md)) are **not built
   yet** (#158). Do not apply a test branch's database change without thinking
   about what the live code will do with it.
+- **The programming interface (`/api/v1`) starts no session** (#368 review):
+  it never reads or replaces a browser's session or "Keep me signed in" cookie
+  and leaves no session files. On a test copy it therefore needs an API key; a
+  signed-in browser alone is not enough.
 - **Signing in to the dashboard still goes through the live site** for anyone
   already let in by the test-site gate (below). The page
   shown after signing in, and the dashboard's "please sign in" redirect, name
   the live addresses. Use the gate's own sign-in form on each test address, or
-  the one-time hand-over at `/test-sites` on the copy's main address (#357). Menus, links between our sites and the links in e-mails
-  use the test copy's own addresses (#294). The sign-in handoff cannot follow
+  the one-time hand-over at `/test-sites` on the copy's main address (#357). Menus, links between our sites and most links in e-mails
+  use the test copy's own addresses (#294). The exceptions are the e-mails
+  that confirm an address, set a new password or invite someone into an
+  organisation: sent from a test copy, they link to the **live** main site
+  (`g2ml_accountLinkURL()`), because the test site's gate stops anyone who is
+  not signed in or not named for it, and the database (so the token or the
+  invitation) is shared. The gate's sign-in page links to the live site's "forgot
+  password" and "send a new confirmation link" pages for the same reason; no
+  page of the test site is opened past the gate. The sign-in handoff cannot follow
   until the owner decides how the two test addresses share a sign-in: today a
   test copy's cookie belongs to one host name only, so pointing the redirects
   at the test addresses would loop. The error pages on g2my.link and lnks.page,
@@ -903,7 +914,7 @@ reference. No migration is part of a new installation.
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
 4. 🌱 All **76** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   fifty-three later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   fifty-four later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -955,13 +966,14 @@ reference. No migration is part of a new installation.
    `113_accessibility_statement_translations.sql`,
    `114_display_help_words.sql`,
    `115_data_export_contents_words.sql`,
+   `116_signin_length.sql`,
    `117_policy_storage_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 76 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 77 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 76 seeds,
-> 37 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 77 seeds,
+> 38 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -1000,6 +1012,9 @@ reference. No migration is part of a new installation.
 > Schema `055` and migration `053`, what each test copy has changed, were added for #158.
 >
 > Schema `057`, migration `057` and seed `110`, who may use each test copy, were added for #357.
+>
+> Migration `058` and seed `116`, "Keep me signed in" and how long sign-ins last, were added for #368.
+> (Seeds `114` and `115` belong to other branches not yet merged.)
 
 #### 🚨 The collation check — do this first, every time
 
@@ -1125,15 +1140,19 @@ key names instead of words:
 | `113_accessibility_statement_translations.sql` | 26 strings for #337: the accessibility statement page and its footer link. No table change | The page and the footer link show key names instead of words |
 | `114_display_help_words.sql` | 2 strings for #354: the Help page's question and answer about display settings. No table change | That place shows key names instead of words |
 | `115_data_export_contents_words.sql` | 25 strings for #366: what the data download holds and leaves out, on the Export page, the privacy dashboard and the "export ready" e-mail. No table change | Those places show key names instead of words |
+| `116_signin_length.sql` | #368: the settings `security.signin_lifetime_days` (30) and `security.signin_lifetime_admin_hours` (24), a new description for `security.session_lifetime` (now only for sign-ins without the tick), and 38 strings: the "Keep me signed in" box, the staff page `/staff/sign-in-length` and its menu entry, the cookie list's three sentences about the new cookie, the test-site gate's links to the live site for a new password or confirmation link, and two rewritten sentences of `113` about sign-in times (help page and accessibility statement). Apply with migration `058`. No table change | The lengths use their starting values from the code (30 days, 24 hours); the new places show the English written in the code, or key names in the menu; the help page and statement keep saying the change is still to come |
 | `117_policy_storage_words.sql` | 5 strings for #367: the Privacy and Cookie Policies say that a display choice saved while signed in is stored on the account whatever the cookie choice, and that sending the contact form makes activity records. Replaces three rows of `111`, including any edited by hand. New legal wording, needs the owner's review. No table change | Three places keep the older wording and the two new paragraphs show key names |
 
-All fifty-five are safe to run more than once and safe on a database that already has them.
-Forty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107` and `117` use
+All fifty-six are safe to run more than once and safe on a database that already has them.
+Forty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
+`116` uses it for one setting's description (its value is kept) and for two sentences of `113`.
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 `104` adds its texts with `INSERT IGNORE` and changes only an untouched old countdown of 5 seconds.
+`116` writes its settings with `ON DUPLICATE KEY UPDATE` on the description only (a length you chose is
+kept), adds its texts with `INSERT IGNORE`, and replaces two texts of `113`.
 
 **Also re-import `004_linkspage_templates.sql` on an existing database (#287), after the new code is
 uploaded.** Unlike the files above, it is not INSERT IGNORE: it refreshes the five system LinksPage
@@ -1631,6 +1650,29 @@ once. Without the table only global administrators can use the test copies, and
 either table. See owner action **A68** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
+#### 🔑 Migration `058` — "Keep me signed in" (needed on an EXISTING database)
+
+`web/_sql/migrations/058_signin_length.sql` adds two columns to
+`tblUserSessions` (#368): `copyName` (which copy of the site a sign-in was made
+on, because the test copies share the live database) and `staysSignedIn` (1 when
+"Keep me signed in" was ticked). Every sign-in that exists when it runs carries
+on as an unticked one. A new database gets the columns from schema
+`013_core_users.sql`. Run it with seed `116_signin_length.sql`; it may run before
+or after the upload, and is safe to run more than once. Without it the box works
+as if it were not ticked, no sign-in cookie is sent, the server's error log says
+once a request that the columns are missing, and `/staff/sign-in-length` shows a
+warning. See owner action **A74** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
+
+The two lengths are set on the live dashboard at `/staff/sign-in-length`
+(global administrators only; read-only on a test copy). Without the tick a
+sign-in still lasts `security.session_lifetime` (24 hours) from signing in, or
+until the browser closes; with it, it lasts `security.signin_lifetime_days` (30)
+after its last use; global administrators always get
+`security.signin_lifetime_admin_hours` (24). A kept sign-in still needs the
+session storage described under "Session storage" only for its forms; the
+sign-in itself comes back from the cookie when PHP has thrown the session away.
+
 ### ⏪ Undoing a migration (#340)
 
 Every file in `web/_sql/migrations/` has an undo file with the same name in
@@ -1691,6 +1733,7 @@ including the right to create a stored procedure.
 | `011`, `012`, `014`, `017`, `018` | Puts the old index or table description back |
 | `010` | Puts the old key back, unless existing invitations would break it |
 | `009`, `013`, `015`, `016`, `043` to `047`, `050`, `051`, `053`, `054`, `055`, `056` | Removes the new columns or tables only when they hold nothing that would be lost |
+| `058` | Removes the two sign-in columns only when no sign-in that is still on has "Keep me signed in" ticked |
 
 On a database that has been in use, many of the guarded files will refuse. That
 is intended.

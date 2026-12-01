@@ -893,15 +893,13 @@ function g2ml_testGateSignInUser(int $userUID): bool
         return false; // Not signed in.
     }
 
-    session_regenerate_id(true); // A new session number, against fixation.
-    $_SESSION['_g2ml_session_created'] = time(); // When it began.
+    // A new session number against fixation, and nothing kept for the previous
+    // person: the same first steps as every sign-in (session.php, #368).
+    g2ml_signInFreshStart($userUID);
 
-    if (function_exists('g2ml_csrfForgetResults')) // Answers kept for the previous person.
-    {
-        g2ml_csrfForgetResults(); // Forget them.
-    }
-
-    $sessionToken = createUserSession($userUID); // The database-backed session.
+    // The database-backed session. A hand-over has no "Keep me signed in"
+    // box, so it is an unticked sign-in, as before #368.
+    $sessionToken = createUserSession($userUID, false, (string) $user['role']);
 
     if ($sessionToken === false) // The database refused.
     {
@@ -909,47 +907,9 @@ function g2ml_testGateSignInUser(int $userUID): bool
         return false; // Not signed in.
     }
 
-    $displayName = $user['displayName']; // The chosen name.
-
-    if ($displayName === null || $displayName === '') // None chosen.
-    {
-        $displayName = $user['firstName'] . ' ' . $user['lastName']; // First and last name.
-    }
-
-    $avatar = $user['avatarPath']; // The picture, if any.
-
-    if ($avatar === null) // None.
-    {
-        $avatar = ''; // Empty.
-    }
-
-    $timezone = $user['timezone']; // The time zone, if set.
-
-    if ($timezone === null || $timezone === '') // None.
-    {
-        $timezone = 'UTC'; // The default.
-    }
-
-    $_SESSION['user_uid']          = (int) $user['userUID'];      // The account.
-    $_SESSION['user_email']        = $user['email'];              // Its address.
-    $_SESSION['user_display_name'] = $displayName;                // Its name.
-    $_SESSION['user_first_name']   = $user['firstName'];          // First name.
-    $_SESSION['user_last_name']    = $user['lastName'];           // Last name.
-    $_SESSION['user_role']         = $user['role'];               // Its role.
-    $_SESSION['user_org_handle']   = $user['orgHandle'];          // Its organisation.
-    $_SESSION['user_avatar']       = $avatar;                     // Its picture.
-    $_SESSION['user_timezone']     = $timezone;                   // Its time zone.
-    $_SESSION['email_verified']    = (int) $user['emailVerified']; // Confirmed.
-
-    if (function_exists('g2ml_displayAccountStored') && function_exists('g2ml_displayAccountRemember')) // The display choice (#354).
-    {
-        g2ml_displayAccountRemember(['displayPrefs' => g2ml_displayAccountStored($userUID)]); // Carried over.
-    }
-
-    if (function_exists('getUserAccountTypes')) // Account types.
-    {
-        $_SESSION['user_account_types'] = getUserAccountTypes($userUID, (string) $user['orgHandle']); // Loaded as at sign-in.
-    }
+    // The account's details, display choice and account types, filled as at
+    // every other sign-in (session.php, #368).
+    g2ml_signInFillSession($user);
 
     if (function_exists('logActivity')) // The activity log is loaded.
     {
@@ -1286,6 +1246,13 @@ function g2ml_testGatePage(string $verdict, string $copy, string $error): string
 
         $html .= '<button type="submit">' . htmlspecialchars(g2ml_testGateText('test_gate.submit', 'Sign in'), ENT_QUOTES, 'UTF-8') . '</button>'; // The button.
         $html .= '</form>'; // End of the form.
+
+        // A lost password or an unconfirmed address is dealt with on the live
+        // site, which uses the same accounts: plain links away from the test
+        // site, so no page of it is opened past the gate.
+        $html .= '<p class="muted">' . htmlspecialchars(g2ml_testGateText('test_gate.account_help', 'Forgotten your password, or not confirmed your email address yet? Do that on the live site, which uses the same accounts:'), ENT_QUOTES, 'UTF-8'); // Why the links go there.
+        $html .= ' <a href="https://go2my.link/forgot-password">' . htmlspecialchars(g2ml_testGateText('test_gate.forgot_password', 'Set a new password'), ENT_QUOTES, 'UTF-8') . '</a>'; // A new password.
+        $html .= ' · <a href="https://go2my.link/resend-verification">' . htmlspecialchars(g2ml_testGateText('test_gate.resend_confirmation', 'Send a new confirmation link'), ENT_QUOTES, 'UTF-8') . '</a></p>'; // A new confirmation link.
 
         if ($captchaType === 'turnstile') // Its script.
         {
@@ -1743,6 +1710,14 @@ function g2ml_testAccessRevoke(string $copy, int $userUID, int $staffUserUID): s
 
     // Hand-overs not yet used stop working at once.
     dbDelete('DELETE FROM `tblTestCopyHandOvers` WHERE `userUID` = ? AND `copyName` = ? AND `usedAt` IS NULL', 'is', [$userUID, $copy]); // Tidy up.
+
+    // Their sign-ins on that copy end too, so a "Keep me signed in" cookie
+    // for it is of no further use (#368). Needs migration 058; without it
+    // the gate still refuses them on every request.
+    if (function_exists('g2ml_signInColumnsExist') && g2ml_signInColumnsExist())
+    {
+        dbUpdate('UPDATE `tblUserSessions` SET `isActive` = 0 WHERE `userUID` = ? AND `copyName` = ? AND `isActive` = 1', 'is', [$userUID, $copy]); // Ended.
+    }
 
     logActivity('test_access_removed', 'success', 200, [ // Staff changes are always recorded.
         'userUID' => $staffUserUID,                                // Who made the change.
