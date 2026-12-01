@@ -1,0 +1,277 @@
+# Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+# All rights reserved.
+#
+# This source code is proprietary and confidential.
+# Unauthorised copying, modification, or distribution is strictly prohibited.
+
+# =============================================================================
+# Go2My.Link — Quality checks (#341)
+# =============================================================================
+#
+# More of the checks the owner's standing rules ask for (.llm-rules/standards/
+# B11-automated-checks.md). The full list is in docs/CI_CHECKS.md.
+#
+# MEANT TO BLOCK: "Copied libraries listed" only. It needs no network and was
+# tried on a developer's machine. A job only blocks a merge once the owner adds
+# it to a ruleset as a required check.
+#
+# WARNING ONLY (job-level continue-on-error): "Copied library vulnerabilities"
+# (except on the weekly run, where a finding, or no answer, fails the run),
+# "Changed code coverage", "Rendered pages" and "PHP security scan". NONE of
+# these four has ever run as a whole. Decision D-117: each new check becomes
+# blocking after its first clean run on GitHub; the speed check stays a warning.
+#
+# TOOLS. Only actions already pinned elsewhere in this repository are used. The
+# npm tools and Semgrep are installed at one version each; those version numbers
+# and the packages they depend on are NOT verified or pinned further. Semgrep's
+# rule sets are fetched when it runs, so they can change. No job is given a
+# secret, and nothing is deployed or uploaded.
+#
+# OUTSIDE HOSTS these jobs contact, as far as is known (nothing here has run):
+#   api.osv.dev         sent library names and versions (accepted, D-118)
+#   semgrep.dev         asked for its rule sets, usage reporting off (D-118)
+#   registry.npmjs.org  the page checking tools
+#   pypi.org and files.pythonhosted.org   Semgrep
+#   nodejs.org          setup-node, looking for the newest Node 24
+#   cdn.jsdelivr.net and cdnjs.cloudflare.com   loaded by the pages when the
+#                       scan and the speed check open them in a browser
+#   translate.google.com, www.google.com, challenges.cloudflare.com   only if a
+#                       page's settings switch those widgets on
+#   GitHub, Docker Hub (mysql:8) and the package sources setup-php installs
+#                       PHP and PCOV from
+# The runner's Chrome may contact its maker's services on its own.
+#
+# @package    Go2My.Link
+# @author     MWBM Partners Ltd (MWservices)
+# @since      v1.0.0 — Launch Hardening (#341)
+# =============================================================================
+
+name: Quality
+
+on:
+  push:
+    branches:
+      - main
+      - alpha
+      - beta
+      - release-candidate
+  pull_request:
+  # Once a week, so that a newly published fault in a library is noticed even
+  # when nothing changes. GitHub runs this from the default branch only.
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  libraries-listed:
+    name: Copied libraries listed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+
+      - name: Compare the library list with the files
+        run: php scripts/ci-check-libraries.php files
+
+  # On a pull request or push a finding only warns. On the weekly run it fails
+  # the run, so that GitHub tells the repository's watchers about it.
+  library-vulnerabilities:
+    name: Copied library vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: ${{ github.event_name != 'schedule' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+          extensions: openssl
+
+      - name: Ask the OSV database about each listed version
+        run: php scripts/ci-check-libraries.php vulnerabilities
+
+  # Runs the unit and database tests while PCOV records which lines of web/
+  # run, then asks whether at least 80% of the lines this pull request adds or
+  # alters were among them.
+  changed-code-coverage:
+    name: Changed code coverage (warning only)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    services:
+      mysql:
+        image: "mysql:8"
+        env:
+          MYSQL_ROOT_PASSWORD: "g2ml_ci_root_password"
+        ports:
+          - "3306:3306"
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The pull request's own last commit, so that line numbers match.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup PHP with PCOV
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+          extensions: mysqli
+          coverage: pcov
+
+      - name: Import the database
+        env:
+          MYSQL_PWD: "g2ml_ci_root_password"
+        run: sh scripts/ci-import-database.sh
+
+      - name: Run the tests, recording which lines run
+        env:
+          G2ML_TEST_DB_HOST: "127.0.0.1"
+          G2ML_TEST_DB_PORT: "3306"
+          G2ML_TEST_DB_NAME: "mwtools_Go2MyLink"
+          G2ML_TEST_DB_USER: "root"
+          G2ML_TEST_DB_PASS: "g2ml_ci_root_password"
+        run: |
+          set -u
+          mkdir -p "${RUNNER_TEMP}/coverage" "${RUNNER_TEMP}/php-ini"
+          printf '%s\n' \
+            'pcov.enabled=1' \
+            'pcov.directory=/' \
+            "auto_prepend_file=${GITHUB_WORKSPACE}/scripts/ci-coverage-prepend.php" \
+            > "${RUNNER_TEMP}/php-ini/zz-coverage.ini"
+          # The leading colon keeps PHP's own settings folder and adds ours.
+          export PHP_INI_SCAN_DIR=":${RUNNER_TEMP}/php-ini"
+          export G2ML_COVERAGE_DIR="${RUNNER_TEMP}/coverage"
+          # A failing test is reported by the CI workflow; here the report must
+          # still be made from whatever ran.
+          php tests/run.php > "${RUNNER_TEMP}/unit.log" || echo "Some unit tests failed under coverage."
+          php tests/run_integration.php > "${RUNNER_TEMP}/integration.log" || echo "Some database tests failed under coverage."
+          tail -n 3 "${RUNNER_TEMP}/unit.log" "${RUNNER_TEMP}/integration.log"
+
+      - name: Report the coverage of changed code
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: php scripts/ci-coverage.php "${RUNNER_TEMP}/coverage" "${BASE_SHA}" "${HEAD_SHA}"
+
+  # HTML validity, accessibility and speed of pages the site really builds.
+  rendered-pages:
+    name: Rendered pages (warning only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    services:
+      mysql:
+        image: "mysql:8"
+        env:
+          MYSQL_ROOT_PASSWORD: "g2ml_ci_root_password"
+        ports:
+          - "3306:3306"
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+          extensions: mysqli
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '24'
+          check-latest: true
+
+      - name: Install the page checking tools
+        env:
+          HTML_VALIDATE_VERSION: "8.29.0"
+          PA11Y_CI_VERSION: "3.1.0"
+          LHCI_VERSION: "0.14.0"
+          PUPPETEER_SKIP_DOWNLOAD: "true"
+          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+        run: |
+          set -eu
+          npm install --prefix "${RUNNER_TEMP}/page-tools" --no-save --ignore-scripts --no-audit --no-fund \
+            "html-validate@${HTML_VALIDATE_VERSION}" "pa11y-ci@${PA11Y_CI_VERSION}" "@lhci/cli@${LHCI_VERSION}"
+
+      - name: Import the database
+        env:
+          MYSQL_PWD: "g2ml_ci_root_password"
+        run: sh scripts/ci-import-database.sh
+
+      - name: Build the pages and check them
+        env:
+          G2ML_TEST_DB_HOST: "127.0.0.1"
+          G2ML_TEST_DB_PORT: "3306"
+          G2ML_TEST_DB_NAME: "mwtools_Go2MyLink"
+          G2ML_TEST_DB_USER: "root"
+          G2ML_TEST_DB_PASS: "g2ml_ci_root_password"
+        run: |
+          set -eu
+          # The browser GitHub's runner image already has.
+          CHROME_PATH="$(command -v google-chrome)"
+          export CHROME_PATH
+          export G2ML_TOOLS_DIR="${RUNNER_TEMP}/page-tools"
+          php scripts/ci-rendered-pages.php "${RUNNER_TEMP}/pages" sh scripts/ci-page-checks.sh
+
+  # A PHP-capable security scanner. CodeQL does not read PHP, and is left to the
+  # repository's "default setup" (docs/CI_CHECKS.md).
+  php-security-scan:
+    name: PHP security scan (warning only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Semgrep
+        env:
+          SEMGREP_VERSION: "1.99.0"
+        run: |
+          set -eu
+          python3 -m venv "${RUNNER_TEMP}/semgrep"
+          "${RUNNER_TEMP}/semgrep/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
+
+      - name: Scan
+        run: |
+          "${RUNNER_TEMP}/semgrep/bin/semgrep" scan --config p/php --config p/javascript \
+            --metrics=off --disable-version-check --error \
+            --exclude _libraries --exclude vendor --exclude '*.min.js' web/

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ✅ More automatic checks, and a steadier timing test (2026-12-01, #341, #375, D-054)
+
+- ✨ New workflow `quality.yml`. One check can block: every copied library file must be listed, with
+  its fingerprint, in `.github/lint/copied-libraries.json`.
+- ✨ Warning only, and **none has run yet**: known faults in the copied libraries (asked of osv.dev,
+  also weekly); 80% coverage of changed PHP (PCOV); HTML validity, accessibility (pa11y with axe)
+  and speed (Lighthouse CI) of pages built by the local test web server; a Semgrep security scan.
+- 📝 Each new check becomes blocking after its first clean run on GitHub, and the speed check stays
+  a warning (D-117). Contacting osv.dev and semgrep.dev is accepted (D-118). The weekly library
+  check fails its run on a finding. The outside hosts the jobs contact are listed in
+  `docs/CI_CHECKS.md`.
+- 📝 Still missing: CodeQL (an owner setting) and the W3C Nu HTML checker. See `docs/CI_CHECKS.md`.
+- 🐛 The test that a switched-off account takes as long to refuse as a wrong password now compares
+  the fastest of five timings on each side, so a busy machine is less likely to fail it (#375). It
+  still requires 0.6 of one password check.
+
 ### 🧪 A staff page for a test site's own values (#158, D-056, D-070, D-071, D-086)
 
 - ✨ New page `/staff/test-copy` on a test site's dashboard (alpha, beta, release candidate), for

@@ -13,6 +13,7 @@
 | `tests/bootstrap.php` | The micro-framework: `test()` registrar, assertion helpers, results collector. No external dependencies. |
 | `tests/run.php` | Discovers and runs every `tests/unit/*.php` (**DB-free**). Exits non-zero on any failure so CI can gate. |
 | `tests/run_integration.php` | Discovers and runs every `tests/integration/*.php` against a MySQL or MariaDB server from environment variables. Its first line names the server it reached (`Database server: 11.4.13-MariaDB-...`). **Skips cleanly (exit 0) when no DB is reachable.** |
+| `tests/database_helpers.php` | Reads the `G2ML_TEST_DB_*` variables and opens the test database. Used by the runner above and by `scripts/ci-rendered-pages.php`, which serves the site as the tests do and saves its pages for the page checks (#341). |
 | `tests/unit/` | DB-free tests: characterization tests of the function library, and checks that read the files under `web/` and fail the build when a house rule is broken (for example "No .php in web addresses" and "The polish check", below). |
 | `tests/unit/direct_access_guard_test.php` | Regression test for #198 — proves a library's direct-access guard now tells apart two files that merely share a name, by requiring the library in a real child PHP process with `SCRIPT_FILENAME` set the way Apache would set it. |
 | `tests/unit/no_php_in_urls_test.php` | Check for #203 — fails the build when it finds a link, form target, redirect or JavaScript request in the shipping code under `web/` that points at an address ending in `.php`. See "No .php in web addresses" below. |

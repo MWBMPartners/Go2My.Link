@@ -1,0 +1,225 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🧪 Check — the scripts behind the quality checks (#341)
+ * ============================================================================
+ *
+ * The copied-library list and its checks, the coverage report, and the parts of
+ * the page builder that need no database. NOT covered here (they only run on
+ * GitHub): recording with PCOV, building the pages, the page checking tools,
+ * Semgrep, and the question to the vulnerability database.
+ *
+ * @package    Go2My.Link
+ * @subpackage Tests
+ * @since      #341
+ * ============================================================================
+ */
+
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 2) . '/scripts/ci-check-libraries-lib.php';
+require_once dirname(__DIR__, 2) . '/scripts/ci-coverage-lib.php';
+
+test('copied libraries: the list matches the files under web/ (#341)', function (): void
+{
+    $root = dirname(__DIR__, 2);
+    $list = json_decode((string) file_get_contents($root . '/.github/lint/copied-libraries.json'), true);
+
+    assert_true(count(g2mlLibraries_files($root)) > 10, 'Too few library files were found');
+    assert_same('', implode(' | ', g2mlLibraries_problems($root, $list)));
+});
+
+test('copied libraries: a changed, missing or unlisted file is reported (#341)', function (): void
+{
+    $folder = sys_get_temp_dir() . '/g2ml-lib-' . bin2hex(random_bytes(8));
+    mkdir($folder . '/web/site/vendor', 0700, true);
+    file_put_contents($folder . '/web/site/vendor/a.js', 'one');
+    file_put_contents($folder . '/web/site/vendor/new.js', 'new');
+    file_put_contents($folder . '/web/site/vendor/GeoLite2-Country.mmdb', 'downloaded');
+    $list = array('libraries' => array(array(
+        'name'      => 'a',
+        'ecosystem' => 'npm',
+        'version'   => '1.0.0',
+        'files'     => array('web/site/vendor/a.js' => hash('sha256', 'other'), 'web/site/vendor/gone.js' => 'x'),
+    )));
+
+    try
+    {
+        $problems = implode(' | ', g2mlLibraries_problems($folder, $list));
+
+        assert_contains('Changed since it was listed (update its version and fingerprint): web/site/vendor/a.js', $problems);
+        assert_contains('Listed but not there: web/site/vendor/gone.js', $problems);
+        assert_contains('Not listed: web/site/vendor/new.js', $problems);
+        assert_false(str_contains($problems, '.mmdb'), 'A downloaded, ignored file is not a library');
+        assert_same(1, count(g2mlLibraries_problems($folder, array('libraries' => array()))), 'An empty list never passes');
+    }
+    finally
+    {
+        unlink($folder . '/web/site/vendor/a.js');
+        unlink($folder . '/web/site/vendor/new.js');
+        unlink($folder . '/web/site/vendor/GeoLite2-Country.mmdb');
+        rmdir($folder . '/web/site/vendor');
+        rmdir($folder . '/web/site');
+        rmdir($folder . '/web');
+        rmdir($folder);
+    }
+});
+
+test('copied libraries: the vulnerability answer is read, and a broken one is never a pass (#341)', function (): void
+{
+    $list = array('libraries' => array(
+        array('name' => 'a', 'ecosystem' => 'npm', 'version' => '1.0.0'),
+        array('name' => 'b', 'ecosystem' => 'npm', 'version' => '2.0.0'),
+    ));
+
+    $query = g2mlLibraries_query($list);
+    assert_same('b', $query['queries'][1]['package']['name']);
+    assert_same('2.0.0', $query['queries'][1]['version']);
+
+    $found = g2mlLibraries_findings($list, array('results' => array(array(), array('vulns' => array(array('id' => 'GHSA-x'))))));
+    assert_same(array('b 2.0.0: GHSA-x'), $found);
+    assert_same(array(), g2mlLibraries_findings($list, array('results' => array(array(), array()))));
+    assert_same(null, g2mlLibraries_findings($list, array('results' => array(array()))), 'Too few results');
+    assert_same(null, g2mlLibraries_findings($list, array('code' => 3)), 'An error answer');
+    assert_same(null, g2mlLibraries_findings($list, null), 'Not JSON');
+});
+
+test('coverage: only added and altered lines of web/ PHP are counted (#341)', function (): void
+{
+    $diff = "diff --git a/web/x.php b/web/x.php\n--- a/web/x.php\n+++ b/web/x.php\n@@ -1 +1,2 @@\n-a\n+b\n+++ b/web/not-a-file.php\n@@ -9,3 +10,0 @@\n-c\n@@ -20 +21 @@\n+d\n"
+        . "diff --git a/web/_libraries/y.php b/web/_libraries/y.php\n--- a/web/_libraries/y.php\n+++ b/web/_libraries/y.php\n@@ -1 +1 @@\n+e\n"
+        . "diff --git a/web/z.js b/web/z.js\n--- a/web/z.js\n+++ b/web/z.js\n@@ -1 +1 @@\n+f\n";
+
+    assert_same(array('web/x.php' => array(1, 2, 21)), g2mlCoverage_changedLines($diff));
+});
+
+test('coverage: comments, blanks and braces are not code; a copy counts only when identical (#341)', function (): void
+{
+    $code = "<?php\n// note\n\nfunction f()\n{\n    return 'a\nb';\n}\n";
+    assert_same(array(4, 6, 7), array_keys(g2mlCoverage_codeLines($code)));
+
+    $root = dirname(__DIR__, 2);
+    $copy = sys_get_temp_dir() . '/g2ml-cov-' . bin2hex(random_bytes(8));
+    mkdir($copy . '/web/_functions', 0700, true);
+    copy($root . '/web/_functions/security.php', $copy . '/web/_functions/security.php');
+    file_put_contents($copy . '/web/_functions/auth.php', 'altered');
+
+    try
+    {
+        $kept = g2mlCoverage_mapToRepository(array(
+            $copy . '/web/_functions/security.php' => array(10 => -1, 11 => 3),
+            $copy . '/web/_functions/auth.php'     => array(1 => 1),
+            $root . '/tests/bootstrap.php'         => array(1 => 1),
+        ), $root);
+
+        assert_same(array('web/_functions/security.php' => array(10 => 0, 11 => 1)), $kept);
+    }
+    finally
+    {
+        unlink($copy . '/web/_functions/security.php');
+        unlink($copy . '/web/_functions/auth.php');
+        rmdir($copy . '/web/_functions');
+        rmdir($copy . '/web');
+        rmdir($copy);
+    }
+});
+
+test('coverage report: passes at 80%, fails below it, and refuses to pass without data (#341)', function (): void
+{
+    $folder = _g2mlCiStandardsRepository();
+
+    if ($folder === '')
+    {
+        return;
+    }
+
+    try
+    {
+        mkdir($folder . '/web');
+        mkdir($folder . '/data');
+        file_put_contents($folder . '/web/a.php', "<?php\n\$a = 1;\n\$b = 2;\n\$c = 3;\n\$d = 4;\n\$e = 5;\n");
+        _g2mlCiStandardsCommit($folder, 'code.txt', 'feat: code');
+
+        $path    = dirname(__DIR__, 2) . '/scripts/ci-coverage.php';
+        $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($path) . ' data HEAD~1 HEAD';
+
+        assert_same(2, _g2mlCiStandardsRun($folder, $command)[0], 'No data');
+
+        file_put_contents($folder . '/data/1.json', json_encode(array('web/a.php' => array(2 => 1, 3 => 1, 4 => 1, 5 => 0, 6 => 0))));
+        $result = _g2mlCiStandardsRun($folder, $command);
+        assert_same(1, $result[0], $result[1]);
+        assert_contains('3 of 5 lines (60.0%)', $result[1]);
+        assert_contains('web/a.php lines 5, 6', $result[1]);
+
+        // A second process ran one of the missed lines.
+        file_put_contents($folder . '/data/2.json', json_encode(array('web/a.php' => array(5 => 1))));
+        $result = _g2mlCiStandardsRun($folder, $command);
+        assert_same(0, $result[0], $result[1]);
+        assert_contains('4 of 5 lines (80.0%)', $result[1]);
+
+        // A changed file that no test loaded counts as not run.
+        file_put_contents($folder . '/web/never.php', "<?php\n\$f = 6;\n");
+        _g2mlCiStandardsCommit($folder, 'code.txt', 'feat: more code');
+        $result = _g2mlCiStandardsRun($folder, $command);
+        assert_same(1, $result[0], $result[1]);
+        assert_contains('web/never.php lines 2', $result[1]);
+    }
+    finally
+    {
+        _g2mlCiStandardsRemove($folder);
+    }
+});
+
+test('page builder: every address it asks for has a page, and without a database it fails (#341)', function (): void
+{
+    $root   = dirname(__DIR__, 2);
+    $script = (string) file_get_contents($root . '/scripts/ci-rendered-pages.php');
+    $found  = array();
+    preg_match_all("/'(public|user|admin)' => array\\(.*?'routes' => array\\(([^)]*)\\)/s", $script, $found, PREG_SET_ORDER);
+
+    assert_same(3, count($found), 'The three page lists were not found');
+
+    foreach ($found as $group)
+    {
+        $pages = $root . '/web/Go2My.Link/_admin/public_html/pages';
+
+        if ($group[1] === 'public')
+        {
+            $pages = $root . '/web/Go2My.Link/public_html/pages';
+        }
+
+        preg_match_all("/'([^']*)'/", $group[2], $routes);
+
+        foreach ($routes[1] as $route)
+        {
+            if ($route !== '')
+            {
+                assert_true(is_file($pages . '/' . $route . '/index.php') || is_file($pages . '/' . $route . '.php'), 'No page for ' . $route);
+            }
+        }
+    }
+
+    $output = sys_get_temp_dir() . '/g2ml-pages-' . bin2hex(random_bytes(8));
+    $result = _g2mlCiStandardsRun(
+        $root,
+        'env G2ML_TEST_DB_SOCKET= G2ML_TEST_DB_HOST=127.0.0.1 G2ML_TEST_DB_PORT=1 ' . escapeshellarg(PHP_BINARY)
+        . ' scripts/ci-rendered-pages.php ' . escapeshellarg($output)
+    );
+
+    if (is_dir($output . '/html'))
+    {
+        rmdir($output . '/html');
+        rmdir($output);
+    }
+
+    assert_same(2, $result[0], $result[1]);
+    assert_contains('No test database', $result[1]);
+});

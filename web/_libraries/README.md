@@ -74,5 +74,6 @@ Since this project runs on shared hosting without CLI access:
 3. 📋 Copy the changed files over the same path in every web root's `vendor/` folder (the table above)
 4. 🌐 Update the CDN URLs in `_includes/header.php` and `_includes/footer.php` (and in the g2my.link pages)
 5. 🔒 Update the SRI hashes in the same places
-6. 📝 Update this README with the new version number
+6. 📝 Update this README with the new version number, and the version and file fingerprints in
+   `.github/lint/copied-libraries.json` (a check fails until you do, #341)
 7. ✅ Run the unit tests (they check the copies and the hashes), then test all three components

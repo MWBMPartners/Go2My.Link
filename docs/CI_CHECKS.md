@@ -1,20 +1,22 @@
 # ✅ Automatic checks (CI)
 
 What the standing rules ask for (`.llm-rules/standards/B11-automated-checks.md`, with B4, B12 and
-B14) and what this repository has (#341, owner decision D-054). Written 2026-11-30.
+B14) and what this repository has (#341, owner decision D-054). Written 2026-11-30, last changed
+2026-12-01.
 
 **Status words:** *present* = existed before and does the job; *partial* = does part of it;
-*added now* = added by #341; *not added* = missing, with the reason. "Warning only" means a failure
-shows red but does not fail the run.
+*added now* = added by #341; *not added* = missing, with the reason. "Added 2026-12-01" marks the second round
+(`quality.yml`). "Warning only" means a failure shows red but does not fail the run.
 
-> ⚠️ **Nothing added by #341 has run on GitHub yet.** See "What was tried" below.
+> ⚠️ **Nothing added by #341 has run on GitHub yet**, and the warning-only checks added on
+> 2026-12-01 have never run anywhere as a whole. See "What was tried" below.
 
 ## 📋 The checks
 
 | Required check | Status | Where, and what is missing or why |
 |---|---|---|
 | Tests | present | `ci.yml`: unit tests in "Backend" jobs, database tests in "Tests (Integration)" jobs. |
-| At least 80% of changed code covered | not added | Nothing measures coverage. The project's own test runner has no coverage report; it would need a PHP coverage extension (PCOV or Xdebug) and a script that compares it with the changed lines. |
+| At least 80% of changed code covered | added 2026-12-01, warning only | `quality.yml`, pull requests only. PHP's PCOV extension records which lines of `web/` the unit and database tests run; `scripts/ci-coverage.php` compares them with the lines the pull request adds or alters. PHP under `web/` only: not JavaScript, SQL or copied libraries. A changed file no test loads counts as not run (its code lines are estimated). A test web server's copy counts only where the file is identical. PHP 8.4 only. The recording has never run (PCOV is not on the owner's Mac). |
 | PHP lint and tests on 8.4, 8.5, 8.6 | present | `ci.yml`. 8.4 and 8.5 fail the run; 8.6 is warning only until promoted (#308). |
 | Database tests on MySQL | present | `ci.yml`, `mysql:8`, on PHP 8.4, 8.5 and (warning only) 8.6. |
 | Database tests on MariaDB | partial | `mariadb-import.yml`, MariaDB 11.4, PHP 8.4 only. It runs only when `web/`, `tests/` or that file change, so it must not be made a required check. |
@@ -22,11 +24,11 @@ shows red but does not fail the run.
 | PHP code style | partial | PHP_CodeSniffer, warning only. |
 | JavaScript linting | added now, warning only | `standards.yml`, ESLint with `.github/lint/eslint.config.mjs`. Never run, so whether the code passes is not known. `ci.yml` also checks that each script parses. |
 | CSS validity | partial; added now, warning only | `standards.yml`, Stylelint with its standard rules. Never run. The older advisory step in `ci.yml` has no rules and can never fail. |
-| HTML validity | partial; added now, warning only | `standards.yml`, html-validate on the two plain `.html` files only. It is not the W3C Nu checker the rule names. Pages built by PHP are not checked: that needs a running site and database in CI. Never run. |
-| Accessibility scan | not added | axe-core or pa11y needs the running site, signed-in pages included. The html-validate step catches a few markup faults on the two static files; it is not an accessibility scan. The WCAG 2.2 work is #337. |
-| Performance (Lighthouse CI) | not added | Needs the running site. |
-| Dependency vulnerabilities | partial | Dependabot covers GitHub Actions only (`.github/dependabot.yml`, four branches). There is no Composer or npm list, so the copied libraries (Bootstrap, Font Awesome, Chart.js, the API viewers and others under `web/`) are checked by nothing. Dependabot alerts are an owner setting. |
-| Code security scanning | not added | CodeQL (JavaScript and workflows; it does not read PHP) and a PHP scanner such as Semgrep both need an action or image whose fixed fingerprint could not be checked from files on this computer. See "Owner" below. |
+| HTML validity | partial; warning only | `standards.yml` runs html-validate on the two plain `.html` files. Added 2026-12-01: `quality.yml` "Rendered pages" runs it on pages the site builds (public, signed-in and staff pages listed in `scripts/ci-rendered-pages.php`, first state only; not g2my.link or lnks.page; a redirecting page is reported and skipped). It is not the W3C Nu checker the rule names: that needs an image fingerprint or download that could not be checked here. Never run. |
+| Accessibility scan | added 2026-12-01, warning only | `quality.yml` "Rendered pages": pa11y-ci with axe's WCAG A and AA rules on the same pages, in the runner's own Chrome. It does not claim WCAG 2.2 (that work is #337), does not try other display modes, and no scan replaces a person checking. Never run. |
+| Performance (Lighthouse CI) | added 2026-12-01, warning only | Same job: home, sign-in and pricing pages, one run each, on the test web server. Only ever a warning (D-117): a GitHub warning note appears below a performance score of 0.9, above 2.5 s for the main content, or above 0.1 layout shift. Interaction delay is not measured. Nothing is uploaded; figures are in the job log. Never run. |
+| Dependency vulnerabilities | added 2026-12-01 | Dependabot covers GitHub Actions only. The copied libraries are now listed with file fingerprints in `.github/lint/copied-libraries.json`. "Copied libraries listed" fails when a file under a `vendor/` or `_libraries/` folder changes or appears without the list being updated (the unit tests check this too). "Copied library vulnerabilities" (warning only on pull requests and pushes; also weekly once the file is on `main`, where a finding or no answer fails the run so that it is noticed) asks the public OSV database (osv.dev) about each version. Downloaded files git ignores there (`*.mmdb`) are skipped. Libraries inside the Swagger UI and Redoc bundles are listed **only in part**. Versions come from the files' own headers or code comments. The question to OSV has never been sent. Dependabot alerts remain an owner setting. |
+| Code security scanning | partial: PHP added 2026-12-01, warning only | `quality.yml` "PHP security scan": Semgrep with its `p/php` and `p/javascript` rule sets, fetched from semgrep.dev when it runs (not fixed). Never run, so the number of findings is unknown. **CodeQL is not added**: no file here holds a checked full commit SHA for `github/codeql-action`. See "Owner". |
 | Leaked secrets | added now | `standards.yml`, gitleaks over the whole history. GitHub's own secret scanning and push protection are owner settings. |
 | Licences | partial; added now, warning only | There is nothing for `composer licenses` or an npm licence tool to read. The new check only looks for `THIRD-PARTY-NOTICES.md`, which **does not exist**, so it fails today. |
 | Commit message format | added now | `scripts/ci-check-commits.sh`, on pull requests. A script, not commitlint. Warning only into `main`. Lets through a `backport/` branch only when `github-actions[bot]` opened the pull request. |
@@ -34,22 +36,46 @@ shows red but does not fail the run.
 | Swift and Rust checks | not applicable | The project has neither. |
 | Workflow linting (good practice) | present, tightened | `lint.yml`, actionlint 1.7.12. Now runs the actionlint authors' Docker image by fixed fingerprint (before: a download script fetched by version tag) and on every push and pull request (before: only when workflows changed). |
 
+## ⚖️ Owner decisions
+
+- **D-117:** each new check becomes blocking after its first clean run on GitHub. The speed check
+  stays a warning.
+- **D-118:** contacting osv.dev and semgrep.dev from these checks is accepted.
+
+## 🌐 Outside hosts the `quality.yml` jobs contact
+
+As far as is known; nothing has run, so this has not been observed.
+
+| Host | Why |
+|---|---|
+| `api.osv.dev` | Sent library names and versions (D-118). |
+| `semgrep.dev` | Scanning rule sets, usage reporting switched off (D-118). |
+| `registry.npmjs.org` | The page checking tools. |
+| `pypi.org`, `files.pythonhosted.org` | Semgrep. |
+| `nodejs.org` | setup-node looking for the newest Node 24. |
+| `cdn.jsdelivr.net`, `cdnjs.cloudflare.com` | The pages load libraries from them when opened by the scan and the speed check. |
+| `translate.google.com`, `www.google.com`, `challenges.cloudflare.com` | Only if the settings switch those page widgets on; whether any is on in a fresh test database was not checked. |
+| GitHub, Docker Hub, setup-php's package sources | The checkout and actions, the `mysql:8` image, PHP and PCOV. |
+
+The runner's Chrome may also contact its maker's services on its own.
+
 ## 🔐 Rules for the workflows themselves
 
 | Rule (B11 point 6) | State |
 |---|---|
 | Actions pinned to a full commit SHA | All were already pinned; a unit test now fails if one is not. Whether each SHA matches the version in its comment was not checked against GitHub. |
-| Least permissions | Every workflow states them (now tested). `release.yml` and `backport-dependencies.yml` can write, which their jobs need. |
+| Least permissions | Every workflow states them (now tested). `release.yml` and `backport-dependencies.yml` can write, which their jobs need; `quality.yml` only reads. |
 | Secrets only in GitHub's secret store | No new check uses a secret. |
 | No self-hosted runner | Every job uses `ubuntu-latest`. |
 
 **Not pinned to a fixed fingerprint:** the `mysql:8` and `mariadb:11.4` database images; the packages
-that ESLint, Stylelint and html-validate depend on (only those tools' own versions are fixed, and
-those version numbers were not checked against the package registry); the unversioned Stylelint in
+that ESLint, Stylelint, html-validate, pa11y-ci, Lighthouse CI and Semgrep depend on (only those
+tools' own versions are fixed, and none of those version numbers was checked against the package
+registry); Semgrep's rule sets; the runner's Chrome; the unversioned Stylelint in
 the older advisory step of `ci.yml`; the `lftp` package in `sftp-deploy.yml`. Dependabot does not
 update the version numbers or the actionlint fingerprint added here.
 
-**Run on every push?** `ci.yml` and `standards.yml` run on pushes to `main`, `alpha`, `beta` and
+**Run on every push?** `ci.yml`, `standards.yml` and `quality.yml` run on pushes to `main`, `alpha`, `beta` and
 `release-candidate` and on every pull request, not on pushes to a working branch. `lint.yml` runs on
 every push.
 
@@ -67,12 +93,27 @@ every push.
 ⚠️ **The secret scan passing does not mean the history is clean.** gitleaks did not report the old
 database password that decision D-015 deals with.
 
+## 🧪 What was tried (2026-12-01, on the owner's Mac, PHP 8.5)
+
+| Tried | Result |
+|---|---|
+| Unit tests, `php tests/run.php` | 1645 passed, 0 failed. |
+| actionlint 1.7.12 (installed copy) | All workflows pass at the severity `lint.yml` uses (errors only). `quality.yml` also passes with every severity. |
+| YAML read by Ruby; `sh -n`, `php -l`; ShellCheck on the two new shell scripts | Passed. |
+| Library list against the files | Passes. A changed, missing or unlisted file is reported (unit test). |
+| Reading an OSV answer | Tried with made-up answers only. |
+| Coverage report | Tried with made-up data in a throwaway git repository (unit test). Recording with PCOV **not run**. |
+| Page builder | Only that its page list matches real pages and that it fails without a database. **No page was built.** |
+| Database tests, including the changed timing test (#375) | **Not run** (no database used). The new timing method was tried with real password hashing and stand-in sign-ins: 5 of 5 passed with the password check, 0 of 5 without. |
+| PCOV, pa11y-ci, Lighthouse CI, Semgrep, OSV, PHPStan on the new files | **Not run.** |
+
 ## 👤 Owner: settings only you can change
 
 1. **Required checks** (Settings → Rules → Rulesets). After the first pull request shows the exact
    names, consider requiring: `Frontend (ubuntu-latest)`, `Backend (ubuntu-latest)`,
    `Tests (Integration) (ubuntu-latest)`, `Backend (PHP 8.5)`, `Tests (Integration, PHP 8.5)`,
-   `Secret scan`, `Changelog updated`, `Commit messages`, `actionlint`. Do not require a
+   `Secret scan`, `Changelog updated`, `Commit messages`, `actionlint`,
+   `Copied libraries listed`. Do not require a
    warning-only check or the MariaDB one. Rule A7.2 asks for this on all four protected branches.
    **Exception: do not require `Commit messages` on `main`.** There it is warning only, because the
    old commits `317a115` and `9a5a03c` fail it: the check still shows as failed, so requiring it
@@ -81,7 +122,14 @@ database password that decision D-015 deals with.
    setting in `standards.yml` is removed.
 2. **Secret scanning** and **Push protection** (Settings → Code security).
 3. **Dependabot alerts** and **security updates** (same page).
-4. **Code scanning:** either switch on CodeQL "default setup" (same page; no file change), or supply
-   the full commit SHA of `github/codeql-action` to use. A PHP scanner (for example Semgrep) also
-   needs its image fingerprint, or your agreement to look it up.
-5. If GitHub's plan does not offer one of these for this repository, say so, so it can be recorded.
+4. **Code scanning:** switch on CodeQL "default setup" (same page; no file change). It reads
+   JavaScript and the workflow files, **not PHP**; PHP is covered by the Semgrep job. Or supply the
+   full commit SHA of `github/codeql-action` and a workflow can be written instead.
+5. **Plan:** as far as is known, a public repository gets all of the above, and the Actions
+   minutes these jobs use, on GitHub's free plan (not checked against GitHub). If the repository
+   were made private, code scanning and secret scanning would need a paid add-on. If a setting is
+   not offered, say so, so it can be recorded.
+6. **After the first runs (D-117):** have each new check's findings fixed. After its first clean
+   run, remove its `continue-on-error` line and add it to the required checks. The speed check stays
+   a warning. The coverage job still carries on when tests fail while recording; that is acceptable
+   only because `ci.yml` runs the same tests as a blocking check.

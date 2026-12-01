@@ -51,29 +51,8 @@ $_SESSION = array();
 // .g2ml-channel file instead.
 define('G2ML_COPY_CHANNEL', 'live');
 
-/**
- * Read an environment variable, returning a default when it is unset or empty.
- *
- * @param  string $name
- * @param  string $default
- * @return string
- */
-function g2ml_test_env(string $name, string $default): string
-{
-    $value = getenv($name);
-
-    if ($value === false)
-    {
-        return $default;
-    }
-
-    if ($value === '')
-    {
-        return $default;
-    }
-
-    return $value;
-}
+// The environment and connection helpers, shared with the page checks (#341).
+require_once __DIR__ . '/database_helpers.php';
 
 // ----------------------------------------------------------------------------
 // Resolve connection parameters from the environment.
@@ -88,43 +67,6 @@ $password = g2ml_test_env('G2ML_TEST_DB_PASS', '');
 
 // Suppress mysqli exceptions/warnings so we can detect "no DB" gracefully.
 mysqli_report(MYSQLI_REPORT_OFF);
-
-/**
- * Attempt a connection. Returns a mysqli instance or null if unreachable.
- *
- * @param  string|false $socket
- * @param  string       $host
- * @param  int          $port
- * @param  string       $database
- * @param  string       $user
- * @param  string       $password
- * @return mysqli|null
- */
-function g2ml_test_connect(string|false $socket, string $host, int $port, string $database, string $user, string $password): ?mysqli
-{
-    $connection = @mysqli_init();
-
-    if ($connection === false)
-    {
-        return null;
-    }
-
-    if ($socket !== false && $socket !== '')
-    {
-        $opened = @mysqli_real_connect($connection, null, $user, $password, $database, 0, $socket);
-    }
-    else
-    {
-        $opened = @mysqli_real_connect($connection, $host, $user, $password, $database, $port);
-    }
-
-    if ($opened === false)
-    {
-        return null;
-    }
-
-    return $connection;
-}
 
 $db = g2ml_test_connect($socket, $host, $port, $database, $user, $password);
 

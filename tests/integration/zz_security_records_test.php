@@ -370,16 +370,26 @@ test('security records (#348): a switched-off account takes as long to refuse as
 
     try
     {
-        $start = microtime(true); // One real password check, for comparison.
-        $hashOnly = g2ml_verifyPassword('wrong-password', g2ml_hashPassword('Right-Password-348'));
-        assert_false($hashOnly);
-        $oneCheck = (microtime(true) - $start) / 2; // Hashing and checking cost about the same.
+        // #375: a busy machine can only make a step slower, never faster. So
+        // each side is timed several times, turn about, and the fastest of each
+        // is compared. One slow moment can then neither fail a sound refusal
+        // nor hide one that skips the password check.
+        $storedHash = g2ml_hashPassword('Right-Password-348'); // Same method and cost as the account's.
+        $oneCheck = PHP_FLOAT_MAX; // Fastest single password check seen.
+        $taken = PHP_FLOAT_MAX; // Fastest refused sign-in seen.
 
-        $start = microtime(true);
-        assert_false(loginUser($email, 'wrong-password')['success']);
-        $taken = microtime(true) - $start;
+        for ($i = 0; $i < 5; $i++) // Five of each.
+        {
+            $start = microtime(true); // Clock before one password check.
+            assert_false(g2ml_verifyPassword('wrong-password', $storedHash));
+            $oneCheck = min($oneCheck, microtime(true) - $start); // Keep the fastest.
 
-        assert_true($taken > $oneCheck * 0.6, 'Took ' . $taken . ' s; one check takes ' . $oneCheck . ' s');
+            $start = microtime(true); // Clock before one refused sign-in.
+            assert_false(loginUser($email, 'wrong-password')['success']);
+            $taken = min($taken, microtime(true) - $start); // Keep the fastest.
+        }
+
+        assert_true($taken > $oneCheck * 0.6, 'Fastest refusal took ' . $taken . ' s; fastest single check takes ' . $oneCheck . ' s');
     }
     finally
     {
