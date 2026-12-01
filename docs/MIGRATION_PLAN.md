@@ -1,6 +1,10 @@
 # 🚀 Go2My.Link — Migration Execution Plan & Launch Checklist
 
-> Complete step-by-step guide for migrating from the legacy MWlink service to the new Go2My.Link platform and launching v1.0.0.
+> Reference and launch checklists for moving from the legacy MWlink service to the new Go2My.Link platform and launching v1.0.0.
+
+🧰 **The steps to follow, in order, are in [INSTALL.md](INSTALL.md)**, which
+brings the new installation and the old data move together. This plan explains
+what the files do and holds the checklists.
 
 ## 📋 Document Info
 
@@ -19,55 +23,63 @@ Complete **all** items before beginning the migration:
 
 ### 🗄️ Database
 
-- [ ] Back up the old MWlink database (full mysqldump). Today it is called
+- [ ] Back up the old MWlink database (a full export). Today it is called
       `mwtools_mwlink`; this plan calls it OLD_NAME, because nothing depends
       on its name any more (#317)
-- [ ] Store backup in at least 2 locations (local + cloud)
-- [ ] Verify backup integrity (test restore on a separate database)
+- [ ] Keep the backup in two places you control, on your own devices; it is
+      never uploaded (D-010)
+- [ ] Verify the backup by loading it into the throwaway database of the
+      practice run ([INSTALL.md](INSTALL.md), step 9). ⚠️ Export files can
+      contain `DROP TABLE` and `USE` lines, and the old and new databases share
+      table names
 - [ ] Create the new database on Dreamhost (any name; this plan calls it
       NEW_NAME, and the installer and the data move are told it)
 - [ ] 🚨 Both databases on the **same database host** (on Dreamhost: the same
-      database host name), with **one database user added to both**. The data
+      database host name). A **new database user with a new password** is made
+      for the new site and given read access to the old database; **never reuse
+      the old service's user**, whose password leaked (D-015, #93). The data
       move reads the old database and writes the new one through one
-      connection, so it cannot work across two servers. No other privilege is
-      needed: no stored procedures, triggers or special rights
+      connection, so it cannot work across two servers
 - [ ] Confirm the server is MySQL 8.0+ or MariaDB 10.3+ (Dreamhost runs
       MariaDB; the move is tested on MySQL 8.4 and MariaDB 11.4)
 - [ ] Confirm InnoDB storage engine is available
 
 ### 📁 Application Files
 
-- [ ] All 22 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`) are current and tested
+- [ ] All 22 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`) are current and tested
 - [ ] All 76 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
-- [ ] `auth_creds.php` populated with production database credentials
-- [ ] `ENCRYPTION_SALT` generated: `php -r "echo bin2hex(random_bytes(32));"`
-- [ ] CAPTCHA keys configured (Turnstile or reCAPTCHA): both the site key and the secret key, then each form tried in a real browser (#334)
+- [ ] After installing: the installer wrote `auth_creds.php` and made the encryption keys; a private copy is kept ([INSTALL.md](INSTALL.md), steps 22 and 23)
+- [ ] CAPTCHA keys configured (Turnstile or reCAPTCHA): both the site key and the secret key, then each form tried in a real browser (#334; INSTALL.md step 41)
 
-### 🚨 Blocking Pre-Cutover Server Steps
+### 🚨 Server Steps Around the Cutover
 
 - [ ] 🚨 **The `live/` copy has its credentials.** The app starts only from
       `live/<Comp>/.auth/auth_creds.php` plus the shared
       `live/_auth_keys/auth_creds.php`, and the automatic upload creates
-      neither. Follow the owner set-up in
-      [`DEPLOYMENT.md`](DEPLOYMENT.md), Step 9, before pointing the live
-      domains at the new folder.
-- [ ] 🚨 **#93 — legacy DB credential rotated and file removed.**
+      neither. The installer makes both, and needs go2my.link pointing at the
+      copy to do it; `g2my.link` waits until the data has moved
+      ([`INSTALL.md`](INSTALL.md), steps 14 to 22).
+- [ ] 🚨 **#93 — legacy database password: note it now, act later.**
       `web/G2My.Link/public_html_legacy/dbConfig.php` still holds a
-      real-looking live database credential. It is untracked and gitignored
-      (git-safe), but has **not** been rotated or deleted from the server.
-      Owner decision **D-015**: the old database is retiring, so change or
-      delete that database user **right after the data move** (Phase D), and
-      delete this file/directory from the server before cutover.
+      real-looking live database credential (untracked and gitignored). **The old
+      live site uses it, so do not change the password, delete the user or remove
+      `public_html_legacy` before the cutover.** Do all of that at
+      [INSTALL.md](INSTALL.md) step 49, after the last run of the data move
+      (owner decision D-015; D-102).
 
 ### 🌐 Infrastructure
 
-- [ ] All three domains configured in Dreamhost panel (go2my.link, g2my.link, lnks.page)
-- [ ] Admin subdomain configured (admin.go2my.link)
-- [ ] SSL certificates active on all domains (Let's Encrypt)
+- [ ] `go2my.link` and `admin.go2my.link`: DNS and HTTPS certificates in place
+      **before** the installer ([INSTALL.md](INSTALL.md), step 5)
+- [ ] `g2my.link`: **change nothing** while the old service answers there; its
+      web folder, PHP version and certificate are set at the switch (INSTALL.md,
+      step 45)
+- [ ] `lnks.page` configured in the Dreamhost panel
 - [ ] `.htaccess` files deployed to all `public_html/` directories
-- [ ] PHP version set to 8.4 or 8.5 on the Dreamhost panel for all three domains (8.6 only after checking it; checklist A28)
+- [ ] PHP version set to 8.4 or 8.5 for each domain when it is pointed at the new
+      copy (8.6 only after checking it; checklist A28)
 
 ### 🧪 Testing
 
@@ -83,19 +95,22 @@ Complete **all** items before beginning the migration:
 ## 2️⃣ Migration Execution Steps
 
 > ⏱️ **Estimated time:** 1-2 hours, plus the activity history (about 43
-> batches of 10,000 rows, run one after another by the data-move program).
+> batches of 10,000 rows; on this host you run file 09 in phpMyAdmin once per batch,
+> see [INSTALL.md](INSTALL.md), Part 4).
 
 > 🧭 **Phases A–C are what the web installer does** (`/install/`, owner
 > decision D-002), in its database step: it imports every schema, procedure
 > and seed file into the database you name, then creates the first
-> administrator. The lists below are for doing it by hand. Phase D, the old
-> data move, comes after either way.
+> administrator. The lists below are reference; to do it by hand, follow
+> [INSTALL.md](INSTALL.md), "Importing by hand". Phase D, the old data move,
+> comes after either way.
 
 ### Phase A: Schema & Seeds (New Database)
 
-Execute these SQL files **in order** against the new database (each file
-starts with `USE mwtools_Go2MyLink`; the installer skips that line and uses
-the database you name, so by hand either use that name or remove the line):
+The files, **in order** (each starts with ``USE `mwtools_Go2MyLink`;`` the
+installer skips that line, and `000_create_database.sql`'s `CREATE DATABASE`,
+and uses the database you name. By hand into another name, skip `000` and
+remove the line):
 
 ```
 Step A1:   web/_sql/schema/000_create_database.sql
@@ -225,8 +240,8 @@ is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105` or
 features read settings these seeds define, and the later ones hold the words
 the pages show, so most pages without their seed show key names instead of
 text.
-This list matches `docs/DEPLOYMENT.md` → New Installation, step 5, as at
-2026-11-28; if the two ever differ, the files in `web/_sql/seeds/` win.
+This list matches `docs/DEPLOYMENT.md` → New Installation, step 4, as at
+2026-11-30; if the two ever differ, the files in `web/_sql/seeds/` win.
 
 ### Phase D: The Old Data Move (#317)
 
@@ -241,22 +256,28 @@ This list matches `docs/DEPLOYMENT.md` → New Installation, step 5, as at
 - The new database installed by the installer (or by Phases A–C by hand) from
   **today's** files. Every data-move file stops at once if the selected
   database is not a Go2My.Link database with today's schema.
-- The old data in a database of its own, on the **same database server**,
-  readable by the **same database user** (see the checklist in section 1). With
-  the export file (D-010) that means: create an empty database, import the
-  export into it, and give the new site's database user access to it.
-- PHP on the command line, for the program below: on Dreamhost through SSH, or
-  locally (for example in the project's Docker test image) for the throwaway
-  test run that D-010 asks for. Without it, see "By hand" below.
+- The old database **already on the host**, on the **same database server**,
+  readable by the **new** site's database user (see the checklist in section 1).
+  The move reads it where it is. **The export file is never uploaded or imported
+  on the host** (D-010); it is only for the practice run on your own computer.
+- There is **no command line on the host**, so the real move is run by hand in
+  phpMyAdmin ([INSTALL.md](INSTALL.md), Part 4), from files made on your own
+  computer. The program below is for the practice run (D-010), or a host that
+  does have command-line PHP.
 
 #### ▶️ One command
+
+From a checkout of the repository, where command-line PHP can reach both
+databases (on the owner's host it cannot: use [INSTALL.md](INSTALL.md),
+Part 4):
 
 ```bash
 php web/_sql/move_old_data.php --old-db=OLD_NAME --new-db=NEW_NAME --links-owner=Salem874
 ```
 
 Both database names are given there and nowhere else: no file is edited.
-`--new-db` can be left out on the server, where it is read from the shared
+`--new-db` can be left out on a host that has command-line PHP (the owner's does
+not, D-103), where it is read from the shared
 `web/_auth_keys/auth_creds.php` the installer wrote (`DB_NAME`, with
 `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_PORT`). For a throwaway local database,
 set `G2ML_MOVE_DB_HOST`, `G2ML_MOVE_DB_PORT`, `G2ML_MOVE_DB_USER` and
@@ -307,11 +328,12 @@ changes the move makes to rows it brought are to links: filling in an empty
 g2my.link code, and giving an owner to a link it brought with none while
 nobody has changed that link (see "Who owns the old links"). Every history
 row is recorded once copied, so an old history row numbered below ones
-already copied (for example one added in an updated export) is still copied.
+already copied (for example one added since an earlier run) is still copied.
 
-**After an updated export** (D-018): import it into the old database (or a new
-one) and run the same command again. Old rows that are new come across; old
-rows that changed are **not** copied over the new site's rows, but listed by
+**Running it again** (D-018): the same run reads the old database as it is now.
+(An updated export is only for another practice run.) Old rows that are new come
+across; old rows that changed are **not** copied over the new site's rows, but
+listed by
 the verification for a person to decide: "Links that now differ from the old
 row" (code, destination, alias) and "Other rows that now differ from the old
 row" (organisations: name, web address, domain, fallback address; short web
@@ -340,8 +362,8 @@ them: `--accept-link-decisions` for the link questions (sections 2 and 3) and
 is PASS (accepted) only when every kind that has questions is accepted; the
 overall line shows how many of each there are and which were accepted. The
 verification also counts, for information only, copied history rows that
-still hold an erased person's email address (a row copied after the erasure
-from an updated export); it does not change the result.
+still hold an erased person's email address (a row copied by a later run
+after the erasure); it does not change the result.
 
 #### 🚫 What is left behind, and listed instead
 
@@ -401,17 +423,10 @@ organisation.
 
 #### ✋ By hand (no PHP on the command line)
 
-Run `php web/_sql/move_old_data.php --old-db=OLD_NAME --write-sql=FOLDER` on
-any computer with PHP: it writes numbered copies of every file with the old
-database's name filled in. Select the **new** database (phpMyAdmin: on the
-left; the `mysql` program: `mysql NEW_NAME < file`) and run them in number
-order; run `09_007_migrate_activity_log.sql` again until its report says
-`rowsLeft = 0`. To name the owner of the links with no organisation, put
-`SET @g2ml_move_links_owner = 'Salem874';` in front of `06_004_…` in the same
-run (D-028). To accept the verification's link lists, put
-`SET @g2ml_verify_accept_links = 1;` (and, for the history questions,
-`SET @g2ml_verify_accept_history = 1;`) in front of `10_verify_…`. (If the old database really is called `mwtools_mwlink`, the files in
-`web/_sql` can be run as they are.)
+`--write-sql=FOLDER` writes numbered copies of every file with the old
+database's name filled in. The steps for running them are in
+[INSTALL.md](INSTALL.md), steps 12 and 27 to 39, with a check after each file
+and a stop rule. This is the route for the owner's host.
 
 #### 🧩 Migration `044` and the schema catch-up files
 
@@ -421,22 +436,21 @@ run (D-028). To accept the verification's link lists, put
   works on the selected one.
 - **`009`–`019`** patch columns, keys and checks that today's schema files
   already have. On a database **made by the installer from today's files**
-  they are not needed: checked for the two marked MANDATORY below, schema
+  none is to be run, including `016` and `019`: schema
   `011_core_subscription_tiers.sql` already creates
   `tblSubscriptionTiers.hasCustomHTML` and `010_core_settings.sql` already
-  creates `settingScopeRefKey`. On a database built up from **older** files
-  they still are, in this order.
+  creates `settingScopeRefKey`, and `009`, `010` and `019` stop with an error.
+  They are only for a database built up from **older** files, in this order.
 - **Which files still name a fixed database.** Only the data move's files
   (`000`–`004`, `006`–`008`, `dry_run.sql`, `verify_old_data_move.sql`) and
-  `044` work on the selected database. **Every other migration** — `009`–`021`,
-  `042`, `043`, `045`, and on the main line also `046` and `048` — still starts
-  with `USE mwtools_Go2MyLink;` and so only works on a database of that name
-  unless that line is removed. Every schema and seed file starts with the same
-  line too; the installer skips it and uses the database you name.
-- **Other catch-up files after `019`** (`020`, `021`, `042`, `043`, `045`, and
-  on the main line `046` and `048`) are covered in `docs/DEPLOYMENT.md`. Like
-  `009`–`019`, a database made by the installer from today's files does not
-  need them.
+  `044` work on the selected database. **Every other migration** (`009`–`021`,
+  `042`, `043` and `045` onwards) still starts with ``USE `mwtools_Go2MyLink`;`` and
+  so only works on a database of that name unless that line is removed. Every
+  schema and seed file starts with the same line too; the installer skips it and
+  uses the database you name.
+- **Other catch-up files after `019`** are covered in `docs/DEPLOYMENT.md`. A
+  database made by the installer from today's files does not need them
+  (`052`, below, is a launch step).
 
 ```
 Step D9:  web/_sql/migrations/009_cuercode_qr_integration.sql       ⚠️ SKIP if Phase A/B/C imported today's schema fresh — NOT idempotent, ERRORS if the CueRCode columns already exist
@@ -486,9 +500,12 @@ about this database's schema history.
 #### 🔐 Straight after the move
 
 - Read every list the verification printed, and decide each row (#317).
-- Change or delete the old database's user (owner decision **D-015**, #93).
-- Keep the two record tables while an updated export may still come (D-018);
-  drop them once the move is finished for good.
+- Switch `g2my.link`, run the move one last time, then delete the old service's
+  database user or change its password (owner decision **D-015**, #93). The new
+  user stays, but its access to the old database is removed
+  ([INSTALL.md](INSTALL.md), steps 45 to 49).
+- The move cannot be run again after that (D-018 reruns happen before it). The
+  two record tables may then be dropped.
 
 ### Phase E: Activity Log
 
@@ -529,7 +546,7 @@ the purge (`retention.activity_log_purge_days`, off by default) is set and the
 row is older than its limit; any other missing copied row makes the result
 NEEDS YOUR DECISION. An old row never copied is FAIL ("run step 007 again").
 
-**Copied after an erasure.** A later run (an updated export) copies a new old
+**Copied after an erasure.** A later run of the move copies a new old
 row of an account that is already erased in the erased form straight away,
 as above. It does **not** replace an erased person's email address inside
 somebody else's row copied after the erasure: such a mention arrives as it
@@ -659,8 +676,8 @@ SELECT COUNT(*) AS `total_languages` FROM `tblLanguages`;          -- expect 10
 
 Test a random sample of migrated short URLs:
 
-1. Select 10 random URLs: `SELECT shortCode, destinationURL FROM tblShortURLs ORDER BY RAND() LIMIT 10;`
-2. Visit `https://g2my.link/{shortCode}` for each
+1. Select 10 random URLs: ``SELECT `shortCode`, `destinationURL` FROM `tblShortURLs` ORDER BY RAND() LIMIT 10;``
+2. Once `g2my.link` points at the new copy, visit `https://g2my.link/{shortCode}` for each
 3. Verify redirect goes to the correct `destinationURL`
 4. Check that click counters increment in `tblShortURLs`
 
@@ -689,22 +706,37 @@ For each migrated organisation with custom domains:
 
 - **When:** Weekday, early morning UTC (minimal traffic)
 - **Duration:** Allow 48 hours for full DNS propagation
-- **Rollback window:** 72 hours (keep old hosting active)
+- **Rollback window:** only until [INSTALL.md](INSTALL.md) step 49, when the old
+  database user is deleted straight after the last move run (D-015). There is no
+  fixed number of hours; keep the old service in place until then
 
 ### 🔄 Preparation (24 Hours Before)
 
-1. Reduce DNS TTL on all domains to **300 seconds** (5 minutes)
-2. Wait for old TTL to expire (typically 24 hours)
-3. Verify reduced TTL is propagated: `dig +short go2my.link`
+Only for a domain whose DNS record has to move (not `g2my.link` before its
+switch):
+
+1. Reduce its DNS TTL to **300 seconds** (5 minutes)
+2. Wait for the old TTL to expire (typically 24 hours)
+3. Verify the reduced TTL is propagated: `dig +short go2my.link`
 
 ### 🔀 Cutover Steps
 
-1. **Update A records** for all three domains to point to Dreamhost IP
+The order is set in [INSTALL.md](INSTALL.md): go2my.link and
+admin.go2my.link first, **with DNS and certificates in place before the
+installer** (INSTALL.md, steps 5 and 14); `g2my.link` only after the data move
+has passed (step 45), then the move is run once more. Until then change nothing
+about `g2my.link`, including its DNS settings.
+
+For each domain, at its turn:
+
+1. **Update the A record** to the Dreamhost IP, if it does not already point there
 2. **Verify CNAME** for `admin.go2my.link` → `go2my.link`
-3. **Wait** for Let's Encrypt to issue SSL certificates (auto-provisioned by Dreamhost)
-4. **Test HTTPS** on all domains — certificates must be valid
-5. **Test redirects** — `http://` must redirect to `https://`
-6. **Test short URL resolution** — `https://g2my.link/abc123` must redirect correctly
+3. **Check the certificate** (Let's Encrypt, from the Dreamhost panel) before
+   using the domain; the installer needs it for `go2my.link`
+4. **Test HTTPS**: certificates must be valid
+5. **Test redirects**: `http://` must redirect to `https://`
+6. **Test short URL resolution** once `g2my.link` has switched:
+   `https://g2my.link/abc123` must redirect correctly
 
 ### 📊 DNS Propagation Monitoring
 
@@ -725,7 +757,8 @@ curl -sI https://g2my.link/test | head -5
 
 1. Restore DNS TTL to default (3600 seconds / 1 hour)
 2. Confirm all domains resolve correctly from multiple locations
-3. Decommission old hosting (but keep backups for 30 days)
+3. Decommission the old hosting only after step 49 (keep the old database and
+   backups for at least 30 days)
 
 ---
 
@@ -735,10 +768,19 @@ If critical issues are discovered after migration:
 
 ### 🗄️ Database Rollback
 
-1. Stop the application (set maintenance mode via setting)
-2. Restore the old database (OLD_NAME) from the pre-migration backup, if it was changed (the data move only reads it)
-3. Update `auth_creds.php` to point back to the legacy database
-4. Restart the application
+There is **no maintenance mode**: the setting `maintenance.enabled` exists, but
+no code reads it. To stop the new site, change the web folders in the panel.
+
+1. Possible only **before** [INSTALL.md](INSTALL.md) step 49 (the old service's
+   database user is still there). Put back `g2my.link`'s old web folder, old PHP
+   version and every other setting noted in step 45. The old service still uses
+   the old database, which the data move only reads. Links made on the new site
+   will not open on the old one.
+2. A failed move file is cured by fixing the cause and running it again. **Never
+   restore a database backup while `g2my.link` points at the new site**; the only
+   restore after a switch is after step 1, and it loses what was made since the
+   backup (INSTALL.md, "Starting the move again"). Never import the old export on
+   the host (D-010, D-105).
 
 ### 🌐 DNS Rollback
 
@@ -806,17 +848,19 @@ Check **daily**:
 - [ ] New database created and schema imported
 - [ ] All seed data loaded (subscriptions, settings, languages, translations)
 - [ ] All stored procedures installed
-- [ ] The old data move run against the real export (Phase D) with
-      `--links-owner=Salem874` (D-028), and `verify_old_data_move.sql` ends
-      with `5. Overall | PASS` (or `PASS (accepted)`)
+- [ ] The old data move run against the old database on the host (Phase D, D-105),
+      with the links owner set to `Salem874` by the
+      `SET @g2ml_move_links_owner` line (D-028), and `verify_old_data_move.sql` ends
+      with `5. Overall | PASS` (or `PASS (accepted)`), by hand in phpMyAdmin
+      ([INSTALL.md](INSTALL.md), Part 4)
 - [ ] Every list it prints read and decided: old rows left behind, links left
       off g2my.link, links with no owner, links that differ (#317)
 - [ ] All ~480 URLs, ~7 users (passwords invalidated), ~5 organisations, ~4
       categories and the whole activity history accounted for (the
       verification's counts)
 - [ ] Old database user changed or deleted (D-015, #93)
-- [ ] 🚨 Migration `016` (LinksPage custom-HTML entitlement gates) applied — confirm `tblSubscriptionTiers.hasCustomHTML` exists and tier gating (`g2ml_getOrgTier()`) is NOT failing open
-- [ ] 🚨 Migration `019` (System-scope settings dedupe) applied — confirm no duplicate `(settingID, 'System', NULL)` rows remain in `tblSettings`
+- [ ] 🚨 `tblSubscriptionTiers.hasCustomHTML` exists (without it tier limits silently stop). A new install has it; only a database from older files needs migration `016`
+- [ ] 🚨 `SHOW INDEX FROM tblSettings WHERE Key_name = 'UQ_setting_scope' AND Column_name = 'settingScopeRefKey';` returns one row. A new install has it (running `019` there errors); only a database from older files needs `019`
 
 ### 🌐 Infrastructure
 
@@ -837,10 +881,11 @@ Check **daily**:
       domain's fallback, never the file's contents (these folders sit outside
       every web directory)
 - [ ] 🚨 `live/<Comp>/.auth/auth_creds.php` confirmed present on all 3
-      components, with `live/_auth_keys/auth_creds.php` (BLOCKING PRE-CUTOVER
-      SERVER STEP, §1, complete)
-- [ ] 🚨 #93 — legacy credential rotated and `public_html_legacy/` removed
-      from the server (BLOCKING PRE-CUTOVER SERVER STEP, §1, complete)
+      components, with `live/_auth_keys/auth_creds.php` (§1, "Server Steps Around
+      the Cutover")
+- [ ] 🚨 #93 — after the last move run (INSTALL.md step 49): old database user
+      deleted or its password changed, and `public_html_legacy/` removed from the
+      server
 - [ ] CSP headers present on all domains
 - [ ] CSRF protection working on all forms
 - [ ] Rate limiting active on URL creation and login

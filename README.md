@@ -243,7 +243,7 @@ Go2My.Link/
    > own default is. See [DEV_NOTES.md](DEV_NOTES.md) → "Database collation
    > (required)" for the check and the fix (#196).
 
-4. Import the database schema from `web/_sql/schema/` (16 files).
+4. Import the database schema from `web/_sql/schema/` (76 files, in filename order).
 
 5. Import the two stored procedures from `web/_sql/procedures/`. Without `sp_lookupShortURL`, no short link redirects.
 

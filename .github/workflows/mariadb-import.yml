@@ -65,7 +65,7 @@
 # the code itself, does not work on the engine the live site runs. It also
 # only proves MariaDB 11.4, not whatever exact point release Dreamhost
 # happens to run — a real import against the live database is still worth
-# doing once before a production cutover (see docs/DEPLOYMENT.md).
+# doing once before a production cutover (see docs/INSTALL.md).
 #
 # THE `docker run` APPROACH WORKS ON GITHUB'S OWN RUNNERS. When this file
 # was written (2026-09-21) it had only been tried locally. It has since run

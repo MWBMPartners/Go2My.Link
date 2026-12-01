@@ -1,193 +1,839 @@
-# 🧰 Go2My.Link — Installation Guide
+# 🧰 Go2My.Link — Installation Runbook
 
-> A browser-based installer stands up a fresh Go2My.Link deployment for **all
-> three components** (Go2My.Link, G2My.Link, Lnks.page), which share one
-> database and a single server-wide credentials file.
+> The one set of steps for (A) a fresh installation and (B) an installation that
+> brings the old MWlink links and accounts with it. All three sites
+> (go2my.link, g2my.link, lnks.page) share one database and one credentials
+> file.
 
-## 📋 Prerequisites
+[DEPLOYMENT.md](DEPLOYMENT.md) is the reference for the server and the upload.
+[MIGRATION_PLAN.md](MIGRATION_PLAN.md) is the reference for the old data move.
+**Where either seems to give different steps from this page, follow this page.**
+Owner decisions referred to as D-001 and so on are in
+[decisions/](decisions/README.md). D-002 says the real install must bring the
+old data, so the owner's own launch is path B. D-102 to D-105 (recorded on the
+main line, 2026-11-30) say: the old service still answers on `g2my.link`; the
+host has web tools only; the owner's old account is listed, not merged; and the
+move reads the old database already on the host.
 
-- PHP 8.4 or newer. Tested on 8.4, 8.5 and 8.6 (8.4 is the minimum). Dreamhost must offer PHP
-  8.4 or newer with `mysqli`, `openssl`, `mbstring` and Argon2id password hashing
-  (`PASSWORD_ARGON2ID`). Whether Dreamhost offers 8.6 is not confirmed.
-  The installer's requirements step shows a warning line, without stopping, when the PHP is a
-  pre-release (for example an 8.6 release candidate) or newer than the tested versions. A PHP
-  older than 8.4 still stops it.
-- An **empty MySQL/MariaDB database** already created in your hosting panel
-  (on Dreamhost: *Goodies → MySQL Databases*). Note its host (e.g.
-  `mysql.yourdomain.com`), name, user, and password.
+**How you work with the host:** through web tools only (the hosting panel, its
+file manager or an SFTP program, and phpMyAdmin). **There is no command line on
+the host.** Every command on this page runs on your own computer, in a terminal
+in the repository folder.
 
-  > 🚨 **The database's collation matters — a lot.** A collation is the rule
-  > the database uses to compare two pieces of text. Ours must be
-  > `utf8mb4_unicode_ci`, and hosting panels usually create a database with
-  > whatever the server's own default is instead — which is something else.
-  >
-  > **The installer now checks this itself** (#196): at the "test database
-  > connection" step below, it queries the database's own collation and, if
-  > it is wrong, tries to correct it — `ALTER DATABASE ... CHARACTER SET
-  > utf8mb4 COLLATE utf8mb4_unicode_ci`. If your database user cannot do
-  > that (common on shared hosting, where a panel-created user is often
-  > scoped to reading/writing data only, not altering the database itself),
-  > the installer refuses to move on to importing anything and shows you the
-  > exact SQL to run instead. You do not have to check this by hand first —
-  > but if you would rather fix it in the panel before you start, here is the
-  > same check:
-  >
-  > ```sql
-  > SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA
-  > WHERE SCHEMA_NAME = 'your_database_name';
-  > ```
-  >
-  > If that does not say `utf8mb4_unicode_ci`:
-  >
-  > ```sql
-  > ALTER DATABASE `your_database_name`
-  >   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-  > ```
-  >
-  > **Why this matters so much.** The tables all state their own collation, so
-  > they are fine either way. The two stored procedures are not: a variable
-  > inside a stored procedure takes the *database's* collation, so a different
-  > utf8mb4 collation (`utf8mb4_0900_ai_ci`, say) makes comparing a variable
-  > against a column fail with "illegal mix of collations", and what you
-  > actually see is every attempt to create a link with a generated short
-  > code failing (a custom alias is not affected) with "Failed to generate a
-  > unique short code. Please try again." A `sp_generateShortCode` imported
-  > from files older than #197 still catches that error and returns
-  > nothing, with nothing in any log explaining why; the current procedure
-  > file removed that handler, so the same error now reaches
-  > `dbCallProcedure()`, which logs it — re-import it (see
-  > [DEPLOYMENT.md](DEPLOYMENT.md)). Both stored procedures now also convert the variable
-  > to utf8mb4 and state the collation explicitly on every such comparison,
-  > as a second, independent safeguard — but the database itself should
-  > still be right. See issues #196 and #197, and
-  > [DEV_NOTES.md](../DEV_NOTES.md) → "Database collation (required)".
-  >
-  > Our own `web/_sql/schema/000_create_database.sql` sets the right collation,
-  > but only when it is the thing creating the database. If the panel made it
-  > first, `CREATE DATABASE IF NOT EXISTS` does nothing and the wrong collation
-  > stays — which is exactly the case the installer's own check above catches.
-- The repository deployed so that `web/_auth_keys/` is **writable** by PHP and
-  **outside** every public web root (it already sits above each
-  `public_html/`). The automatic deploy does not upload this folder, so on a
-  new server the installer creates it; for that, `web/` itself must be
-  writable (or create the folder by hand).
-- Each component directory (`Go2My.Link/`, `G2My.Link/`, `Lnks.page/` —
-  the parent of each `public_html/`) is also **writable** by PHP: the
-  installer creates a `.auth/` subdirectory (`0700`) under each one to hold
-  that component's thin credential include, and it is untracked/excluded
-  from every deploy mirror, so it will not already exist on a fresh deploy.
+## 🧭 Which parts to follow
 
-## 🚀 Running the installer
+| You want | Parts, in order |
+| --- | --- |
+| A. A fresh, empty installation | 1, 3, 5, 6, 7 |
+| B. An installation with the old data | 1, **2 (practice, on your own computer)**, 3, 4, 5, 6, 7 |
 
-1. Deploy the codebase (the installer lives at
-   `web/Go2My.Link/public_html/install/`).
-2. Browse to **`https://go2my.link/install/`**. The installer **requires HTTPS**
-   (it refuses to accept a password over plain HTTP) and is **proof-of-control
-   gated**: on first load it writes a one-time token to
-   `web/_auth_keys/.install_token` on the server, which you must read off disk
-   and paste into the wizard — so nobody who cannot read the server filesystem
-   can drive it.
-3. Work through the wizard:
-   1. **Requirements** — environment checks, then paste the installer token.
-   2. **Database** — enter the connection details; the installer tests them
-      live.
-   3. **Import** — imports every schema table, stored procedure, and seed file
-      into your database. It is safe to run again if it stopped part way.
-   4. **Admin** — create the system-wide **GlobalAdmin** account. If an earlier
-      attempt got this far but never finished (for example the browser session
-      ran out), work through the steps again and enter the **same** username,
-      email and password: the installer recognises the account and carries on.
-      Any other details are refused, so a second GlobalAdmin cannot be made.
-   5. **Finish** — the installer **generates fresh encryption keys**, writes the
-      shared `web/_auth_keys/auth_creds.php`, ensures each component includes
-      it, and locks itself. If any of these files cannot be written, it says
-      which one, does **not** lock itself, and lets you press the button again.
-      Encryption keys already in an existing credentials file are kept.
+## 🚨 Path B: read this first
 
-The installer writes **one** shared credentials file
-(`web/_auth_keys/auth_creds.php`); each component's
-`<Component>/.auth/auth_creds.php` simply includes it, so all three sites
-use the same database and keys automatically. Concretely, at the **Finish**
-step the installer, per component:
+- **The old short links answer on `g2my.link` today. Touch nothing about
+  `g2my.link`** (web folder, PHP version, DNS, certificate) until step 45, after
+  the move has been checked (D-102).
+- **Never restore a database backup once `g2my.link` has switched** (step 45).
+  It would wipe everything people have done since. Fix the cause and run the
+  failed move file again; every file is safe to run again.
+- **Once `go2my.link` points at the new copy (step 14), the public can register
+  and make short links there, before the old data has arrived.** There is no
+  maintenance mode: a setting called `maintenance.enabled` exists, but no code
+  reads it. Whatever a visitor takes first stays theirs, and the old link or
+  account is left behind. **Run the move (Part 4) immediately after
+  installing**, in the same sitting, then read the list of codes, user names and
+  e-mail addresses already taken (step 38). Links made there before step 45 do
+  not open, because `g2my.link` is still answered by the old service.
+- **Never upload or import the old database export to the host** (D-010). The
+  real move reads the old database that is already there.
+- ⚠️ **Export and backup files can contain `DROP TABLE` and `USE` lines, and the
+  old and new databases share table names** (for example `tblShortURLs`,
+  `tblSettings`, `tblCategories`, `tblActivityLog`). Importing a file with the
+  wrong database selected, or one that names its own database, can wipe real
+  tables. Before any import, check which database the file names and which one
+  is selected.
 
-- creates `<Component>/.auth/` (`0700`) if it does not already exist, and
-- writes `<Component>/.auth/auth_creds.php` (`0600`) — a thin
-  `require_once` of the shared file above — **only if that file is not
-  already present** (an existing thin include is never overwritten).
+## 📖 Words used here
 
-At the same step, if nothing yet says which copy of the site this is, the
-installer writes `web/.g2ml-channel` containing `live`, but only if the folder is
-named `live` or you opened the installer on a live address. Otherwise it shows a
-notice, and for a live site you create the file yourself. **Only a live copy runs
-timed jobs, clean-ups and the breach response, or saves site-wide settings**; see
-[DEPLOYMENT.md](DEPLOYMENT.md) → "How the software knows which copy it is".
+- **Service folder:** the one folder on the server used only by this service
+  (D-007). These examples call it `go2mylink`.
+- **Copy:** a complete set of the program files inside it: `live`, `alpha`,
+  `beta` or `rc`. This page installs `live`.
+- **Folder names:** the server has **no `web` folder**. The folder
+  `web/_sql/` in the repository is `go2mylink/live/_sql/` on the server.
+- **NEW_NAME / OLD_NAME:** the names of the new and old databases. Use your own.
+- **SQL:** commands typed to the database, in phpMyAdmin (the database tool in
+  the hosting panel).
 
-## 🔒 After installation (do this immediately)
+## 🔑 Steps only the owner can do
 
-1. **Delete the entire `install/` directory** from the web root.
-2. Confirm `web/_auth_keys/auth_creds.php` is outside the web root and not
-   world-readable (the installer writes it `0600`).
-3. Sign in to the admin dashboard at **`https://admin.go2my.link/`** with the
-   GlobalAdmin account you created.
-4. Bot protection (Turnstile or reCAPTCHA) is switched on by database
-   settings in `tblSettings`. Fill in **both** keys of one provider
-   (`captcha.turnstile_site_key` and `captcha.turnstile_secret_key`, or the two
-   `captcha.recaptcha_*` keys). With only one of the pair, every form that uses
-   the CAPTCHA refuses. It also refuses while the provider cannot be reached.
-   Turnstile is used if both pairs are filled in. Try each form in a browser
-   afterwards.
-   The admin dashboard has no settings page yet, and nothing reads the
-   third-party key constants in `auth_creds.php`.
-5. 🛡️ **Behind a reverse proxy?** Only then, define the OPTIONAL
-   `TRUSTED_PROXIES` constant in `auth_creds.php` (comma-separated proxy
-   IPs/CIDRs). Left undefined (the Dreamhost default), `g2ml_getClientIP()`
-   ignores forged `X-Forwarded-For` / `X-Real-Ip` headers and uses
-   `REMOTE_ADDR`, so audit logging and per-IP rate limits cannot be spoofed.
+Nobody else, and no assistant, should do these.
 
-> ⚠️ The installer refuses to run once `web/_auth_keys/.installed` exists: it
-> then answers a plain "404 Not Found" to every request and shows nothing
-> else. To re-run it intentionally, remove that lock file first — only on a
-> host you control. Delete the `install/` folder after installing either way.
+1. Hosting panel: create databases and database users, set each domain's web
+   folder, PHP version, HTTPS certificates, mailboxes and DNS records.
+2. GitHub: the upload secrets, merging to `main`, and switching uploads on.
+3. Export the old database for the practice run (D-010) and keep the file on
+   your own computer, outside the project folder.
+4. Keep every password and the new encryption keys, and take backups.
+5. Create the first administrator (username `Salem874` for path B).
+6. Obtain the CAPTCHA keys.
+7. Run the move in phpMyAdmin, and read and decide its lists.
+8. Delete or change the old service's database user (D-015).
+9. Legal review of the policy pages before launch (D-014).
+10. Decide when the domains switch to the new copy, and when the clean-up and
+    the timed jobs go on.
 
-## 🧯 Manual / fallback setup
+## 1️⃣ Part 1 — Before you start
 
-If you cannot use the web installer (e.g. you prefer importing SQL via
-phpMyAdmin or the Dreamhost panel), see [`docs/MIGRATION_PLAN.md`](MIGRATION_PLAN.md)
-and [`docs/DATABASE.md`](DATABASE.md).
+1. **PHP.** In the hosting panel choose PHP 8.4 or 8.5 for `go2my.link`,
+   `admin.go2my.link` and `lnks.page` (tested on 8.4, 8.5 and 8.6; 8.4 is the
+   minimum; whether Dreamhost offers 8.6 is not confirmed). **Path B: leave
+   `g2my.link` alone** until step 45; path A sets it too.
+   **Check:** the panel shows the version. The installer checks the rest
+   (step 18).
+2. **Database and user.** Create a new, empty MySQL 8.0 or MariaDB database and
+   **a NEW database user with its own new password. Never reuse the old
+   service's database user**: its password has leaked (D-015, #93).
+   - On the new database the new user needs `SELECT`, `INSERT`, `UPDATE`,
+     `DELETE`, `CREATE`, `ALTER`, `DROP`, `INDEX`, `REFERENCES`, `CREATE VIEW`,
+     `CREATE ROUTINE`, `ALTER ROUTINE` and `EXECUTE`, plus `LOCK TABLES` and
+     `SHOW VIEW` for backing up and restoring. A panel-created user normally has
+     all of these. Without `CREATE VIEW` the import stops at
+     `036_pricing_engine.sql`.
+   - Path B: the new database must be on the **same database host** as the old
+     one. Give the new user **read access** (`SELECT`) to the old database. It
+     needs no right to change it.
 
-> 🔤 **This path skips the installer's own collation check.** Check the
-> database's collation yourself, before importing anything — see the box
-> above, or [DEV_NOTES.md](../DEV_NOTES.md) → "Database collation
-> (required)" — because nothing on this path will catch it for you (#196).
+   **Check:** sign in to phpMyAdmin as the new user. You see the new database,
+   and for path B the old one. Then run:
 
-After importing `web/_sql/schema/*`, `web/_sql/procedures/*`, and
-`web/_sql/seeds/*`:
-
-0. For a live site, create `web/.g2ml-channel` containing the single word
-   `live`. Without it, timed jobs and clean-ups never run, site-wide settings
-   cannot be saved and the breach response is refused.
-
-1. Copy the template — `auth_creds.php` itself is gitignored and will not
-   exist on a fresh deploy:
-
-   ```bash
-   cp web/_auth_keys/auth_creds.example.php web/_auth_keys/auth_creds.php
+   ```sql
+   SHOW GRANTS FOR CURRENT_USER();
    ```
 
-2. Fill in the DB constants and generate the two encryption keys with:
+   Path B: the line for the old database grants `SELECT` and nothing else, and no
+   line grants more than `USAGE` on `*.*` (every database). (How the panel offers
+   these rights has not been checked.)
+3. **Collation** (the rule for comparing text). It must be
+   `utf8mb4_unicode_ci`; panels usually pick another.
 
-   ```bash
-   php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"   # run twice
+   ```sql
+   SELECT `DEFAULT_COLLATION_NAME` FROM `information_schema`.`SCHEMATA`
+    WHERE `SCHEMA_NAME` = 'NEW_NAME';
    ```
 
-3. Manually create each component's thin include — the installer's
-   auto-create step is skipped entirely on this path, and without it none of
-   the three sites will boot:
+   If it differs, the installer tries to correct it, and otherwise shows this
+   command, which you can also run yourself:
 
-   ```bash
-   mkdir -m 0700 Go2My.Link/.auth G2My.Link/.auth Lnks.page/.auth
+   ```sql
+   ALTER DATABASE `NEW_NAME` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    ```
 
-   Then, in each `<Component>/.auth/auth_creds.php`, add a single
-   `require_once` of the shared `web/_auth_keys/auth_creds.php` file (relative
-   to that component's directory), and set the file to `0600`.
+   **Check:** the first query returns `utf8mb4_unicode_ci`. A wrong collation
+   makes link creation fail (#196, #197).
+4. **Mailbox.** The site sends e-mail with PHP's `mail()` from
+   `noreply@go2my.link`, with replies to `support@go2my.link`. Make sure the
+   domain may send mail and the reply and security addresses are received.
+   **Check:** send a test message to each receiving address.
+5. **DNS and HTTPS certificates for `go2my.link` and `admin.go2my.link`** must be
+   in place **before** you open the installer: both names point at the host and
+   each has a working certificate. The installer refuses passwords over plain
+   `http`. (If the panel issues a certificate only once the domain is set up as
+   a website, set it up now; the web folders are set in step 14.)
+   **Check:** `https://go2my.link/` and `https://admin.go2my.link/` open with no
+   certificate warning.
+6. **Upload the code.** Follow
+   [DEPLOYMENT.md → Owner set-up](DEPLOYMENT.md#-owner-set-up-do-this-once-in-this-order),
+   Steps 0 to 7 (service folder, marker file, upload key, GitHub secrets, dry
+   run, real upload). The live copy comes from the `main` branch. Those commands
+   run on your own computer.
+   **Check, in the file manager or SFTP program:** `go2mylink/live/.g2ml-channel`
+   contains the one word `live`;
+   `go2mylink/live/Go2My.Link/public_html/install/index.php` exists; there is no
+   `go2mylink/live/web` folder. Names that start with a dot are hidden until you
+   ask to see hidden files.
+
+## 2️⃣ Part 2 — Practice run and preparation (path B only)
+
+All of this is on your own computer, before the real install. The old tables'
+shape is a guess until the real export has been through it
+([what only the real export can confirm](MIGRATION_PLAN.md#-what-only-the-real-export-can-confirm)).
+You need Docker, running. The export holds personal data: keep it outside the
+project folder and upload it nowhere (D-010).
+
+7. **Export the old database** from phpMyAdmin to a file on your computer, for
+   example `$HOME/g2ml-private/old.sql`. Then:
+
+   ```bash
+   grep -nE '^(CREATE DATABASE|USE )' "$HOME/g2ml-private/old.sql"
+   ```
+
+   **Check:** no output is expected. If it prints a name, the file chooses its
+   own database: use that name instead of `g2ml_old` below.
+8. **Start a throwaway database and build the new one in it.**
+
+    ```bash
+    docker build -q -t g2ml-php:8.4-test --build-arg PHP_TAG=8.4-cli - < tests/docker/Dockerfile
+    docker network create g2ml-rehearsal
+    docker run -d --name g2ml-rehearsal-db --network g2ml-rehearsal \
+      -e MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=yes mariadb:11.4 \
+      --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    until docker logs g2ml-rehearsal-db 2>&1 | grep -q "Version:.*port: 3306"; do sleep 2; done
+    for folder in schema procedures seeds; do
+      for file in web/_sql/$folder/*.sql; do
+        docker exec -i g2ml-rehearsal-db mariadb -uroot < "$file" || echo "FAILED: $file"
+      done
+    done
+    ```
+
+    **Check:** no line starts `FAILED` (one seed prints a small table; that is
+    normal).
+9. **Load the export.**
+
+    ```bash
+    docker exec g2ml-rehearsal-db mariadb -uroot -e 'CREATE DATABASE `g2ml_old`'
+    docker exec -i g2ml-rehearsal-db mariadb -uroot g2ml_old < "$HOME/g2ml-private/old.sql"
+    ```
+
+    **Check:** no error.
+10. **Make the practice administrator**, as the installer would. Replace
+    `owner@example.test` with the address you will use in step 21, so that the
+    same clashes show up.
+
+    ```bash
+    docker run --rm --network g2ml-rehearsal -v "$PWD":/app:ro -w /app g2ml-php:8.4-test php -r '
+    define("G2ML_INSTALLER_FUNCTIONS_ONLY", true);
+    require "web/Go2My.Link/public_html/install/index.php";
+    $db = g2ml_install_connect(["host" => "g2ml-rehearsal-db", "port" => 3306, "name" => "mwtools_Go2MyLink", "user" => "root", "pass" => "", "charset" => "utf8mb4"]);
+    var_export(g2ml_install_create_admin($db, ["username" => "Salem874", "email" => "owner@example.test", "password" => bin2hex(random_bytes(16)), "firstName" => "Practice", "lastName" => "Owner"], "web/_functions/security.php"));'
+    ```
+
+    **Check:** it prints `'ok' => true`.
+11. **Practise the move.**
+
+    ```bash
+    docker run --rm --network g2ml-rehearsal -v "$PWD":/app:ro -w /app \
+      -e G2ML_MOVE_DB_HOST=g2ml-rehearsal-db -e G2ML_MOVE_DB_USER=root -e G2ML_MOVE_DB_PASS= \
+      g2ml-php:8.4-test php web/_sql/move_old_data.php \
+      --old-db=g2ml_old --new-db=mwtools_Go2MyLink --links-owner=Salem874
+    ```
+
+    If the check before moving stops on an old column that looks like an on/off
+    or confirmation switch, read what it holds. Only when it is harmless, add
+    `--accept-columns=TABLE.COLUMN` (more than one: separate with commas) to the
+    command, and note the names for step 28.
+
+    **Check:** the last table, "5. Overall", reads `PASS`, `PASS (accepted)` or
+    `NEEDS YOUR DECISION` (step 37 explains each). Read every list. If the check
+    before moving stops, nothing was moved: it names the problem. Report it
+    rather than editing the old data by guesswork.
+12. **Make the files for the real move.** Use the real name of the old database
+    on the host in place of `OLD_NAME`:
+
+    ```bash
+    mkdir -p "$HOME/g2ml-move-sql"
+    docker run --rm -v "$PWD":/app:ro -v "$HOME/g2ml-move-sql":/out -w /app g2ml-php:8.4-test \
+      php web/_sql/move_old_data.php --old-db=OLD_NAME --write-sql=/out
+    ls "$HOME/g2ml-move-sql"
+    ```
+
+    These files are SQL only and hold no data from the export.
+    **Check:** ten files, `01_dry_run.sql` to `10_verify_old_data_move.sql`, and
+    `grep -c mwtools_mwlink "$HOME"/g2ml-move-sql/*.sql` shows `0` for each
+    (unless that is the old database's real name).
+13. **Remove the practice database** when you have finished reading.
+
+    ```bash
+    docker rm -f -v g2ml-rehearsal-db
+    docker network rm g2ml-rehearsal
+    ```
+
+    **Check:** `docker ps -a` no longer lists it.
+
+## 3️⃣ Part 3 — Install
+
+14. **Point the domains** at the new copy, in the panel, with HTTPS on:
+
+    | Domain | Web folder | When |
+    | --- | --- | --- |
+    | `go2my.link` | `go2mylink/live/Go2My.Link/public_html` | Now |
+    | `admin.go2my.link` | `go2mylink/live/Go2My.Link/_admin/public_html` | Now |
+    | `g2my.link` | `go2mylink/live/G2My.Link/public_html` | A: now. **B: step 45, not before** |
+    | `lnks.page` | `go2mylink/live/Lnks.page/public_html` | A: now. B: step 45 |
+
+    This changes what visitors see at once. Do steps 14 to 26, and for path B
+    Part 4, in one sitting.
+    **Check:** `https://go2my.link/install/` shows "Go2My.Link Installer".
+15. **Folders PHP must be able to write to:** `go2mylink/live/` (so that the
+    installer can create `_auth_keys/`; the upload never sends that folder) and
+    the three folders `Go2My.Link/`, `G2My.Link/` and `Lnks.page/` (it creates
+    `.auth/` in each). Using the same server user for uploads and the websites
+    normally gives this.
+    **Check:** on the installer's first screen, the line "Credentials dir
+    writable" and the three "Credentials include can be written" lines are
+    ticked.
+16. Open `https://go2my.link/install/` on the live address. **Never run the
+    installer for a test copy** (alpha, beta, rc); it refuses there. Test copies
+    are set up by copying files
+    ([DEPLOYMENT.md, Step 9](DEPLOYMENT.md#step-9--give-each-copy-its-credentials)).
+    **Check:** five steps are listed: Requirements, Database, Import, Admin,
+    Finish.
+17. In the file manager, open `go2mylink/live/_auth_keys/.install_token` and
+    copy its contents. Only somebody who can read the server's files can do
+    this.
+    **Check:** it is one line of 64 letters and digits.
+18. **Requirements:** the token box is shown only when no line has a ✘. Paste the
+    token and press "Verify & continue". If a later screen says earlier steps are
+    incomplete (the session ran out), start again; it is safe.
+    **Check:** the "Database connection" screen appears.
+19. **Database:** enter the host, port, new database name, **new** user and its
+    password; leave the charset as `utf8mb4`. Press "Test connection &
+    continue".
+    **Check:** "Database connection successful."
+20. **Import:** press "Run import". It imports `schema/`, then `procedures/`,
+    then `seeds/`, in file name order, and runs **no migration**. It is safe to
+    run again if it stops.
+    **Check:** "Database import completed successfully." Then, in phpMyAdmin with
+    the new database selected:
+
+    ```sql
+    SELECT `TABLE_TYPE`, COUNT(*) FROM `information_schema`.`TABLES`
+     WHERE `TABLE_SCHEMA` = DATABASE() GROUP BY `TABLE_TYPE`;
+    SELECT `ROUTINE_NAME` FROM `information_schema`.`ROUTINES`
+     WHERE `ROUTINE_SCHEMA` = DATABASE();
+    SELECT COUNT(*) FROM `tblSubscriptionTiers`;
+    SELECT COUNT(*) FROM `tblLanguages`;
+    ```
+
+    As at 2026-11-30: 51 base tables and 1 view (more if later changes add
+    tables); `sp_generateShortCode` and `sp_lookupShortURL`; 4; 10.
+21. **Admin:** enter a username, a real e-mail address you can read, and a
+    password of at least 12 characters twice, then "Create administrator".
+    **Path B: the username must be `Salem874`**, because the old links with no
+    organisation are given to that account (D-028). An old account of yours with
+    the same user name or e-mail address is **listed, not moved**. An old
+    organisation's links then get another owner or none (step 37).
+    **Check:** "GlobalAdmin account created." (After a restart it may say the
+    existing account was confirmed; that is also right.)
+22. **Finish:** press "Write configuration & finish". It makes new encryption
+    keys, writes `live/_auth_keys/auth_creds.php` and a `.auth/auth_creds.php` in
+    each of the three folders, then locks itself.
+    **Check:** "Installation complete" with a tick beside each of the three
+    sites, and no notice about `.g2ml-channel` (the notice calls it
+    `web/.g2ml-channel`; on the server it is `live/.g2ml-channel`). If a file
+    could not be written it says which, does not lock, and you can press again.
+23. **Keep a private copy** of `live/_auth_keys/auth_creds.php` on your own
+    computer, for example in `$HOME/g2ml-private/`. Without its keys, encrypted
+    values cannot be read.
+    **Check:** the saved file contains `ENCRYPTION_SALT`.
+24. **Delete** the folder `live/Go2My.Link/public_html/install/` and the leftover
+    file `live/_auth_keys/.install_token`. Keep `live/_auth_keys/.installed`:
+    later uploads see it and do not put `install/` back.
+    **Check:** `https://go2my.link/install/` no longer shows the installer.
+25. **Check the site.** Open `https://go2my.link/`; sign in at
+    `https://go2my.link/login` with the account from step 21; then open
+    `https://admin.go2my.link/`. Path B: make no short links yet.
+    **Check:** the home page loads and the dashboard opens. Opening
+    `https://go2my.link/_functions/security.php` shows a refusal or "not found"
+    page, never code. This shows no row marked `error`, `critical` or
+    `exception` that you cannot explain:
+
+    ```sql
+    SELECT `createdAt`, `errorSeverity`, `errorTitle` FROM `tblErrorLog`
+     ORDER BY `createdAt` DESC LIMIT 10;
+    ```
+
+26. **Back up the new database**, signed in as the new user (phpMyAdmin Export,
+    "Custom", with the stored procedures option ticked, and without the options
+    that add "create database" or "use" lines). Keep the file on your own
+    computer, with the date in its name. Then, using your file's name:
+
+    ```bash
+    grep -nE '^(CREATE DATABASE|USE |DROP TABLE)' "$HOME/g2ml-private/new-backup.sql"
+    ```
+
+    **Check:** the file is not empty and mentions `tblUsers`. Path B, this first
+    backup: it does not mention `tblLegacyImportMap` (it was taken before the
+    move). The command shows no `CREATE DATABASE` or `USE` line; if it does,
+    export again without them, because such a file chooses its own database. A
+    `DROP TABLE` line means that importing the file deletes tables of those
+    names, in whichever database is selected.
+
+### 🚫 Migrations: what a new installation does not need
+
+The schema and seed files already contain what the migrations add. **Run none of
+them after a fresh import**, except `052` in step 50.
+
+- `009`, `010` and `019` **stop with an error** on a new database ("Duplicate
+  column name" or "Duplicate key name"). That includes `019`.
+- `016` and the other catch-up files are not needed.
+- `000`–`004` and `006`–`008` are the old data move (Part 4).
+- Catch-up migrations are only for a database built from **older** files:
+  [DEPLOYMENT.md → Database Setup](DEPLOYMENT.md#️-database-setup).
+
+## 4️⃣ Part 4 — Move the old data in phpMyAdmin (path B only)
+
+Do this immediately after step 26. The move reads the old database where it is
+on the host (D-105) and changes nothing in it. Nothing is ever merged into, or
+written over, a row the new site already has. While a file reads the old tables,
+the old short links may pause for a few seconds (not measured).
+
+27. **Get ready.** Sign in to phpMyAdmin as the new user and select the **new**
+    database. You will run the ten files from step 12 in number order. For each:
+    open the SQL tab, paste the **whole** file, press Go, then run the check
+    shown. Never run part of a file, and never two files at once. Keep the
+    results of each (copy them into a document on your computer).
+
+    > 🛑 **Stop rule.** Stop at the first red error message, time-out, or check
+    > that does not match (step 37 explains the one `FAIL` with a known cure).
+    > Run no later file. **Do not go on to step 45 (`g2my.link`).** Copy the
+    > message. A file that stopped changed nothing, and the files before it stay
+    > done: **fix the cause and run that file again.** Every file is safe to run
+    > again.
+    >
+    > **After a time-out**, the database may still be working. Wait a few
+    > minutes, run that step's check, and paste the file again only if the check
+    > shows it did not finish.
+    >
+    > Restoring a backup is **not** the normal answer, and is ruled out once
+    > `g2my.link` has switched. Read
+    > [Starting the move again](#-starting-the-move-again) before even
+    > considering it.
+
+    **Check:** this shows the new database's name and the number of old links:
+
+    ```sql
+    SELECT DATABASE() AS `selected`, (SELECT COUNT(*) FROM `OLD_NAME`.`tblShortURLs`) AS `oldLinks`;
+    ```
+28. **`01_dry_run.sql`** changes nothing.
+    **Check:** no error, and the last table reads `=== DRY RUN PASSED ===`. A
+    problem appears as an error naming a table `STOP: …`; the tables above it
+    say why. (A column that looks like an on/off switch is explained in
+    [MIGRATION_PLAN.md](MIGRATION_PLAN.md#-what-only-the-real-export-can-confirm);
+    after reading it, put
+    `SET @g2ml_dry_accept_columns = 'TABLE.COLUMN';` above the contents of
+    `01_dry_run.sql` and run them together; more than one name goes in the same
+    quotes, separated by commas. It does the same as the practice run's
+    `--accept-columns` (step 11).)
+29. **`02_000_prepare_old_data_move.sql`**.
+    **Check:** this lists two tables:
+
+    ```sql
+    SHOW TABLES LIKE 'tblLegacyImport%';
+    ```
+
+30. **`03_001_migrate_organisations.sql`**.
+    **Check** (the same shape is used below): `oldRows` equals `brought` plus
+    `leftBehind`.
+
+    ```sql
+    SELECT (SELECT COUNT(*) FROM `OLD_NAME`.`tblCustomerOrg`) AS `oldRows`,
+           (SELECT COUNT(*) FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblCustomerOrg') AS `brought`,
+           (SELECT COUNT(*) FROM `tblLegacyImportSkipped` WHERE `legacyTable` = 'tblCustomerOrg') AS `leftBehind`;
+    ```
+
+31. **`04_002_migrate_users.sql`**.
+    **Check:** `oldRows` equals `brought` plus `leftBehind`.
+
+    ```sql
+    SELECT (SELECT COUNT(*) FROM `OLD_NAME`.`tblCustomers`) AS `oldRows`,
+           (SELECT COUNT(*) FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblCustomers') AS `brought`,
+           (SELECT COUNT(*) FROM `tblLegacyImportSkipped` WHERE `legacyTable` = 'tblCustomers') AS `leftBehind`;
+    ```
+
+32. **`05_003_migrate_categories.sql`**.
+    **Check:** `oldRows` equals `brought` plus `leftBehind`.
+
+    ```sql
+    SELECT (SELECT COUNT(*) FROM `OLD_NAME`.`tblCategories`) AS `oldRows`,
+           (SELECT COUNT(*) FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblCategories') AS `brought`,
+           (SELECT COUNT(*) FROM `tblLegacyImportSkipped` WHERE `legacyTable` = 'tblCategories') AS `leftBehind`;
+    ```
+
+33. **`06_004_migrate_shorturls.sql`**. Add this as the **first line**, above the
+    file's contents, and run them together (D-028):
+
+    ```sql
+    SET @g2ml_move_links_owner = 'Salem874';
+    ```
+
+    **Check:** `oldRows` equals `brought` plus `leftBehind`, and
+    `noOwnerNoOrg` is `0`. If it is not `0`, the first line was left out: run the
+    file again with it.
+
+    ```sql
+    SELECT (SELECT COUNT(*) FROM `OLD_NAME`.`tblShortURLs`) AS `oldRows`,
+           (SELECT COUNT(*) FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblShortURLs') AS `brought`,
+           (SELECT COUNT(*) FROM `tblLegacyImportSkipped` WHERE `legacyTable` = 'tblShortURLs') AS `leftBehind`,
+           (SELECT COUNT(*) FROM `tblShortURLs`
+             WHERE `createdVia` = 'import' AND `orgHandle` = '[default]' AND `createdByUserUID` IS NULL) AS `noOwnerNoOrg`;
+    ```
+
+34. **`07_006_migrate_settings.sql`**.
+    **Check:** on both lines, `oldRows` equals `brought` plus `leftBehind`.
+
+    ```sql
+    SELECT 'definitions' AS `what`,
+           (SELECT COUNT(*) FROM `OLD_NAME`.`tblSettingsDictionary`) AS `oldRows`,
+           (SELECT COUNT(*) FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblSettingsDictionary') AS `brought`,
+           (SELECT COUNT(*) FROM `tblLegacyImportSkipped` WHERE `legacyTable` = 'tblSettingsDictionary') AS `leftBehind`
+    UNION ALL
+    SELECT 'values',
+           (SELECT COUNT(*) FROM `OLD_NAME`.`tblSettings`),
+           (SELECT COUNT(*) FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblSettings'),
+           (SELECT COUNT(*) FROM `tblLegacyImportSkipped` WHERE `legacyTable` = 'tblSettings');
+    ```
+
+35. **`08_008_migrate_account_types.sql`**.
+    **Check:** `withoutType` is `0`.
+
+    ```sql
+    SELECT COUNT(*) AS `withoutType` FROM `tblLegacyImportMap` AS `m`
+     WHERE `m`.`legacyTable` = 'tblCustomers'
+       AND NOT EXISTS (SELECT 1 FROM `tblUserAccountTypes` AS `a` WHERE `a`.`userUID` = `m`.`newKey`);
+    ```
+
+36. **`09_007_migrate_activity_log.sql`**, **again and again**: each run copies up
+    to 10,000 history rows (about 43 runs for 429,000).
+    **Check:** the file's own report shows `rowsLeft`; stop repeating at `0`.
+    Then `oldRows` equals `copied`. (While the old service is still answering,
+    it adds rows, so a few more may appear; run the file once more.) If a run
+    copies nothing but `rowsLeft` is above `0`, stop.
+
+    ```sql
+    SELECT (SELECT COUNT(*) FROM `OLD_NAME`.`tblActivityLog`) AS `oldRows`,
+           (SELECT COUNT(*) FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblActivityLog') AS `copied`;
+    ```
+
+37. **`10_verify_old_data_move.sql`** changes nothing. It prints many tables.
+    **Check:** the last one, "5. Overall":
+
+    | Result | What to do |
+    | --- | --- |
+    | `PASS` or `PASS (accepted)` | Go on, after reading the lists |
+    | `NEEDS YOUR DECISION` | Everything is accounted for; some old links will not work or have no owner (sections 2 and 3), or history needs a look (section 4). Decide each |
+    | `FAIL` | **Stop.** Do not switch `g2my.link`. See the one known cure below |
+
+    **A `FAIL` only because the old service added rows since you ran the files**
+    looks like this, all together:
+
+    - in "1. Counts", the only line with a number above `0` under `neither` is
+      "Short links" (or none is);
+    - in "4. Activity history", `different` is `0`, `goneForNoKnownReason` is
+      what it was before, and either `notCopied` is `0` or `status` reads
+      `FAIL: not all copied yet (run step 007 again)`;
+    - at least one of "Short links" `neither` or `notCopied` is above `0`.
+
+    Cure it by running `06_004_…` again (with its first line, step 33), then
+    `09_007_…` until `rowsLeft` is `0` (step 36), then this file. If instead
+    "neither" is above `0` for another kind of row, run files `03` to `09` again
+    in order (each with its first line where its step has one, such as step 33
+    for file `06`), then this file. Any other `FAIL`, or the same one again after
+    those re-runs, is a real stop.
+
+    phpMyAdmin usually shows only **25 rows** of a result. Choose "Show all" (or
+    raise the number of rows) before you read or copy any list here and in steps
+    38 and 39.
+
+    Read every list in sections 2, 3 and 4, even after a PASS. To accept only
+    what you have actually decided, put one or both of these above the file and
+    run it again:
+
+    ```sql
+    SET @g2ml_verify_accept_links = 1;
+    SET @g2ml_verify_accept_history = 1;
+    ```
+
+    If phpMyAdmin shows only the last table, step 38 gives the most urgent lists;
+    do not accept lists you could not see.
+38. **Read what was already taken**, including anything the public took since
+    step 14:
+
+    ```sql
+    SELECT `o`.`urlID` AS `oldCode`, `o`.`urlOrgID` AS `oldOrganisation`, `o`.`urlLong` AS `oldDestination`, `s`.`reason`
+      FROM `tblLegacyImportSkipped` AS `s`
+     INNER JOIN `OLD_NAME`.`tblShortURLs` AS `o` ON CONVERT(`o`.`urlUID` USING utf8mb4) = `s`.`legacyKey`
+     WHERE `s`.`legacyTable` = 'tblShortURLs';
+
+    SELECT `o`.`custUsername`, `o`.`custContactEmail`, `s`.`reason`, `s`.`detail`
+      FROM `tblLegacyImportSkipped` AS `s`
+     INNER JOIN `OLD_NAME`.`tblCustomers` AS `o`
+        ON SHA2(CONVERT(IFNULL(`o`.`custUsername`, '') USING utf8mb4), 256) = `s`.`legacyKey`
+     WHERE `s`.`legacyTable` = 'tblCustomers';
+    ```
+
+    Also read section "3c. Links left off g2my.link" of step 37: those links will
+    not open there. `code-taken`, `username-taken`, `email-taken`,
+    `handle-taken` and `domain-taken` mean the new site already holds it
+    ([all reasons](MIGRATION_PLAN.md#-what-is-left-behind-and-listed-instead)).
+    Your own old account appears here as `username-taken` or `email-taken`; that
+    is intended.
+    **Check:** you have an answer for every row.
+39. **Spot-check the data.**
+
+    ```sql
+    SELECT `shortCode`, `orgHandle`, `destinationURL`, `createdByUserUID`
+      FROM `tblShortURLs` WHERE `createdVia` = 'import' ORDER BY RAND() LIMIT 10;
+    ```
+
+    **Check:** the ten match the old service.
+
+What the move does and who ends up owning each link:
+[MIGRATION_PLAN.md → Phase D](MIGRATION_PLAN.md#phase-d-the-old-data-move-317).
+If you ever have command-line PHP with access to both databases, one command
+does steps 28 to 37 instead
+([One command](MIGRATION_PLAN.md#️-one-command)).
+
+### 🔁 Starting the move again
+
+> 🛑 **This wipes data.** Restoring a backup removes everything written to the new
+> database after that backup, including accounts and links the public made.
+> - **At step 45 or 47, or whenever `g2my.link` has switched: do not restore.**
+>   Fix the cause and run the failed file again.
+> - If a restore after a switch cannot be avoided, first **put `g2my.link` back**
+>   (its old web folder, PHP version and settings, noted in step 45), so that it
+>   is no longer switched. This is possible **only before step 49**. Accept that what was made on the new site
+>   since the backup is lost.
+> - Before the switch, restore only when running the failed file again cannot
+>   put things right.
+
+Do all of this **signed in as the new user**. Restore the **new** database from
+the backup you chose. Importing it over the top is **not enough**: tables that are
+not in the backup stay, and with `tblLegacyImportMap` left behind the next run
+believes rows were already brought across and leaves them out. Do one of:
+
+- Restore into a **new, empty** database (check its collation and the new user's
+  rights, then change `DB_NAME` in `live/_auth_keys/auth_creds.php`); or
+- in the new database, **drop every table and the view, including
+  `tblLegacyImportMap` and `tblLegacyImportSkipped`** (when dropping in
+  phpMyAdmin, untick "Enable foreign key checks"), drop the two stored
+  procedures, then import the backup:
+
+  ```sql
+  DROP PROCEDURE IF EXISTS `sp_generateShortCode`;
+  DROP PROCEDURE IF EXISTS `sp_lookupShortURL`;
+  ```
+
+Check which database is selected before dropping or importing anything: the old
+database has tables with the same names. Check the backup file for the lines in
+step 26.
+
+**Check:** the routines query in step 20 lists both procedures (if one is
+missing, import its file from `web/_sql/procedures/`, without its `USE` line;
+see "Importing by hand"). After restoring the first backup, from before the move,
+`SHOW TABLES LIKE 'tblLegacyImport%';` returns nothing.
+
+## 5️⃣ Part 5 — Settings
+
+Apart from timed jobs, there is **no screen for site settings** in this version.
+The ones below are rows in `tblSettings`, changed in phpMyAdmin with the new
+database selected.
+
+40. **E-mail addresses**, only if the defaults are wrong.
+
+    ```sql
+    SELECT `settingID`, `settingValue` FROM `tblSettings`
+     WHERE `settingID` IN ('email.from_address', 'email.from_name', 'email.reply_to', 'site.contact_email');
+    -- To change one:
+    UPDATE `tblSettings` SET `settingValue` = 'noreply@go2my.link'
+     WHERE `settingID` = 'email.from_address' AND `settingScope` IN ('Default', 'System');
+    ```
+
+    **Check:** use `https://go2my.link/forgot-password` with the administrator's
+    address; the message arrives.
+41. **CAPTCHA** (bot protection). **A staff settings page for the CAPTCHA keys is
+    coming**; it is a follow-up being built separately and is not in this
+    version. When your version has it, use it. Facts either way: fill in **both**
+    keys of one provider, Turnstile (`captcha.turnstile_…`) or reCAPTCHA
+    (`captcha.recaptcha_…`); Turnstile wins if both pairs are filled; with all
+    four empty the forms work with **no** bot protection; with only one of a
+    pair, every form that uses it refuses, as it also does while the provider
+    cannot be reached. The key constants in `auth_creds.php` are not read.
+
+    An alternative that works now: encrypt the secret key on your own computer
+    with your private copy from step 23, then paste the result in phpMyAdmin.
+    The key is not shown or saved in the command history. (Build the image as in
+    step 8 if you skipped Part 2.)
+
+    ```bash
+    read -rs SECRET
+    printf '%s\n' "$SECRET" | docker run --rm -i -v "$PWD":/app:ro -v "$HOME/g2ml-private":/keys:ro -w /app g2ml-php:8.4-test \
+      php -r 'require "/keys/auth_creds.php"; require "web/_functions/security.php"; echo g2ml_encrypt(trim((string) fgets(STDIN))), PHP_EOL;'
+    unset SECRET
+    ```
+
+    ```sql
+    UPDATE `tblSettings` SET `settingValue` = 'YOUR_SITE_KEY'
+     WHERE `settingID` = 'captcha.turnstile_site_key' AND `settingScope` = 'System';
+    UPDATE `tblSettings` SET `settingValue` = 'THE_ENCRYPTED_TEXT'
+     WHERE `settingID` = 'captcha.turnstile_secret_key' AND `settingScope` = 'System';
+    ```
+
+    Run both updates together. A secret pasted unencrypted also works, but is
+    stored unprotected and logs a warning on page loads.
+    **Check:** try the sign-up and contact forms in a browser.
+42. **Behind a reverse proxy only** (not Dreamhost's default): define
+    `TRUSTED_PROXIES` in `auth_creds.php`, a comma-separated list of the proxy's
+    addresses. Otherwise forwarded address headers are ignored, so they cannot
+    be forged.
+    **Check:** nothing to do if there is no proxy.
+43. **Sessions:** sign in, leave the dashboard idle for over an hour, open another
+    page.
+    **Check:** still signed in, and no `session storage` warning in the server's
+    error log ([DEPLOYMENT.md → Session Storage](DEPLOYMENT.md#️-session-storage)).
+44. **Optional:** country statistics need a MaxMind key
+    ([checklist](../PRE_LAUNCH_CHECKLIST.md) A5). Leave every `billing.*` switch
+    at `0`.
+    **Check:** this shows `0` on every row:
+
+    ```sql
+    SELECT `settingID`, `settingValue` FROM `tblSettings` WHERE `settingID` LIKE 'billing.%enabled';
+    ```
+
+## 6️⃣ Part 6 — Switch g2my.link and open
+
+45. **Path B: only when step 37 reads `PASS` or `PASS (accepted)`.** Take a fresh
+    backup of the new database (step 26's method). Run Part 4's files once more
+    (steps 28 to 39); if one fails, fix the cause and run it again, **do not
+    restore**, and do not switch until it passes. Then **write down
+    `g2my.link`'s old web folder, old PHP version and every other setting you are
+    about to change** (certificate, DNS, redirects), so that all can be put back.
+    Then at once point `g2my.link` at `go2mylink/live/G2My.Link/public_html`,
+    with PHP 8.4 or 8.5 and a working certificate, and `lnks.page` at its folder.
+    **Path A:** do this only if not done in step 14.
+    DNS and timing: [MIGRATION_PLAN.md → DNS Cutover](MIGRATION_PLAN.md#4️⃣-dns-cutover-plan).
+    **Check:** `https://g2my.link/` followed by a made-up code shows "Link Not
+    Found"; `https://lnks.page/` loads.
+46. **Test links.** Create one on the home page and open it. Path B: open ten old
+    links from step 39.
+    **Check:** each goes to the right place and its click count rises.
+47. **Path B: run the move one last time** (steps 28 to 39), straight away, to
+    pick up what the old service recorded before the switch. Take a fresh backup
+    first (step 26's method). **Do not restore any backup now:** if a file fails,
+    fix the cause and run that file again. Old rows that
+    changed are listed, not copied. A link made on the new site in the meantime
+    can hold an old code (step 38).
+    **Check:** `PASS` or `PASS (accepted)`, and step 38's lists read again.
+48. **Path B: tell moved users to use "Forgot password".** Old passwords do not
+    work (they were stored as plain text). Moved e-mail addresses count as
+    confirmed (D-034). D-095 says they will also be asked to accept the Terms at
+    sign-in; **that is not built yet** (#365).
+    **Check:** one moved account you control can set a password and sign in.
+
+## 7️⃣ Part 7 — Retire the old user, then switch on the rest
+
+49. **Path B: straight after step 47 has passed,** and you are sure you will not
+    go back:
+    - delete the old service's database user, or change its password (D-015,
+      #93), and only now remove `public_html_legacy` and any other old file that
+      holds that password from the server;
+    - remove the **new** user's access to the old database (the panel). **The new
+      user stays: the site runs on it.**
+
+    Keep the old database for at least 30 days. The move cannot be run again
+    without that read access, and pointing `g2my.link` back at the old service no
+    longer works.
+    **Check:** the old user can no longer sign in to phpMyAdmin with its old
+    password; signed in as the new user, `SHOW GRANTS FOR CURRENT_USER();` shows
+    no line for the old database; the new site still works.
+50. **Clean-up of old records** (starts off, D-064). Only now, and for path B
+    **only after you have confirmed the old data moved correctly**. What it
+    removes cannot be brought back; read
+    [DEPLOYMENT.md → Migration 052](DEPLOYMENT.md#-migration-052--switch-the-clean-up-on-a-launch-step-253).
+    The file starts with the line ``USE `mwtools_Go2MyLink`;``. Make a copy
+    without it, then paste the copy into phpMyAdmin with the new database
+    selected:
+
+    ```bash
+    sed '/^USE `mwtools_Go2MyLink`;/d' web/_sql/migrations/052_retention_on_at_launch.sql > "$HOME/g2ml-052.sql"
+    ```
+
+    **Check:** the file ends by showing `retention.enforcement_enabled` as `1`
+    and, unless somebody chose otherwise, both activity periods as `0`.
+51. **Timed jobs** (account erasure and clean-up): follow
+    [DEPLOYMENT.md → Scheduled Jobs](DEPLOYMENT.md#-scheduled-jobs-gdpr-deletion--retention)
+    on the staff page `https://admin.go2my.link/staff/timed-jobs`.
+    **Check:** the page lists a successful run.
+52. Finish the [pre-launch checklist](../PRE_LAUNCH_CHECKLIST.md) and the
+    [launch checklist](MIGRATION_PLAN.md#7️⃣-launch-checklist).
+    **Check:** every row that applies is ticked. Rows written for upgrading an
+    **existing** database do not apply to one installed today.
+
+## 🧯 If something goes wrong
+
+- **Installer stopped:** fix the cause shown and press the button again. To start
+  completely again, use a new empty database.
+- **Installer answers "Not Found":** it is locked by
+  `live/_auth_keys/.installed`. Remove that file only if you mean to run it
+  again, on a server you control.
+- **Data move:** follow the stop rule (step 27): fix the cause and run the file
+  again. [Starting the move again](#-starting-the-move-again) says when a
+  restore is allowed at all.
+- **After `g2my.link` moved:** put its web folder, PHP version and settings back
+  ([rollback](MIGRATION_PLAN.md#5️⃣-rollback-procedure)). Only possible before
+  step 49.
+
+## ✋ Importing by hand instead of the installer's import
+
+Only if the web import cannot run. Check the collation (step 3) first: nothing
+on this path checks it. Every schema, procedure and seed file starts with the
+line ``USE `mwtools_Go2MyLink`;``. **Do not edit the repository's files by hand**
+(there are about a hundred). Make one combined copy without that line, leaving
+out `000_create_database.sql`:
+
+```bash
+for folder in schema procedures seeds; do
+  for file in web/_sql/$folder/*.sql; do
+    if [ "$(basename "$file")" != "000_create_database.sql" ]; then
+      sed '/^USE `mwtools_Go2MyLink`;/d' "$file"
+      echo
+    fi
+  done
+done > "$HOME/g2ml-import.sql"
+grep -c '^USE ' "$HOME/g2ml-import.sql"
+```
+
+The last command must print `0`. Signed in as the new user, with the **new**
+database selected, import the
+file in phpMyAdmin (whether the panel accepts a file of that size has not been
+checked).
+**Check:** the queries under step 20.
+
+This makes **no administrator and no credentials files**. Afterwards run the
+installer, from step 14 (pointing the domains) to step 24: its import is safe
+over a hand import. Setting up
+without the installer at all is not a tested route and has no way here to make
+the administrator.
+
+## 🧪 What was tested, and what was not
+
+Run on 2026-11-30 against a throwaway MariaDB 11.4 database, with PHP 8.4 and
+**made-up old data** (`tests/fixtures/legacy_mwlink_fixture.sql`), using the
+`mariadb` program wherever this page says phpMyAdmin:
+
+- the installer's wizard, driven over HTTP on a local PHP server with the files
+  arranged as `live/`, including a stop for the missing `CREATE VIEW` right and a
+  successful re-run;
+- the combined file for importing by hand, as a user with step 2's rights;
+- every catch-up migration against a new database;
+- step 12's command, then Part 4's ten files in order with each step's check and
+  the step 38 and 39 queries, with read-only access to the old database;
+- the move by command, a second run, and moved links redirecting;
+- restoring a backup: over the top (the record tables stayed), after dropping
+  everything, and into an empty database (both clean, procedures present). The
+  backup was made by `mariadb-dump`, not phpMyAdmin;
+- the practice run's import, load, administrator and move commands (steps 8 to
+  11), using an already running container and its network. The commands that
+  build the image, create the network, start and remove the container were not
+  run as written;
+- step 37's one cure: a made-up old link and three history rows added after the
+  move gave exactly that `FAIL`, and files 06 and 09 then cleared it;
+- `SHOW GRANTS FOR CURRENT_USER();` before and after removing the old database
+  access, and the restore's two `DROP PROCEDURE` lines;
+- the queries of steps 20, 25, 40 and 44, step 50's file, and step 41's
+  encryption command with a made-up credentials file.
+
+**Not tested:** phpMyAdmin at all (whether it shows every result table, runs
+these files without timing out, or accepts the combined file); anything on
+Dreamhost, GitHub or a real domain; Apache and the `.htaccess` rules; HTTPS;
+MySQL for these steps; sending e-mail; a real CAPTCHA provider; a browser; the
+real old database.

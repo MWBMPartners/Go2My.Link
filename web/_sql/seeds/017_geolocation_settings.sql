@@ -21,7 +21,7 @@
 --     .github/workflows/sftp-deploy.yml) that is NOT committed to git, so a
 --     fresh install or a deploy that has not yet run the GeoIP fetch step
 --     must never attempt a lookup against a file that may not exist yet.
---     Turn this on manually (via the admin settings screen, or
+--     Turn this on manually (with SQL, as there is no settings screen, or
 --     setSetting('analytics.geolocation_enabled', '1', 'System')) only AFTER
 --     confirming the database has actually been deployed.
 --

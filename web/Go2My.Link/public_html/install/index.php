@@ -706,7 +706,8 @@ if (!defined('ENCRYPTION_KEY_SECONDARY'))
 // }
 
 // 🔐 Third-party service credentials (fallback; primary storage is tblSettings)
-// Populate these from the Admin → Settings UI, or define them here if needed.
+// Nothing reads these yet, and there is no settings screen. CAPTCHA keys are
+// the captcha.* rows of tblSettings (docs/INSTALL.md).
 if (!defined('MS365_CLIENT_ID'))
 {
     define('MS365_CLIENT_ID', '');

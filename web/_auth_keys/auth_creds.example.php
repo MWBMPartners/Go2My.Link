@@ -250,7 +250,8 @@ if (!defined('GOOGLE_CLIENT_SECRET'))
 
 /**
  * reCAPTCHA credentials (fallback).
- * Primary storage: tblSettings (settingsID: 'recaptchaSiteKey', 'recaptchaSecretKey')
+ * Not read. CAPTCHA keys are tblSettings rows captcha.recaptcha_site_key and
+ * captcha.recaptcha_secret_key (docs/INSTALL.md).
  */
 if (!defined('RECAPTCHA_SITE_KEY'))
 {
@@ -264,7 +265,8 @@ if (!defined('RECAPTCHA_SECRET_KEY'))
 
 /**
  * CloudFlare Turnstile credentials (fallback).
- * Primary storage: tblSettings (settingsID: 'turnstileSiteKey', 'turnstileSecretKey')
+ * Not read. CAPTCHA keys are tblSettings rows captcha.turnstile_site_key and
+ * captcha.turnstile_secret_key (docs/INSTALL.md).
  */
 if (!defined('TURNSTILE_SITE_KEY'))
 {

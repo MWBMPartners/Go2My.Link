@@ -19,7 +19,7 @@
 --
 -- These settings use ON DUPLICATE KEY UPDATE on settingDescription ONLY (the
 -- convention most settings seeds in this directory follow, for example seed
--- 017) — a value the owner has already changed through the admin screen is
+-- 017) — a value the owner has already changed (with SQL; there is no settings screen) is
 -- never silently overwritten by re-running this file, only the stored
 -- explanation of what the setting does.
 --

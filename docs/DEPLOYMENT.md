@@ -2,6 +2,10 @@
 
 > Deployment procedures, hosting configuration, and environment setup for the Go2My.Link platform.
 
+🧰 **Installing?** Follow [INSTALL.md](INSTALL.md), the one runbook for a new
+installation and for one that brings the old data. This guide is the reference
+behind it.
+
 ## 🚢 Hosting Environment
 
 | Property | Value |
@@ -9,15 +13,19 @@
 | **🏢 Provider** | Dreamhost Shared Hosting |
 | **🖥️ PHP version** | PHP 8.4 or newer. Tested on 8.4, 8.5 and 8.6 (8.4 is the minimum). Whether Dreamhost offers 8.6 is not confirmed. |
 | **🗄️ MySQL version** | 8.0+ |
-| **❌ CLI access** | None (no Composer, npm, or artisan) |
+| **❌ CLI tools** | No Composer, npm or artisan. **There is no command line on the host** (web tools only). The old data move is run by hand in phpMyAdmin ([INSTALL.md](INSTALL.md), Part 4) |
 | **📤 File upload** | Automated — GitHub Actions [`sftp-deploy.yml`](../.github/workflows/sftp-deploy.yml) (lftp mirror over SFTP). Manual VS Code FTP-Sync is **not** the deployment path (see 🚀 Deployment Process below). |
 | **⚙️ .htaccess** | Supported (`AllowOverride All`) |
 
 ### 🖥️ What Dreamhost must offer
 
+While the old MWlink service answers on `g2my.link`, change nothing about that
+domain until its switch ([INSTALL.md](INSTALL.md), step 45).
+
 Dreamhost must offer PHP 8.4 or newer, with the `mysqli`, `openssl` and `mbstring` extensions and
 Argon2id password hashing. Whether Dreamhost offers PHP 8.6 is not confirmed. Choose PHP 8.4 or
-8.5 for all three domains in the Dreamhost panel, and choose 8.6 only after you have checked it
+8.5 for each domain when it is pointed at the new copy (`g2my.link` only at its switch), and
+choose 8.6 only after you have checked it
 yourself (pre-launch checklist A28). If the installer finds a PHP that is a pre-release or newer
 than the tested versions, it warns but does not stop (see `docs/INSTALL.md`).
 
@@ -42,6 +50,10 @@ than the tested versions, it warns but does not stop (see `docs/INSTALL.md`).
 | 📄 `lnks.page` | A | Dreamhost IP | LinksPage service (Component C) |
 | 🧪 `rc.go2my.link`, `rc.admin.go2my.link`, `rc.g2my.link`, `rc.lnks.page` | A | Dreamhost IP | Release-candidate test copy (D-032) |
 | 🧪 The same four with `alpha` or `beta` in place of `rc` | A | Dreamhost IP | Alpha and beta test copies |
+
+While the old service answers on `g2my.link` (D-102), leave its DNS record,
+certificate and website settings as they are until
+[INSTALL.md](INSTALL.md) step 45.
 
 Add only the test addresses you want. A CNAME to the matching live address also
 works for a name below it (`rc.go2my.link` to `go2my.link`). If the domain's DNS
@@ -94,13 +106,18 @@ call the folder `go2mylink`.
 │   │   ├── .auth/             <- this component's credential include (server only)
 │   │   ├── _functions/
 │   │   ├── public_html/
+│   │   ├── public_html_landing/   <- holding page, not a web directory in the table below
 │   │   └── _admin/public_html/
-│   ├── G2My.Link/  (.auth/, _functions/, public_html/)
-│   └── Lnks.page/  (.auth/, _functions/, public_html/)
+│   ├── G2My.Link/  (.auth/, _functions/, public_html/, public_html_landing/)
+│   └── Lnks.page/  (.auth/, _functions/, public_html/, public_html_landing/)
 ├── alpha/                     <- branch alpha, same shape
 ├── beta/                      <- branch beta, same shape
 └── rc/                        <- branch release-candidate (manual upload only)
 ```
+
+There is **no `web` folder** on the server: the repository's `web/_sql/` is
+`live/_sql/` there. Folders that hold nothing in the repository are not created
+by the upload, and `_sql/migrations_undo/` is never sent.
 
 The code finds its shared folders by climbing up from the file that is running,
 so a copy only ever reads its own program files, credentials, uploads and
@@ -532,10 +549,13 @@ upload by itself.
 In the Dreamhost panel, open each domain's website settings and set its **web
 directory** to the value in
 [🌐 Web Directory for Each Domain](#-web-directory-for-each-domain). (The panel's
-menu names may differ.) Choose PHP 8.4 or 8.5 and switch HTTPS on.
+menu names may differ.) Choose PHP 8.4 or 8.5 and switch HTTPS on. **Not for
+`g2my.link` yet** if the old service answers there: see below.
 
-⚠️ For a live domain this changes what visitors see **at once**. Do it at the
-point the [migration plan](MIGRATION_PLAN.md) calls the cutover. Set up the
+⚠️ For a live domain this changes what visitors see **at once**. Follow the
+order in [INSTALL.md](INSTALL.md): with the old data, `g2my.link` changes only
+after the move has passed (step 45), and nothing about it is touched before
+then. Set up the
 live copy's credentials (Step 9) in the same sitting; the installer needs a
 domain pointing at the copy. Point test addresses only after their copy has its
 credentials.
@@ -553,10 +573,7 @@ up the same way).
 
 **The live copy first**, one of:
 
-- **New set-up:** open `https://go2my.link/install/` and follow
-  [INSTALL.md](INSTALL.md). The installer writes `_auth_keys/` and each `.auth/`
-  inside `live/`. Then delete its `install/` folder; later uploads see the lock
-  file and leave `install/` out.
+- **New set-up:** follow [INSTALL.md](INSTALL.md), Part 3.
 - **Reusing credentials from an older server layout:** as below, copying from
   the old folders.
 
@@ -876,12 +893,15 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 
 ### 🆕 New Installation
 
-1. 🗄️ Create the MySQL database: `mwtools_Go2MyLink`
-2. 🚨 **Check its collation before importing anything** — see below
-3. 📋 Import all **22** schema files from `web/_sql/schema/`, in filename order
-4. 🔧 Import both stored procedures from `web/_sql/procedures/`
+**Follow [INSTALL.md](INSTALL.md)** for the steps and their checks. What the
+installer imports into the database you name (any name), listed here for
+reference. No migration is part of a new installation.
+
+1. 🚨 The database's collation is checked first — see below
+2. 📋 All **22** schema files from `web/_sql/schema/`, in filename order
+3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-5. 🌱 Import all **76** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **76** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
    fifty-three later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
@@ -1582,13 +1602,15 @@ SELECT `TABLE_NAME`, `TABLE_COLLATION` FROM `information_schema`.`TABLES`
 See owner action **A46** in
 [PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
-#### 📬 Migration `055` — saved contact form messages (needed on an EXISTING database)
+#### ✍️ Migration `056` — acceptance of the Terms (needed on an EXISTING database)
 
 `web/_sql/migrations/056_terms_acceptance.sql` adds `tblUsers.termsAcceptedAt`
 and `tblUsers.termsVersion` (#355). On an existing database run it, after `054`,
 and apply seed `109_sign_up_terms_translations.sql` **before** the new code is
 uploaded: sign-up fails without the columns. It is safe to run again. Existing,
 installer-made and moved accounts are left empty. See checklist row A65.
+
+#### 📬 Migration `055` — saved contact form messages (needed on an EXISTING database)
 
 `web/_sql/migrations/055_contact_messages.sql` creates `tblContactMessages`
 (#352). A new database gets it from schema `046_contact_messages.sql`. Run it,
@@ -1616,6 +1638,10 @@ Every file in `web/_sql/migrations/` has an undo file with the same name in
 installer and the data move do not use them, and the upload script does not send
 them to the server, so run them from your own copy of the repository. The
 automatic checks (CI) do run them, on throwaway databases only.
+
+⚠️ **Not for a data move after `g2my.link` has switched:** restoring then wipes
+what people have done since. Follow [INSTALL.md](INSTALL.md), "Starting the move
+again".
 
 **The real undo is the backup.** Take one, and check it can be restored, before
 running any migration. An undo file cannot bring back anything that was deleted
@@ -1675,78 +1701,56 @@ is intended.
 
 ### 🔄 Migration (from MWlink)
 
-> 📋 **See [MIGRATION_PLAN.md](MIGRATION_PLAN.md) for the comprehensive step-by-step migration execution plan**, including pre-migration checklist, DNS cutover, rollback procedures, and post-launch monitoring.
+> 📋 [MIGRATION_PLAN.md](MIGRATION_PLAN.md) holds the pre-migration checklist, DNS cutover, rollback and post-launch monitoring.
 
-**Summary of migration steps:**
+**The steps are in [INSTALL.md](INSTALL.md)** (Part 2: a practice run on your own
+computer; Part 4: the real move by hand, with a check after each file; Parts 6
+and 7: the switch and what follows). [MIGRATION_PLAN.md](MIGRATION_PLAN.md), Phase D, explains what
+each file does and what is left behind. ⚠️ **Historical:** `sp_logActivity.sql`
+was **deleted**; the application writes to `tblActivityLog` itself.
 
-1. 🗄️ Create the new database on the **same database host** as the old one,
-   with **one database user added to both** (any names; #317)
-2. 🧰 Install it with the web installer (or import the schema, both stored
-   procedures and all seed files by hand: Phases A–C of
-   [MIGRATION_PLAN.md](MIGRATION_PLAN.md)). ⚠️ **Historical:**
-   `sp_logActivity.sql` was **DELETED** — the app now performs a direct
-   `INSERT` into `tblActivityLog` instead (`web/_functions/activity_logger.php`);
-   do not look for or try to import this file
-3. 🚚 Move the old data with one command, which checks the old tables first,
-   then runs migrations `000`–`004`, `006`, `008` and every batch of `007`,
-   then verifies everything (Phase D of the migration plan):
-   `php web/_sql/move_old_data.php --old-db=OLD_NAME --new-db=NEW_NAME --links-owner=Salem874`.
-   Both database names are given there; no file is edited. Without PHP on the
-   command line, `--write-sql=FOLDER` writes copies with the names filled in
-   for phpMyAdmin. Migration `004` now fills in each link's g2my.link code
-   itself (#289's rule), so `044` is no longer needed after it
-4. ✅ Read every list the verification prints (old rows left behind, links
-   left off g2my.link, links with no owner, rows that differ) and decide each.
-   It ends PASS, FAIL (exit code 1) or NEEDS YOUR DECISION (exit code 3: an
-   old link that worked does not work here or has no owner, or history rows
-   need a look); once decided, `--accept-link-decisions` and
-   `--accept-history-decisions` accept each kind as it is
-5. ✅ Verify organisation domain mappings — migration `001` grandfathers
-   every pre-existing short domain as `verificationStatus='verified'` (#160),
-   so migrated partner domains are routable immediately without re-proving
-   DNS ownership
-6. 🔐 Change or delete the old database's user (owner decision D-015, #93)
-7. 🔀 Switch application to new database
-8. 🗑️ Decommission old database after 30-day verification period
-
-Migrations `009`–`019` are **not** part of the data move: see the skip list
-below and Phase D of the migration plan. Apart from the data move's files and
-`044`, every migration (including `046` and `048`) still
-starts with `USE mwtools_Go2MyLink;`.
+Migrations `009`–`019` are **not** part of the data move: see the list below.
+Apart from the data move's files and `044`, every migration from `009` upwards
+starts with ``USE `mwtools_Go2MyLink`;``, so delete that line first if your database
+has another name.
 
 #### 🧭 Fresh-install migration skip list
 
-Migrations `009`–`019` each patch a column/index/constraint that is **already
-present** in the current `web/_sql/schema/*.sql` files — every one of them
-carries a "FRESH INSTALLS DO NOT NEED THIS FILE" header. They exist only to
-bring a database **provisioned from an OLDER schema snapshot** up to date.
-**Do not assume your target database is fresh** without checking — this
-platform's own database has been built up incrementally across Phases 1–8,
-not from a single fresh import of today's files:
+**A new installation runs none of `009`–`019`** (nor any later catch-up file;
+`052` is a launch step, above). Today's `web/_sql/schema/*.sql` files already
+contain what they add. Run on a new database made from today's files
+(MariaDB 11.4, 2026-11-30): `009`, `010` and `019` **stop with an error**;
+`011`–`018` run and change nothing that was needed.
 
-| Migration | Skip if genuinely fresh? | Notes |
+The table is for a database **made from OLDER files**. Check what yours has
+(`SHOW COLUMNS`, `SHOW CREATE TABLE`) rather than assuming:
+
+| Migration | New database from today's files | On a database made from older files |
 | --- | --- | --- |
-| `009_cuercode_qr_integration.sql` | Yes — **and MUST skip** | NOT idempotent: errors if the CueRCode columns already exist |
-| `010_org_invite_pending_key.sql` | Yes — **and MUST skip** | NOT idempotent: errors if `pendingKey` already exists |
-| `011_api_request_log_index.sql` | Optional | Idempotent — harmless no-op if already applied |
-| `012_api_request_log_ip_index.sql` | Optional | Idempotent — harmless no-op if already applied |
-| `013_short_domain_verification.sql` | Optional | Idempotent — also grandfathers pre-existing domains to `verified` |
-| `014_activitylog_analytics_indexes.sql` | Optional | Idempotent — harmless no-op if already applied |
-| `015_org_short_domain_linkspage.sql` | Optional | Idempotent — harmless no-op if already applied |
-| `016_linkspage_custom_html.sql` | 🚨 **No — MANDATORY** | Idempotent (safe to run either way), but without it `tblSubscriptionTiers.hasCustomHTML` is missing, `g2ml_getOrgTier()`'s lookup query errors, and the function fails OPEN — **ALL tier gating (link/domain/API limits + feature flags) silently disables for every org** |
-| `017_apikey_prefix_unique.sql` | Optional | Idempotent — harmless no-op if already applied |
-| `018_deprecate_org_domains.sql` | Optional (Part 1 only) | Part 1 (table `COMMENT`) is idempotent metadata-only; Part 2 is a manual, owner-reviewed reconciliation audit — **never auto-run** |
-| `019_settings_scope_dedupe.sql` | 🚨 **No — MANDATORY** | NOT idempotent (forward-only, one-shot; errors if re-applied) — run exactly once. Without it, duplicate System-scope `tblSettings` rows can coexist (MySQL treats NULL as distinct in the old UNIQUE key) and `getSetting()` may read a stale/ambiguous duplicate for platform-wide kill-switches and feature toggles |
+| `009_cuercode_qr_integration.sql` | Must not run (errors) | Run once. NOT idempotent: errors if the CueRCode columns already exist |
+| `010_org_invite_pending_key.sql` | Must not run (errors) | Run once. NOT idempotent: errors if `pendingKey` already exists |
+| `011_api_request_log_index.sql` | Not needed | Safe to run again |
+| `012_api_request_log_ip_index.sql` | Not needed | Safe to run again |
+| `013_short_domain_verification.sql` | Not needed | Safe to run again; also grandfathers existing domains to `verified` |
+| `014_activitylog_analytics_indexes.sql` | Not needed | Safe to run again |
+| `015_org_short_domain_linkspage.sql` | Not needed | Safe to run again |
+| `016_linkspage_custom_html.sql` | Not needed (the column is in schema `011`) | 🚨 **MANDATORY.** Safe to run again. Without it `tblSubscriptionTiers.hasCustomHTML` is missing, `g2ml_getOrgTier()`'s lookup errors, and the function fails OPEN — **all tier gating (link, domain and API limits, feature switches) silently stops for every organisation** |
+| `017_apikey_prefix_unique.sql` | Not needed | Safe to run again |
+| `018_deprecate_org_domains.sql` | Not needed | Part 1 (table comment) is safe to run again; Part 2 is a manual, owner-reviewed audit — **never auto-run** |
+| `019_settings_scope_dedupe.sql` | Must not run (errors; the column is in schema `010`) | 🚨 **MANDATORY**, exactly once. Without it duplicate site-wide `tblSettings` rows can exist and `getSetting()` may read the wrong one |
 
 > 🧩 **Migrations `020` and `021`** work differently from the ones in this
 > table: they add whole tables and rows rather than patching a column. A
-> genuinely fresh install does not need either one, because schema `036` and
-> seeds `018`, `019` and `023` already contain the same things. An existing
-> database needs both, in that order — and needs the `billing.*` switch check
-> **before** the code is deployed. See **Migration `021` — the LinksPage
-> feature registry** above.
+> new installation needs neither, because schema `036` and seeds `018`, `019`
+> and `023` already contain the same things. An existing database needs both,
+> in that order — and needs the `billing.*` switch check **before** the code is
+> deployed. See **Migration `021` — the LinksPage feature registry** above.
 
 ## 🔑 Credentials Setup
+
+The installer does all of this ([INSTALL.md](INSTALL.md), Part 3). By hand, for
+local development or a repair (the upload never sends `_auth_keys/`, so the
+template exists only in the repository):
 
 1. 📋 Copy the template — `auth_creds.php` itself is gitignored and **absent
    from a fresh clone/deploy** (only the template is tracked):
@@ -1757,10 +1761,11 @@ not from a single fresh import of today's files:
 
 2. 🗄️ Set database credentials: `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`
 3. 🔐 Set encryption salt: `ENCRYPTION_SALT` (generate a random 64-character hex string)
-4. 🔑 Set third-party API keys as needed (reCAPTCHA, Turnstile, OAuth providers).
-   For a CAPTCHA, fill in BOTH the site key and the secret key of one provider
-   (`tblSettings`, `captcha.*`). With only one of the pair, every form that uses
-   the CAPTCHA refuses (#334).
+4. 🔑 CAPTCHA keys do not go in this file: they are rows in `tblSettings`
+   (`captcha.*`). A staff settings page for them is coming (a follow-up, not in
+   this version); until then see [INSTALL.md](INSTALL.md), step 41. Fill in BOTH the site key and the secret
+   key of one provider; with only one of the pair, every form that uses the
+   CAPTCHA refuses (#334).
 5. 🔗 Ensure each component's thin include exists —
    `<Comp>/.auth/auth_creds.php` for `Go2My.Link`, `G2My.Link`, and
    `Lnks.page` — each just `require_once`s the shared file above so all three
@@ -1990,6 +1995,9 @@ from a fresh look. See owner action **A46** in
 
 ## ⏪ Rollback Procedure
 
+🚨 During the old data move, follow [INSTALL.md](INSTALL.md) ("Starting the move
+again") instead: never restore the database once `g2my.link` has switched.
+
 1. 🔍 Identify the issue and affected files
 2. 🔄 Revert files via SFTP (restore from `_backups/` or git)
 3. 🗄️ If database changes are involved, restore from backup
@@ -2003,7 +2011,7 @@ from a fresh look. See owner action **A46** in
 - [ ] 🔒 HTTPS enforced on all domains
 - [ ] 🛡️ Security headers in place
 - [ ] 🚨 Each copy in use has its own `_auth_keys/` and `<Component>/.auth/`, all naming the same database (Step 9 of the owner set-up)
-- [ ] 🚨 #93 — legacy `public_html_legacy/dbConfig.php` credential rotated and file removed from the server
+- [ ] 🚨 #93 — **after the last data move run, not before** ([INSTALL.md](INSTALL.md) step 49): old database credential rotated or its user deleted, and `public_html_legacy/` removed from the server
 - [ ] 🔒 Private directories (`_auth_keys`, `.auth`, `_includes`, `_functions`) not web-accessible
 - [ ] 🐛 Error logging to database working
 - [ ] ❌ Debug mode disabled in production

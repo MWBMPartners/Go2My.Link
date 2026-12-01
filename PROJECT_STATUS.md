@@ -190,7 +190,8 @@ Comprehensive security, WCAG, and W3C compliance audit across all components. **
 
 None. _(Historical, 2026-02-24 — superseded. As of 2026-07-19 the remaining pre-launch
 items are owner-blocked, not dev blockers: #93 DB-credential rotation, DB cutover
-[migrations 016 + 019 mandatory], legal sign-off on 5 legal documents, and SIGNula/billing
+(see `docs/INSTALL.md`; migrations 016 and 019 are only for a database made from
+older files, not for a new install), legal sign-off on 5 legal documents, and SIGNula/billing
 credentials. See `.github/HANDOFF.md`.)_
 
 ## 📝 Recent Decisions

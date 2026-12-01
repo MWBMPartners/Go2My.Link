@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧰 One installation runbook (2026-11-30)
+
+- 📝 `docs/INSTALL.md` is now the one set of steps for a new installation, with or without the old data,
+  each with a check. `docs/DEPLOYMENT.md` and `docs/MIGRATION_PLAN.md` point to it (#318).
+- 🐛 Corrected: migrations 016 and 019 are not for a new installation (019 stops with an error there);
+  server paths have no `web` folder; there is no settings screen. The database user needs `CREATE VIEW`.
+- 📝 The old data move is written for web tools only: run in phpMyAdmin with a check after each file and
+  a stop rule. It needs a new database user, keeps `g2my.link` untouched until the move is verified, and
+  never uploads the old export (D-010, D-015).
+- 🚨 No backup is restored once `g2my.link` has switched; the leaked old database password and
+  `public_html_legacy` are dealt with only after the last move run (#93).
+
 ### 📦 The personal data download holds more, and says what it leaves out (#366, D-096)
 
 - ✨ The download now also holds: user name, language, picture address, last sign-in time and
