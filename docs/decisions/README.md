@@ -123,7 +123,7 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-100](D-100-keep-me-signed-in-tick-box-unticked.md) | 2026-11-30 | The sign-in page has an unticked "Keep me signed in" box | In force |
 | [D-101](D-101-global-admins-have-a-shorter-sign-in.md) | 2026-11-30 | Global administrators have their own, shorter sign-in length | In force |
 | [D-102](D-102-old-service-is-live-on-g2my-link.md) | 2026-11-30 | The old service still answers on g2my.link while the new one is installed | In force |
-| [D-103](D-103-no-command-line-on-the-host.md) | 2026-11-30 | The host is set up with web tools only | In force |
+| [D-103](D-103-no-command-line-on-the-host.md) | 2026-11-30 | The host is set up with web tools only | In force; superseded in part by D-128 |
 | [D-104](D-104-owners-old-account-is-listed-not-moved.md) | 2026-11-30 | The owner's old account is listed, not merged into the new administrator | In force |
 | [D-105](D-105-move-reads-the-old-database-on-the-host.md) | 2026-11-30 | The data move reads the old database already on the host; the export is never uploaded | In force |
 | [D-106](D-106-data-downloads-refused-on-test-sites.md) | 2026-12-01 | Personal data downloads are refused on test sites | In force |
@@ -145,3 +145,9 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-122](D-122-wizard-and-updater-before-launch.md) | 2026-12-01 | Both the wizard and the updater are built before launch | In force |
 | [D-123](D-123-updates-from-github-first-updater-later.md) | 2026-12-01 | Updates come from signed GitHub releases first, MWBM Updater later | In force |
 | [D-124](D-124-github-upload-and-install-button-by-setting.md) | 2026-12-01 | The GitHub upload stays; the install button is off until switched on | In force |
+| [D-125](D-125-release-key-held-by-github-first.md) | 2026-12-01 | The release signing key is held by GitHub first, later by the owner | In force |
+| [D-126](D-126-upgrade-backups-kept-seven-days.md) | 2026-12-01 | The wizard keeps upgrade backups on the host for 7 days | In force |
+| [D-127](D-127-stopped-upgrade-reopens-after-30-minutes.md) | 2026-12-01 | A stopped upgrade reopens the site after 30 minutes | In force |
+| [D-128](D-128-wizard-does-the-old-data-move.md) | 2026-12-01 | The wizard moves the old data, with the hand method as a back-up | In force |
+| [D-129](D-129-add-only-changes-wait-for-an-administrator.md) | 2026-12-01 | Add-only database changes wait for an administrator, with a banner | In force |
+| [D-130](D-130-expired-staff-access-keeps-the-sign-in.md) | 2026-12-01 | When staff access expires the person stays signed in as an ordinary account | In force |

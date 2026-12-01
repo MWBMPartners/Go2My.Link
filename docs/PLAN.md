@@ -7,6 +7,13 @@ listed in [CHANGELOG.md](../CHANGELOG.md). What "done" means is in [GOALS.md](GO
 Written 2026-12-01 from the handoff and the decision register. GitHub was not read, so check each
 issue before starting it.
 
+## Added 2026-12-01: install, upgrade and update (before launch, D-121, D-122)
+
+The detailed plan, in 19 pieces with the tier for each, is
+[plans/2026-12-01-install-upgrade-and-updater.md](plans/2026-12-01-install-upgrade-and-updater.md)
+(issues #383 and #384; owner answers D-123 to D-129). It comes before the code-rule conversion
+(#336), which should leave the old installer out because it is being replaced.
+
 ## 🧠 Tiers
 
 | Step | Model (in Claude Code; use the nearest on other tools) | Effort |
