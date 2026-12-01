@@ -62,6 +62,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
@@ -473,7 +476,7 @@ function g2ml_timedJobsEmailProblem(array $problemJobs, bool $actorProblem): str
     {
         // The global administrators who can still sign in (20 at the most).
         $administrators = dbSelect(
-            "SELECT `email` FROM `tblUsers` WHERE `role` = 'GlobalAdmin' AND `isActive` = 1 AND `isSuspended` = 0 ORDER BY `userUID` LIMIT 20", // Active, unsuspended global administrators.
+            'SELECT `u`.`email` FROM `tblUsers` AS `u` WHERE ' . g2ml_effectiveRoleSQL('u') . " = 'GlobalAdmin' AND `u`.`isActive` = 1 AND `u`.`isSuspended` = 0 ORDER BY `u`.`userUID` LIMIT 20", // Active, unsuspended global administrators whose grant still stands (#382).
             '', // No values to bind.
             []
         );

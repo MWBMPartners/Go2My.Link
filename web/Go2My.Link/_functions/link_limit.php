@@ -73,6 +73,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The role that counts now, not just the stored one (#382)
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
@@ -131,7 +134,8 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
     if ($hasOwner)
     {
         $ownerRow = dbSelectOne(
-            'SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1',
+            // The role that counts now: an expired grant is limited again (#382).
+            'SELECT ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? LIMIT 1',
             'i',
             [$ownerUserUID]
         );

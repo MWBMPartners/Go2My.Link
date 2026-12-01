@@ -339,7 +339,7 @@ The four **system account types** map to the legacy role hierarchy:
 
 ### 🔄 Effective Role (Backward Compatibility)
 
-The `tblUsers.role` ENUM column is retained as a cached **"effective role"** — the highest-privilege account type the user holds. This column is automatically kept in sync by `syncEffectiveRole()` whenever account types change, ensuring `hasMinimumRole()` continues to work without modification.
+The `tblUsers.role` ENUM column is retained as a cached **"effective role"** — the highest-privilege account type the user holds. This column is automatically kept in sync by `syncEffectiveRole()` whenever account types change, ensuring `hasMinimumRole()` continues to work without modification. A grant can run out without anything calling that function, so every check that decides access works the role out from the grants as it reads it (`web/_functions/effective_role.php`, #382); the stored column is written back when the person is next seen on the live site and by the timed job. Do not trust the stored column on its own.
 
 ### 📖 Legacy Role Hierarchy
 

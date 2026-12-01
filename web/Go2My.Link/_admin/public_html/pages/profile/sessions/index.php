@@ -40,8 +40,16 @@ if (function_exists('__')) {
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
+// Which sign-ins this copy may list and end (#380).
+$sessionsScope = g2ml_signInDevicesScopeNow()['scope'];
+
 // Whether this is a test site, whose page shows only its own sign-ins (#380).
-$sessionsOnTestSite = (g2ml_signInDevicesScopeNow()['scope'] !== 'all');
+$sessionsOnTestSite = ($sessionsScope !== 'all');
+
+// A test site without migration 058 cannot tell its own sign-ins from the live
+// ones, so it shows and ends none, and says why (#382).
+$sessionsCannotTell = ($sessionsScope === 'none');
+$sessionsCannotTellText = g2ml_words('sessions.test_site_cannot_tell', 'This test site cannot yet tell its own sign-ins from those on the live site, because a database update (number 058) has not been applied. So it lists none and signs none out, and nothing was changed. To see or sign out your devices, use this page on the live site.');
 
 // ============================================================================
 // Handle session revocation (POST)
@@ -85,7 +93,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         $csrfFormName = '';
     }
 
-    if ($csrfFormName === '')
+    if ($sessionsCannotTell)
+    {
+        // Nothing can be ended here, and "try again" would never help (#382).
+        $actionError = $sessionsCannotTellText;
+    }
+    elseif ($csrfFormName === '')
     {
         $actionError = g2ml_words('errors.unknown_action', 'That action was not recognised, so nothing was changed. Reload the page and try again.');
     }
@@ -245,7 +258,9 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
             <?php if (function_exists('__')) { echo __('sessions.intro'); } else { echo 'These are the devices currently signed in to your account. If you see a device you don\'t recognise, revoke it and change your password.'; } ?>
         </p>
 
-        <?php if ($sessionsOnTestSite) { // A test site: say what it leaves out (#380). ?>
+        <?php if ($sessionsCannotTell) { // A test site that cannot tell: say why nothing is listed (#382). ?>
+        <div class="alert alert-warning" role="status"><?php echo g2ml_sanitiseOutput($sessionsCannotTellText); // The reason. ?></div>
+        <?php } elseif ($sessionsOnTestSite) { // A test site: say what it leaves out (#380). ?>
         <p class="text-body-secondary mb-4"><?php echo g2ml_sanitiseOutput(g2ml_words('sessions.test_site_note', 'This is a test site, so only the sign-ins made on this test site are shown and signed out here. To see or sign out your other devices, use this page on the live site.')); // Why the list is shorter. ?></p>
         <?php } // End of the test-site note. ?>
 
@@ -257,7 +272,7 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
         </div>
         <?php } ?>
 
-        <?php if ($actionError !== '') { ?>
+        <?php if ($actionError !== '' && $actionError !== $sessionsCannotTellText) { // The "cannot tell" reason is already shown. ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionError); ?>
@@ -268,7 +283,9 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
         <!-- Sessions List                                                   -->
         <!-- ============================================================== -->
 
-        <?php if (empty($sessions)) { ?>
+        <?php if ($sessionsCannotTell) { // The reason is given above; "none found" would be untrue (#382). ?>
+
+        <?php } elseif (empty($sessions)) { ?>
         <div class="alert alert-info" role="status">
             <i class="fas fa-info-circle" aria-hidden="true"></i> <?php echo g2ml_sanitiseOutput(g2ml_words('sessions.none', 'No signed-in devices were found.')); // Said plainly. ?>
         </div>

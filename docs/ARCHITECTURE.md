@@ -219,7 +219,7 @@ ask: only the signed-in owner can see it.
 
 ### 🏷️ Account Types & Role Hierarchy
 
-Users can hold **multiple account types** simultaneously via the `tblUserAccountTypes` junction table (org-scoped). The `tblUsers.role` ENUM column is retained as a cached "effective role" (highest privilege), kept in sync by `syncEffectiveRole()`. This ensures the existing `hasMinimumRole()` hierarchy (Anonymous < User < Admin < GlobalAdmin) works without modification. See `web/_functions/account_types.php` for the full API.
+Users can hold **multiple account types** simultaneously via the `tblUserAccountTypes` junction table (org-scoped). The `tblUsers.role` ENUM column is retained as a cached "effective role" (highest privilege), kept in sync by `syncEffectiveRole()`. A grant can run out without anything calling that function, so every check that decides access works the role out from the grants as it reads it (`web/_functions/effective_role.php`, #382); the stored column is written back when the person is next seen on the live site and by the timed job. Do not trust the stored column on its own. This ensures the existing `hasMinimumRole()` hierarchy (Anonymous < User < Admin < GlobalAdmin) works without modification. See `web/_functions/account_types.php` for the full API.
 
 ### 🔐 Encryption
 

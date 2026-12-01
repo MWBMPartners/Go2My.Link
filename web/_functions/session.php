@@ -65,6 +65,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
 // The cookie names and the rules for which copy is running (#368)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // ============================================================================
 // 🍪 Session Cookie Domain
 // ============================================================================
@@ -567,7 +570,7 @@ function validateUserSession(): bool
     // tick added by migration 058 is there when the column exists, and simply
     // missing when it does not.
     $session = dbSelectOne(
-        'SELECT `s`.*, `u`.`role` AS `accountRole`, `u`.`orgHandle` AS `accountOrgHandle`,
+        'SELECT `s`.*, ' . g2ml_effectiveRoleSQL('u') . ' AS `accountRole`, `u`.`role` AS `storedRole`, `u`.`orgHandle` AS `accountOrgHandle`,
                 TIMESTAMPDIFF(SECOND, NOW(), `s`.`expiresAt`) AS `secondsLeft`,
                 TIMESTAMPDIFF(SECOND, `s`.`createdAt`, NOW()) AS `secondsUsed`,
                 TIMESTAMPDIFF(SECOND, `s`.`lastActivityAt`, NOW()) AS `secondsIdle`
@@ -1732,7 +1735,8 @@ function g2ml_signInColumnsExist(): bool
 }
 
 /**
- * The role an account has now, or 'User' when it cannot be read.
+ * The role that counts for an account now (effective_role.php, #382), or
+ * 'User' when it cannot be read.
  *
  * @param  int $userUID  The account.
  * @return string
@@ -1745,8 +1749,8 @@ function g2ml_signInAccountRole(int $userUID): string
         return 'User'; // The lowest role.
     }
 
-    // The account's role.
-    $row = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [$userUID]);
+    // The role that counts now: an expired grant gives nothing (#382).
+    $row = dbSelectOne('SELECT ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? LIMIT 1', 'i', [$userUID]);
 
     // Not read.
     if (!is_array($row))
@@ -1754,7 +1758,7 @@ function g2ml_signInAccountRole(int $userUID): string
         return 'User'; // The ordinary length; the per-request check corrects it once the role can be read.
     }
 
-    // As stored.
+    // As it counts now.
     return (string) $row['role'];
 }
 
@@ -2188,8 +2192,16 @@ function g2ml_signInKeepUp(array $session, string $plainToken): bool
     // The account as it is now.
     $role = (string) $session['accountRole'];
 
-    // The session follows the account (#368).
+    // The session follows the account (#368). $role is the one that counts now (#382).
     g2ml_signInRefreshAccount($role, (string) $session['accountOrgHandle']);
+
+    // The stored role is out of date (a grant ran out): written back when seen,
+    // by the live copy only, because the test copies share its database (D-029).
+    // Access does not depend on it: every check works the role out itself (#382).
+    if (isset($session['storedRole']) && (string) $session['storedRole'] !== $role && g2ml_cleanupAllowed())
+    {
+        g2ml_roleSyncStored((int) $session['userUID']); // A refusal changes nothing and is logged by the database layer.
+    }
 
     // Whether the box was ticked; missing before migration 058.
     $staysSignedIn = (isset($session['staysSignedIn']) && (int) $session['staysSignedIn'] === 1);
@@ -2380,7 +2392,7 @@ function g2ml_signInRebuild(): bool
 
     // The sign-in and its account, with every condition in the one statement.
     $row = dbSelectOne(
-        'SELECT `s`.*, `u`.`orgHandle` AS `accountOrgHandle`, `u`.`role` AS `accountRole`,
+        'SELECT `s`.*, `u`.`orgHandle` AS `accountOrgHandle`, ' . g2ml_effectiveRoleSQL('u') . ' AS `accountRole`, `u`.`role` AS `storedRole`,
                 `u`.`email`, `u`.`firstName`, `u`.`lastName`, `u`.`displayName`,
                 `u`.`emailVerified`, `u`.`avatarPath`, `u`.`timezone`,
                 TIMESTAMPDIFF(SECOND, NOW(), `s`.`expiresAt`) AS `secondsLeft`,
@@ -2623,13 +2635,16 @@ function g2ml_signInApplyShorterLength(bool $forGlobalAdmins, int $seconds): int
         return 0; // Nothing to do.
     }
 
+    // The role that counts now: an expired global administrator is "everybody else" (#382).
+    $effectiveRole = g2ml_effectiveRoleSQL('u');
+
     // Everybody else: their ticked sign-ins.
     if (!$forGlobalAdmins)
     {
         return dbUpdate(
             "UPDATE `tblUserSessions` AS `s` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID`
              SET `s`.`expiresAt` = LEAST(`s`.`expiresAt`, DATE_ADD(`s`.`lastActivityAt`, INTERVAL ? SECOND))
-             WHERE `s`.`isActive` = 1 AND `s`.`staysSignedIn` = 1 AND `u`.`role` <> 'GlobalAdmin'",
+             WHERE `s`.`isActive` = 1 AND `s`.`staysSignedIn` = 1 AND " . $effectiveRole . " <> 'GlobalAdmin'",
             'i',
             [$seconds]
         );
@@ -2639,7 +2654,7 @@ function g2ml_signInApplyShorterLength(bool $forGlobalAdmins, int $seconds): int
     $ticked = dbUpdate(
         "UPDATE `tblUserSessions` AS `s` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID`
          SET `s`.`expiresAt` = LEAST(`s`.`expiresAt`, DATE_ADD(`s`.`lastActivityAt`, INTERVAL ? SECOND))
-         WHERE `s`.`isActive` = 1 AND `s`.`staysSignedIn` = 1 AND `u`.`role` = 'GlobalAdmin'",
+         WHERE `s`.`isActive` = 1 AND `s`.`staysSignedIn` = 1 AND " . $effectiveRole . " = 'GlobalAdmin'",
         'i',
         [$seconds]
     );
@@ -2648,7 +2663,7 @@ function g2ml_signInApplyShorterLength(bool $forGlobalAdmins, int $seconds): int
     $unticked = dbUpdate(
         "UPDATE `tblUserSessions` AS `s` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID`
          SET `s`.`expiresAt` = LEAST(`s`.`expiresAt`, DATE_ADD(`s`.`createdAt`, INTERVAL ? SECOND))
-         WHERE `s`.`isActive` = 1 AND `s`.`staysSignedIn` = 0 AND `u`.`role` = 'GlobalAdmin'",
+         WHERE `s`.`isActive` = 1 AND `s`.`staysSignedIn` = 0 AND " . $effectiveRole . " = 'GlobalAdmin'",
         'i',
         [$seconds]
     );

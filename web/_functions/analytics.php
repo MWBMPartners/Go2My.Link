@@ -129,6 +129,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
@@ -1114,7 +1117,8 @@ function _g2ml_analyticsIsGlobalAdmin(?int $userUID): bool
         return false;
     }
 
-    $row = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [$userUID]);
+    // The role that counts now: an expired grant gives nothing (#382).
+    $row = dbSelectOne('SELECT ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? LIMIT 1', 'i', [$userUID]);
 
     return is_array($row) && $row['role'] === 'GlobalAdmin';
 }

@@ -54,6 +54,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // ============================================================================
 // 🔍 Query Functions
 // ============================================================================
@@ -245,8 +248,9 @@ function getEffectiveRole(int $userUID, ?string $orgHandle = null): string
  * 'user' type) where there is no external actor to check — these call sites
  * never carry attacker-controlled data and are always permitted.
  *
- * The acting user's role is read fresh from the database (never from
- * $_SESSION) because the acting user is not always the current session
+ * The acting user's role is read fresh from the database, as it counts now
+ * (effective_role.php, #382), never from $_SESSION, because the acting user is
+ * not always the current session
  * user — for example acceptInvitation() passes the original inviter's UID
  * as the granter, not the invitee who is actually making the request.
  *
@@ -275,7 +279,8 @@ function canGrantAccountType(?int $actingUserUID, string $accountTypeID, string 
     }
 
     $actingUserRow = dbSelectOne(
-        "SELECT role FROM tblUsers WHERE userUID = ? LIMIT 1",
+        // The role that counts now: an expired administrator can grant nothing (#382).
+        'SELECT ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? LIMIT 1',
         'i',
         [$actingUserUID]
     );
@@ -333,8 +338,9 @@ function canGrantAccountType(?int $actingUserUID, string $accountTypeID, string 
  * Assign an account type to a user within an org context.
  *
  * If the assignment already exists but was previously revoked (isActive = 0),
- * it is re-activated. After assignment, syncEffectiveRole() is called to
- * update the cached tblUsers.role column.
+ * or has expired (#382), it is re-activated with the new expiry. After
+ * assignment, syncEffectiveRole() is called to update the cached tblUsers.role
+ * column.
  *
  * @param  int         $userUID          The user's UID
  * @param  string      $accountTypeID    Account type slug to assign
@@ -366,23 +372,27 @@ function assignAccountType(
 
     // Check if an assignment already exists (active or inactive)
     $existing = dbSelectOne(
-        "SELECT userAccountTypeUID, isActive
-         FROM tblUserAccountTypes
-         WHERE userUID = ? AND orgHandle = ? AND accountTypeID = ?
-         LIMIT 1",
+        // "hasExpired" is 1 when the grant has run out, by the database clock (#382).
+        'SELECT `userAccountTypeUID`, `isActive`, (`expiresAt` IS NOT NULL AND `expiresAt` <= NOW()) AS `hasExpired`
+         FROM `tblUserAccountTypes`
+         WHERE `userUID` = ? AND `orgHandle` = ? AND `accountTypeID` = ?
+         LIMIT 1',
         'iss',
         [$userUID, $orgHandle, $accountTypeID]
     );
 
     if ($existing !== null && $existing !== false)
     {
-        if ((int) $existing['isActive'] === 1)
+        // An expired grant gives nothing, so it is renewed, not treated as held (#382).
+        $hasExpired = (isset($existing['hasExpired']) && (int) $existing['hasExpired'] === 1);
+
+        if ((int) $existing['isActive'] === 1 && !$hasExpired)
         {
-            // Already assigned and active — nothing to do
+            // Already assigned, active and in date — nothing to do
             return ['success' => true, 'error' => null];
         }
 
-        // Re-activate the existing assignment
+        // Re-activate (or renew) the existing assignment
         $result = dbUpdate(
             "UPDATE tblUserAccountTypes
              SET isActive = 1, grantedByUserUID = ?, grantedAt = NOW(), expiresAt = ?
@@ -528,26 +538,57 @@ function revokeAccountType(int $userUID, string $accountTypeID, string $orgHandl
 /**
  * Recalculate and update the cached effective role in tblUsers.role.
  *
- * Queries the junction table for the user's highest-privilege account type
- * (by roleLevel) and writes the corresponding roleName to tblUsers.role.
- * Also updates $_SESSION['user_role'] if this is the current user.
+ * Writes the roleName of the highest-privilege account type the user holds now
+ * to tblUsers.role ('User' when there is none), in one statement, so a database
+ * fault changes nothing and never demotes anybody (#382). A global
+ * administrator with no global-administrator grant row at all (a role set
+ * straight in the database) keeps the role. Also updates
+ * $_SESSION['user_role'] if this is the current user.
  *
  * This function is called automatically by assignAccountType() and
  * revokeAccountType(). It ensures that hasMinimumRole() continues to
- * work without any changes.
+ * work without any changes. A grant that runs out by itself is handled
+ * elsewhere (effective_role.php).
  *
  * @param  int  $userUID  The user's UID
  * @return bool           True on success, false on failure
  */
 function syncEffectiveRole(int $userUID): bool
 {
-    $effectiveRole = getEffectiveRole($userUID);
+    // The highest role among the grants that count now; GlobalAdmin only from [default].
+    $fromGrants = "COALESCE((SELECT `at`.`roleName` FROM `tblUserAccountTypes` AS `uat`"
+        . ' INNER JOIN `tblAccountTypes` AS `at` ON `at`.`accountTypeID` = `uat`.`accountTypeID`' // Each grant's type.
+        . ' WHERE `uat`.`userUID` = `u`.`userUID` AND `uat`.`isActive` = 1'                      // This account's, switched on.
+        . ' AND (`uat`.`expiresAt` IS NULL OR `uat`.`expiresAt` > NOW()) AND `at`.`isActive` = 1' // In date, of an active type.
+        . " AND (`at`.`roleName` <> 'GlobalAdmin' OR `uat`.`orgHandle` = '[default]')"           // As getEffectiveRole() counts.
+        . " ORDER BY `at`.`roleLevel` DESC LIMIT 1), 'User')";                                   // The highest, or User.
 
+    // A directly set global administrator (no such grant row at all) is kept.
     $updated = dbUpdate(
-        "UPDATE tblUsers SET role = ? WHERE userUID = ?",
-        'si',
-        [$effectiveRole, $userUID]
+        "UPDATE `tblUsers` AS `u` SET `u`.`role` = (CASE WHEN `u`.`role` = 'GlobalAdmin' AND NOT "
+        . g2ml_roleGrantExistsSQL('u', 'GlobalAdmin', '') // Any row, on or off.
+        . " THEN 'GlobalAdmin' ELSE " . $fromGrants . ' END) WHERE `u`.`userUID` = ?',
+        'i',
+        [$userUID]
     );
+
+    // Refused: nothing changed, in the database or the session.
+    if ($updated === false)
+    {
+        return false; // Say so.
+    }
+
+    // What is stored now.
+    $stored = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [$userUID]);
+
+    // Not read: the next request reads it; nothing is guessed here.
+    if (!is_array($stored))
+    {
+        return true; // The write worked.
+    }
+
+    // The role as written.
+    $effectiveRole = (string) $stored['role'];
 
     // If this user is currently logged in, update their session
     if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] === $userUID)
@@ -557,12 +598,12 @@ function syncEffectiveRole(int $userUID): bool
 
     // A new global administrator has a shorter sign-in (D-101): their running
     // sign-ins are cut back at once, not only when next used (#368 review).
-    if ($updated !== false && $effectiveRole === 'GlobalAdmin' && function_exists('g2ml_signInCapAccount'))
+    if ($effectiveRole === 'GlobalAdmin' && function_exists('g2ml_signInCapAccount'))
     {
         g2ml_signInCapAccount($userUID, $effectiveRole); // Never lengthens; a refusal is logged by the database layer.
     }
 
-    return ($updated !== false);
+    return true; // Worked.
 }
 
 /**

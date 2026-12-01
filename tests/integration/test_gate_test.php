@@ -434,7 +434,7 @@ function g2mlGateTest_verifyKey(string $channel, string $host, string $key): str
     $script .= 'define("G2ML_COPY_CHANNEL", ' . var_export($channel, true) . ");\n"; // Which copy.
     $script .= '$_SERVER["HTTP_HOST"] = ' . var_export($host, true) . ";\n"; // Which address.
 
-    foreach (['log_redaction.php', 'db_connect.php', 'db_query.php', 'security.php', 'settings.php', 'api_auth.php'] as $file) // What the key check needs.
+    foreach (['effective_role.php', 'log_redaction.php', 'db_connect.php', 'db_query.php', 'security.php', 'settings.php', 'api_auth.php'] as $file) // What the key check needs.
     {
         $script .= 'require_once ' . var_export($functions . $file, true) . ";\n"; // Load it.
     }

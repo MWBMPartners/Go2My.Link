@@ -82,6 +82,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's stricter limits (D-086).
@@ -231,7 +234,8 @@ function g2ml_apiPlanAccess(int $userUID, string $orgHandle): string
     try
     {
         $ownerRow = dbSelectOne(
-            'SELECT `role` FROM `tblUsers` WHERE `userUID` = ?',
+            // The role that counts now (#382).
+            'SELECT ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ?',
             'i',
             [$userUID]
         );
@@ -421,7 +425,8 @@ function g2ml_apiGenerateKey(int $userUID, string $orgHandle, string $keyName, a
     }
 
     $ownerRow = dbSelectOne(
-        'SELECT `orgHandle`, `role` FROM `tblUsers` WHERE `userUID` = ?',
+        // The role that counts now: an expired grant makes no key (#382).
+        'SELECT `u`.`orgHandle`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ?',
         'i',
         [$userUID]
     );
@@ -813,7 +818,8 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null, ?i
     }
 
     $ownerRow = dbSelectOne(
-        'SELECT `isActive`, `isSuspended`, `orgHandle`, `role`, `forcePasswordReset`, `emailVerified` FROM `tblUsers` WHERE `userUID` = ?',
+        // The role is the one that counts now: a key stops with the grant (#382).
+        'SELECT `u`.`isActive`, `u`.`isSuspended`, `u`.`orgHandle`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role`, `u`.`forcePasswordReset`, `u`.`emailVerified` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ?',
         'i',
         [(int) $row['userUID']]
     );
@@ -1101,9 +1107,9 @@ function g2ml_apiListKeys(string $orgHandle): array
         'SELECT `k`.`apiKeyUID`, `k`.`userUID`, `k`.`orgHandle`, `k`.`apiKeyPrefix`, `k`.`keyName`, `k`.`permissions`, '
         . '`k`.`rateLimitOverride`, `k`.`lastUsedAt`, `k`.`expiresAt`, `k`.`isActive`, `k`.`createdAt`, `k`.`updatedAt`, '
         . 'EXISTS (SELECT 1 FROM `tblUsers` AS `u` WHERE `u`.`userUID` = `k`.`userUID` '
-        . 'AND (`u`.`orgHandle` = `k`.`orgHandle` OR `u`.`role` = \'GlobalAdmin\')) AS `ownerBelongs`, '
+        . 'AND (`u`.`orgHandle` = `k`.`orgHandle` OR ' . g2ml_effectiveRoleSQL('u') . ' = \'GlobalAdmin\')) AS `ownerBelongs`, ' // The role that counts now (#382).
         . 'EXISTS (SELECT 1 FROM `tblUsers` AS `a` WHERE `a`.`userUID` = `k`.`userUID` '
-        . 'AND `a`.`role` IN (\'Admin\', \'GlobalAdmin\')) AS `ownerIsAdmin`, '
+        . 'AND ' . g2ml_effectiveRoleSQL('a') . ' IN (\'Admin\', \'GlobalAdmin\')) AS `ownerIsAdmin`, ' // The same (#382).
         // 1 while the owner must set a new password, so the key is paused (#344).
         . 'EXISTS (SELECT 1 FROM `tblUsers` AS `p` WHERE `p`.`userUID` = `k`.`userUID` '
         . 'AND `p`.`forcePasswordReset` <> 0) AS `ownerPasswordPending`, '

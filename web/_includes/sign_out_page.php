@@ -117,7 +117,7 @@ if ($signOutAction === 'signed_out')
                 <h1 id="signout-heading" class="h2 mb-3"><?php echo g2ml_sanitiseOutput(g2ml_words('signout.heading', 'Sign out?')); // The heading. ?></h1>
 
                 <?php if ($signOutAction === 'refused') { // A form whose token failed. ?>
-                <div class="alert alert-warning" role="alert"><?php echo g2ml_sanitiseOutput(g2ml_words('signout.refused', 'You are still signed in. We could not tell that the request came from our own page, so nothing was changed. Press the button below to sign out.')); // Why nothing happened. ?></div>
+                <div class="alert alert-warning" role="alert"><?php echo g2ml_sanitiseOutput(g2ml_words('signout.refused_stale', 'You are still signed in. The page you used may have been open too long, or already used, so nothing was changed. Press the "Sign out" button below to sign out.')); // Why nothing happened (#382). ?></div>
                 <?php } // End of the note. ?>
 
                 <p><?php echo g2ml_sanitiseOutput(g2ml_words('signout.intro', 'Press the button to sign out of Go2My.Link on this browser.')); // What the button does. ?></p>

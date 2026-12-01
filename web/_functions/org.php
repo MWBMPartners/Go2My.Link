@@ -53,6 +53,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own values (#158).
@@ -363,8 +366,8 @@ function g2ml_orgKeepGlobalAdmin(int $userUID, bool $isGlobalAdmin): void
     // The signed-in person's own session says what is stored now.
     if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] === $userUID)
     {
-        // The stored role, read back.
-        $stored = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [$userUID]);
+        // The stored role, read back, as it counts now (#382).
+        $stored = dbSelectOne('SELECT ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? LIMIT 1', 'i', [$userUID]);
 
         // Only a role that was read is copied into the session.
         if (is_array($stored))
@@ -492,7 +495,7 @@ function createOrganisation(string $name, string $handle, array $options = []): 
 
     // The role as stored now, read after the keep step, so a global
     // administrator's session is not lowered to Admin (#376).
-    $creatorRole = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [(int) $currentUser['userUID']]);
+    $creatorRole = dbSelectOne('SELECT ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? LIMIT 1', 'i', [(int) $currentUser['userUID']]);
 
     // Read: as stored.
     if (is_array($creatorRole))
@@ -646,11 +649,12 @@ function updateOrganisation(string $orgHandle, array $data): array
 function getOrgMembers(string $orgHandle): array
 {
     $rows = dbSelect(
-        "SELECT userUID, username, email, firstName, lastName, displayName,
-                role, lastLoginAt, createdAt, isActive, isSuspended
-         FROM tblUsers
-         WHERE orgHandle = ? AND orgHandle != '[default]'
-         ORDER BY role DESC, displayName ASC",
+        // The role shown, and used to decide which controls appear, is the one that counts now (#382).
+        'SELECT `u`.`userUID`, `u`.`username`, `u`.`email`, `u`.`firstName`, `u`.`lastName`, `u`.`displayName`,
+                ' . g2ml_effectiveRoleSQL('u') . ' AS `role`, `u`.`lastLoginAt`, `u`.`createdAt`, `u`.`isActive`, `u`.`isSuspended`
+         FROM `tblUsers` AS `u`
+         WHERE `u`.`orgHandle` = ? AND `u`.`orgHandle` != \'[default]\'
+         ORDER BY `u`.`role` DESC, `u`.`displayName` ASC',
         's',
         [$orgHandle]
     );
@@ -706,7 +710,8 @@ function removeMember(string $orgHandle, int $userUID): array
 
     // Verify user is actually in this org
     $member = dbSelectOne(
-        "SELECT userUID, role FROM tblUsers WHERE userUID = ? AND orgHandle = ? LIMIT 1",
+        // The role that counts now: an expired grant protects nobody (#382).
+        'SELECT `u`.`userUID`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? AND `u`.`orgHandle` = ? LIMIT 1',
         'is',
         [$userUID, $orgHandle]
     );
@@ -798,7 +803,8 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
 
     // Verify user is in this org
     $member = dbSelectOne(
-        "SELECT userUID, role FROM tblUsers WHERE userUID = ? AND orgHandle = ? LIMIT 1",
+        // The role that counts now: an expired grant protects nobody (#382).
+        'SELECT `u`.`userUID`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? AND `u`.`orgHandle` = ? LIMIT 1',
         'is',
         [$userUID, $orgHandle]
     );

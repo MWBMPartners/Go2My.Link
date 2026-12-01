@@ -48,6 +48,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // Tells a test copy apart (#158).
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
@@ -116,7 +119,8 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
 
     // Verify the caller is a GlobalAdmin
     $admin = dbSelectOne(
-        "SELECT userUID, role, email, displayName FROM tblUsers WHERE userUID = ? AND isActive = 1 LIMIT 1",
+        // The role is the one that counts now (#382).
+        'SELECT `u`.`userUID`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role`, `u`.`email`, `u`.`displayName` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? AND `u`.`isActive` = 1 LIMIT 1',
         'i',
         [$adminUID]
     );

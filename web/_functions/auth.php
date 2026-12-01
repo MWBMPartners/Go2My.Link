@@ -55,6 +55,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
@@ -462,13 +465,14 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
 
     // Look up the user by email
     $user = dbSelectOne(
-        "SELECT userUID, orgHandle, email, passwordHash, firstName, lastName,
-                displayName, role, emailVerified, isActive, isSuspended,
-                failedLoginAttempts, lockedUntil, avatarPath, timezone,
-                forcePasswordReset
-         FROM tblUsers
-         WHERE email = ?
-         LIMIT 1",
+        // The role is the one that counts now: an expired grant gives nothing (#382).
+        'SELECT `u`.`userUID`, `u`.`orgHandle`, `u`.`email`, `u`.`passwordHash`, `u`.`firstName`, `u`.`lastName`,
+                `u`.`displayName`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role`, `u`.`emailVerified`, `u`.`isActive`, `u`.`isSuspended`,
+                `u`.`failedLoginAttempts`, `u`.`lockedUntil`, `u`.`avatarPath`, `u`.`timezone`,
+                `u`.`forcePasswordReset`
+         FROM `tblUsers` AS `u`
+         WHERE `u`.`email` = ?
+         LIMIT 1',
         's',
         [$email]
     );

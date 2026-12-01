@@ -76,6 +76,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
@@ -740,7 +743,7 @@ function g2ml_cronFindDueDeletionRequests(int $graceDays, int $batchLimit): arra
  *                                  clamped by the caller).
  * @param  bool $includePurge       False skips the purge (page-load fallback).
  * @return array                   {enabled, partial, anonymise, purge, exports, sessions, forms, erasure,
- *                                  errorRecords, invitations, consentRecords; failed (sweeps that
+ *                                  errorRecords, invitations, consentRecords, expiredRoles; failed (sweeps that
  *                                   could not do their work) only when above 0}
  */
 function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $includePurge = true): array
@@ -759,6 +762,10 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
     // the data inventory states how long they are kept.
     $handOversReport = g2ml_retentionPurgeTestHandOvers($batchSize, $deadline); // A day after expiry.
 
+    // Stored roles whose grant has run out are written back whatever the switch
+    // says: it is not a clean-up of old data (#382).
+    $rolesReport = g2ml_retentionSyncExpiredRoles(); // Only lowers roles.
+
     $enforcementEnabled = getSetting('retention.enforcement_enabled', false);
 
     if ($enforcementEnabled !== true)
@@ -774,11 +781,12 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
             'forms'   => $formsReport,
             'erasure' => $erasureReport,
             'testHandOvers' => $handOversReport, // The test sites' hand-overs (#357).
+            'expiredRoles'  => $rolesReport, // Stored roles written back (#382).
             'strayExports'  => $strayReport, // Stray export files (#366).
         ];
 
         // A failed delete is counted here too (#342).
-        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport, $strayReport]);
+        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport, $strayReport, $rolesReport]);
     }
 
     // 0 means never, which is the default: nothing is removed by age (D-065).
@@ -861,11 +869,13 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         'contactMessages' => $messagesReport, // What was deleted.
         // The test sites' hand-overs (#357).
         'testHandOvers' => $handOversReport, // What was deleted.
+        // Stored roles whose grant had run out (#382).
+        'expiredRoles'    => $rolesReport, // How many were written back.
     ];
 
     // Count every sweep that could not do its work, so that the run's record
     // and the address's answer say so (#342).
-    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport, $handOversReport]); // A failed delete is counted.
+    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport, $handOversReport, $rolesReport]); // A failed delete or write is counted.
 }
 
 /**
@@ -1114,6 +1124,29 @@ function g2ml_retentionPurgeTestHandOvers(int $batchSize, float $deadline): arra
     }
 
     return g2ml_retentionDeleteInBatches('DELETE FROM `tblTestCopyHandOvers` WHERE `expiresAt` < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT ?', 1, $batchSize, $deadline, 'test-site hand-overs'); // A day after expiry.
+}
+
+/**
+ * Write back every stored role whose account type grant has run out or been
+ * removed (#382, effective_role.php). Only lowers roles; a database fault
+ * changes nothing. Access never waits for this: every check works the role out
+ * itself.
+ *
+ * @return array  ['updated' => int], or ['error' => string] when the database refused.
+ */
+function g2ml_retentionSyncExpiredRoles(): array
+{
+    // Every account at once.
+    $changed = g2ml_roleSyncStored();
+
+    // Refused.
+    if ($changed === false)
+    {
+        return ['error' => 'query_failed']; // Counted as a failed sweep.
+    }
+
+    // How many were written.
+    return ['updated' => $changed];
 }
 
 /**
@@ -2131,6 +2164,7 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
 
         g2ml_retentionPurgeFormAttempts($offBatchSize, $offDeadline);
         g2ml_retentionPurgeTestHandOvers($offBatchSize, $offDeadline); // The test sites' hand-overs (#357).
+        g2ml_retentionSyncExpiredRoles(); // Stored roles whose grant has run out (#382).
         g2ml_retentionErasureFollowUps($offDeadline);
         g2ml_retentionSweepStrayExportFiles($offDeadline); // Half-written or unrecorded export files (#366).
 

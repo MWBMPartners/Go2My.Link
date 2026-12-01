@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⏳ An expired account type grant loses its powers at once (#382)
+
+- 🔒 A grant with an end date (for example a global administrator for a week) now stops counting the
+  moment it runs out. Before, the stored role stayed as it was until somebody gave or removed a type,
+  so the dashboard, the programming interface and other checks went on treating the person as an
+  administrator. Every check now works the role out from the grants as it reads it.
+- 🧾 A global administrator whose grants of that type have all run out or been removed counts as an
+  organisation administrator (if that grant still stands) or an ordinary account. An organisation
+  administrator whose Admin grant for their organisation has run out counts as an ordinary account.
+  An administrator with no grant of that kind at all (a role set straight in the database) keeps it.
+- 🕓 The stored role is written back when the person next uses the live site, and by the timed
+  clean-up job (whether or not clean-up of old data is switched on). Test sites never write it.
+- 🔁 Giving somebody a type they hold but which has run out now renews it. Before, nothing happened.
+- 🛡️ A database fault while working a role out again after a change now changes nothing; before, it
+  could write "User".
+- 🚪 The message after a refused sign-out now says the likely reason (the page was open too long or
+  already used). On a test site whose database lacks update `058`, the signed-in devices page now says
+  why it lists and signs out nothing, instead of "none found" or "please try again".
+- 🌍 Seed `126_expiry_and_signout_words.sql` (two sentences). Owner action **A84**.
+
 ### 🧰 Follow-ups: signing out, signed-in devices, the anti-robot check, organisations, test-site sign-in (#372, #376, #377, #380, #369)
 
 - 🔒 Signing out now needs the "Sign out" button's form with its form token (#372). Before, any

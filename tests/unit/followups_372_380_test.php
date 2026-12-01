@@ -182,6 +182,7 @@ test('#372: the signed-in devices page writes every message through the words', 
 test('#372 #376 #377 #380: seed 124 holds every new sentence word for word, and nothing else', function (): void
 {
     $seed  = g2mlFollowTest_read('web/_sql/seeds/124_followups_sign_out_and_devices_words.sql'); // The seed.
+    $seed .= g2mlFollowTest_read('web/_sql/seeds/126_expiry_and_signout_words.sql'); // The two later sentences (#382).
     $files = [ // Where each family of keys is used.
         'signout.'                              => ['web/_includes/sign_out_page.php', 'web/Go2My.Link/public_html/pages/logout/index.php', 'web/Go2My.Link/_admin/public_html/pages/logout/index.php'],
         'sessions.'                             => ['web/Go2My.Link/_admin/public_html/pages/profile/sessions/index.php'],
@@ -221,7 +222,8 @@ test('#372 #376 #377 #380: seed 124 holds every new sentence word for word, and 
         assert_contains("('en-GB', '" . $key . "', '" . str_replace("'", "''", $english) . "', ", $seed, $key); // Seeded the same.
     }
 
-    assert_same(count($used), substr_count($seed, "('en-GB', '"), 'Seed 124 holds words no code uses'); // Nothing extra.
+    // 'signout.refused' stays in seed 124; seed 126 replaced it with 'signout.refused_stale' (#382).
+    assert_same(count($used) + 1, substr_count($seed, "('en-GB', '"), 'Seeds 124 and 126 hold words no code uses'); // Nothing else extra.
     assert_contains('INSERT IGNORE INTO `tblTranslations`', $seed); // A translation already chosen is kept.
     assert_false((bool) preg_match('/^\s*(UPDATE|DELETE|REPLACE)\b/mi', $seed), 'Seed 124 changes existing rows'); // Plain inserts only.
 });

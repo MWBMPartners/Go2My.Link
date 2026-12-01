@@ -92,6 +92,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 
 unset($g2mlGuardScriptPath); // Tidy up.
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Logging.
 
@@ -546,7 +549,7 @@ function g2ml_testGateAccountLookup(int $userUID, string $copy, ?string $session
         if ($sessionToken !== null) // A browser sign-in: the session must be live too.
         {
             $rows = g2ml_testGateSelect( // The account, through its open session.
-                'SELECT `u`.`role` FROM `tblUserSessions` AS `s` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID` '
+                'SELECT ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUserSessions` AS `s` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID` '
                 . 'WHERE `s`.`sessionToken` = ? AND `s`.`userUID` = ? AND `s`.`isActive` = 1 AND `s`.`expiresAt` > NOW() '
                 . 'AND `u`.`isActive` = 1 AND `u`.`isSuspended` = 0 LIMIT 1',
                 'si', // Text, then a number.
@@ -556,7 +559,7 @@ function g2ml_testGateAccountLookup(int $userUID, string $copy, ?string $session
         else
         {
             $rows = g2ml_testGateSelect( // The account alone.
-                'SELECT `role` FROM `tblUsers` WHERE `userUID` = ? AND `isActive` = 1 AND `isSuspended` = 0 LIMIT 1',
+                'SELECT ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? AND `u`.`isActive` = 1 AND `u`.`isSuspended` = 0 LIMIT 1',
                 'i', // A number.
                 [$userUID] // The account.
             );
@@ -918,8 +921,8 @@ function g2ml_testGateSignInUser(int $userUID): bool
     }
 
     $user = dbSelectOne( // The account's details.
-        'SELECT `userUID`, `orgHandle`, `email`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `avatarPath`, `timezone` '
-        . 'FROM `tblUsers` WHERE `userUID` = ? AND `isActive` = 1 AND `isSuspended` = 0 AND `emailVerified` = 1 AND `forcePasswordReset` = 0 LIMIT 1',
+        'SELECT `u`.`userUID`, `u`.`orgHandle`, `u`.`email`, `u`.`firstName`, `u`.`lastName`, `u`.`displayName`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role`, `u`.`emailVerified`, `u`.`avatarPath`, `u`.`timezone` ' // The role that counts now (#382).
+        . 'FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ? AND `isActive` = 1 AND `isSuspended` = 0 AND `emailVerified` = 1 AND `forcePasswordReset` = 0 LIMIT 1',
         'i', // A number.
         [$userUID] // Which account.
     );
@@ -2333,7 +2336,7 @@ function g2ml_testAccessList(): array|false
     try
     {
         $rows = g2ml_testGateSelect( // Every name, with the account's details.
-            'SELECT `a`.`copyName`, `a`.`userUID`, `a`.`grantedAt`, `u`.`email`, `u`.`displayName`, `u`.`role`, '
+            'SELECT `a`.`copyName`, `a`.`userUID`, `a`.`grantedAt`, `u`.`email`, `u`.`displayName`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role`, '
             . '`u`.`isActive`, `u`.`isSuspended`, `g`.`email` AS `grantedByEmail` '
             . 'FROM `tblTestCopyAccess` AS `a` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `a`.`userUID` '
             . 'LEFT JOIN `tblUsers` AS `g` ON `g`.`userUID` = `a`.`grantedByUserUID` '

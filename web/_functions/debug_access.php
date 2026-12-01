@@ -45,6 +45,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The role that counts now, not just the stored one (#382)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
@@ -83,6 +86,7 @@ function g2ml_signedInGlobalAdminUID(): int
     try
     {
         $row = dbSelectOne(
+            // The role is the one that counts now (#382).
             "SELECT `u`.`userUID`
              FROM `tblUserSessions` AS `s`
              INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID`
@@ -90,7 +94,7 @@ function g2ml_signedInGlobalAdminUID(): int
                AND `s`.`userUID` = ?
                AND `s`.`isActive` = 1
                AND `s`.`expiresAt` > NOW()
-               AND `u`.`role` = 'GlobalAdmin'
+               AND " . g2ml_effectiveRoleSQL('u') . " = 'GlobalAdmin'
                AND `u`.`isActive` = 1
                AND `u`.`isSuspended` = 0
              LIMIT 1",
