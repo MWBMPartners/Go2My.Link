@@ -132,3 +132,5 @@ tracked on its own issue.
 | [D-114](D-114-logs-are-enough-for-unconfirmed-answers.md) | 2026-12-01 | For a removal answer that cannot be tied to an organisation, logs are enough | In force |
 | [D-115](D-115-later-member-blocks-an-old-removal.md) | 2026-12-01 | Anyone who has been in the organisation since the answer blocks an old "remove" | In force |
 | [D-116](D-116-silence-never-removes-a-left-organisation.md) | 2026-12-01 | Not answering never removes an organisation the person has left | In force |
+| [D-117](D-117-new-checks-block-after-first-clean-run.md) | 2026-12-01 | New automatic checks block merges once they have run cleanly | In force |
+| [D-118](D-118-checks-may-contact-osv-and-semgrep.md) | 2026-12-01 | Two checks may contact osv.dev and semgrep.dev | In force |
