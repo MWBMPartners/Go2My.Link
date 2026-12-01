@@ -126,6 +126,8 @@ function g2ml_activitySecurityRecords(): array
         'data_deletion_executed'    => null, // Erasure ran, or failed.
         'cron_deletion_job_run'     => null, // The erasure job ran, or refused to.
         'org_choice_undelivered'    => null, // An erasure question could not be sent.
+        'org_choice_unconfirmed'    => null, // An organisation answer could not be tied to its organisation (#379).
+        'org_choice_left_removed'   => null, // A left organisation's details were removed as asked (#379, D-113).
         'breach_response'           => null, // Staff ran the breach response.
         'assign_account_type'       => null, // Somebody was given more access.
         'revoke_account_type'       => null, // Somebody lost access.

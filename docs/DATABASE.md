@@ -124,7 +124,7 @@ Schema files are located in `web/_sql/schema/`.
 | Table | Purpose |
 | --- | --- |
 | `tblConsentRecords` | ✅ GDPR/CCPA consent tracking |
-| `tblDataDeletionRequests` | 🗑️ Data subject deletion requests. `linkChoice` (`off` by default, `30_days`, `90_days`, `1_year`, `forever`) records what happens to the person's short links at erasure (#246); `orgChoice` (`remove`, `keep`, or NULL when not answered) what happens to an organisation they are the only member of (#247, D-031); `orgChoiceTokenHash` and `orgChoiceDeadline` hold the one-off e-mailed question while it waits (D-040) |
+| `tblDataDeletionRequests` | 🗑️ Data subject deletion requests. `linkChoice` (`off` by default, `30_days`, `90_days`, `1_year`, `forever`) records what happens to the person's short links at erasure (#246); `orgChoice` (`remove`, `keep`, or NULL when not answered) what happens to an organisation they are the only member of (#247, D-031); `orgChoiceOrgHandle` which organisation that answer, or the waiting question, is about, `orgChoiceAskedAt` when the question was asked (the first time, if asked again), `orgChoiceAnsweredAt` when the answer was given (none for a `remove` from the deadline, D-116), and `orgChoiceLeftOrgs` a JSON list of organisations the person left but asked to have removed (#379, D-113, D-115, migration `059`; NULL on rows saved before it); `orgChoiceTokenHash` and `orgChoiceDeadline` hold the one-off e-mailed question while it waits (D-040) |
 
 > 🔗 **Short links when an account is erased (#246, owner decisions D-017 and D-021).**
 > One choice, stored in `tblDataDeletionRequests.linkChoice`, is applied by
@@ -195,7 +195,28 @@ Schema files are located in `web/_sql/schema/`.
 >   `/reset-password`, `/verify-email`) also loses IP and headers.
 > - **An organisation whose only active member they are** (not `[default]`;
 >   checked again at erasure): `tblDataDeletionRequests.orgChoice` (D-031,
->   migration `047`) says `remove` or `keep`. If they were never asked (they
+>   migration `047`) says `remove` or `keep`, and `orgChoiceOrgHandle`
+>   (#379, migration `059`) which organisation it is about. An answer is
+>   never used for another organisation: if the person has moved and is now
+>   the only member of another one, they are asked about that one. A
+>   `remove` answered about an organisation they left (listed in
+>   `orgChoiceLeftOrgs` while they are asked) still removes it at erasure
+>   or on the link, but only if nobody else has been in it since they
+>   answered: nobody active now, nobody joined by invitation since
+>   (`tblOrganisations.lastJoinedAt`), and no other account in it created
+>   or changed since, all checked under the same locks as the removal
+>   (D-113, D-115; activity log `org_choice_left_removed`). `keep`, or no
+>   answer by the deadline, changes nothing about it (D-116). The same check
+>   applies to the organisation they are still in, on a stored `remove` and
+>   on the deadline (D-119), measured from when they were asked
+>   (`orgChoiceAskedAt`). A link
+>   answer is taken only if the link and the organisation shown are still the
+>   same. Rows saved before `059` record no organisation: an old `keep` is
+>   kept, an old `remove` is not used and they are asked again, an old
+>   question answered on its page is saved with the organisation it showed,
+>   and one left to its deadline on an erased account removes nothing
+>   (activity log `org_choice_unconfirmed`; the person is told to contact us,
+>   D-114). If they were never asked (they
 >   became the only member after asking, or asked before the question
 >   existed), the account is still erased on time and they are e-mailed a
 >   one-off link to `/organisation-choice` on the main site of the

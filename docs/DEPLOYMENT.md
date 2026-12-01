@@ -1024,7 +1024,7 @@ reference. No migration is part of a new installation.
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
 4. 🌱 All **84** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   sixty-one later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   sixty-two later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -1082,15 +1082,16 @@ reference. No migration is part of a new installation.
    `119_data_download_copy_words.sql`,
    `120_terms_next_sign_in_words.sql`,
    `121_test_copy_values_words.sql`,
+   `122_org_choice_organisation_words.sql`,
    `123_test_signin_choice.sql`,
    `124_followups_sign_out_and_devices_words.sql`,
    `126_expiry_and_signout_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 84 without needing to
-   know about the gap in the numbers.
+   `for f in web/_sql/seeds/*.sql` loop picks up all 85 without needing to
+   know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-01: 22 schema files, 2 stored procedures, 84 seeds,
-> 38 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-12-01: 22 schema files, 2 stored procedures, 85 seeds,
+> 39 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -1132,9 +1133,8 @@ reference. No migration is part of a new installation.
 >
 > Migration `058` and seed `116`, "Keep me signed in" and how long sign-ins last, were added for #368.
 >
-> Seed `120`, the words for accepting the Terms at the next sign-in, was added for #365. It needs no
-> migration of its own (it uses migration `056`'s columns). Seeds `118` and `119` belong to other
-> branches not yet merged.
+> Migration `059` and seed `122`, which organisation an organisation answer is about, were added
+> for #379. Seed `125` belongs to a branch not yet merged.
 > (Seeds `114` and `115` belong to other branches not yet merged.)
 >
 > Seed `123`, how people sign in on each test site (three settings and their
@@ -1271,12 +1271,13 @@ key names instead of words:
 | `119_data_download_copy_words.sql` | 4 strings for #371: what the Export page says on a copy that makes no data downloads, and the Timed Jobs page's sentence about stray download files. No table change | The Export page shows key names on such a copy; the Timed Jobs page shows the English written in the code |
 | `120_terms_next_sign_in_words.sql` | 27 strings for #365 (D-095): the `/accept-terms` page that asks accounts with no acceptance of the Terms to tick both sign-up boxes, its menu entry, the answer a script gets meanwhile, and the API's message and the API Keys page's label for a key paused until its owner accepts. No table change | Those places show the English written in the code |
 | `121_test_copy_values_words.sql` | 152 strings for #158: the staff page `/staff/test-copy`, where a global administrator on a test copy sees, changes and resets that copy's own values, and its menu entry (test copies only). No table change | The page and its menu entry show key names instead of words |
+| `122_org_choice_organisation_words.sql` | 17 strings for #379 (D-113 to D-116, D-119): on the Delete Account page, what the organisation answer is about, that an answer was not saved, and what a waiting request will really do; on the organisation-choice answer page, what an answer or the deadline really did, including when somebody else has been a member since the question was asked, when the person has left the organisation, and when nothing records which organisation it was about. Apply with migration `059`. No table change | Those places show key names instead of words |
 | `123_test_signin_choice.sql` | #158 (D-057, D-072, D-111): the settings `auth.test_signin.alpha`, `auth.test_signin.beta` and `auth.test_signin.rc` (each `stay`; a choice already made is kept) and 34 strings: the staff page's part for choosing how people sign in on each test site, the test-site gate's go2my.link buttons, go2my.link's `/test-sites` page and the note on its sign-in page. No table change | Every test site keeps its own sign-in, and those places show the English written in the code |
 | `124_followups_sign_out_and_devices_words.sql` | 44 strings for #372, #376, #377 and #380: the sign-out page `/logout` on the main site and the dashboard (it now shows a "Sign out" button), the signed-in devices page (its messages were English written in the code, plus a note on test sites), a staff-page warning about forms open while the anti-robot service is switched, the refusal when an organisation administrator tries to remove a global administrator, and the test-site staff page's messages about ending sign-ins and an unreadable choice. No table change | Those places show the English written in the code |
 | `126_expiry_and_signout_words.sql` | #382: two strings, the message after a refused sign-out and the reason a test site without migration `058` lists and signs out no devices. No table change | Those two places show the English written in the code |
 
-All sixty-three are safe to run more than once and safe on a database that already has them.
-Fifty are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All sixty-four are safe to run more than once and safe on a database that already has them.
+Fifty-one are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -1853,6 +1854,63 @@ after its last use; global administrators always get
 session storage described under "Session storage" only for its forms; the
 sign-in itself comes back from the cookie when PHP has thrown the session away.
 
+#### 🏢 Migration `059` — which organisation an organisation answer is about (needed on an EXISTING database)
+
+`web/_sql/migrations/059_org_choice_organisation.sql` adds four columns to
+`tblDataDeletionRequests` and one to `tblOrganisations` (#379):
+
+- `orgChoiceOrgHandle`: the organisation that the stored answer (`orgChoice`),
+  or the waiting e-mailed question, is about. Before it, nothing said which
+  organisation, so the erasure applied a "remove" answer to whatever
+  organisation the person was in by then, even one they had moved to and were
+  never asked about. Now an answer is never used for another organisation; if
+  the person has moved and is the only member of a new one, they are e-mailed
+  about that one (D-040).
+- `orgChoiceAskedAt`: when the e-mailed question was asked (asked again about
+  the same organisation, the first time is kept).
+- `orgChoiceAnsweredAt`: when that answer was given. A "remove" from the
+  deadline has none: it is silence, and never removes an organisation the
+  person has left (D-116).
+- `orgChoiceLeftOrgs`: a list (JSON text) of organisations the person has LEFT
+  but asked to have removed, each with when they answered (D-113). Each is
+  removed at erasure only if nobody else has been in it since they answered
+  (D-115). A newer answer about the same organisation replaces its entry.
+- `tblOrganisations.lastJoinedAt`: when somebody last joined the organisation
+  through an invitation, stamped when the invitation is accepted.
+
+Every removal on a person's answer or on the deadline is checked, under the
+same database locks as the removal, against "nobody else has been in it
+since": for an organisation they have left (D-115), and for the one they are
+still in, both on a stored "remove" and on the deadline (D-119). It is measured
+from the earlier of when they were asked and when they answered (for a
+question saved before the migration, from when the request was made). It means:
+nobody is an active member now; nobody joined by invitation at or after that
+time (`lastJoinedAt`); and no other account in it now was created or changed at
+or after it. If the time is unknown, or any of these cannot be shown, nothing is
+removed. The one thing
+this cannot see is an account moved into the organisation and out again other
+than by an invitation (for example by editing the database by hand), because
+nothing stored records that. No answer by the deadline never removes an
+organisation the person has left (D-116). Each removal of a left organisation is
+a kept security record in the activity log (`org_choice_left_removed`).
+
+An answer from the e-mailed link is only taken if the link and the organisation
+the page showed are still the same at that moment. Requests already saved get
+NULL, and are read the safest way: an old "keep" is kept, an old "remove" is not
+used and the person is asked again, an old question answered on its page is
+saved with the organisation the page showed, and an old question on an erased
+account left to its deadline removes nothing; the person is told to contact us
+if they want the details removed (D-114) and the activity log gets an
+`org_choice_unconfirmed` record naming the request. A new database gets the
+columns from schemas `034_legal_compliance.sql` and `012_core_organisations.sql`.
+
+**Run it, and seed `122_org_choice_organisation_words.sql`, with the upload.**
+The code works without the columns, but then no organisation answer can be tied
+to its organisation, so no "remove" answer is carried out (the details stay,
+and the server's error log says once per run that the migration is missing).
+It is safe to run more than once. See owner action **A80** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
+
 ### ⏪ Undoing a migration (#340)
 
 Every file in `web/_sql/migrations/` has an undo file with the same name in
@@ -1914,6 +1972,7 @@ including the right to create a stored procedure.
 | `010` | Puts the old key back, unless existing invitations would break it |
 | `009`, `013`, `015`, `016`, `043` to `047`, `050`, `051`, `053`, `054`, `055`, `056` | Removes the new columns or tables only when they hold nothing that would be lost |
 | `058` | Removes the two sign-in columns only when no sign-in that is still on has "Keep me signed in" ticked |
+| `059` | Removes `tblDataDeletionRequests.orgChoiceOrgHandle`, `orgChoiceAskedAt`, `orgChoiceAnsweredAt` and `orgChoiceLeftOrgs`, and `tblOrganisations.lastJoinedAt`, only when none of them holds a value |
 
 On a database that has been in use, many of the guarded files will refuse. That
 is intended.

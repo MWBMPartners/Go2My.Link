@@ -59,6 +59,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own values (#158).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php'; // The server-log writer, used when a join fails (#379).
 
 // ============================================================================
 // 🔒 Permission Check
@@ -1054,9 +1055,113 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
 }
 
 /**
+ * Say whether tblOrganisations has lastJoinedAt (migration 059, #379), the
+ * time somebody last joined the organisation through an invitation. Asked
+ * afresh each time.
+ *
+ * @param  mysqli $db
+ * @return bool  False also when the question cannot be asked.
+ */
+function g2ml_orgLastJoinedColumnExists(mysqli $db): bool
+{
+    // A fault answers "no"; joining still works without the column.
+    try
+    {
+        // The database's own list of columns.
+        $result = $db->query(
+            "SELECT `COLUMN_NAME` FROM `information_schema`.`COLUMNS`
+             WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblOrganisations' AND `COLUMN_NAME` = 'lastJoinedAt'"
+        );
+    }
+    catch (\Throwable $e)
+    {
+        // Cannot tell.
+        return false;
+    }
+
+    // One row when it is there.
+    return (($result instanceof mysqli_result) && $result->num_rows === 1);
+}
+
+/**
+ * Run one prepared statement for joining an organisation, and THROW on any
+ * failure (#379): the usual helpers return false and carry on, which inside a
+ * transaction could leave half a join. The error number is kept, so a
+ * deadlock (1213) or a lock wait that ran out (1205) can be told apart.
+ *
+ * @param  mysqli            $db
+ * @param  string            $sql     Fixed SQL with ? placeholders.
+ * @param  string            $types   One letter per value.
+ * @param  array<int, mixed> $params  The values.
+ * @return mysqli_stmt                The executed statement (the caller closes it).
+ */
+function g2ml_orgJoinRun(mysqli $db, string $sql, string $types, array $params): mysqli_stmt
+{
+    // Prepared.
+    $statement = $db->prepare($sql);
+
+    // Refused.
+    if ($statement === false)
+    {
+        // With the database's own number.
+        throw new mysqli_sql_exception($db->error, $db->errno);
+    }
+
+    // The values, when there are any.
+    if ($types !== '')
+    {
+        // Bound in order.
+        $statement->bind_param($types, ...$params);
+    }
+
+    // Run; a failure is thrown with its number.
+    if ($statement->execute() === false)
+    {
+        // The statement's own number.
+        $errno = $statement->errno;
+        // Its words.
+        $error = $statement->error;
+        // Released.
+        $statement->close();
+        // Thrown.
+        throw new mysqli_sql_exception($error, $errno);
+    }
+
+    // Hand it back.
+    return $statement;
+}
+
+/**
  * Accept an organisation invitation.
  *
- * Validates the token, moves the user to the org, and updates the invitation status.
+ * Validates the token, moves the user to the org, and updates the invitation
+ * status (#379). The join itself is all or nothing, in one transaction whose
+ * every statement stops it on failure (g2ml_orgJoinRun()):
+ *
+ *   1. the organisation's row is locked and must not have been removed
+ *      (removedAt);
+ *   2. the invitation's row is locked and must still be pending and in date;
+ *   3. the account is moved, only from the shared '[default]' organisation
+ *      (exactly one row must change);
+ *   4. the invitation is marked accepted (exactly one row must change);
+ *   5. the time of the join is stamped on the organisation (lastJoinedAt, once
+ *      migration 059 has run), so that a "remove" answer given by a person who
+ *      has since left it is not carried out after anybody else has been in it
+ *      (owner decision D-115).
+ *
+ * An organisation being removed locks its own row first too
+ * (g2ml_organisationHasNoActiveMember() in data_rights.php), so a join either
+ * finishes before the removal's checks, which then see it, or waits and is
+ * refused because the organisation is marked removed and the invitation
+ * cancelled. A deadlock is tried again, up to three times in all; a lock wait
+ * that runs out, or any other fault, changes nothing and the person is asked
+ * to try again.
+ *
+ * The account-type rows and a global administrator's role are brought in line
+ * after the join is saved, as before: those helpers fail in ordinary cases
+ * (for example when the default type is an account's only one) and do not stop
+ * on a fault, so they cannot take part in an all-or-nothing transaction. A
+ * failure there is written to the error log; the join itself stands.
  *
  * @param  string $token  Plaintext token from email link
  * @return array  ['success' => bool, 'error' => string|null, 'orgHandle' => string|null]
@@ -1077,8 +1182,12 @@ function acceptInvitation(string $token): array
     }
 
     $tokenHash = hash('sha256', $token);
+    // The words for an invitation that cannot be used.
+    $invalidError = 'This invitation is invalid, has expired, or has already been used.';
+    // The words for a join that did not happen: they ask the person to try again.
+    $joinError = g2ml_words('errors.org_join', 'You have not joined the organisation. Please try again. If it keeps happening, contact us.');
 
-    // Look up invitation
+    // Look up invitation (read again under lock below).
     $invitation = dbSelectOne(
         "SELECT i.*, o.orgName
          FROM tblOrgInvitations i
@@ -1091,7 +1200,7 @@ function acceptInvitation(string $token): array
 
     if ($invitation === null || $invitation === false)
     {
-        return ['success' => false, 'error' => 'This invitation is invalid, has expired, or has already been used.'];
+        return ['success' => false, 'error' => $invalidError];
     }
 
     // Check email matches
@@ -1107,19 +1216,158 @@ function acceptInvitation(string $token): array
     // The role to store: the invitation's, unless a global administrator.
     $storedRole = g2ml_orgRoleToStore($inviteeIsGlobalAdmin, (string) $invitation['role']);
 
-    // Move user to the org with assigned role
-    $moveResult = dbUpdate(
-        "UPDATE tblUsers SET orgHandle = ?, role = ? WHERE userUID = ?",
-        'ssi',
-        [$invitation['orgHandle'], $storedRole, $currentUser['userUID']]
-    );
+    // The connection the transaction runs on.
+    $db = getDB();
 
-    if ($moveResult === false)
+    // No database.
+    if ($db === null)
     {
-        return ['success' => false, 'error' => g2ml_words('errors.org_join', 'You have not joined the organisation. Please try again. If it keeps happening, contact us.')];
+        // Nothing changed.
+        return ['success' => false, 'error' => $joinError];
     }
 
-    // Update account types in junction table
+    // Whether the join stamp column exists, asked before the transaction.
+    $stampJoin = g2ml_orgLastJoinedColumnExists($db);
+    // The outcome of the transaction: '' until it is known.
+    $joinOutcome = '';
+
+    // Up to three tries, only a deadlock is tried again.
+    for ($attempt = 1; $attempt <= 3 && $joinOutcome === ''; $attempt++)
+    {
+        // Every step, or none.
+        try
+        {
+            // Start.
+            $db->begin_transaction();
+
+            // 1. The organisation first, locked, and not removed.
+            $statement = g2ml_orgJoinRun($db, "SELECT `orgHandle` FROM `tblOrganisations` WHERE `orgHandle` = ? AND `removedAt` IS NULL FOR UPDATE", 's', [(string) $invitation['orgHandle']]);
+            // Whether it is there.
+            $organisationFound = ($statement->get_result()->num_rows === 1);
+            // Released.
+            $statement->close();
+
+            // Removed, or gone.
+            if (!$organisationFound)
+            {
+                // Undo the locks.
+                $db->rollback();
+                // The invitation cannot be used.
+                $joinOutcome = 'invalid';
+                // Stop here.
+                break;
+            }
+
+            // 2. The invitation again, locked: still pending and in date.
+            $statement = g2ml_orgJoinRun(
+                $db,
+                "SELECT `invitationUID` FROM `tblOrgInvitations` WHERE `invitationUID` = ? AND `status` = 'pending' AND `expiresAt` > NOW() FOR UPDATE",
+                'i',
+                [(int) $invitation['invitationUID']]
+            );
+            // Whether it is still usable.
+            $invitationFound = ($statement->get_result()->num_rows === 1);
+            // Released.
+            $statement->close();
+
+            // Used, cancelled or run out meanwhile.
+            if (!$invitationFound)
+            {
+                // Undo the locks.
+                $db->rollback();
+                // Cannot be used.
+                $joinOutcome = 'invalid';
+                // Stop here.
+                break;
+            }
+
+            // 3. The account moves, only from the shared organisation.
+            $statement = g2ml_orgJoinRun(
+                $db,
+                "UPDATE `tblUsers` SET `orgHandle` = ?, `role` = ? WHERE `userUID` = ? AND `orgHandle` = '[default]'",
+                'ssi',
+                [(string) $invitation['orgHandle'], $storedRole, (int) $currentUser['userUID']]
+            );
+            // Exactly one account.
+            $moved = ($statement->affected_rows === 1);
+            // Released.
+            $statement->close();
+
+            // Not moved (no longer in the shared organisation).
+            if (!$moved)
+            {
+                // Nothing changes.
+                $db->rollback();
+                // Not joined.
+                $joinOutcome = 'failed';
+                // Stop here.
+                break;
+            }
+
+            // 4. The invitation is used.
+            $statement = g2ml_orgJoinRun($db, "UPDATE `tblOrgInvitations` SET `status` = 'accepted', `acceptedAt` = NOW() WHERE `invitationUID` = ?", 'i', [(int) $invitation['invitationUID']]);
+            // Exactly one.
+            $marked = ($statement->affected_rows === 1);
+            // Released.
+            $statement->close();
+
+            // Not marked.
+            if (!$marked)
+            {
+                // Nothing changes.
+                $db->rollback();
+                // Not joined.
+                $joinOutcome = 'failed';
+                // Stop here.
+                break;
+            }
+
+            // 5. When somebody last joined (D-115).
+            if ($stampJoin)
+            {
+                // Stamped in the same transaction.
+                g2ml_orgJoinRun($db, "UPDATE `tblOrganisations` SET `lastJoinedAt` = NOW() WHERE `orgHandle` = ?", 's', [(string) $invitation['orgHandle']])->close();
+            }
+
+            // All of it at once.
+            $db->commit();
+            // Joined.
+            $joinOutcome = 'joined';
+        }
+        catch (\Throwable $e)
+        {
+            // None of it.
+            $db->rollback();
+
+            // A deadlock with something else: tried again, unless this was the last try.
+            if ($e instanceof mysqli_sql_exception && $e->getCode() === 1213 && $attempt < 3)
+            {
+                // Next try.
+                continue;
+            }
+
+            // Said in the error log (1205 is a lock wait that ran out).
+            g2ml_serverLog('[Go2My.Link] ERROR: acceptInvitation did not complete (code ' . (string) $e->getCode() . '): ' . $e->getMessage());
+            // Not joined; the person is asked to try again.
+            $joinOutcome = 'failed';
+        }
+    }
+
+    // The invitation could not be used.
+    if ($joinOutcome === 'invalid')
+    {
+        // The usual words.
+        return ['success' => false, 'error' => $invalidError];
+    }
+
+    // Anything but a join.
+    if ($joinOutcome !== 'joined')
+    {
+        // Please try again.
+        return ['success' => false, 'error' => $joinError];
+    }
+
+    // Update account types in junction table (after the join, as explained above).
     if (function_exists('revokeAccountType') && function_exists('assignAccountType'))
     {
         revokeAccountType($currentUser['userUID'], 'user', '[default]');
@@ -1133,21 +1381,21 @@ function acceptInvitation(string $token): array
             $typeID = 'user';
         }
 
-        assignAccountType(
+        // The type in the new organisation.
+        $assigned = assignAccountType(
             $currentUser['userUID'],
             $typeID,
             $invitation['orgHandle'],
             (int) $invitation['invitedByUserUID']
         );
-    }
 
-    // Mark invitation as accepted
-    dbUpdate(
-        "UPDATE tblOrgInvitations SET status = 'accepted', acceptedAt = NOW()
-         WHERE invitationUID = ?",
-        'i',
-        [$invitation['invitationUID']]
-    );
+        // Not given: the join stands, and the error log says so.
+        if (!isset($assigned['success']) || $assigned['success'] !== true)
+        {
+            // Without the address.
+            g2ml_serverLog('[Go2My.Link] ERROR: acceptInvitation joined user ' . (string) $currentUser['userUID'] . ' but could not give the account type; check it on the staff pages.');
+        }
+    }
 
     // Put a global administrator's role back if the account types lowered it.
     g2ml_orgKeepGlobalAdmin((int) $currentUser['userUID'], $inviteeIsGlobalAdmin);

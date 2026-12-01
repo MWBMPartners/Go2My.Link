@@ -342,10 +342,10 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     assert_true($import['ok'], $last['file']);
 });
 
-test('undo (#340) 042, 043, 045 to 058: undo and run again, newest first', function (): void
+test('undo (#340) 042, 043, 045 to 059: undo and run again, newest first', function (): void
 {
     // Empty tables and untouched columns.
-    foreach (['058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
+    foreach (['059', '058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
     {
         // The full circle.
         g2ml_undo_round_trip($number);
@@ -440,6 +440,23 @@ test('undo (#340): an undo refuses, and changes nothing, when information would 
     g2ml_undo_run('migrations', '058');
     // Remove the account and its sign-ins.
     g2ml_undo_query("DELETE FROM `tblUsers` WHERE `username` = 'undo-058'");
+    // A deletion request that records which organisation its answer is about (#379): needs an account to belong to.
+    g2ml_undo_query("INSERT INTO `tblUsers` (`email`, `username`, `passwordHash`) VALUES ('undo-059@example.invalid', 'undo-059', 'x')");
+    g2ml_undo_refuses('059', "INSERT INTO `tblDataDeletionRequests` (`userUID`, `requestType`, `orgChoice`, `orgChoiceOrgHandle`) SELECT `userUID`, 'deletion', 'remove', '[default]' FROM `tblUsers` WHERE `username` = 'undo-059'", 'SELECT COUNT(*) FROM `tblDataDeletionRequests` WHERE `orgChoiceOrgHandle` IS NOT NULL', 'UPDATE `tblDataDeletionRequests` SET `orgChoiceOrgHandle` = NULL');
+    // A left organisation the person asked to have removed, and when an answer was given (D-113, D-115).
+    g2ml_undo_refuses('059', "UPDATE `tblDataDeletionRequests` AS `r` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `r`.`userUID` SET `r`.`orgChoiceLeftOrgs` = '[]' WHERE `u`.`username` = 'undo-059'", 'SELECT COUNT(*) FROM `tblDataDeletionRequests` WHERE `orgChoiceLeftOrgs` IS NOT NULL', 'UPDATE `tblDataDeletionRequests` SET `orgChoiceLeftOrgs` = NULL');
+    g2ml_undo_refuses('059', "UPDATE `tblDataDeletionRequests` AS `r` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `r`.`userUID` SET `r`.`orgChoiceAnsweredAt` = NOW() WHERE `u`.`username` = 'undo-059'", 'SELECT COUNT(*) FROM `tblDataDeletionRequests` WHERE `orgChoiceAnsweredAt` IS NOT NULL', 'UPDATE `tblDataDeletionRequests` SET `orgChoiceAnsweredAt` = NULL');
+    // When a question was asked (D-119).
+    g2ml_undo_refuses('059', "UPDATE `tblDataDeletionRequests` AS `r` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `r`.`userUID` SET `r`.`orgChoiceAskedAt` = NOW() WHERE `u`.`username` = 'undo-059'", 'SELECT COUNT(*) FROM `tblDataDeletionRequests` WHERE `orgChoiceAskedAt` IS NOT NULL', 'UPDATE `tblDataDeletionRequests` SET `orgChoiceAskedAt` = NULL');
+    // When somebody joined an organisation (D-115).
+    g2ml_undo_refuses('059', "UPDATE `tblOrganisations` SET `lastJoinedAt` = NOW() WHERE `orgHandle` = '[default]'", 'SELECT COUNT(*) FROM `tblOrganisations` WHERE `lastJoinedAt` IS NOT NULL', 'UPDATE `tblOrganisations` SET `lastJoinedAt` = NULL');
+    // A request with no organisation recorded is no reason to refuse.
+    assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '059'), 'Undone'));
+    // And the migration puts the column back, empty.
+    g2ml_undo_run('migrations', '059');
+    // Remove the request, then the account.
+    g2ml_undo_query("DELETE `r` FROM `tblDataDeletionRequests` AS `r` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `r`.`userUID` WHERE `u`.`username` = 'undo-059'");
+    g2ml_undo_query("DELETE FROM `tblUsers` WHERE `username` = 'undo-059'");
     // A person named for a test site (#357).
     g2ml_undo_refuses('057', "INSERT INTO `tblTestCopyAccess` (`userUID`, `copyName`) VALUES (1, 'alpha')", 'SELECT COUNT(*) FROM `tblTestCopyAccess`', 'DELETE FROM `tblTestCopyAccess`');
     // A test copy difference.

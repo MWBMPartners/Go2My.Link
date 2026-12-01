@@ -375,7 +375,8 @@ test('seed 080 (#247): holds exactly the new keys, safe to run twice, matching t
 
     $page = g2ml_erasureUnitTest_read('web/Go2My.Link/public_html/pages/organisation-choice/index.php');
 
-    foreach (['org_choice.deadline_note', 'org_choice.submit', 'org_choice.done_remove', 'org_choice.done_remove_later', 'org_choice.done_team', 'org_choice.done_keep', 'org_choice.error_invalid', 'org_choice.error_rate_limit', 'org_choice.error_expired', 'org_choice.error_csrf', 'org_choice.form_heading', 'delete.org_domains_note'] as $key)
+    // done_remove_later and error_expired are no longer shown: their sentences left out the checks of #379 (D-119); see seed 122.
+    foreach (['org_choice.deadline_note', 'org_choice.submit', 'org_choice.done_remove', 'org_choice.done_team', 'org_choice.done_keep', 'org_choice.error_invalid', 'org_choice.error_rate_limit', 'org_choice.error_csrf', 'org_choice.form_heading', 'delete.org_domains_note'] as $key)
     {
         assert_contains("__('" . $key . "')", $page);
         assert_contains("'" . $inSource($key) . "'", $page, 'The organisation-choice page\'s English differs from the seed for ' . $key);

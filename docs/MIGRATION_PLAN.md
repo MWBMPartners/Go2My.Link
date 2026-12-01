@@ -47,7 +47,7 @@ Complete **all** items before beginning the migration:
 ### 📁 Application Files
 
 - [ ] All 22 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`) are current and tested
-- [ ] All 84 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
+- [ ] All 85 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
 - [ ] After installing: the installer wrote `auth_creds.php` and made the encryption keys; a private copy is kept ([INSTALL.md](INSTALL.md), steps 22 and 23)
@@ -238,13 +238,14 @@ Step C78:  web/_sql/seeds/118_captcha_settings_words.sql
 Step C79:  web/_sql/seeds/119_data_download_copy_words.sql
 Step C80:  web/_sql/seeds/120_terms_next_sign_in_words.sql
 Step C81:  web/_sql/seeds/121_test_copy_values_words.sql
-Step C82:  web/_sql/seeds/123_test_signin_choice.sql
-Step C83:  web/_sql/seeds/124_followups_sign_out_and_devices_words.sql
-Step C84:  web/_sql/seeds/126_expiry_and_signout_words.sql
+Step C82:  web/_sql/seeds/122_org_choice_organisation_words.sql
+Step C83:  web/_sql/seeds/123_test_signin_choice.sql
+Step C84:  web/_sql/seeds/124_followups_sign_out_and_devices_words.sql
+Step C85:  web/_sql/seeds/126_expiry_and_signout_words.sql
 ```
 
-⚠️ **All 84 must be loaded, in filename order.** The numbers have gaps (there
-is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105`, `122` or `125`); that is expected. Many
+⚠️ **All 85 must be loaded, in filename order.** The numbers have gaps (there
+is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105` or `125`); that is expected. Many
 features read settings these seeds define, and the later ones hold the words
 the pages show, so most pages without their seed show key names instead of
 text.
@@ -492,6 +493,12 @@ checklist row A78); their short links keep working meanwhile.
 `058_signin_length.sql` adds the two "Keep me signed in" columns to
 `tblUserSessions` (#368; checklist row A74); run it on every existing database,
 before or after the upload. Sign-ins that exist when it runs carry on unticked.
+`059_org_choice_organisation.sql` adds which organisation each organisation
+answer or e-mailed question is about, when it was asked and answered, the organisations the
+person left but asked to have removed, and when somebody last joined an
+organisation (#379, D-113, D-115; checklist row A80); run it on every
+existing database with the upload. Requests already saved record none and are
+read the safest way (see `docs/DEPLOYMENT.md`, "Migration `059`").
 
 🚨 **On a database made from older files, `016` and `019` are MANDATORY:**
 

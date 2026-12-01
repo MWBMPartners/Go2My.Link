@@ -59,6 +59,9 @@ CREATE TABLE IF NOT EXISTS `tblOrganisations` (
     `removedAt`             DATETIME            DEFAULT NULL
         COMMENT 'D-031/D-041 (#247): when this organisation''s details were removed because its only member was erased. Set only by that removal (g2ml_removeOrganisationDetails()); the scheduled job finishes removed organisations by this column, never by their name',
 
+    `lastJoinedAt`          DATETIME            DEFAULT NULL
+        COMMENT 'When somebody last joined this organisation through an invitation (#379, D-115). A "remove" answer given before this by a person who has since left is not carried out. NULL = nobody since migration 059',
+
     `createdAt`             DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`             DATETIME            DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 

@@ -1316,7 +1316,8 @@ test('organisation choice (#247, D-041/D-039): "remove" with links kept for a pe
 
         // A member erased earlier, who chose to keep their link for ever.
         $earlier = g2ml_erase247_user($db, $world, 'e', $solo['org']);
-        g2ml_erase247_run($db, 'UPDATE `tblUsers` SET `isActive` = 0 WHERE `userUID` = ?', [$earlier]);
+        // Erased before the request, so dated then: a change at or after the answer would block the removal (#379, D-119).
+        g2ml_erase247_run($db, "UPDATE `tblUsers` SET `isActive` = 0, `createdAt` = '2020-01-01 00:00:00', `updatedAt` = '2020-01-01 00:00:00' WHERE `userUID` = ?", [$earlier]);
         g2ml_erase247_insert($db, 'tblShortURLs', [
             'orgHandle' => $solo['org'], 'shortCode' => $world['marker'] . 'earlier', 'destinationURL' => 'https://example.com/earlier',
             'createdByUserUID' => null, 'isActive' => 1, 'keptByDeletionRequestUID' => 999999999, 'qrCodeExternalID' => 77,

@@ -1162,13 +1162,23 @@ function g2ml_applyLinkChoiceOnErasure(mysqli $db, int $userUID, string $linkCho
  * erasure; a person who is the only member then but has no stored answer is
  * asked by e-mail (D-040, g2ml_eraseOrganisation()).
  *
- * @param  int         $userUID     The user requesting deletion
- * @param  string|null $reason      Optional reason for the request
- * @param  string      $linkChoice  What to do with their short links at erasure (G2ML_LINK_CHOICES)
- * @param  string|null $orgChoice   What to do with their organisation's details (G2ML_ORG_CHOICES)
- * @return array                    ['success' => bool, 'requestUID' => int|null, 'graceDays' => int, 'error' => string|null]
+ * The answer is stored WITH the organisation it is about (#379,
+ * orgChoiceOrgHandle), and is only ever used for that organisation. When the
+ * page says which organisation it asked about ($shownOrgHandle) and the person
+ * is now the only member of a different one, the answer is not stored at all:
+ * it was not about this organisation, so they are asked by e-mail at erasure
+ * instead. Before migration 059 the organisation cannot be stored, and the
+ * answer is saved without it (see g2ml_orgChoiceAppliesTo()).
+ *
+ * @param  int         $userUID         The user requesting deletion
+ * @param  string|null $reason          Optional reason for the request
+ * @param  string      $linkChoice      What to do with their short links at erasure (G2ML_LINK_CHOICES)
+ * @param  string|null $orgChoice       What to do with their organisation's details (G2ML_ORG_CHOICES)
+ * @param  string|null $shownOrgHandle  The organisation the page asked about; null when not known
+ * @return array                        ['success' => bool, 'requestUID' => int|null, 'graceDays' => int,
+ *                                       'orgChoiceNotStored' => bool (an answer was given but not stored), 'error' => string|null]
  */
-function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $linkChoice = G2ML_LINK_CHOICE_DEFAULT, ?string $orgChoice = null): array
+function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $linkChoice = G2ML_LINK_CHOICE_DEFAULT, ?string $orgChoice = null, ?string $shownOrgHandle = null): array
 {
     if (!g2ml_isValidLinkChoice($linkChoice))
     {
@@ -1188,10 +1198,16 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
     }
 
     $storedOrgChoice = null;
+    // The organisation the stored answer is about (#379); none until one is stored.
+    $storedOrgHandle = null;
+    // Whether an answer was given but not stored, so the page can say so (#379).
+    $orgChoiceNotStored = false;
 
     try
     {
         $soleOrganisation = g2ml_soleOrganisationFor($db, $userUID);
+        // Whether migration 059 has added the column for the organisation.
+        $orgColumnExists = g2ml_orgChoiceOrgColumnExists($db);
     }
     catch (\Throwable $e)
     {
@@ -1211,7 +1227,22 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
             return ['success' => false, 'error' => 'Please choose what should happen to your organisation\'s details.'];
         }
 
-        $storedOrgChoice = $orgChoice;
+        // The page asked about a different organisation from the one they are the only member of now.
+        if ($shownOrgHandle !== null && !g2ml_orgHandlesMatch($shownOrgHandle, $soleOrganisation['orgHandle']))
+        {
+            // Not stored: they are asked about this one by e-mail at erasure (D-040).
+            $orgChoiceNotStored = true;
+            // Said in the error log too.
+            g2ml_serverLog('[Go2My.Link] NOTICE: g2ml_requestDataDeletion did not store the organisation answer for user ' . $userUID . ', because the page asked about a different organisation from the one they are the only member of now (#379).');
+        }
+        // The answer is about this organisation.
+        else
+        {
+            // Store the answer.
+            $storedOrgChoice = $orgChoice;
+            // With the organisation it is about.
+            $storedOrgHandle = $soleOrganisation['orgHandle'];
+        }
     }
 
     // Check for existing pending deletion request
@@ -1245,11 +1276,31 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
 
     try
     {
-        $sql = "INSERT INTO `tblDataDeletionRequests`
-                (`userUID`, `requestType`, `status`, `requestReason`, `linkChoice`, `orgChoice`)
-                VALUES (?, 'deletion', 'pending', ?, ?, ?)";
-        $stmt = $db->prepare($sql);
-        $stmt->bind_param('isss', $userUID, $reason, $linkChoice, $storedOrgChoice);
+        // With migration 059: the organisation, and when the answer was given, are stored with it (#379, D-115).
+        if ($orgColumnExists)
+        {
+            // Six values filled in here; the time only when there is an answer.
+            $sql = "INSERT INTO `tblDataDeletionRequests`
+                    (`userUID`, `requestType`, `status`, `requestReason`, `linkChoice`, `orgChoice`, `orgChoiceOrgHandle`, `orgChoiceAnsweredAt`)
+                    VALUES (?, 'deletion', 'pending', ?, ?, ?, ?, IF(? IS NULL, NULL, NOW()))";
+            // Prepared.
+            $stmt = $db->prepare($sql);
+            // The answer twice: stored, and deciding whether a time is stored.
+            $stmt->bind_param('isssss', $userUID, $reason, $linkChoice, $storedOrgChoice, $storedOrgHandle, $storedOrgChoice);
+        }
+        // Before migration 059: the answer alone, read later as one saved before the organisation was recorded.
+        else
+        {
+            // Four values filled in here.
+            $sql = "INSERT INTO `tblDataDeletionRequests`
+                    (`userUID`, `requestType`, `status`, `requestReason`, `linkChoice`, `orgChoice`)
+                    VALUES (?, 'deletion', 'pending', ?, ?, ?)";
+            // Prepared.
+            $stmt = $db->prepare($sql);
+            // As before.
+            $stmt->bind_param('isss', $userUID, $reason, $linkChoice, $storedOrgChoice);
+        }
+
         $stmt->execute();
         $requestUID = $stmt->insert_id;
         $stmt->close();
@@ -1278,7 +1329,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
             ]);
         }
 
-        return ['success' => true, 'requestUID' => $requestUID, 'graceDays' => $graceDays];
+        return ['success' => true, 'requestUID' => $requestUID, 'graceDays' => $graceDays, 'orgChoiceNotStored' => $orgChoiceNotStored];
     }
     catch (\Throwable $e)
     {
@@ -1350,6 +1401,262 @@ function g2ml_isValidOrgChoice(?string $orgChoice): bool
 }
 
 /**
+ * Say whether the five columns of migration 059 (#379) are there:
+ * tblDataDeletionRequests.orgChoiceOrgHandle (which organisation an answer or
+ * e-mailed question is about), orgChoiceAskedAt (when the question was asked,
+ * D-119), orgChoiceAnsweredAt (when the answer was given),
+ * orgChoiceLeftOrgs (organisations the person left but asked to have removed,
+ * D-113) and tblOrganisations.lastJoinedAt (when somebody last joined, D-115).
+ * They arrive together; with any missing, the code works as before the
+ * migration. Asked afresh each time, so a migration run while the site is up
+ * is seen at once. When they are missing, the server error log says so once
+ * per page or job run. A database fault is thrown to the caller.
+ *
+ * @param  mysqli $db  The connection.
+ * @return bool        False also when the question cannot be asked.
+ */
+function g2ml_orgChoiceOrgColumnExists(mysqli $db): bool
+{
+    // Whether the warning was written in this run already.
+    static $warned = false;
+
+    // Ask the database about its own tables.
+    $result = $db->query(
+        "SELECT `COLUMN_NAME` FROM `information_schema`.`COLUMNS`
+         WHERE `TABLE_SCHEMA` = DATABASE()
+           AND ((`TABLE_NAME` = 'tblDataDeletionRequests' AND `COLUMN_NAME` IN ('orgChoiceOrgHandle', 'orgChoiceAskedAt', 'orgChoiceAnsweredAt', 'orgChoiceLeftOrgs'))
+             OR (`TABLE_NAME` = 'tblOrganisations' AND `COLUMN_NAME` = 'lastJoinedAt'))"
+    );
+
+    // A failed query gives no result object: cannot tell, so "no". All five must be there.
+    $found = (($result instanceof mysqli_result) && $result->num_rows === 5);
+
+    // Missing, and not yet said in this run.
+    if (!$found && !$warned)
+    {
+        // Say what it means and what to do.
+        g2ml_serverLog('[Go2My.Link] WARNING: the columns of migration 059 are missing, so no organisation answer can be tied to its organisation and no "remove" answer is carried out. Apply migration 059 (#379).');
+        // Once is enough.
+        $warned = true;
+    }
+
+    // The answer.
+    return $found;
+}
+
+/**
+ * PURE — are two organisation handles the same organisation? Compared as the
+ * database compares them (utf8mb4_unicode_ci): capital letters and trailing
+ * spaces make no difference (#379). Handles are letters, digits and hyphens
+ * (_g2ml_validateOrgHandle() in org.php), so no other difference arises.
+ *
+ * @param  string|null $first
+ * @param  string|null $second
+ * @return bool  False when either is missing.
+ */
+function g2ml_orgHandlesMatch(?string $first, ?string $second): bool
+{
+    // A missing handle matches nothing.
+    if ($first === null || $second === null)
+    {
+        // Not the same.
+        return false;
+    }
+
+    // Lower case, trailing spaces ignored.
+    return strtolower(rtrim($first, ' ')) === strtolower(rtrim($second, ' '));
+}
+
+/**
+ * PURE — read the list of organisations a person has left but asked to have
+ * removed (orgChoiceLeftOrgs, D-113). Each entry holds 'since': the earlier of
+ * when they were asked and when they answered, from which nobody else may have
+ * been in it (D-115). Anything unreadable gives an empty list, so nothing is
+ * removed on it.
+ *
+ * @param  string|null $text  The stored JSON text.
+ * @return array<int, array{orgHandle: string, since: string|null}>
+ */
+function g2ml_orgChoiceLeftList(?string $text): array
+{
+    // Nothing stored.
+    if ($text === null || $text === '')
+    {
+        // An empty list.
+        return [];
+    }
+
+    // Read it; a fault gives nothing.
+    try
+    {
+        // Strict reading.
+        $decoded = json_decode($text, true, 8, JSON_THROW_ON_ERROR);
+    }
+    catch (\JsonException $e)
+    {
+        // Unreadable: remove nothing on it.
+        return [];
+    }
+
+    // Not a list.
+    if (!is_array($decoded))
+    {
+        // Nothing usable.
+        return [];
+    }
+
+    // The usable entries.
+    $list = [];
+
+    // One at a time.
+    foreach ($decoded as $entry)
+    {
+        // Each must name an organisation.
+        if (!is_array($entry) || !isset($entry['orgHandle']) || !is_string($entry['orgHandle']) || $entry['orgHandle'] === '')
+        {
+            // Skipped.
+            continue;
+        }
+
+        // From when they are protected (asked or answered, the earlier), if known.
+        $since = null;
+
+        // Recorded.
+        if (isset($entry['since']) && is_string($entry['since']))
+        {
+            // Kept as written.
+            $since = $entry['since'];
+        }
+
+        // Added.
+        $list[] = ['orgHandle' => $entry['orgHandle'], 'since' => $since];
+    }
+
+    // The list.
+    return $list;
+}
+
+/**
+ * PURE — the list with one organisation added, or its entry replaced by the
+ * newer answer (the same organisation is never listed twice).
+ *
+ * @param  array<int, array{orgHandle: string, since: string|null}> $list
+ * @param  string      $orgHandle
+ * @param  string|null $since
+ * @return array<int, array{orgHandle: string, since: string|null}>
+ */
+function g2ml_orgChoiceLeftListAdd(array $list, string $orgHandle, ?string $since): array
+{
+    // Without any older entry for it, then the newer one.
+    $list = g2ml_orgChoiceLeftListRemove($list, $orgHandle);
+    // Added.
+    $list[] = ['orgHandle' => $orgHandle, 'since' => $since];
+
+    // The list.
+    return $list;
+}
+
+/**
+ * PURE — the list without an organisation (a newer answer about it replaces
+ * the earlier "remove", #379).
+ *
+ * @param  array<int, array{orgHandle: string, since: string|null}> $list
+ * @param  string $orgHandle
+ * @return array<int, array{orgHandle: string, since: string|null}>
+ */
+function g2ml_orgChoiceLeftListRemove(array $list, string $orgHandle): array
+{
+    // The entries kept.
+    $kept = [];
+
+    // One at a time.
+    foreach ($list as $entry)
+    {
+        // Not this organisation.
+        if (!g2ml_orgHandlesMatch($entry['orgHandle'], $orgHandle))
+        {
+            // Kept.
+            $kept[] = $entry;
+        }
+    }
+
+    // The list.
+    return $kept;
+}
+
+/**
+ * PURE — the list as stored: JSON text, or null when it is empty.
+ *
+ * @param  array<int, array{orgHandle: string, since: string|null}> $list
+ * @return string|null
+ */
+function g2ml_orgChoiceLeftListText(array $list): ?string
+{
+    // Empty.
+    if (count($list) === 0)
+    {
+        // Stored as nothing.
+        return null;
+    }
+
+    // As JSON text.
+    return json_encode(array_values($list), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+}
+
+/**
+ * PURE — the stored organisation answer that applies to the organisation the
+ * person is the only member of now, or null when none does (#379).
+ *
+ * An answer is about one organisation and is only ever used for that one. A
+ * person who said "remove" (or "keep") about one organisation and has since
+ * moved to another was never asked about the other, so they are asked again by
+ * e-mail (D-040).
+ *
+ * An answer saved before migration 059 has no organisation recorded. It is
+ * read the safest way: "keep" is used, because keeping removes nothing whichever
+ * organisation it was about; "remove" is not used, because it may have been
+ * about another organisation, so the person is asked again.
+ *
+ * @param  string|null $orgChoice        The stored answer, or null.
+ * @param  string|null $answerOrgHandle  The organisation it was given about; null when not recorded.
+ * @param  string      $orgHandle        The organisation the person is the only member of now.
+ * @return string|null                   'remove', 'keep', or null when no answer applies.
+ */
+function g2ml_orgChoiceAppliesTo(?string $orgChoice, ?string $answerOrgHandle, string $orgHandle): ?string
+{
+    // No answer, or not a real one.
+    if (!g2ml_isValidOrgChoice($orgChoice))
+    {
+        // Nothing applies.
+        return null;
+    }
+
+    // The organisation is recorded.
+    if ($answerOrgHandle !== null)
+    {
+        // About this organisation (compared as the database does).
+        if (g2ml_orgHandlesMatch($answerOrgHandle, $orgHandle))
+        {
+            // It applies.
+            return $orgChoice;
+        }
+
+        // About another one: it does not apply here.
+        return null;
+    }
+
+    // Not recorded, and "keep": nothing would be removed whatever it was about.
+    if ($orgChoice === 'keep')
+    {
+        // Kept.
+        return 'keep';
+    }
+
+    // Not recorded, and "remove": it may be about another organisation.
+    return null;
+}
+
+/**
  * The sentence that tells the person what their organisation choice means,
  * shown on the Delete Account page while the request waits.
  *
@@ -1374,6 +1681,178 @@ function g2ml_orgChoiceSummary(string $orgChoice): string
     }
 
     return $fallbacks[$orgChoice];
+}
+
+/**
+ * PURE — the sentences that tell a person, while their deletion request
+ * waits, what will happen about organisations (#379, D-113). Each says only
+ * what the erasure will really do:
+ *
+ *   - an answer about the organisation they are in now: "keep" in the usual
+ *     words (g2ml_orgChoiceSummary()); "remove" with its condition (only if
+ *     nobody else has been a member since they were asked, D-119);
+ *   - "remove" about an organisation they have left (stored, or listed in
+ *     orgChoiceLeftOrgs): removed at erasure only if nobody else has been a
+ *     member of it since they were asked (D-115);
+ *   - "keep" about an organisation they have left: nothing about it changes;
+ *   - a "remove" from the deadline (no answer time) about an organisation they
+ *     have left: nothing about it changes (D-116);
+ *   - an old "remove" with no organisation recorded: not used;
+ *   - an old "keep" with no organisation recorded: the usual keep summary.
+ *
+ * @param  array<string, mixed> $request           A row from g2ml_getUserDataRequests().
+ * @param  string|null          $currentOrgHandle  The organisation the person is in now.
+ * @return array<int, string>                       Translated sentences (English without translations); none when there is nothing to say.
+ */
+function g2ml_orgChoicePendingSummary(array $request, ?string $currentOrgHandle): array
+{
+    // The English, when translations are unavailable.
+    $fallbacks = [
+        'delete.org_summary_left_remove' => 'You asked for the details of an organisation you have since left to be removed. They are removed when your account is erased, but only if nobody else has been a member of it since you were asked; if that cannot be confirmed, nothing is removed. If you are then the only member of another organisation, we e-mail you to ask about that one.',
+        'delete.org_summary_left_silence' => 'You did not answer our question about an organisation you have since left, so nothing about it changes. If you are the only member of another organisation when your account is erased, we e-mail you to ask about that one.',
+        'delete.org_summary_left_keep'   => 'Your answer was about an organisation you have since left, so nothing about it changes. If you are the only member of another organisation when your account is erased, we e-mail you to ask about that one.',
+        'delete.org_summary_remove_checked' => 'Your organisation\'s details are removed when your account is erased, but only if you are still its only member then and nobody else has been a member of it since you were asked; if that cannot be confirmed, nothing is removed.',
+        'delete.org_summary_not_used'    => 'We did not record which organisation your answer was about, so it will not be used to remove anything. If you are the only member of an organisation when your account is erased, we e-mail you to ask about it.',
+    ];
+    // The keys of the sentences to show, in order.
+    $keys = [];
+    // The stored answer.
+    $orgChoice = null;
+    // The organisation it is about.
+    $answerOrgHandle = null;
+    // Left organisations listed for removal.
+    $leftList = [];
+    // Whether the stored answer was given by the person (silence has no answer time, D-116).
+    $answered = (isset($request['orgChoiceAnsweredAt']) && $request['orgChoiceAnsweredAt'] !== null);
+
+    // Only real answers count.
+    if (isset($request['orgChoice']) && g2ml_isValidOrgChoice((string) $request['orgChoice']))
+    {
+        // The answer.
+        $orgChoice = (string) $request['orgChoice'];
+    }
+
+    // Recorded since migration 059.
+    if (isset($request['orgChoiceOrgHandle']))
+    {
+        // Its organisation.
+        $answerOrgHandle = (string) $request['orgChoiceOrgHandle'];
+    }
+
+    // Recorded since migration 059.
+    if (isset($request['orgChoiceLeftOrgs']))
+    {
+        // The list.
+        $leftList = g2ml_orgChoiceLeftList((string) $request['orgChoiceLeftOrgs']);
+    }
+
+    // Any listed organisation they are not back in: said once.
+    foreach ($leftList as $leftEntry)
+    {
+        // Not the one they are in.
+        if (!g2ml_orgHandlesMatch($leftEntry['orgHandle'], $currentOrgHandle))
+        {
+            // Removed at erasure only if nobody else has been in it.
+            $keys[] = 'delete.org_summary_left_remove';
+            // Once is enough.
+            break;
+        }
+    }
+
+    // No answer: nothing more to say.
+    if ($orgChoice === null)
+    {
+        // The sentences so far.
+        return g2ml_orgChoiceSummaryWords($keys, $fallbacks);
+    }
+
+    // Not recorded: an old answer.
+    if ($answerOrgHandle === null)
+    {
+        // "Keep" removes nothing whatever it was about.
+        if ($orgChoice === 'keep')
+        {
+            // The usual words.
+            return array_merge(g2ml_orgChoiceSummaryWords($keys, $fallbacks), [g2ml_orgChoiceSummary('keep')]);
+        }
+
+        // "Remove" is not used.
+        $keys[] = 'delete.org_summary_not_used';
+
+        // The sentences.
+        return g2ml_orgChoiceSummaryWords($keys, $fallbacks);
+    }
+
+    // About the organisation they are in now (compared as the database does).
+    if (g2ml_orgHandlesMatch($answerOrgHandle, $currentOrgHandle))
+    {
+        // "Remove": with the check that applies at erasure (D-119).
+        if ($orgChoice === 'remove')
+        {
+            // Said with its condition.
+            $keys[] = 'delete.org_summary_remove_checked';
+            // The sentences.
+            return g2ml_orgChoiceSummaryWords($keys, $fallbacks);
+        }
+
+        // "Keep": the usual words.
+        return array_merge(g2ml_orgChoiceSummaryWords($keys, $fallbacks), [g2ml_orgChoiceSummary($orgChoice)]);
+    }
+
+    // About one they have left, from the deadline: silence removes nothing (D-116).
+    if ($orgChoice === 'remove' && !$answered)
+    {
+        // Nothing changes about it.
+        $keys[] = 'delete.org_summary_left_silence';
+    }
+    // About one they have left: a "remove" they gave still applies to it (D-113, D-115), said once.
+    elseif ($orgChoice === 'remove' && !in_array('delete.org_summary_left_remove', $keys, true))
+    {
+        // Removed at erasure if nobody is in it.
+        $keys[] = 'delete.org_summary_left_remove';
+    }
+    // "Keep" about one they have left.
+    elseif ($orgChoice === 'keep')
+    {
+        // Nothing changes about it.
+        $keys[] = 'delete.org_summary_left_keep';
+    }
+
+    // The sentences.
+    return g2ml_orgChoiceSummaryWords($keys, $fallbacks);
+}
+
+/**
+ * The words for a list of keys: translated, or the English given.
+ *
+ * @param  array<int, string>    $keys       Translation keys.
+ * @param  array<string, string> $fallbacks  Key => English.
+ * @return array<int, string>
+ */
+function g2ml_orgChoiceSummaryWords(array $keys, array $fallbacks): array
+{
+    // The sentences.
+    $words = [];
+
+    // One at a time.
+    foreach ($keys as $key)
+    {
+        // Translated where possible.
+        if (function_exists('__'))
+        {
+            // From the database.
+            $words[] = __($key);
+        }
+        // Without translations.
+        else
+        {
+            // The English.
+            $words[] = $fallbacks[$key];
+        }
+    }
+
+    // Hand them back.
+    return $words;
 }
 
 /**
@@ -3128,8 +3607,19 @@ function g2ml_removeOrganisationDetails(mysqli $db, string $orgHandle, ?int $req
 
 /**
  * Does an organisation (other than '[default]') have no active member at all?
- * Used once the account is erased, when the person's own account is already
- * off (g2ml_orgChoiceSettle() checks the request is completed first).
+ * Used just before its details are removed: at erasure (the person's own
+ * account is already switched off by then, in the same transaction), when an
+ * e-mailed answer or its deadline is carried out, and for an organisation the
+ * person has left (D-113).
+ *
+ * Inside a transaction it LOCKS, in this order, the organisation's row and
+ * then every account row in it, together with the range of the organisation
+ * index those rows sit in, until the transaction ends (#379). While it holds
+ * them, a statement that puts an account into the organisation, or switches
+ * one on in it, waits. acceptInvitation() (org.php) locks the organisation's
+ * row first too, and refuses an organisation already marked removed, so a
+ * join cannot slip in between this check and a removal made in the same
+ * transaction. Outside a transaction it is a plain check.
  *
  * @param  mysqli $db
  * @param  string $orgHandle
@@ -3142,14 +3632,223 @@ function g2ml_organisationHasNoActiveMember(mysqli $db, string $orgHandle): bool
         return false;
     }
 
+    // The organisation's row first, in the same order as a join.
+    g2ml_erasureSelect($db, "SELECT `orgHandle` FROM `tblOrganisations` WHERE `orgHandle` = ? FOR UPDATE", 's', [$orgHandle]);
+
+    // Every account in it, locked; counted here rather than by the database so the lock covers them all.
     $members = g2ml_erasureSelect(
         $db,
-        "SELECT COUNT(*) AS `n` FROM `tblUsers` WHERE `orgHandle` = ? AND `isActive` = 1",
+        "SELECT `userUID`, `isActive` FROM `tblUsers` WHERE `orgHandle` = ? FOR UPDATE",
         's',
         [$orgHandle]
     );
 
-    return ((int) $members[0]['n'] === 0);
+    // One at a time.
+    foreach ($members as $member)
+    {
+        // An active member.
+        if ((int) $member['isActive'] === 1)
+        {
+            // It is not empty.
+            return false;
+        }
+    }
+
+    // Nobody active.
+    return true;
+}
+
+/**
+ * PURE — the time from which nobody else may have been in an organisation
+ * for a "remove" to be carried out (#379): the earlier of when the person was
+ * asked and when they answered, whichever are known. The earlier time looks
+ * further back, so it removes less (owner decisions D-115, D-119).
+ *
+ * @param  string|null $answeredAt  When the answer was given (database time).
+ * @param  string|null $askedAt     When the question was asked (database time).
+ * @return string|null              Null when neither is known.
+ */
+function g2ml_orgChoiceSinceTime(?string $answeredAt, ?string $askedAt): ?string
+{
+    // Neither known.
+    if ($answeredAt === null)
+    {
+        // The other, which may be null too.
+        return $askedAt;
+    }
+
+    // Only the answer time.
+    if ($askedAt === null)
+    {
+        // That one.
+        return $answeredAt;
+    }
+
+    // Both: the earlier (same text form, so text order is time order).
+    if (strcmp($askedAt, $answeredAt) < 0)
+    {
+        // Asked first.
+        return $askedAt;
+    }
+
+    // Answered first, or at the same moment.
+    return $answeredAt;
+}
+
+/**
+ * Has anybody other than this person been in an organisation since a given
+ * time (owner decisions D-115 and D-119, #379)? Every read here is a locking
+ * read, after g2ml_organisationHasNoActiveMember() has locked the
+ * organisation's row and the account rows in it, so it sees the latest data
+ * and holds it until the transaction ends.
+ *
+ * The answer is a reason not to remove, or null when, as far as anything
+ * stored shows, nobody else has been in it:
+ *
+ *   - 'active'   somebody is an active member now (D-022, D-113);
+ *   - 'since'    somebody joined it through an invitation at or after the time
+ *                (tblOrganisations.lastJoinedAt, stamped by acceptInvitation(),
+ *                even if they have since left or been erased), or another
+ *                account in it now was created or changed at or after the time
+ *                (a move made some other way, or an account erased since);
+ *   - 'unknown'  the time is not known, it is the shared organisation, or
+ *                migration 059 has not run: it cannot be confirmed, so nothing
+ *                is removed.
+ *
+ * The one thing this cannot see is an account moved into the organisation
+ * and out again other than by an invitation (the site has no such screen):
+ * nothing stored records that.
+ *
+ * @param  mysqli      $db
+ * @param  string      $orgHandle  The organisation.
+ * @param  int         $userUID    The person (their own account does not count).
+ * @param  string|null $since      From g2ml_orgChoiceSinceTime().
+ * @return string|null             'active', 'since', 'unknown', or null for nobody.
+ */
+function g2ml_orgChoiceSomebodyElseSince(mysqli $db, string $orgHandle, int $userUID, ?string $since): ?string
+{
+    // The shared organisation, or no migration: cannot be confirmed.
+    if (g2ml_orgHandlesMatch($orgHandle, '[default]') || !g2ml_orgChoiceOrgColumnExists($db))
+    {
+        // Remove nothing.
+        return 'unknown';
+    }
+
+    // Somebody active now, under the lock (organisation row first).
+    if (!g2ml_organisationHasNoActiveMember($db, $orgHandle))
+    {
+        // Somebody is in it.
+        return 'active';
+    }
+
+    // No time to measure from: cannot be confirmed.
+    if ($since === null)
+    {
+        // Remove nothing.
+        return 'unknown';
+    }
+
+    // Somebody joined through an invitation at or after the time (a locking read: the latest value).
+    $joined = g2ml_erasureSelect(
+        $db,
+        "SELECT (`lastJoinedAt` IS NOT NULL AND `lastJoinedAt` >= ?) AS `joinedSince` FROM `tblOrganisations` WHERE `orgHandle` = ? FOR UPDATE",
+        'ss',
+        [$since, $orgHandle]
+    );
+
+    // A missing organisation: cannot be confirmed.
+    if (count($joined) === 0)
+    {
+        // Remove nothing.
+        return 'unknown';
+    }
+
+    // A join since.
+    if ((int) $joined[0]['joinedSince'] === 1)
+    {
+        // Somebody has been in it.
+        return 'since';
+    }
+
+    // Any other account in it now, made or changed at or after the time (a locking read).
+    $touched = g2ml_erasureSelect(
+        $db,
+        "SELECT `userUID` FROM `tblUsers`
+         WHERE `orgHandle` = ? AND `userUID` <> ? AND (`createdAt` >= ? OR `updatedAt` >= ?)
+         FOR UPDATE",
+        'siss',
+        [$orgHandle, $userUID, $since, $since]
+    );
+
+    // One or more.
+    if (count($touched) > 0)
+    {
+        // Somebody has been in it.
+        return 'since';
+    }
+
+    // Nobody else, as far as anything stored shows.
+    return null;
+}
+
+/**
+ * Remove an organisation's details if nobody else has been in it since a
+ * given time; otherwise remove nothing (#379). Runs inside the caller's
+ * transaction, so the checks and the removal hold the same locks. Used for
+ * every removal on a person's answer or on the deadline:
+ *
+ *   - the organisation they are still in, on a stored "remove" or on the
+ *     deadline: measured from the earlier of when they were asked and when
+ *     they answered (owner decision D-119);
+ *   - an organisation they have LEFT, on a "remove" they answered (D-113,
+ *     D-115): the same, and the removal is also recorded in the activity log
+ *     as a kept security record ('org_choice_left_removed'), naming the
+ *     request and the organisation's handle only.
+ *
+ * @param  mysqli      $db
+ * @param  string      $orgHandle   The organisation.
+ * @param  int|null    $requestUID  Their deletion request.
+ * @param  int         $userUID     The person.
+ * @param  string|null $since       From g2ml_orgChoiceSinceTime().
+ * @param  bool        $left        True for an organisation they have left.
+ * @return string                   'removed', 'team' (somebody is in it now) or 'blocked' (somebody has been, or it cannot be confirmed).
+ */
+function g2ml_orgChoiceRemoveIfNobodyElse(mysqli $db, string $orgHandle, ?int $requestUID, int $userUID, ?string $since, bool $left): string
+{
+    // Why not, if anything.
+    $reason = g2ml_orgChoiceSomebodyElseSince($db, $orgHandle, $userUID, $since);
+
+    // Somebody else is, or has been, in it, or that cannot be ruled out.
+    if ($reason !== null)
+    {
+        // Said in the error log, without the organisation's name.
+        g2ml_serverLog('[Go2My.Link] NOTICE: deletion request ' . (string) $requestUID . ' asked to remove an organisation, but nothing of it was removed (' . $reason . '): somebody else is or has been in it since the person was asked, or that cannot be confirmed (D-115, D-119).');
+
+        // Somebody in it now.
+        if ($reason === 'active')
+        {
+            // A team.
+            return 'team';
+        }
+
+        // Has been, or cannot be confirmed.
+        return 'blocked';
+    }
+
+    // The removal itself.
+    g2ml_removeOrganisationDetails($db, $orgHandle, $requestUID);
+
+    // A left organisation: a kept security record, in the same transaction, so it exists only if the removal does.
+    if ($left && function_exists('logActivity'))
+    {
+        // The request and the handle; no name, no address.
+        logActivity('org_choice_left_removed', 'success', null, [
+            'logData' => ['requestUID' => $requestUID, 'orgHandle' => $orgHandle],
+        ]);
+    }
+
+    // Removed.
+    return 'removed';
 }
 
 /**
@@ -3187,30 +3886,135 @@ function g2ml_orgChoiceWaitDays(): int
 }
 
 /**
- * Apply the organisation choice at erasure (D-031, D-040). Called only from
- * g2ml_anonymiseUserData(), inside its transaction, AFTER the link choice
- * has been applied (whether any link still works decides the domains).
+ * Apply the organisation choice at erasure (D-031, D-040, D-113, D-115).
+ * Called only from g2ml_anonymiseUserData(), inside its transaction, AFTER the
+ * person's account row has been switched off and AFTER the link choice has
+ * been applied (whether any link still works decides the domains).
  *
- * Nothing happens unless the person is, at this moment, the only active
- * member of an organisation other than '[default]'. If somebody else has
- * become an active member since the request, the organisation is a team and
- * is left alone (D-022), whatever was chosen.
+ * When there is a deletion request, its stored answer and organisations are
+ * read again here, because the question asked just before this transaction
+ * may have changed them; $orgChoice is used only when there is no request row.
  *
- *   - 'remove': g2ml_removeOrganisationDetails().
+ * FIRST, each organisation the person has LEFT whose details they asked to
+ * remove: those listed in orgChoiceLeftOrgs when they were asked about their
+ * new organisation, and a stored "remove" they gave (one with an answer time:
+ * a "remove" from the deadline has none and is never used this way, D-116)
+ * whose organisation is not the one they are in now. Each is removed only if nobody else has been in it since
+ * they were asked or answered, whichever was earlier
+ * (g2ml_orgChoiceRemoveIfNobodyElse(), checked under the same locks as the
+ * removal). That answer is never applied to any other organisation, and one
+ * they are back in is skipped here.
+ *
+ * THEN the organisation they are in now. Nothing happens unless the person
+ * was its only active member and it is not '[default]'. Only an answer about
+ * THIS organisation is used (g2ml_orgChoiceAppliesTo()):
+ *
+ *   - 'remove': removed only if, checked under lock immediately before the
+ *     removal, nobody else is an active member (somebody who joined while
+ *     the erasure was running makes it a team, D-022) and nobody else has
+ *     been in it since they were asked or answered (the same check as D-115,
+ *     applied here under owner decision D-119). If that cannot be confirmed,
+ *     nothing is removed.
  *   - 'keep': nothing changes.
- *   - No answer: the details wait. The question was asked by e-mail before
- *     this transaction began (g2ml_orgChoiceAskBeforeErasure(), D-040), or
- *     recorded as undelivered (D-047); either way the answer, or the
- *     deadline, settles it later (g2ml_orgChoiceSettle()).
+ *   - No answer that applies: the details wait. The question was asked by
+ *     e-mail before this transaction began (g2ml_orgChoiceAskBeforeErasure(),
+ *     D-040), or recorded as undelivered (D-047); either way the answer, or
+ *     the deadline, settles it later (g2ml_orgChoiceSettle()).
  *
  * @param  mysqli      $db
  * @param  int         $userUID
- * @param  string|null $orgChoice   Stored with the request; NULL when not answered.
+ * @param  string|null $orgChoice   The answer when there is no request row; NULL when not answered.
  * @param  int|null    $requestUID  The deletion request being carried out.
  * @return void
  */
 function g2ml_eraseOrganisation(mysqli $db, int $userUID, ?string $orgChoice, ?int $requestUID): void
 {
+    // The organisation the answer is about: unknown unless the request records it.
+    $answerOrgHandle = null;
+    // When the answer was given: unknown unless recorded.
+    $answeredAt = null;
+    // When the question was asked: unknown unless recorded.
+    $askedAt = null;
+    // Organisations they left and asked to have removed.
+    $leftList = [];
+    // Whether migration 059 has added the columns.
+    $orgColumnsExist = g2ml_orgChoiceOrgColumnExists($db);
+
+    // A request is being carried out: its row is the record of the answer.
+    if ($requestUID !== null)
+    {
+        // Read as NULL when the columns are not there (fixed texts only).
+        $recordedColumns = 'NULL AS `answerOrgHandle`, NULL AS `askedAt`, NULL AS `answeredAt`, NULL AS `leftOrgs`';
+
+        // The columns are there.
+        if ($orgColumnsExist)
+        {
+            // Read them.
+            $recordedColumns = '`orgChoiceOrgHandle` AS `answerOrgHandle`, `orgChoiceAskedAt` AS `askedAt`, `orgChoiceAnsweredAt` AS `answeredAt`, `orgChoiceLeftOrgs` AS `leftOrgs`';
+        }
+
+        // The answer as stored now. Not locked: an answer arriving meanwhile waits on the account row
+        // this erasure holds, then sees the account erased and is carried out itself (g2ml_orgChoiceSettle()).
+        $stored = g2ml_erasureSelect(
+            $db,
+            "SELECT `orgChoice`, " . $recordedColumns . " FROM `tblDataDeletionRequests` WHERE `requestUID` = ?",
+            'i',
+            [$requestUID]
+        );
+
+        // The row is there.
+        if (count($stored) > 0)
+        {
+            // Its answer, which may be none.
+            $orgChoice = $stored[0]['orgChoice'];
+            // The organisation it is about, which may be unrecorded.
+            $answerOrgHandle = $stored[0]['answerOrgHandle'];
+            // When it was given.
+            $answeredAt = $stored[0]['answeredAt'];
+            // When the question was asked, if it was.
+            $askedAt = $stored[0]['askedAt'];
+            // Left organisations saved earlier.
+            $leftList = g2ml_orgChoiceLeftList($stored[0]['leftOrgs']);
+        }
+    }
+
+    // The organisation the person is in now (their row is already locked by the erasure).
+    $current = g2ml_erasureSelect($db, "SELECT `orgHandle` FROM `tblUsers` WHERE `userUID` = ?", 'i', [$userUID]);
+    // None when the row is missing.
+    $currentOrgHandle = null;
+
+    // The row is there.
+    if (count($current) > 0)
+    {
+        // Its organisation.
+        $currentOrgHandle = (string) $current[0]['orgHandle'];
+    }
+
+    // From when nobody else may have been in the organisation the stored answer is about (D-115, D-119).
+    $since = g2ml_orgChoiceSinceTime($answeredAt, $askedAt);
+
+    // A "remove" the person GAVE (it has an answer time; silence has none, D-116) about one they are no longer in:
+    // it is a left organisation too.
+    if ($orgChoice === 'remove' && $answeredAt !== null && $answerOrgHandle !== null && !g2ml_orgHandlesMatch($answerOrgHandle, $currentOrgHandle))
+    {
+        // With its own time.
+        $leftList = g2ml_orgChoiceLeftListAdd($leftList, (string) $answerOrgHandle, $since);
+    }
+
+    // D-113 and D-115: each organisation they left, unless they are back in it.
+    foreach ($leftList as $leftEntry)
+    {
+        // Back in it, or the shared organisation: skipped.
+        if (g2ml_orgHandlesMatch($leftEntry['orgHandle'], $currentOrgHandle) || g2ml_orgHandlesMatch($leftEntry['orgHandle'], '[default]'))
+        {
+            // Not this one.
+            continue;
+        }
+
+        // Removed only if nobody else has been in it since they were asked or answered.
+        g2ml_orgChoiceRemoveIfNobodyElse($db, $leftEntry['orgHandle'], $requestUID, $userUID, $leftEntry['since'], true);
+    }
+
     $organisation = g2ml_soleOrganisationFor($db, $userUID);
 
     if ($organisation === null)
@@ -3218,14 +4022,25 @@ function g2ml_eraseOrganisation(mysqli $db, int $userUID, ?string $orgChoice, ?i
         return;
     }
 
-    if ($orgChoice === 'keep')
+    // Only an answer about this organisation counts.
+    $applies = g2ml_orgChoiceAppliesTo($orgChoice, $answerOrgHandle, $organisation['orgHandle']);
+
+    // An answer was stored but is not about this organisation (or cannot be tied to it).
+    if ($orgChoice !== null && $applies === null)
+    {
+        // Said in the error log; nothing of this organisation is removed on it.
+        g2ml_serverLog('[Go2My.Link] NOTICE: g2ml_eraseOrganisation — the stored organisation answer for user ' . $userUID . ' is not about the organisation they are the only member of now, so it is not used for it and its details wait for the e-mailed question (#379).');
+    }
+
+    if ($applies === 'keep')
     {
         return;
     }
 
-    if ($orgChoice === 'remove')
+    if ($applies === 'remove')
     {
-        g2ml_removeOrganisationDetails($db, $organisation['orgHandle'], $requestUID);
+        // Checked under lock immediately before the removal: nobody else in it now, nor since (D-022, D-119).
+        g2ml_orgChoiceRemoveIfNobodyElse($db, $organisation['orgHandle'], $requestUID, $userUID, $since, false);
         return;
     }
 
@@ -3288,6 +4103,12 @@ function g2ml_orgChoiceSendRetryDays(): int
  *
  * In this order, each step committed on its own so a later failure never
  * undoes an earlier one:
+ *   0. The organisation the question is about, and the time it is asked, are
+ *      stored with the request (orgChoiceOrgHandle, orgChoiceAskedAt, #379;
+ *      asked again about the same organisation, the first time is kept),
+ *      so the answer, or the deadline, is only ever applied to that
+ *      organisation, and only if nobody else has been in it since it was
+ *      asked (D-119). Not possible before migration 059.
  *   1. A token is made and its SHA-256 and deadline are stored and
  *      committed. From here the link in the e-mail is valid whatever happens
  *      next, and "already asked" is recorded, so a re-run never sends again.
@@ -3311,12 +4132,31 @@ function g2ml_orgChoiceSendRetryDays(): int
  * @param  string             $email        The real address, lower case.
  * @param  array<int, string> $searchTerms
  * @param  string             $orgName
+ * @param  string             $orgHandle    The organisation the question is about.
  * @return string             'asked', 'retry' or 'give_up'.
  */
-function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $email, array $searchTerms, string $orgName): string
+function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $email, array $searchTerms, string $orgName, string $orgHandle): string
 {
     $days        = g2ml_orgChoiceWaitDays();
     $deliverable = (count($searchTerms) > 0 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false);
+
+    // Step 0: the organisation and the time go with the question, before any link exists (#379, D-119).
+    if (g2ml_orgChoiceOrgColumnExists($db))
+    {
+        // Committed on its own, like each step here.
+        g2ml_erasureRun(
+            $db,
+            // Asked again about the same organisation (a retry, or after the breach response): the FIRST ask time
+            // is kept, because measuring from it removes less (D-119). The time is set before the organisation,
+            // so it compares against the organisation as it was.
+            "UPDATE `tblDataDeletionRequests`
+             SET `orgChoiceAskedAt` = IF(`orgChoiceAskedAt` IS NOT NULL AND `orgChoiceOrgHandle` = ?, `orgChoiceAskedAt`, NOW()),
+                 `orgChoiceOrgHandle` = ?
+             WHERE `requestUID` = ? AND `orgChoice` IS NULL",
+            'ssi',
+            [$orgHandle, $orgHandle, $requestUID]
+        );
+    }
 
     if ($deliverable)
     {
@@ -3411,11 +4251,30 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
  * Ask the organisation question if this erasure needs it (D-040, D-047).
  * Called from g2ml_anonymiseUserData() before its transaction begins.
  *
- * Needed only when there is a deletion request, it has no answer, the person
- * is now the only active member of an organisation other than '[default]', and
- * either they have not been asked yet (no token and no deadline) or their link
- * was cancelled (no token, a deadline, no send failure time: see
- * g2ml_orgChoiceCancelLinks()) and the account still has its real address.
+ * Nothing is asked unless there is a deletion request and the person is now
+ * the only active member of an organisation other than '[default]'. Then:
+ *
+ *   - A stored answer that applies to that organisation
+ *     (g2ml_orgChoiceAppliesTo()): nothing to ask.
+ *   - A stored answer, or a waiting question, that is OUT OF DATE
+ *     (g2ml_orgChoiceIsOutOfDate(), #379): about another organisation (the
+ *     person has moved), an old "remove" that does not record its
+ *     organisation, or (once migration 059 has run) an old waiting question
+ *     that does not record it. It is cleared under lock and the question is
+ *     asked about the organisation they are the only member of now
+ *     (g2ml_orgChoiceClearOutOfDate()). A "remove" the person GAVE about the
+ *     organisation they left is not lost: it goes on the list in
+ *     orgChoiceLeftOrgs and is carried out at erasure only if nobody else has
+ *     been in that organisation since they were asked (D-113, D-115); a
+ *     "remove" from the deadline is silence and is dropped (D-116). For an
+ *     account already erased nothing is cleared, because it can no longer be
+ *     asked; its answer is still never used for another organisation.
+ *   - A link already waiting, or a question given up on after D-047's retries:
+ *     nothing to ask.
+ *   - A link cancelled by the breach response (no token, a deadline, no send
+ *     failure time, g2ml_orgChoiceCancelLinks()): asked again, unless the
+ *     account is already erased (its deadline then still applies).
+ *   - Never asked: asked.
  *
  * @param  mysqli   $db
  * @param  int      $userUID
@@ -3443,20 +4302,32 @@ function g2ml_orgChoiceAskIfNeeded(mysqli $db, int $userUID, ?int &$requestUID):
         $requestUID = (int) $latest[0]['requestUID'];
     }
 
+    // Whether migration 059 has added the organisation column (#379).
+    $orgColumnExists = g2ml_orgChoiceOrgColumnExists($db);
+    // Read as NULL when the columns are not there (fixed texts only).
+    $recordedColumn = 'NULL';
+    // The same for when the answer was given.
+    $answeredColumn = 'NULL';
+
+    // The columns are there.
+    if ($orgColumnExists)
+    {
+        // Read them.
+        $recordedColumn = '`orgChoiceOrgHandle`';
+        // And this one.
+        $answeredColumn = '`orgChoiceAnsweredAt`';
+    }
+
     $request = g2ml_erasureSelect(
         $db,
-        "SELECT `orgChoice`, `orgChoiceTokenHash`, `orgChoiceDeadline`, `orgChoiceSendFailedAt` FROM `tblDataDeletionRequests` WHERE `requestUID` = ?",
+        "SELECT `orgChoice`, `orgChoiceTokenHash`, `orgChoiceDeadline`, `orgChoiceSendFailedAt`, " . $recordedColumn . " AS `recordedOrgHandle`, " . $answeredColumn . " AS `answeredAt`
+         FROM `tblDataDeletionRequests` WHERE `requestUID` = ?",
         'i',
         [$requestUID]
     );
 
-    if (count($request) === 0 || $request[0]['orgChoice'] !== null || $request[0]['orgChoiceTokenHash'] !== null)
-    {
-        return 'none';
-    }
-
-    // A deadline with a send failure time is a question given up on (D-047): it is not sent again.
-    if ($request[0]['orgChoiceDeadline'] !== null && $request[0]['orgChoiceSendFailedAt'] !== null)
+    // No such request.
+    if (count($request) === 0)
     {
         // Nothing to ask.
         return 'none';
@@ -3477,15 +4348,212 @@ function g2ml_orgChoiceAskIfNeeded(mysqli $db, int $userUID, ?int &$requestUID):
     }
 
     $email = strtolower(trim((string) $person[0]['email']));
+    // An account already erased has only a stand-in address and can no longer be asked.
+    $erased = str_ends_with($email, G2ML_ERASED_EMAIL_DOMAIN);
+    // The organisation the stored answer or the waiting question is about, if recorded.
+    $recordedOrgHandle = $request[0]['recordedOrgHandle'];
+    // An answer that applies to this organisation: nothing to ask.
+    if ($request[0]['orgChoice'] !== null && g2ml_orgChoiceAppliesTo($request[0]['orgChoice'], $recordedOrgHandle, $organisation['orgHandle']) !== null)
+    {
+        // Nothing to ask.
+        return 'none';
+    }
+
+    // Out of date: replaced by a question about this organisation.
+    if (g2ml_orgChoiceIsOutOfDate($request[0], $organisation['orgHandle'], $orgColumnExists))
+    {
+        // An erased account cannot be asked; nothing it holds is used for this organisation.
+        if ($erased)
+        {
+            // Nothing to ask.
+            return 'none';
+        }
+
+        // Cleared under lock, deciding again from the locked row; something changed meanwhile: nothing more now.
+        if (!g2ml_orgChoiceClearOutOfDate($db, $requestUID, $orgColumnExists, $organisation['orgHandle']))
+        {
+            // Nothing to ask on this try.
+            return 'none';
+        }
+
+        // Recorded for whoever reads the error log, without the organisation's name.
+        g2ml_serverLog('[Go2My.Link] NOTICE: deletion request ' . $requestUID . ' held an organisation answer or question that is not about the organisation the person is the only member of now; it was cleared and they are asked again (#379).');
+
+        // Ask about this organisation.
+        return g2ml_orgChoiceAskBeforeErasure($db, $requestUID, $email, g2ml_erasureSearchTerms($email), $organisation['orgName'], $organisation['orgHandle']);
+    }
+
+    // A link is waiting for an answer.
+    if ($request[0]['orgChoiceTokenHash'] !== null)
+    {
+        // Nothing to ask.
+        return 'none';
+    }
+
+    // A deadline with a send failure time is a question given up on (D-047): it is not sent again.
+    if ($request[0]['orgChoiceDeadline'] !== null && $request[0]['orgChoiceSendFailedAt'] !== null)
+    {
+        // Nothing to ask.
+        return 'none';
+    }
 
     // A cancelled link of an account already erased cannot be sent again; its deadline still applies (#351).
-    if ($request[0]['orgChoiceDeadline'] !== null && str_ends_with($email, G2ML_ERASED_EMAIL_DOMAIN))
+    if ($request[0]['orgChoiceDeadline'] !== null && $erased)
     {
         // Leave the deadline to run.
         return 'none';
     }
 
-    return g2ml_orgChoiceAskBeforeErasure($db, $requestUID, $email, g2ml_erasureSearchTerms($email), $organisation['orgName']);
+    return g2ml_orgChoiceAskBeforeErasure($db, $requestUID, $email, g2ml_erasureSearchTerms($email), $organisation['orgName'], $organisation['orgHandle']);
+}
+
+/**
+ * PURE — is what a request holds about the organisation question out of date
+ * for the organisation the person is the only member of now (#379)?
+ *
+ *   - a stored answer that does not apply to it (g2ml_orgChoiceAppliesTo());
+ *   - a waiting question (a link, or a deadline still running) about another
+ *     organisation, or, once migration 059 has run, one that records none
+ *     (before the migration such a question is left alone, so it is not sent
+ *     again on every try).
+ *
+ * @param  array<string, mixed> $row               orgChoice, orgChoiceTokenHash, orgChoiceDeadline, recordedOrgHandle.
+ * @param  string               $currentOrgHandle  The organisation they are the only member of now.
+ * @param  bool                 $orgColumnExists   Whether migration 059 has added the columns.
+ * @return bool
+ */
+function g2ml_orgChoiceIsOutOfDate(array $row, string $currentOrgHandle, bool $orgColumnExists): bool
+{
+    // The organisation recorded, if any.
+    $recordedOrgHandle = null;
+
+    // Present in the row.
+    if (isset($row['recordedOrgHandle']))
+    {
+        // As text.
+        $recordedOrgHandle = (string) $row['recordedOrgHandle'];
+    }
+
+    // A stored answer.
+    if (isset($row['orgChoice']) && $row['orgChoice'] !== null)
+    {
+        // Out of date unless it applies here.
+        return (g2ml_orgChoiceAppliesTo((string) $row['orgChoice'], $recordedOrgHandle, $currentOrgHandle) === null);
+    }
+
+    // A waiting question.
+    if ((isset($row['orgChoiceTokenHash']) && $row['orgChoiceTokenHash'] !== null) || (isset($row['orgChoiceDeadline']) && $row['orgChoiceDeadline'] !== null))
+    {
+        // Only once migration 059 has run.
+        return ($orgColumnExists && !g2ml_orgHandlesMatch($recordedOrgHandle, $currentOrgHandle));
+    }
+
+    // Nothing asked or answered.
+    return false;
+}
+
+/**
+ * Clear an organisation answer or question that is out of date (#379): the
+ * answer, the link, the deadline, the first send failure time and, with
+ * migration 059, the organisation and the times. Everything is decided again
+ * from the request row as locked here (g2ml_orgChoiceIsOutOfDate()), so an
+ * answer saved a moment earlier is never thrown away; then nothing is changed
+ * and false is returned.
+ *
+ * A stored "remove" the person gave (it has an answer time; one from the
+ * deadline has none, D-116) about an organisation they have left is first added
+ * to the list in orgChoiceLeftOrgs, with the earlier of when they were asked
+ * and when they answered (D-113, D-115), taken from the locked row. The list
+ * holds any number; an earlier entry for the same organisation is replaced by
+ * the newer one. Done in its own transaction, committed before the new
+ * question is asked, like each step of asking.
+ *
+ * @param  mysqli $db
+ * @param  int    $requestUID
+ * @param  bool   $orgColumnExists   Whether migration 059 has added the columns.
+ * @param  string $currentOrgHandle  The organisation the person is the only member of now.
+ * @return bool                      True when it was cleared.
+ */
+function g2ml_orgChoiceClearOutOfDate(mysqli $db, int $requestUID, bool $orgColumnExists, string $currentOrgHandle): bool
+{
+    // The columns every database has.
+    $set = "`orgChoice` = NULL, `orgChoiceTokenHash` = NULL, `orgChoiceDeadline` = NULL, `orgChoiceSendFailedAt` = NULL";
+    // The columns read, NULL for those the database lacks (fixed texts only).
+    $extra = "NULL AS `recordedOrgHandle`, NULL AS `askedAt`, NULL AS `answeredAt`, NULL AS `leftOrgs`";
+
+    // The columns are there.
+    if ($orgColumnExists)
+    {
+        // Read them.
+        $extra = "`orgChoiceOrgHandle` AS `recordedOrgHandle`, `orgChoiceAskedAt` AS `askedAt`, `orgChoiceAnsweredAt` AS `answeredAt`, `orgChoiceLeftOrgs` AS `leftOrgs`";
+    }
+
+    // Read, decide and write together.
+    $db->begin_transaction();
+
+    // Every step or none.
+    try
+    {
+        // The row as it is now, locked.
+        $rows = g2ml_erasureSelect(
+            $db,
+            "SELECT `orgChoice`, `orgChoiceTokenHash`, `orgChoiceDeadline`, " . $extra . " FROM `tblDataDeletionRequests` WHERE `requestUID` = ? FOR UPDATE",
+            'i',
+            [$requestUID]
+        );
+
+        // Gone, or no longer out of date.
+        if (count($rows) === 0 || !g2ml_orgChoiceIsOutOfDate($rows[0], $currentOrgHandle, $orgColumnExists))
+        {
+            // Nothing changes.
+            $db->rollback();
+            // Not cleared.
+            return false;
+        }
+
+        // Before migration 059: the answer and the question only.
+        if (!$orgColumnExists)
+        {
+            // Only that request (fixed SQL apart from the number).
+            g2ml_erasureRun($db, "UPDATE `tblDataDeletionRequests` SET " . $set . " WHERE `requestUID` = ?", 'i', [$requestUID]);
+            // Saved.
+            $db->commit();
+            // Cleared.
+            return true;
+        }
+
+        // The list as it is.
+        $list = g2ml_orgChoiceLeftList($rows[0]['leftOrgs']);
+
+        // A recorded "remove" the person gave about the organisation they left is kept for the erasure (D-113);
+        // a "remove" from the deadline has no answer time and is not (D-116).
+        if ($rows[0]['orgChoice'] === 'remove' && $rows[0]['recordedOrgHandle'] !== null && $rows[0]['answeredAt'] !== null)
+        {
+            // With the earlier of when they were asked and when they answered (D-115).
+            $list = g2ml_orgChoiceLeftListAdd($list, (string) $rows[0]['recordedOrgHandle'], g2ml_orgChoiceSinceTime($rows[0]['answeredAt'], $rows[0]['askedAt']));
+        }
+
+        // Everything cleared except the list, which is written back.
+        g2ml_erasureRun(
+            $db,
+            "UPDATE `tblDataDeletionRequests` SET " . $set . ", `orgChoiceOrgHandle` = NULL, `orgChoiceAskedAt` = NULL, `orgChoiceAnsweredAt` = NULL, `orgChoiceLeftOrgs` = ? WHERE `requestUID` = ?",
+            'si',
+            [g2ml_orgChoiceLeftListText($list), $requestUID]
+        );
+
+        // Saved.
+        $db->commit();
+
+        // Cleared.
+        return true;
+    }
+    catch (\Throwable $e)
+    {
+        // Nothing changed.
+        $db->rollback();
+        // The caller reports it.
+        throw $e;
+    }
 }
 
 /**
@@ -3501,8 +4569,16 @@ function g2ml_orgChoiceAskIfNeeded(mysqli $db, int $userUID, ?int &$requestUID):
  *     starts again from that new try.
  *   - 'lapsing': every other request, normally an account already erased. Its
  *     address is not kept, so nothing can be sent again. Only the link is
- *     cleared; the deadline stays, and with no answer by then the details are
- *     removed (g2ml_orgChoiceApplyExpired()), as for any unanswered question.
+ *     cleared; the deadline stays, and with no answer by then it is settled
+ *     like any unanswered question (g2ml_orgChoiceApplyExpired()): the details
+ *     are removed only if the account is still in that organisation and nobody
+ *     else has been in it since the question was asked (D-116, D-119).
+ *
+ * The organisation each question is about (orgChoiceOrgHandle, #379) is left
+ * as it is. A new link is only sent about the organisation the person is the
+ * only member of at the next try, and a deadline is only ever applied to the
+ * organisation recorded with it, and only while the account is still in it
+ * (g2ml_orgChoiceSettle()).
  *
  * No deadline is ever removed here. An erasure may be running at the same
  * moment (its question sent, its changes not yet saved), so a request must
@@ -3566,50 +4642,174 @@ function g2ml_orgChoiceCancelLinks(): array|false
  * the token, and carry it out as far as it can be now. Runs in its own
  * transaction, and says what it did, so the answer page never claims more.
  *
- * The question is asked just BEFORE the account is erased, and the erasure
- * may still be waiting (while an e-mail is retried, D-047, or after a failure
- * part-way). So:
- *   - 'kept'          the answer was keep: nothing changes.
- *   - 'removed'       the account is erased and the organisation has no
- *                     active member: its details were removed now.
- *   - 'removed_later' the account is not erased yet: the answer is stored and
- *                     the erasure carries it out, if the person is still the
- *                     only member then.
- *   - 'team'          the organisation now has an active member: it is a team
- *                     and nothing about it changes (D-022), whatever the
- *                     answer.
- *   - 'failed'        nothing was waiting (already answered, or the request
- *                     was cancelled), or a fault; nothing changed.
+ * LOCK ORDER (#379): the person's account row is locked first, then the
+ * request row, the same order as an erasure (which locks the account row as it
+ * starts and changes the request rows later), so the two cannot wait on each
+ * other in a circle. The account lock also waits for an erasure that is
+ * running to finish, so an answer arriving during the erasure sees the account
+ * erased and is carried out here, rather than being saved for an erasure that
+ * has already happened. The account counts as erased when the request is
+ * completed OR the account already has its stand-in address.
+ *
+ * ANSWERS FROM THE LINK PAGE ($fromLink, from g2ml_orgChoiceFind()) are only
+ * taken if, under that lock, the request still holds the SAME link fingerprint
+ * and the question is still about the SAME organisation the page showed.
+ * Otherwise nothing changes and 'failed' is returned: the link was answered,
+ * replaced or cancelled (for example by the breach response) in between. The
+ * deadline job passes no $fromLink. The deadline's outcome ($byDeadline) is
+ * only applied if, under the lock, the deadline really has passed. A database
+ * fault, including a deadlock or
+ * a lock wait that ran out, gives 'error', so the page can ask the person to
+ * try again rather than call the link invalid.
+ *
+ * EVERY REMOVAL here is decided under the same locks as the removal
+ * (g2ml_orgChoiceRemoveIfNobodyElse()), measured from when the question was
+ * ASKED (orgChoiceAskedAt; for a question saved before migration 059, from
+ * when the request was made, which is earlier, so it removes less). That is
+ * the safer of asked and answered (#379), it is owner decision D-119 for the
+ * organisation the person is still in, and D-115 for one they have left.
+ *
+ * A question saved before migration 059 records no organisation. Answered from
+ * the page once the migration has run, the organisation the page showed is
+ * saved with the answer, so it is carried out like any other. A stored answer
+ * about an organisation also takes that organisation off the list of left
+ * organisations to remove (orgChoiceLeftOrgs): the newer answer wins.
+ *
+ * Outcomes:
+ *   - 'kept'              the answer was keep: nothing changes.
+ *   - 'removed'           the account is erased and nobody else is, or has been
+ *                         since the question was asked, in the organisation: its
+ *                         details were removed now.
+ *   - 'removed_later'     "remove" (answered, or by the deadline) about the
+ *                         organisation they are still in, account not erased
+ *                         yet: stored, and carried out at erasure under the same
+ *                         rule. A "remove" from the deadline is stored with no
+ *                         answer time (orgChoiceAnsweredAt NULL), which marks it
+ *                         as silence: if the person then leaves the organisation,
+ *                         it is never carried out (D-116).
+ *   - 'later_unconfirmed' as above, but nothing records which organisation the
+ *                         question was about (migration 059 not run, or an old
+ *                         question reaching its deadline): stored, but it will
+ *                         not be used to remove anything; they are asked again
+ *                         at erasure if they are an only member then.
+ *   - 'team'              somebody else is a member now: nothing changes (D-022).
+ *   - 'blocked'           somebody else has been a member since the question
+ *                         was asked, or that cannot be confirmed: nothing
+ *                         changes (D-115, D-119).
+ *   - 'left_later'        "remove" ANSWERED about an organisation the person has
+ *                         since left, account not yet erased: stored, and
+ *                         carried out at erasure under the same rule (D-113).
+ *   - 'moved'             the person has left the organisation, and either the
+ *                         answer was "keep" or nobody answered by the deadline
+ *                         (D-116: silence never removes an organisation they
+ *                         have left): the question is closed and nothing changes.
+ *   - 'unconfirmed'       "remove" on an erased account, but nothing records
+ *                         which organisation the question was about: stored but
+ *                         NOT carried out. Logged in the activity log
+ *                         ('org_choice_unconfirmed') and the error log; the
+ *                         person is told to contact us if they want the details
+ *                         removed (D-114).
+ *   - 'failed'            nothing was waiting (already answered, the link
+ *                         replaced or cancelled, or the request cancelled):
+ *                         nothing changed.
+ *   - 'error'             a database fault: nothing changed; try again.
  *
  * A cancelled request (status 'rejected') never acts on anything.
  *
- * @param  int    $requestUID
- * @param  string $orgChoice  'remove' or 'keep'.
- * @return string             'kept', 'removed', 'removed_later', 'team' or 'failed'.
+ * @param  int                                              $requestUID
+ * @param  string                                           $orgChoice   'remove' or 'keep'.
+ * @param  array{tokenHash: string, orgHandle: string}|null $fromLink    From g2ml_orgChoiceFind() when answered from the page.
+ * @param  bool                                             $byDeadline  True when this is the deadline's outcome, not an answer.
+ * @return string  One of the outcomes above.
  */
-function g2ml_orgChoiceSettle(int $requestUID, string $orgChoice): string
+function g2ml_orgChoiceSettle(int $requestUID, string $orgChoice, ?array $fromLink = null, bool $byDeadline = false): string
 {
     $db = getDB();
 
     if ($db === null || !g2ml_isValidOrgChoice($orgChoice))
     {
-        return 'failed';
+        return 'error';
     }
 
     try
     {
+        // Whether migration 059 has added the columns.
+        $columnsExist = g2ml_orgChoiceOrgColumnExists($db);
+        // Read as NULL without them (fixed texts only).
+        $recordedColumn = 'NULL';
+        // The same for the list of left organisations.
+        $leftColumn = 'NULL';
+        // The same for when the question was asked.
+        $askedColumn = 'NULL';
+        // The organisation the page shows: the person's own without the columns.
+        $shownExpression = '`u`.`orgHandle`';
+
+        // The columns are there.
+        if ($columnsExist)
+        {
+            // The organisation recorded with the question.
+            $recordedColumn = '`r`.`orgChoiceOrgHandle`';
+            // The list.
+            $leftColumn = '`r`.`orgChoiceLeftOrgs`';
+            // When it was asked.
+            $askedColumn = '`r`.`orgChoiceAskedAt`';
+            // As g2ml_orgChoiceFind() names it.
+            $shownExpression = 'IFNULL(`r`.`orgChoiceOrgHandle`, `u`.`orgHandle`)';
+        }
+
+        // Whose request it is, read without a lock, to lock their account first.
+        $owner = g2ml_erasureSelect($db, "SELECT `userUID` FROM `tblDataDeletionRequests` WHERE `requestUID` = ?", 'i', [$requestUID]);
+
+        // No such request.
+        if (count($owner) === 0)
+        {
+            // Nothing waiting.
+            return 'failed';
+        }
+
+        // The extra conditions for an answer from the page, and their values.
+        $linkCondition = '';
+        // The pattern, then the request number.
+        $types = 'si';
+        // Their values.
+        $params = ['%' . G2ML_ERASED_EMAIL_DOMAIN, $requestUID];
+
+        // Answered from the page: the same link, about the same organisation.
+        if ($fromLink !== null)
+        {
+            // Both checked under the lock below.
+            $linkCondition = ' AND `r`.`orgChoiceTokenHash` = ? AND ' . $shownExpression . ' = ?';
+            // Two more texts.
+            $types = 'siss';
+            // The fingerprint and the organisation the page showed.
+            $params = ['%' . G2ML_ERASED_EMAIL_DOMAIN, $requestUID, (string) $fromLink['tokenHash'], (string) $fromLink['orgHandle']];
+        }
+
+        // The deadline's outcome: checked again under the lock that the deadline really has passed.
+        if ($byDeadline)
+        {
+            // Fixed text.
+            $linkCondition = $linkCondition . ' AND `r`.`orgChoiceDeadline` <= UTC_TIMESTAMP()';
+        }
+
         $db->begin_transaction();
 
+        // 1. The account row first (an erasure that holds it is waited for).
+        g2ml_erasureSelect($db, "SELECT `userUID` FROM `tblUsers` WHERE `userUID` = ? FOR UPDATE", 'i', [(int) $owner[0]['userUID']]);
+
+        // 2. Then the request, with the account read again under the lock.
         $rows = g2ml_erasureSelect(
             $db,
-            "SELECT `r`.`requestUID`, `r`.`status`, `u`.`orgHandle`
+            "SELECT `r`.`requestUID`, `r`.`userUID`, `r`.`status`, `r`.`createdAt`, " . $recordedColumn . " AS `questionOrgHandle`,
+                    (`u`.`orgHandle` = " . $recordedColumn . ") AS `stillMember`,
+                    (`u`.`email` LIKE ?) AS `erased`, " . $leftColumn . " AS `leftOrgs`, " . $askedColumn . " AS `askedAt`, NOW() AS `now`
              FROM `tblDataDeletionRequests` AS `r`
              INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `r`.`userUID`
              WHERE `r`.`requestUID` = ? AND `r`.`requestType` = 'deletion' AND `r`.`status` <> 'rejected'
-               AND `r`.`orgChoice` IS NULL AND `r`.`orgChoiceDeadline` IS NOT NULL
+               AND `r`.`orgChoice` IS NULL AND `r`.`orgChoiceDeadline` IS NOT NULL" . $linkCondition . "
              FOR UPDATE",
-            'i',
-            [$requestUID]
+            $types,
+            $params
         );
 
         if (count($rows) === 0)
@@ -3618,44 +4818,169 @@ function g2ml_orgChoiceSettle(int $requestUID, string $orgChoice): string
             return 'failed';
         }
 
-        g2ml_erasureRun(
-            $db,
-            "UPDATE `tblDataDeletionRequests`
-             SET `orgChoice` = ?, `orgChoiceTokenHash` = NULL, `orgChoiceDeadline` = NULL
-             WHERE `requestUID` = ?",
-            'si',
-            [$orgChoice, $requestUID]
-        );
+        // The organisation the question was about; null when not recorded.
+        $questionOrgHandle = $rows[0]['questionOrgHandle'];
+        // Whether the person is still in it (only meaningful when recorded).
+        $stillMember = ((int) $rows[0]['stillMember'] === 1);
+        // Erased: completed, or the account already has its stand-in address.
+        $erased = ($rows[0]['status'] === 'completed' || (int) $rows[0]['erased'] === 1);
+        // The person.
+        $userUID = (int) $rows[0]['userUID'];
+        // This moment, in database time, as the answer time.
+        $now = (string) $rows[0]['now'];
+        // When the question was asked; for an old one, when the request was made (earlier, so safer).
+        $askedAt = $rows[0]['askedAt'];
 
-        $orgHandle = (string) $rows[0]['orgHandle'];
+        // Not recorded.
+        if ($askedAt === null)
+        {
+            // The request's own time.
+            $askedAt = (string) $rows[0]['createdAt'];
+        }
+
+        // Whether the organisation the page showed is saved with the answer.
+        $recordShown = false;
+
+        // An old question answered from the page after migration 059: the page's organisation goes with the answer.
+        if ($questionOrgHandle === null && $fromLink !== null && !$byDeadline && $columnsExist)
+        {
+            // The one the person saw; it is their own organisation (checked above).
+            $questionOrgHandle = (string) $fromLink['orgHandle'];
+            // Saved below.
+            $recordShown = true;
+            // Checked by the query: it is the organisation they are in.
+            $stillMember = true;
+        }
+
+        // The person has left the organisation the question was about.
+        $left = ($questionOrgHandle !== null && !$stillMember);
+
+        // Left, and "keep" or nobody answered (D-116): nothing to do.
+        if ($left && ($orgChoice === 'keep' || $byDeadline))
+        {
+            // Closed: the link stops working and the deadline cannot run out on it.
+            g2ml_erasureRun(
+                $db,
+                "UPDATE `tblDataDeletionRequests`
+                 SET `orgChoiceTokenHash` = NULL, `orgChoiceDeadline` = NULL, `orgChoiceOrgHandle` = NULL, `orgChoiceAskedAt` = NULL
+                 WHERE `requestUID` = ?",
+                'i',
+                [$requestUID]
+            );
+            // Saved.
+            $db->commit();
+
+            // Nothing stored or changed.
+            return 'moved';
+        }
+
+        // The answer is stored, with its times; the columns of migration 059 only where they exist.
+        if ($columnsExist)
+        {
+            // The list without this organisation: the newer answer replaces an earlier "remove" about it.
+            $leftList = g2ml_orgChoiceLeftList($rows[0]['leftOrgs']);
+
+            // Only when the organisation is known.
+            if ($questionOrgHandle !== null)
+            {
+                // Taken off.
+                $leftList = g2ml_orgChoiceLeftListRemove($leftList, (string) $questionOrgHandle);
+            }
+
+            // Silence is not an answer: settled by the deadline, no answer time is stored, so the "remove"
+            // can never be taken for one the person gave (D-116: it is never put on the left list).
+            $answeredAt = $now;
+
+            // The deadline's outcome.
+            if ($byDeadline)
+            {
+                // No answer was given.
+                $answeredAt = null;
+            }
+
+            // Answer, organisation, times and list together; the asked time is kept for the erasure.
+            g2ml_erasureRun(
+                $db,
+                "UPDATE `tblDataDeletionRequests`
+                 SET `orgChoice` = ?, `orgChoiceTokenHash` = NULL, `orgChoiceDeadline` = NULL,
+                     `orgChoiceOrgHandle` = ?, `orgChoiceAskedAt` = ?, `orgChoiceAnsweredAt` = ?, `orgChoiceLeftOrgs` = ?
+                 WHERE `requestUID` = ?",
+                'sssssi',
+                [$orgChoice, $questionOrgHandle, $askedAt, $answeredAt, g2ml_orgChoiceLeftListText($leftList), $requestUID]
+            );
+        }
+        // Before migration 059.
+        else
+        {
+            // The answer alone.
+            g2ml_erasureRun(
+                $db,
+                "UPDATE `tblDataDeletionRequests`
+                 SET `orgChoice` = ?, `orgChoiceTokenHash` = NULL, `orgChoiceDeadline` = NULL
+                 WHERE `requestUID` = ?",
+                'si',
+                [$orgChoice, $requestUID]
+            );
+        }
 
         if ($orgChoice === 'keep')
         {
             $outcome = 'kept';
         }
-        elseif ($rows[0]['status'] !== 'completed')
+        // Nothing records the organisation: never removed on it.
+        elseif ($questionOrgHandle === null && !$erased)
+        {
+            // Stored, not to be used; asked again at erasure if it applies.
+            $outcome = 'later_unconfirmed';
+        }
+        elseif ($questionOrgHandle === null)
+        {
+            // Stored, not carried out; logged after the commit.
+            $outcome = 'unconfirmed';
+        }
+        // "Remove" answered about an organisation they have left, account not erased yet: done at erasure (D-113).
+        elseif ($left && !$erased)
+        {
+            // Stored with its organisation and times.
+            $outcome = 'left_later';
+        }
+        // The organisation they are still in, account not erased yet: done at erasure.
+        elseif (!$erased)
         {
             $outcome = 'removed_later';
         }
-        elseif (g2ml_organisationHasNoActiveMember($db, $orgHandle))
-        {
-            g2ml_removeOrganisationDetails($db, $orgHandle, $requestUID);
-            $outcome = 'removed';
-        }
+        // Erased: now, if nobody else is or has been in it since the question was asked (D-115, D-119).
         else
         {
-            $outcome = 'team';
+            // 'removed', 'team' or 'blocked'.
+            $outcome = g2ml_orgChoiceRemoveIfNobodyElse($db, (string) $questionOrgHandle, $requestUID, $userUID, $askedAt, $left);
         }
 
         $db->commit();
+
+        // Record an answer that could not be carried out (D-114: the logs are enough).
+        if ($outcome === 'unconfirmed')
+        {
+            // In the activity log, kept as a security record, naming only the request.
+            if (function_exists('logActivity'))
+            {
+                // No address and no organisation name.
+                logActivity('org_choice_unconfirmed', 'error', null, [
+                    'logData' => ['requestUID' => $requestUID],
+                ]);
+            }
+
+            // And in the server's error log.
+            g2ml_serverLog('[Go2My.Link] NOTICE: the organisation answer for deletion request ' . $requestUID . ' is "remove", but nothing records which organisation the question was about (an old question, or migration 059 not run), so nothing was removed. The person was told to contact us if they want the details removed (#379, D-114).');
+        }
 
         return $outcome;
     }
     catch (\Throwable $e)
     {
         $db->rollback();
-        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_orgChoiceSettle failed for requestUID ' . $requestUID . ': ' . $e->getMessage());
-        return 'failed';
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_orgChoiceSettle failed for requestUID ' . $requestUID . ' (code ' . (string) $e->getCode() . '): ' . $e->getMessage());
+        return 'error';
     }
 }
 
@@ -3664,27 +4989,69 @@ function g2ml_orgChoiceSettle(int $requestUID, string $orgChoice): string
  * of the token is stored, so the token from the link is hashed and looked up.
  * A link for a cancelled request, or one already answered, finds nothing.
  *
+ * The name shown is that of the organisation the question was asked about
+ * (#379), even if the person has left it since. A question saved before
+ * migration 059 records no organisation, so the person's organisation is
+ * named, as before. The fingerprint and the organisation shown are returned
+ * too, so that g2ml_orgChoiceSettle() acts only if both are still the same.
+ *
+ * A database fault gives false (the page then asks the person to try again)
+ * and a line in the server's error log, never an error page.
+ *
  * @param  string $token  From the link.
- * @return array{requestUID: int, orgName: string, expired: bool}|null  null when the link is not (or no longer) valid.
+ * @return array{requestUID: int, orgName: string, orgHandle: string, tokenHash: string, expired: bool}|null|false  null when the link is not (or no longer) valid; false on a database fault.
  */
-function g2ml_orgChoiceFind(string $token): ?array
+function g2ml_orgChoiceFind(string $token): array|null|false
 {
     if (preg_match('/^[0-9a-f]{64}$/', $token) !== 1)
     {
         return null;
     }
 
+    // The person's organisation, as before migration 059 (one of two fixed texts).
+    $organisationOf = '`u`.`orgHandle`';
+    // The connection, to ask whether the columns are there.
+    $db = getDB();
+
+    // The check can meet a database fault; the public page must not fail on it.
+    try
+    {
+        // With the columns: the organisation the question was about, where recorded.
+        if ($db !== null && g2ml_orgChoiceOrgColumnExists($db))
+        {
+            // The recorded one first.
+            $organisationOf = 'IFNULL(`r`.`orgChoiceOrgHandle`, `u`.`orgHandle`)';
+        }
+    }
+    catch (\Throwable $e)
+    {
+        // Said in the error log.
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_orgChoiceFind could not check the organisation columns: ' . $e->getMessage());
+        // A fault, not an invalid link.
+        return false;
+    }
+
+    // Its fingerprint, as stored.
+    $tokenHash = hash('sha256', $token);
+
     $row = dbSelectOne(
-        "SELECT `r`.`requestUID`, `o`.`orgName`, (`r`.`orgChoiceDeadline` <= UTC_TIMESTAMP()) AS `expired`
+        "SELECT `r`.`requestUID`, `o`.`orgName`, `o`.`orgHandle`, (`r`.`orgChoiceDeadline` <= UTC_TIMESTAMP()) AS `expired`
          FROM `tblDataDeletionRequests` AS `r`
          INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `r`.`userUID`
-         INNER JOIN `tblOrganisations` AS `o` ON `o`.`orgHandle` = `u`.`orgHandle`
+         INNER JOIN `tblOrganisations` AS `o` ON `o`.`orgHandle` = " . $organisationOf . "
          WHERE `r`.`orgChoiceTokenHash` = ? AND `r`.`requestType` = 'deletion' AND `r`.`status` <> 'rejected'
            AND `r`.`orgChoice` IS NULL
          LIMIT 1",
         's',
-        [hash('sha256', $token)]
+        [$tokenHash]
     );
+
+    // The query helper gives false on a database fault.
+    if ($row === false)
+    {
+        // A fault, not an invalid link.
+        return false;
+    }
 
     if (!is_array($row))
     {
@@ -3694,6 +5061,8 @@ function g2ml_orgChoiceFind(string $token): ?array
     return [
         'requestUID' => (int) $row['requestUID'],
         'orgName'    => (string) $row['orgName'],
+        'orgHandle'  => (string) $row['orgHandle'], // The organisation shown.
+        'tokenHash'  => $tokenHash, // The link's fingerprint.
         'expired'    => ((int) $row['expired'] === 1),
     ];
 }
@@ -3701,12 +5070,20 @@ function g2ml_orgChoiceFind(string $token): ?array
 /**
  * Answer a waiting question from its one-off link (D-040). The link works
  * once: settling it forgets the token. An answer after the deadline is not
- * accepted; the deadline's own outcome, remove, is applied instead.
+ * accepted; the deadline's own outcome is applied instead. Both are settled
+ * only if the link and the organisation shown are still the ones found
+ * (g2ml_orgChoiceSettle()).
  *
  * @param  string $token
  * @param  string $orgChoice  'remove' or 'keep'.
- * @return string             'invalid', 'expired', or what g2ml_orgChoiceSettle()
- *                            did: 'kept', 'removed', 'removed_later' or 'team'.
+ * @return string  'invalid'; 'try_again' (a database fault, nothing changed);
+ *                 after the deadline 'expired' (removed now), 'expired_later'
+ *                 (to be removed at erasure, under the same rule),
+ *                 'expired_blocked' (somebody else is or has been a member, or
+ *                 that cannot be confirmed: nothing removed),
+ *                 'expired_unconfirmed' (no organisation recorded: nothing
+ *                 removed) or 'moved' (an organisation they have left: nothing
+ *                 removed, D-116); otherwise what g2ml_orgChoiceSettle() did.
  */
 function g2ml_orgChoiceAnswer(string $token, string $orgChoice): string
 {
@@ -3717,18 +5094,57 @@ function g2ml_orgChoiceAnswer(string $token, string $orgChoice): string
 
     $question = g2ml_orgChoiceFind($token);
 
+    // A database fault.
+    if ($question === false)
+    {
+        // Nothing changed; please try again.
+        return 'try_again';
+    }
+
     if ($question === null)
     {
         return 'invalid';
     }
 
+    // What the page found: the link's fingerprint and the organisation it showed.
+    $fromLink = ['tokenHash' => $question['tokenHash'], 'orgHandle' => $question['orgHandle']];
+
     if ($question['expired'])
     {
-        g2ml_orgChoiceSettle($question['requestUID'], G2ML_ORG_CHOICE_DEFAULT);
-        return 'expired';
+        // The deadline's own outcome, for the same link and organisation.
+        $expiredOutcome = g2ml_orgChoiceSettle($question['requestUID'], G2ML_ORG_CHOICE_DEFAULT, $fromLink, true);
+        // What the page is told, for each outcome of the deadline.
+        $expiredWords = [
+            'failed'            => 'invalid',
+            'error'             => 'try_again',
+            'removed'           => 'expired',
+            'removed_later'     => 'expired_later',
+            'team'              => 'expired_blocked',
+            'blocked'           => 'expired_blocked',
+            'unconfirmed'       => 'expired_unconfirmed',
+            'later_unconfirmed' => 'expired_unconfirmed',
+            'moved'             => 'moved',
+        ];
+
+        // Known.
+        if (isset($expiredWords[$expiredOutcome]))
+        {
+            // Its words.
+            return $expiredWords[$expiredOutcome];
+        }
+
+        // Anything else: nothing claimed.
+        return 'invalid';
     }
 
-    $outcome = g2ml_orgChoiceSettle($question['requestUID'], $orgChoice);
+    $outcome = g2ml_orgChoiceSettle($question['requestUID'], $orgChoice, $fromLink, false);
+
+    // A database fault.
+    if ($outcome === 'error')
+    {
+        // Please try again.
+        return 'try_again';
+    }
 
     if ($outcome !== 'failed')
     {
@@ -3775,7 +5191,11 @@ function g2ml_orgChoiceApplyExpired(int $limit, float $deadline): array
             break;
         }
 
-        if (g2ml_orgChoiceSettle((int) $row['requestUID'], G2ML_ORG_CHOICE_DEFAULT) !== 'failed')
+        // What the deadline did.
+        $settledOutcome = g2ml_orgChoiceSettle((int) $row['requestUID'], G2ML_ORG_CHOICE_DEFAULT, null, true);
+
+        // Settled (a fault or nothing waiting is not).
+        if ($settledOutcome !== 'failed' && $settledOutcome !== 'error')
         {
             $settled = $settled + 1;
         }
@@ -4161,9 +5581,14 @@ function g2ml_erasureFreeValue(mysqli $db, int $userUID, string $column, string 
  *     them (#246, g2ml_applyLinkChoiceOnErasure()). Each link keeps its short
  *     code and the address it points to, even when switched off (D-030).
  *   - An organisation they are the only member of: see
- *     g2ml_eraseOrganisation() (D-031, D-039, D-040). If they were never
- *     asked, the account is still erased now and they are e-mailed a one-off
- *     link to answer afterwards.
+ *     g2ml_eraseOrganisation() (D-031, D-039, D-040). If no stored answer is
+ *     about that organisation, they are e-mailed a one-off link just BEFORE
+ *     the erasure starts (g2ml_orgChoiceAskIfNeeded()); the account is then
+ *     erased on time and the organisation's details wait for the answer or
+ *     the deadline. While that e-mail cannot be sent, the erasure waits
+ *     (D-047).
+ *   - An organisation they have LEFT but asked to have removed: removed only
+ *     if nobody else has been in it since they were asked (D-113, D-115).
  *
  * WHAT IS KEPT, AND WHY
  *   - The empty tblUsers row and every tblDataDeletionRequests row (type,
@@ -4194,8 +5619,11 @@ function g2ml_erasureFreeValue(mysqli $db, int $userUID, string $column, string 
  * @param  string      $linkChoice  What to do with their short links (G2ML_LINK_CHOICES);
  *                                  'off' when not given (D-017)
  * @param  string|null $orgChoice   What to do with an organisation they are the only
- *                                  member of (G2ML_ORG_CHOICES); NULL means they are
- *                                  asked by e-mail (D-040)
+ *                                  member of (G2ML_ORG_CHOICES), used only when there
+ *                                  is no deletion request row; otherwise the request's
+ *                                  stored answer is used, and only for the organisation
+ *                                  it is about (#379). With no answer that applies they
+ *                                  are asked by e-mail (D-040)
  * @param  int|null    $requestUID  The deletion request being carried out, where the
  *                                  e-mailed question is recorded
  * @return bool                     true if the erasure completed
@@ -4217,22 +5645,22 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
     // e-mail has gone out its link stays valid and it is never sent twice,
     // even if the erasure below fails and is tried again. While a question
     // that cannot be sent is still being retried, the erasure waits.
-    if ($orgChoice === null)
+    // Checked even when an answer is stored, because an answer about another
+    // organisation than the person's present one is not used and they are
+    // asked about the present one instead (#379).
+    try
     {
-        try
-        {
-            $askResult = g2ml_orgChoiceAskIfNeeded($db, $userUID, $requestUID);
-        }
-        catch (\Throwable $e)
-        {
-            g2ml_serverLog('[Go2My.Link] ERROR: g2ml_anonymiseUserData could not ask the organisation question: ' . $e->getMessage());
-            return false;
-        }
+        $askResult = g2ml_orgChoiceAskIfNeeded($db, $userUID, $requestUID);
+    }
+    catch (\Throwable $e)
+    {
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_anonymiseUserData could not ask the organisation question: ' . $e->getMessage());
+        return false;
+    }
 
-        if ($askResult === 'retry')
-        {
-            return false;
-        }
+    if ($askResult === 'retry')
+    {
+        return false;
     }
 
     try
@@ -4641,7 +6069,26 @@ function g2ml_getUserDataRequests(int $userUID): array
         return [];
     }
 
-    $sql  = "SELECT `requestUID`, `requestType`, `status`, `requestReason`, `linkChoice`, `orgChoice`,
+    // The organisations of an organisation answer (#379), read as NULL before migration 059 (fixed texts only).
+    $organisationColumns = 'NULL AS `orgChoiceOrgHandle`, NULL AS `orgChoiceAnsweredAt`, NULL AS `orgChoiceLeftOrgs`';
+
+    // A fault in the check leaves them out rather than failing the page.
+    try
+    {
+        // The columns are there.
+        if (g2ml_orgChoiceOrgColumnExists($db))
+        {
+            // Read them.
+            $organisationColumns = '`orgChoiceOrgHandle`, `orgChoiceAnsweredAt`, `orgChoiceLeftOrgs`';
+        }
+    }
+    catch (\Throwable $e)
+    {
+        // Said in the error log.
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_getUserDataRequests could not check the organisation columns: ' . $e->getMessage());
+    }
+
+    $sql  = "SELECT `requestUID`, `requestType`, `status`, `requestReason`, `linkChoice`, `orgChoice`, " . $organisationColumns . ",
                     `exportFilePath`, `exportExpiresAt`, `createdAt`, `processedAt`
              FROM `tblDataDeletionRequests` WHERE `userUID` = ?
              ORDER BY `createdAt` DESC";

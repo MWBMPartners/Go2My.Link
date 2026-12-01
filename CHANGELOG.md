@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🏢 An organisation answer is used only for its own organisation (#379, D-113 to D-116, D-119)
+
+- 🐛 A person asking for their account to be erased, while the only member of an organisation, is
+  asked whether its details are removed or kept. Nothing recorded which organisation the answer was
+  about, so if they then moved to another organisation, the erasure applied their answer to that
+  one, though they were never asked about it. Now the answer, when it was given, and each e-mailed
+  question are stored with their organisation, and an answer is never used for another. Someone who
+  has moved and is the only member of a new organisation is e-mailed about that one (D-040).
+- ✨ A "remove" answered about an organisation the person has since left still applies to it (D-113),
+  but only if nobody else has been in it since they answered, even somebody who has since left or
+  been erased (D-115). That is judged from when somebody last joined it by invitation (a new
+  `tblOrganisations.lastJoinedAt`) and from whether any other account in it was created or changed
+  since; when it cannot be shown, nothing is removed. Every such organisation is kept in a list, so
+  an earlier one is never dropped, and a newer answer about the same organisation replaces it. Each
+  removal is kept in the activity log as a security record (`org_choice_left_removed`).
+- 🔒 No answer by the deadline never removes an organisation the person has left (D-116). A "remove"
+  from the deadline is stored with no answer time, so it is never taken for one the person gave,
+  even if they leave the organisation before the erasure. For the one they are still in it still
+  counts as remove (D-040), but, like a stored "remove", only if nobody else has been in it since
+  they were asked (D-119); asked again about the same organisation, the first ask time is kept. Removals are measured from when the question
+  was asked (a new `orgChoiceAskedAt`), which looks further back than when it was answered.
+- 🔒 An answer and a running erasure lock the account first and the request second, so they cannot
+  wait on each other in a circle; a database fault on the answer page asks the person to try again
+  instead of calling the link invalid. Joining by invitation stops on any failed step, tries a
+  deadlock again, and asks the person to try again when a lock wait runs out.
+- 🔒 Every removal is decided under the same database locks as the removal itself, immediately before
+  it, so somebody joining during an erasure keeps the organisation. Accepting an invitation now locks
+  the organisation and the invitation and is refused for a removed organisation.
+- 🔒 An answer from the e-mailed link is only taken if, at that moment, the link is still the same
+  one and the question is still about the organisation the page showed. An answer that arrives once
+  the account is erased, before the request is marked done, is carried out at once.
+- 🐛 The Delete Account page sends which organisation it asked about; if that is no longer theirs
+  when the form arrives, the answer is not stored and the page says so. While a request waits, the
+  page says what will really happen about an organisation they have left, or about an old answer.
+- 🔒 Answers saved before this change are read the safest way: an old "keep" is kept; an old "remove"
+  is not used and the person is asked again; an old question answered on its page is saved with the
+  organisation the page showed. One left to its deadline on an erased account removes nothing: the
+  person is told to contact us if they want the details removed (D-114), and it is recorded in the
+  activity log (`org_choice_unconfirmed`).
+- 🐛 Organisation handles are compared as the database compares them (capital letters do not matter).
+  The answer page no longer fails on a database fault while checking the columns.
+- 📝 The data download lists the organisations an answer was about and when it was given.
+- 🗄️ Existing databases need migration `059_org_choice_organisation.sql` (five columns) and seed
+  `122_org_choice_organisation_words.sql` (checklist row A80). Without the migration no "remove"
+  answer is carried out.
+
 ### ⏳ An expired account type grant loses its powers at once (#382)
 
 - 🔒 A grant with an end date (for example a global administrator for a week) now stops counting the

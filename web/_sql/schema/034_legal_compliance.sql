@@ -101,6 +101,18 @@ CREATE TABLE IF NOT EXISTS `tblDataDeletionRequests` (
     `orgChoice`             ENUM('remove', 'keep') DEFAULT NULL
         COMMENT 'Deletion requests only (#247, D-031, D-040): whether the details of an organisation the person was the only member of are removed or kept. NULL = not answered (yet)',
 
+    `orgChoiceOrgHandle`    VARCHAR(50)         DEFAULT NULL
+        COMMENT 'Deletion requests only (#379): the organisation the answer in orgChoice, or the waiting e-mailed question, is about. NULL = not recorded (saved before migration 059)',
+
+    `orgChoiceAskedAt`      DATETIME            DEFAULT NULL
+        COMMENT 'Deletion requests only (#379, D-119): when the e-mailed question in orgChoiceTokenHash or orgChoiceDeadline was asked. NULL = no question, or asked before migration 059',
+
+    `orgChoiceAnsweredAt`   DATETIME            DEFAULT NULL
+        COMMENT 'Deletion requests only (#379, D-115): when the answer in orgChoice was given. NULL = no answer, or saved before migration 059',
+
+    `orgChoiceLeftOrgs`     TEXT                DEFAULT NULL
+        COMMENT 'Deletion requests only (#379, D-113, D-115): JSON list of organisations the person has left whose details they asked to remove, each with when they answered. Each is carried out at erasure only if nobody else has been in it since; never applied to another organisation',
+
     `orgChoiceTokenHash`    CHAR(64)            DEFAULT NULL
         COMMENT 'D-040: SHA-256 of the one-off link e-mailed at erasure to ask about the organisation. Set only while the answer is awaited; the e-mail address is never stored',
 

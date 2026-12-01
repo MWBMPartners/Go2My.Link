@@ -56,6 +56,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 // The guard variable is no longer needed.
 unset($g2mlGuardScriptPath);
 
+// The server-log writer, used when a column check fails (#379).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
 // How many short links, or links on pages, are read at a time.
 const G2ML_EXPORT_ROWS_PER_READ = 200; // Keeps memory use small.
 
@@ -288,16 +291,40 @@ function g2ml_exportLinksPageItems(mysqli $db, int $userUID): Generator
  * Left out: staff notes, which staff member handled it, where the file is kept
  * on the server, and the fingerprint of an e-mailed answer link.
  *
+ * Included once migration 059 has run: the handle of the organisation the
+ * organisation answer or question is about (orgChoiceOrgHandle, #379), when the
+ * question was asked (orgChoiceAskedAt) and the answer given (orgChoiceAnsweredAt), and the organisations the person left
+ * but asked to have removed (orgChoiceLeftOrgs, D-113).
+ *
  * @param  mysqli $db       The open connection.
  * @param  int    $userUID  The person.
  * @return array<int, array<string, mixed>>
  */
 function g2ml_exportRightsRequests(mysqli $db, int $userUID): array
 {
+    // Without migration 059 the column is not asked for (one of two fixed texts).
+    $organisationColumn = '';
+
+    // The check can meet a database fault; the download goes ahead without these columns rather than fail.
+    try
+    {
+        // The check lives with the erasure code; the columns are there.
+        if (function_exists('g2ml_orgChoiceOrgColumnExists') && g2ml_orgChoiceOrgColumnExists($db))
+        {
+            // Asked for after the answer.
+            $organisationColumn = '`orgChoiceOrgHandle`, `orgChoiceAskedAt`, `orgChoiceAnsweredAt`, `orgChoiceLeftOrgs`, ';
+        }
+    }
+    catch (\Throwable $e)
+    {
+        // Said in the server's error log, without anything personal.
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_exportRightsRequests could not check the organisation columns, so they are left out of this download: ' . $e->getMessage());
+    }
+
     return g2ml_exportRows( // Oldest first. The two choices mean something only for a deletion.
         $db,
         "SELECT `requestType`, `status`, `requestReason`, "
-        . "IF(`requestType` = 'deletion', `linkChoice`, NULL) AS `linkChoice`, `orgChoice`, "
+        . "IF(`requestType` = 'deletion', `linkChoice`, NULL) AS `linkChoice`, `orgChoice`, " . $organisationColumn
         . '`orgChoiceDeadline`, `orgChoiceSendFailedAt`, `lastAttemptAt`, '
         . '`createdAt`, `updatedAt`, `processedAt`, `exportExpiresAt` '
         . 'FROM `tblDataDeletionRequests` WHERE `userUID` = ? ORDER BY `requestUID`',

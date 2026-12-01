@@ -29,7 +29,15 @@
  *   - Every visit that carries a token counts towards a per-IP-per-hour
  *     limit (security.org_choice_max_per_ip_per_hour, form key 'org_choice').
  *   - After the deadline (gdpr.org_choice_wait_days) the answer is no longer
- *     taken; the organisation's details are removed.
+ *     taken; the deadline counts as remove for the organisation the person is
+ *     still in, under the same conditions as an answer (D-040, D-119).
+ *   - The answer is only ever used for the organisation the question was
+ *     about (#379), and only if the link and that organisation are still the
+ *     ones the page found. "Remove" answered about an organisation the person
+ *     has left removes it only if nobody else has been in it since (D-113,
+ *     D-115); "keep", or no answer by the deadline, changes nothing about it
+ *     (D-116). When nothing records which organisation it was about, nothing
+ *     is removed and the person is told to contact us (D-114).
  *   - The page is never stored by browsers (a "token" in the address makes
  *     web/_functions/cache_headers.php send no-store, #213) and is kept out
  *     of search results.
@@ -102,7 +110,15 @@ else
 {
     $question = g2ml_orgChoiceFind($token);
 
-    if ($question === null)
+    // A database fault: nothing is wrong with the link; please try again.
+    if ($question === false)
+    {
+        // Not a question to show.
+        $question = null;
+        // The usual words for a form that cannot be handled just now.
+        $pageError = g2ml_words('form.error_unavailable', 'We cannot process this form just now. Please try again later.');
+    }
+    elseif ($question === null)
     {
         if (function_exists('__')) {
             $pageError = __('org_choice.error_invalid');
@@ -114,13 +130,51 @@ else
     {
         // The deadline's own outcome is applied now rather than waiting for
         // the scheduled job.
-        g2ml_orgChoiceAnswer($token, G2ML_ORG_CHOICE_DEFAULT);
+        $expiredResult = g2ml_orgChoiceAnswer($token, G2ML_ORG_CHOICE_DEFAULT);
         $question = null;
 
-        if (function_exists('__')) {
-            $pageError = __('org_choice.error_expired');
-        } else {
-            $pageError = 'The time to answer has passed, so the answer is taken as remove. The details are removed once your account is erased, unless the organisation now has another active member.';
+        // What the deadline did, in words that are true for it (#379).
+        $expiredMessages = [
+            'expired_later'   => g2ml_words('org_choice.error_expired_later', 'The time to answer has passed, so the answer is taken as remove. The details are removed when your account is erased, but only if you are still the only member then and nobody else has been a member since you were asked; if that cannot be confirmed, nothing is removed.'),
+            'expired_blocked' => g2ml_words('org_choice.error_expired_blocked', 'The time to answer has passed. Somebody else is or has been a member of this organisation since you were asked, or that cannot be confirmed, so nothing has been removed.'),
+            'try_again'       => g2ml_words('form.error_unavailable', 'We cannot process this form just now. Please try again later.'),
+        ];
+
+        // An organisation they have left: the deadline removed nothing (D-116).
+        if ($expiredResult === 'moved')
+        {
+            // Say that instead.
+            $answerState = 'moved';
+        }
+        // One of the outcomes with its own words.
+        elseif (isset($expiredMessages[$expiredResult]))
+        {
+            // Those words.
+            $pageError = $expiredMessages[$expiredResult];
+        }
+        // Nothing could be tied to an organisation, so nothing was removed (#379, D-114).
+        elseif ($expiredResult === 'expired_unconfirmed')
+        {
+            // Say that instead.
+            $pageError = g2ml_words('org_choice.error_expired_unconfirmed', 'The time to answer has passed. We cannot confirm which organisation this question was about, so nothing has been removed. If you want the organisation\'s details removed, please contact us.');
+        }
+        // Changed in between: as for any used link.
+        elseif ($expiredResult === 'invalid')
+        {
+            // The usual words.
+            $pageError = g2ml_words('org_choice.error_invalid', 'This link is not valid, or it has already been used.');
+        }
+        // Removed now: nobody else had been a member since the question was asked (#379, D-119).
+        elseif ($expiredResult === 'expired')
+        {
+            // Words that state the condition.
+            $pageError = g2ml_words('org_choice.error_expired_removed', 'The time to answer has passed, so the answer is taken as remove. Nobody else has been a member of the organisation since you were asked, so its details have been removed.');
+        }
+        // Anything else: nothing is claimed.
+        else
+        {
+            // The usual words.
+            $pageError = g2ml_words('org_choice.error_invalid', 'This link is not valid, or it has already been used.');
         }
     }
 }
@@ -156,17 +210,29 @@ if ($question !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
     {
         $answerResult = g2ml_orgChoiceAnswer($token, $postedChoice);
 
-        if (in_array($answerResult, ['kept', 'removed', 'removed_later', 'team'], true))
+        // Messages for the outcomes that are not shown in a box (#379).
+        $postMessages = [
+            'expired_unconfirmed' => g2ml_words('org_choice.error_expired_unconfirmed', 'The time to answer has passed. We cannot confirm which organisation this question was about, so nothing has been removed. If you want the organisation\'s details removed, please contact us.'),
+            'expired_later'       => g2ml_words('org_choice.error_expired_later', 'The time to answer has passed, so the answer is taken as remove. The details are removed when your account is erased, but only if you are still the only member then and nobody else has been a member since you were asked; if that cannot be confirmed, nothing is removed.'),
+            'expired_blocked'     => g2ml_words('org_choice.error_expired_blocked', 'The time to answer has passed. Somebody else is or has been a member of this organisation since you were asked, or that cannot be confirmed, so nothing has been removed.'),
+            'try_again'           => g2ml_words('form.error_unavailable', 'We cannot process this form just now. Please try again later.'),
+        ];
+
+        if (in_array($answerResult, ['kept', 'removed', 'removed_later', 'team', 'moved', 'unconfirmed', 'left_later', 'blocked', 'later_unconfirmed'], true))
         {
             $answerState = $answerResult;
         }
+        // It ran out between showing the page and the answer, or the database could not be reached.
+        elseif (isset($postMessages[$answerResult]))
+        {
+            // Words that are true for what happened.
+            $pageError = $postMessages[$answerResult];
+        }
+        // It ran out, and was removed: nobody else had been a member since the question was asked (#379, D-119).
         elseif ($answerResult === 'expired')
         {
-            if (function_exists('__')) {
-                $pageError = __('org_choice.error_expired');
-            } else {
-                $pageError = 'The time to answer has passed, so the answer is taken as remove. The details are removed once your account is erased, unless the organisation now has another active member.';
-            }
+            // Words that state the condition.
+            $pageError = g2ml_words('org_choice.error_expired_removed', 'The time to answer has passed, so the answer is taken as remove. Nobody else has been a member of the organisation since you were asked, so its details have been removed.');
         }
         else
         {
@@ -209,11 +275,31 @@ if ($question !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                         </div>
                         <?php } elseif ($answerState === 'removed_later') { ?>
                         <div class="alert alert-success" role="status">
-                            <?php if (function_exists('__')) { echo __('org_choice.done_remove_later'); } else { echo 'Thank you. Your answer is saved. Your organisation\'s details will be removed when your account is erased, if you are still its only member then.'; } ?>
+                            <?php if (function_exists('__')) { echo __('org_choice.done_remove_later_checked'); } else { echo 'Thank you. Your answer is saved. Your organisation\'s details are removed when your account is erased, but only if you are still its only member then and nobody else has been a member of it since you were asked; if that cannot be confirmed, nothing is removed.'; } ?>
+                        </div>
+                        <?php } elseif ($answerState === 'blocked') { ?>
+                        <div class="alert alert-info" role="status">
+                            <?php if (function_exists('__')) { echo __('org_choice.done_blocked'); } else { echo 'Thank you. Your answer is saved, but somebody else has been a member of this organisation since you were asked, or that cannot be confirmed, so nothing has been removed.'; } ?>
+                        </div>
+                        <?php } elseif ($answerState === 'later_unconfirmed') { ?>
+                        <div class="alert alert-info" role="status">
+                            <?php if (function_exists('__')) { echo __('org_choice.done_later_unconfirmed'); } else { echo 'Thank you. Your answer is saved, but we cannot confirm which organisation it is about, so it will not be used to remove anything. If you are the only member of an organisation when your account is erased, we e-mail you to ask about it.'; } ?>
                         </div>
                         <?php } elseif ($answerState === 'team') { ?>
                         <div class="alert alert-info" role="status">
                             <?php if (function_exists('__')) { echo __('org_choice.done_team'); } else { echo 'Thank you. Your organisation now has another active member, so its details stay with them and nothing has been removed.'; } ?>
+                        </div>
+                        <?php } elseif ($answerState === 'moved') { ?>
+                        <div class="alert alert-info" role="status">
+                            <?php if (function_exists('__')) { echo __('org_choice.done_moved'); } else { echo 'You are no longer a member of this organisation, so nothing about it has been changed.'; } ?>
+                        </div>
+                        <?php } elseif ($answerState === 'unconfirmed') { ?>
+                        <div class="alert alert-info" role="status">
+                            <?php if (function_exists('__')) { echo __('org_choice.done_unconfirmed'); } else { echo 'Thank you. Your answer is saved, but we cannot confirm which organisation it is about, so nothing has been removed. If you want the organisation\'s details removed, please contact us.'; } ?>
+                        </div>
+                        <?php } elseif ($answerState === 'left_later') { ?>
+                        <div class="alert alert-success" role="status">
+                            <?php if (function_exists('__')) { echo __('org_choice.done_left_later'); } else { echo 'Thank you. Your answer is saved. You are no longer a member of this organisation. Its details are removed when your account is erased, but only if nobody else has been a member of it since you were asked; if that cannot be confirmed, nothing is removed.'; } ?>
                         </div>
                         <?php } elseif ($answerState === 'kept') { ?>
                         <div class="alert alert-success" role="status">

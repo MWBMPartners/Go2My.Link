@@ -692,6 +692,13 @@ test('#368 review 2: organisation changes never lower a global administrator, an
         $body  = g2mlSignInTest_function($org, $name); // The function.
         $read  = strpos($body, '$' . $flag . ' = g2ml_orgIsGlobalAdmin('); // Read before anything changes.
         $write = strpos($body, 'UPDATE tblUsers SET orgHandle'); // The role is written.
+
+        // New SQL is written with backticked names (#379).
+        if ($write === false)
+        {
+            $write = strpos($body, 'UPDATE `tblUsers` SET `orgHandle`'); // The same, backticked.
+        }
+
         $keep  = strpos($body, 'g2ml_orgKeepGlobalAdmin('); // Put back after the account types.
         assert_true($read !== false && $write !== false && $keep !== false && $read < $write && $write < $keep, $name . ': read, write, then keep'); // Order.
         assert_contains('g2ml_orgRoleToStore($' . $flag, $body, $name); // The role written.
