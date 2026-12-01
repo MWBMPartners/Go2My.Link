@@ -128,3 +128,5 @@ tracked on its own issue.
 | [D-110](D-110-no-re-ask-on-new-terms-before-launch.md) | 2026-12-01 | A new Terms version asks nobody again, before launch | In force |
 | [D-111](D-111-test-sign-in-options-meanings.md) | 2026-12-01 | What the two other test-site sign-in choices do | In force |
 | [D-112](D-112-test-sites-use-live-values-for-settings-that-write-shared-records.md) | 2026-12-01 | Test sites use live values for settings that write into shared records | In force |
+| [D-113](D-113-left-organisation-removed-if-it-has-no-other-member.md) | 2026-12-01 | A removal answer about an organisation the person has left is still carried out if it has no other member | In force |
+| [D-114](D-114-logs-are-enough-for-unconfirmed-answers.md) | 2026-12-01 | For a removal answer that cannot be tied to an organisation, logs are enough | In force |
