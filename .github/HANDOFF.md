@@ -7,30 +7,32 @@
 
 Carry on without stopping until the first version can be installed and launched, with the old data
 moved across. Put every question to the owner as a question. Scope: essentials first (D-001),
-widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-111)
+widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-116)
 and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents.
 
 ## Where the work is
 
 - **Working branch:** `feat/2026-09-21-linkspage-and-sweep` (push finished pieces, D-005). One pull
   request to `alpha` when everything below is done (D-016; ask the owner first). Last code commit:
-  `496cd9a` (#365). Landed since 2026-11-30: #357, #349, #351, #364, #322, #337, #354, #367, #366,
-  #318, #368, #374, #371, #365.
+  `03bc0ae` (#158). Landed since 2026-11-30: #357, #349, #351, #364, #322, #337, #354, #367, #366,
+  #318, #368, #374, #371, #365, #158.
 - **In flight** (`.claude/worktrees/`, nothing committed there):
-  `w158s` staff page for a test copy's values (#158; seed 121, row A79; under review) ·
-  `w379` erasure answer tied to its organisation (#379; migration 059, row A80) ·
-  `w158i` the other test sign-in choices (#158, D-111; seed 123, row A81).
+  `w379` erasure answers tied to their organisation (#379, D-113 to D-116; migration 059, seed 122,
+  row A80; third round of fixes) · `wfollow` security follow-ups #372, #377, #376, #380, #369
+  (seed 124, row A82) · `w341b` more automatic checks (#341, #375).
   Each needs: Opus review until nothing blocking, merge, full tests, commit, push, issue comment.
-- **Codex reviews:** two catch-up reviews done and fixed (except #379); a third, of `cff6d78..496cd9a`,
-  is running. Allowance ran out once; resume the same session (`codex exec resume <id>`).
-- **Next free numbers:** seed 124, migration 060, checklist A82, decision D-112.
+- **Codex reviews:** two catch-up reviews done and fixed (except #379). A third, of
+  `cff6d78..496cd9a`, stopped at the allowance: resume session `01a22fea-e6c1-7170-a36d-eb39f660b512`
+  after 2026-12-01 09:20 (`codex exec resume`, in `.claude/worktrees/codex-rv`). Then review
+  `496cd9a..` (the #158 work onwards).
+- **Next free numbers:** seed 125, migration 060, checklist A83, decision D-117.
 
 ## Next, in order
 
-#356 erasure wording · #373, #369, #370, #372, #376, #377 small follow-ups · #375 flaky test ·
-#321 spelling sweep (alone) · #341 missing checks · #351 point 1 (leaked passwords) · #336 convert
-all code (last, alone) · goals, requirements and plan documents and the documentation sweep (#315) ·
-pull request, then read the first GitHub run · rehearsal with the owner's old-database export.
+#356 erasure wording · #373 · #321 spelling sweep (alone) · #351 point 1 (leaked passwords) · #336
+convert all code (last, alone) · goals, requirements and plan documents and the documentation sweep
+(#315) · pull request, then read the first GitHub run · rehearsal with the owner's old-database
+export.
 
 ## How to work
 
@@ -47,12 +49,12 @@ pull request, then read the first GitHub run · rehearsal with the owner's old-d
 
 ## Last verified
 
-1610 unit and 653 database tests, PHP 8.4, 8.5 and 8.6, MySQL 8.4 and MariaDB 11.4: all passed
-(#365). On GitHub only the lint and database-import checks run on pushes. No page has been checked in the owner's browser.
+1638 unit and 670 database tests, PHP 8.4, 8.5 and 8.6, MySQL 8.4 and MariaDB 11.4: all passed
+(#158). On GitHub only the lint and database-import checks run on pushes. No page has been checked in the owner's browser.
 
 ## Waiting on the owner
 
 The old database export (D-010) · outgoing e-mail with SPF and DKIM · security@go2my.link receiving
 mail (D-059) · legal review (D-014) · Dreamhost folder and GitHub environment (`docs/DEPLOYMENT.md`,
 "Owner set-up") · CAPTCHA keys · retiring the old database user (D-015) ·
-`PRE_LAUNCH_CHECKLIST.md` rows A1 to A78 · a disk clean-up (free space swung between 5 and 57 GB on 2026-11-30; about 50 old worktrees under `.claude/worktrees/`).
+`PRE_LAUNCH_CHECKLIST.md` rows A1 to A81 · a disk clean-up (free space swung between 5 and 57 GB on 2026-11-30; about 50 old worktrees under `.claude/worktrees/`).
