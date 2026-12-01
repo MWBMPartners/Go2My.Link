@@ -4,7 +4,7 @@
 > (a) decisions only the owner (Salem874) can make, (b) manual actions outside the codebase
 > (GitHub settings, DNS, credentials, payment providers), and (c) a log of what automation
 > did on your behalf. Companion to `.github/HANDOFF.md` (technical pick-up state), `PROJECT_STATUS.md`,
-> and `docs/LAUNCH_PLAN_2026-07-09.md`.
+> and [docs/PLAN.md](docs/PLAN.md) (the order of the remaining work).
 >
 > **Legend:** 🔴 launch-blocking · 🟠 important · 🟢 nice-to-have · ✅ done · ⏳ in progress · ❓ needs your decision
 >

@@ -519,3 +519,5 @@ Effort: **S** ≤0.5d · **M** 1-2d · **L** 3-5d · **XL** 1-2wk+. Model: **Hai
 ---
 
 *End of plan. All claims grounded in the working tree of `hardening/cycle-2-2026-07-04` as of 2026-07-09; code wins over docs/memory where they disagreed (see §0).*
+
+**Closed (2026-12-01): superseded by [PLAN.md](PLAN.md) and decision [D-001](decisions/D-001-install-scope.md); kept as a record of 2026-07-09, and not to be worked from.**

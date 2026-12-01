@@ -245,3 +245,5 @@ credentials. See `.github/HANDOFF.md`.)_
 
 - [GitHub Project Board](https://github.com/orgs/MWBMPartners/projects/4)
 - [Build Plan](.claude/plans/parsed-squishing-platypus.md)
+
+**Closed (2026-12-01): superseded by [docs/GOALS.md](docs/GOALS.md), [docs/PLAN.md](docs/PLAN.md) and [.github/HANDOFF.md](.github/HANDOFF.md); kept as a historical record.**

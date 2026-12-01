@@ -6,6 +6,10 @@ without the previous session's memory. Everything here is committed on purpose.
 > The one handoff is [`.github/HANDOFF.md`](../../.github/HANDOFF.md). Read that
 > first: it says where the work has got to. This folder is the *how*.
 
+> The order of the remaining work is in [docs/PLAN.md](../../docs/PLAN.md). The build plan here
+> still holds the detail of items put off until after launch (D-001); its `progress` list stops at
+> 2026-11-28, so check the issue and the code before treating an item as not done.
+
 ## What is here
 
 | File | What it is |

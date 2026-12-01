@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📚 Goals, requirements and plan documents (#315)
+
+- 📝 New: `docs/GOALS.md`, `docs/REQUIREMENTS.md` and `docs/PLAN.md`, linked from the README and the
+  assistants' entry files. The README's old progress tables were removed. Four old plan and status
+  documents now end by saying they are closed.
+- 📝 The owner's earlier decisions on #243 that this repository records are copied into
+  `docs/decisions/older/` (43 records; numbers 24, 39 and 44 are not recorded here).
+- 🧪 A new unit test checks the shape of the decision register.
+
 ### ✅ More automatic checks, and a steadier timing test (2026-12-01, #341, #375, D-054)
 
 - ✨ New workflow `quality.yml`. One check can block: every copied library file must be listed, with

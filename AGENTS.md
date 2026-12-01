@@ -17,11 +17,14 @@ At the start of every session, read and follow .llm-rules/00-core-rules.md.
    progress, what was tried and rejected, and what to do next. Start here.
    The owner's decisions are in [docs/decisions/](docs/decisions/README.md) and issue #243:
    **search both before asking any question.**
-2. **[`.OpenAI/CONTEXT.md`](.OpenAI/CONTEXT.md)** — the project entry point (a generated copy of the
+2. **[docs/GOALS.md](docs/GOALS.md), [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and
+   [docs/PLAN.md](docs/PLAN.md)** — what the project is for and what "done" means; what is needed to
+   build, install and run it; the order of the remaining work.
+3. **[`.OpenAI/CONTEXT.md`](.OpenAI/CONTEXT.md)** — the project entry point (a generated copy of the
    root `CLAUDE.md`).
-3. **[`.OpenAI/memory/working-rules.md`](.OpenAI/memory/working-rules.md)** — the full standing
+4. **[`.OpenAI/memory/working-rules.md`](.OpenAI/memory/working-rules.md)** — the full standing
    working rules, with the reasons. The list below is the short form.
-4. **[`.OpenAI/memory/MEMORY.md`](.OpenAI/memory/MEMORY.md)** — project memory: current state, file
+5. **[`.OpenAI/memory/MEMORY.md`](.OpenAI/memory/MEMORY.md)** — project memory: current state, file
    map, traps. **[`.OpenAI/memory/patterns.md`](.OpenAI/memory/patterns.md)** — coding conventions,
    including the strict no-shorthand rule.
 

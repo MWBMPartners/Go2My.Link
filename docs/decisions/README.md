@@ -8,15 +8,20 @@ record and stating the fact.
 Each record gives the date, the question, the answer, what it rules out, where it is implemented and
 what it replaces, and is also noted on the GitHub issue it governs.
 
-**Older decisions** (up to 2026-09-21, numbered 1–45) are on GitHub issue **#243** and have not yet
-been copied into this folder. Search both. Copying them, and adding the automatic shape check, is
-tracked on its own issue.
+**Older decisions** (up to 2026-09-25, numbered 1–46 on GitHub issue **#243**) are copied into
+[older/](older/README.md) where this repository records them; numbers 24, 39 and 44 are not
+recorded here, so read the issue for those. Search both.
+
+`tests/unit/decisions_register_test.php` checks the shape of both folders (numbers, fields, that
+the lists are complete), that a record which replaces or narrows another is named in that record's
+**Status** below (and the other way round), and that the assistants' entry files give a record
+number beside a dated decision. It cannot tell whether a record is still true.
 
 ## The register
 
 | No. | Date | Decision | Status |
 |---|---|---|---|
-| [D-001](D-001-install-scope.md) | 2026-11-26 | Install scope: essentials first | In force; widened by D-053 and D-054 |
+| [D-001](D-001-install-scope.md) | 2026-11-26 | Install scope: essentials first | In force; widened by D-053, D-054, D-068 and D-078 |
 | [D-002](D-002-install-starts-with-old-data.md) | 2026-11-26 | New install moves the old data too | In force |
 | [D-003](D-003-org-links-share-g2my-codes.md) | 2026-11-26 | Organisation links share the g2my.link codes | In force |
 | [D-004](D-004-dev-team-plugin-install.md) | 2026-11-26 | The owner installs the dev-team plugin | In force |
@@ -33,14 +38,14 @@ tracked on its own issue.
 | [D-015](D-015-old-database-password.md) | 2026-11-27 | The old database password is dealt with when that database is retired | In force |
 | [D-016](D-016-pull-request-after-essentials.md) | 2026-11-27 | The pull request is opened when the essentials are done | In force |
 | [D-017](D-017-erased-account-links.md) | 2026-11-28 | Erasing an account switches its links off unless the person chooses otherwise | In force |
-| [D-018](D-018-old-history-copied-exactly.md) | 2026-11-28 | The old click history is copied across complete and unchanged | In force |
+| [D-018](D-018-old-history-copied-exactly.md) | 2026-11-28 | The old click history is copied across complete and unchanged | In force; the sentence about the 90-day clean-up superseded by D-065; limited by D-038 |
 | [D-019](D-019-test-sites-own-copy.md) | 2026-11-28 | Alpha and beta each get their own full copy of the program files | In force |
-| [D-020](D-020-pricing-page-only-true.md) | 2026-11-28 | The pricing page says only what is true at launch | In force |
+| [D-020](D-020-pricing-page-only-true.md) | 2026-11-28 | The pricing page says only what is true at launch | In force; changed in part by D-025 |
 | [D-021](D-021-kept-links-one-choice.md) | 2026-11-28 | One choice with set periods covers all of a person's links | In force |
 | [D-022](D-022-team-links-stay-with-team.md) | 2026-11-28 | A team keeps its links when a member leaves | In force |
 | [D-023](D-023-admin-link-switch-before-launch.md) | 2026-11-28 | A screen to switch any short link off is built before launch | In force |
 | [D-024](D-024-enforce-free-link-limit.md) | 2026-11-28 | The Free link limit applies to individuals and to switching links back on | In force |
-| [D-025](D-025-free-no-api-30-day-statistics.md) | 2026-11-28 | Free has no API access and shows 30 days of statistics at launch | In force |
+| [D-025](D-025-free-no-api-30-day-statistics.md) | 2026-11-28 | Free has no API access and shows 30 days of statistics at launch | In force; changed in scope by D-044 |
 | [D-026](D-026-unblocking-restores-state.md) | 2026-11-28 | Removing a staff block restores the link as it was | In force |
 | [D-027](D-027-blocked-link-hides-destination.md) | 2026-11-28 | The information page hides a blocked link's destination | In force |
 | [D-028](D-028-old-links-without-organisation.md) | 2026-11-28 | Old links with no organisation belong to the owner's account | In force |
@@ -55,7 +60,7 @@ tracked on its own issue.
 | [D-037](D-037-limit-check-fault-allows.md) | 2026-11-28 | If the limit cannot be checked, the link is allowed | In force |
 | [D-038](D-038-erasure-cleans-moved-history.md) | 2026-11-28 | Erasing a moved person removes their identifiers from old history | In force |
 | [D-039](D-039-removed-address-shows-not-found.md) | 2026-11-28 | A removed organisation's own web address keeps answering "not found" | In force |
-| [D-040](D-040-org-choice-asked-later.md) | 2026-11-28 | The account is erased on time; an unanswered organisation choice is asked for by e-mail | In force |
+| [D-040](D-040-org-choice-asked-later.md) | 2026-11-28 | The account is erased on time; an unanswered organisation choice is asked for by e-mail | In force; narrowed by D-092 and D-116 |
 | [D-041](D-041-deleted-organisation-keeps-links-inactive.md) | 2026-11-28 | A deleted organisation keeps its links and QR codes, marked inactive | In force |
 | [D-042](D-042-fix-captcha-before-launch.md) | 2026-11-28 | The CAPTCHA is fixed before launch, allowing the provider's addresses | In force |
 | [D-043](D-043-free-click-counts-30-days.md) | 2026-11-28 | Free click counts show the last 30 days | In force |
@@ -71,12 +76,12 @@ tracked on its own issue.
 | [D-053](D-053-convert-all-code-before-launch.md) | 2026-11-29 | All existing code is brought up to the stricter code-writing rules before launch | In force |
 | [D-054](D-054-remaining-standards-gaps-before-launch.md) | 2026-11-29 | The remaining standards gaps are all closed before launch | In force |
 | [D-055](D-055-routine-merge-clashes-fixed-and-reported.md) | 2026-11-29 | Routine clashes when combining work are fixed and reported | In force |
-| [D-056](D-056-test-copies-of-four-kinds-of-data.md) | 2026-11-29 | Test sites keep their own copy of settings, plans, wording and LinksPage designs | In force |
+| [D-056](D-056-test-copies-of-four-kinds-of-data.md) | 2026-11-29 | Test sites keep their own copy of settings, plans, wording and LinksPage designs | In force; narrowed by D-112 |
 | [D-057](D-057-test-site-sign-in-stays-by-default.md) | 2026-11-29 | Signing in on a test site stays on that site unless a global admin chooses otherwise | In force |
 | [D-058](D-058-timed-jobs-page-refuses-changes-on-test-sites.md) | 2026-11-29 | The timed-jobs page refuses changes on test sites | In force |
 | [D-059](D-059-security-contact-address.md) | 2026-11-29 | The security contact file shows security@go2my.link | In force |
 | [D-060](D-060-breach-pauses-api-keys.md) | 2026-11-29 | The breach response pauses API keys until the owner sets a new password | In force |
-| [D-061](D-061-cookie-choice-made-real.md) | 2026-11-29 | The cookie choice is made real before launch | In force |
+| [D-061](D-061-cookie-choice-made-real.md) | 2026-11-29 | The cookie choice is made real before launch | In force; changed in part by D-077 |
 | [D-062](D-062-retention-periods-configurable.md) | 2026-11-29 | Old error records, dead invitations and consent choices are deleted after periods a global admin can change | In force |
 | [D-063](D-063-email-confirmation-required-to-sign-in.md) | 2026-11-29 | Confirming the e-mail address is required before signing in | In force |
 | [D-064](D-064-clean-up-starts-off-until-moved-data-checked.md) | 2026-11-29 | A new installation starts with the automatic clean-up off until the moved data is checked | In force |
@@ -128,7 +133,7 @@ tracked on its own issue.
 | [D-110](D-110-no-re-ask-on-new-terms-before-launch.md) | 2026-12-01 | A new Terms version asks nobody again, before launch | In force |
 | [D-111](D-111-test-sign-in-options-meanings.md) | 2026-12-01 | What the two other test-site sign-in choices do | In force |
 | [D-112](D-112-test-sites-use-live-values-for-settings-that-write-shared-records.md) | 2026-12-01 | Test sites use live values for settings that write into shared records | In force |
-| [D-113](D-113-left-organisation-removed-if-it-has-no-other-member.md) | 2026-12-01 | A removal answer about an organisation the person has left is still carried out if it has no other member | In force |
+| [D-113](D-113-left-organisation-removed-if-it-has-no-other-member.md) | 2026-12-01 | A removal answer about an organisation the person has left is still carried out if it has no other member | In force; narrowed by D-115 |
 | [D-114](D-114-logs-are-enough-for-unconfirmed-answers.md) | 2026-12-01 | For a removal answer that cannot be tied to an organisation, logs are enough | In force |
 | [D-115](D-115-later-member-blocks-an-old-removal.md) | 2026-12-01 | Anyone who has been in the organisation since the answer blocks an old "remove" | In force |
 | [D-116](D-116-silence-never-removes-a-left-organisation.md) | 2026-12-01 | Not answering never removes an organisation the person has left | In force |

@@ -7,25 +7,29 @@
 
 Carry on without stopping until the first version can be installed and launched, with the old data
 moved across. Put every question to the owner as a question. Scope: essentials first (D-001),
-widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-116)
+widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-118)
 and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents.
+
+What done means: [docs/GOALS.md](../docs/GOALS.md). What must be in place:
+[docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md). Order of the remaining work:
+[docs/PLAN.md](../docs/PLAN.md).
 
 ## Where the work is
 
 - **Working branch:** `feat/2026-09-21-linkspage-and-sweep` (push finished pieces, D-005). One pull
   request to `alpha` when everything below is done (D-016; ask the owner first). Last code commit:
-  `03bc0ae` (#158). Landed since 2026-11-30: #357, #349, #351, #364, #322, #337, #354, #367, #366,
-  #318, #368, #374, #371, #365, #158.
+  `4527a08` (#341). Landed since 2026-11-30: #357, #349, #351, #364, #322, #337, #354, #367, #366,
+  #318, #368, #374, #371, #365, #158, #341, #375, #315 (documents).
 - **In flight** (`.claude/worktrees/`, nothing committed there):
   `w379` erasure answers tied to their organisation (#379, D-113 to D-116; migration 059, seed 122,
   row A80; third round of fixes) · `wfollow` security follow-ups #372, #377, #376, #380, #369
-  (seed 124, row A82) · `w341b` more automatic checks (#341, #375).
+  (seed 124, row A82) · 
   Each needs: Opus review until nothing blocking, merge, full tests, commit, push, issue comment.
 - **Codex reviews:** two catch-up reviews done and fixed (except #379). A third, of
   `cff6d78..496cd9a`, stopped at the allowance: resume session `01a22fea-e6c1-7170-a36d-eb39f660b512`
   after 2026-12-01 09:20 (`codex exec resume`, in `.claude/worktrees/codex-rv`). Then review
   `496cd9a..` (the #158 work onwards).
-- **Next free numbers:** seed 125, migration 060, checklist A83, decision D-117.
+- **Next free numbers:** seed 125, migration 060, checklist A83, decision D-119.
 
 ## Next, in order
 
