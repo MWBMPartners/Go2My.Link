@@ -123,3 +123,7 @@ tracked on its own issue.
 | [D-105](D-105-move-reads-the-old-database-on-the-host.md) | 2026-11-30 | The data move reads the old database already on the host; the export is never uploaded | In force |
 | [D-106](D-106-data-downloads-refused-on-test-sites.md) | 2026-12-01 | Personal data downloads are refused on test sites | In force |
 | [D-107](D-107-captcha-provider-chooser.md) | 2026-12-01 | A global administrator chooses which anti-robot service is used | In force |
+| [D-108](D-108-api-keys-pause-until-terms-accepted.md) | 2026-12-01 | API keys pause until their owner accepts the Terms | In force |
+| [D-109](D-109-profile-open-without-accepting.md) | 2026-12-01 | The profile page is open to someone who has not accepted the Terms | In force |
+| [D-110](D-110-no-re-ask-on-new-terms-before-launch.md) | 2026-12-01 | A new Terms version asks nobody again, before launch | In force |
+| [D-111](D-111-test-sign-in-options-meanings.md) | 2026-12-01 | What the two other test-site sign-in choices do | In force |
