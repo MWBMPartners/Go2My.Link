@@ -127,3 +127,4 @@ tracked on its own issue.
 | [D-109](D-109-profile-open-without-accepting.md) | 2026-12-01 | The profile page is open to someone who has not accepted the Terms | In force |
 | [D-110](D-110-no-re-ask-on-new-terms-before-launch.md) | 2026-12-01 | A new Terms version asks nobody again, before launch | In force |
 | [D-111](D-111-test-sign-in-options-meanings.md) | 2026-12-01 | What the two other test-site sign-in choices do | In force |
+| [D-112](D-112-test-sites-use-live-values-for-settings-that-write-shared-records.md) | 2026-12-01 | Test sites use live values for settings that write into shared records | In force |
