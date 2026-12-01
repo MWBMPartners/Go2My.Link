@@ -203,7 +203,7 @@ test('#365: a password sign-in reaches only the acceptance page; one box is not 
     assert_contains('href="https://go2my.link/legal/privacy"', $page['body']); // The Privacy Policy.
     assert_contains('href="/privacy/export"', $page['body']); // The data download stays open.
     assert_contains('href="/privacy/delete"', $page['body']); // So does deletion.
-    assert_contains('https://go2my.link/logout', $page['body']); // And signing out.
+    assert_contains('href="/logout"', $page['body']); // And signing out, on this site's own sign-out page (#372).
     assert_contains('name="redirect" value="/index.php?route=links"', $page['body']); // The way back is kept.
     assert_contains('href="/accept-terms"', $page['body']); // The menu offers the page...
     assert_false(str_contains($page['body'], 'admin.go2my.link/links"'), 'The menu offers closed pages'); // ...and not the closed ones.
@@ -331,8 +331,8 @@ test('#365: without accepting, the data download, the file itself and a deletion
         $pending = $db->query("SELECT COUNT(*) AS `n` FROM `tblDataDeletionRequests` WHERE `requestType` = 'deletion' AND `status` = 'pending' AND `userUID` = " . $person['uid'])->fetch_assoc(); // The request.
         assert_same(1, (int) $pending['n'], 'No deletion request was made'); // Made.
 
-        $out = g2mlSignInIt_request('main', 'go2my.link', '/index.php?route=logout', [], $cookie); // Sign out.
-        assert_same(302, $out['status']); // Done.
+        $out = g2mlDebugTest_signOut('main', 'go2my.link', $cookie)['out']; // Sign out, with the button's form (#372).
+        assert_same(303, $out['status']); // Done.
         assert_same('/?logged_out=1', g2mlTermsIt_location($out)); // To the home page.
 
         $gone = g2mlSignInIt_request('admin', 'admin.go2my.link', '/index.php?route=privacy', [], $cookie); // The old session.

@@ -1022,9 +1022,9 @@ reference. No migration is part of a new installation.
 2. 📋 All **22** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **82** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **83** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   fifty-nine later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   sixty later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -1082,12 +1082,13 @@ reference. No migration is part of a new installation.
    `119_data_download_copy_words.sql`,
    `120_terms_next_sign_in_words.sql`,
    `121_test_copy_values_words.sql`,
-   `123_test_signin_choice.sql` (see the table below for
+   `123_test_signin_choice.sql`,
+   `124_followups_sign_out_and_devices_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 82 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 83 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-12-01: 22 schema files, 2 stored procedures, 82 seeds,
+> 📝 Counts as at 2026-12-01: 22 schema files, 2 stored procedures, 83 seeds,
 > 38 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1270,9 +1271,10 @@ key names instead of words:
 | `120_terms_next_sign_in_words.sql` | 27 strings for #365 (D-095): the `/accept-terms` page that asks accounts with no acceptance of the Terms to tick both sign-up boxes, its menu entry, the answer a script gets meanwhile, and the API's message and the API Keys page's label for a key paused until its owner accepts. No table change | Those places show the English written in the code |
 | `121_test_copy_values_words.sql` | 152 strings for #158: the staff page `/staff/test-copy`, where a global administrator on a test copy sees, changes and resets that copy's own values, and its menu entry (test copies only). No table change | The page and its menu entry show key names instead of words |
 | `123_test_signin_choice.sql` | #158 (D-057, D-072, D-111): the settings `auth.test_signin.alpha`, `auth.test_signin.beta` and `auth.test_signin.rc` (each `stay`; a choice already made is kept) and 34 strings: the staff page's part for choosing how people sign in on each test site, the test-site gate's go2my.link buttons, go2my.link's `/test-sites` page and the note on its sign-in page. No table change | Every test site keeps its own sign-in, and those places show the English written in the code |
+| `124_followups_sign_out_and_devices_words.sql` | 44 strings for #372, #376, #377 and #380: the sign-out page `/logout` on the main site and the dashboard (it now shows a "Sign out" button), the signed-in devices page (its messages were English written in the code, plus a note on test sites), a staff-page warning about forms open while the anti-robot service is switched, the refusal when an organisation administrator tries to remove a global administrator, and the test-site staff page's messages about ending sign-ins and an unreadable choice. No table change | Those places show the English written in the code |
 
-All sixty-one are safe to run more than once and safe on a database that already has them.
-Forty-eight are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All sixty-two are safe to run more than once and safe on a database that already has them.
+Forty-nine are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -2050,10 +2052,12 @@ WHERE `settingID` IN (
 AND `settingScope` = 'System';
 ```
 
-It should report five rows changed (fewer if some were already empty). With the
-four keys empty no form asks for the check, so automated programs are not
-stopped by it; the choice of service is cleared too. Sign in, then set the keys
-and the choice again on `/staff/captcha`.
+MySQL and MariaDB count only the rows whose value really changes, so it reports
+five rows changed when all five held something, fewer when some were already
+empty, and none when all five were empty already. A row that is missing is not
+counted either. With the four keys empty no form asks for the check, so
+automated programs are not stopped by it; the choice of service is cleared too.
+Sign in, then set the keys and the choice again on `/staff/captcha`.
 
 If you know the **other** service's keys are right and are already saved, you can
 switch to it instead and keep the check on. Replace `turnstile` with `recaptcha`
@@ -2066,9 +2070,26 @@ WHERE `settingID` = 'captcha.provider'
 AND `settingScope` = 'System';
 ```
 
-If it reports no row changed and the check still uses the wrong service, the
-`captcha.provider` row is missing (seed `118` not applied): use the first
-statement instead.
+"0 rows affected" does not tell you which of two things happened: the choice
+already held that value, or the `captcha.provider` row is missing (seed `118`
+not applied). To tell them apart, run:
+
+```sql
+SELECT `settingValue`
+FROM `tblSettings`
+WHERE `settingID` = 'captcha.provider'
+AND `settingScope` = 'System';
+```
+
+If it shows the service you wanted and the check still uses the wrong one, that
+service's two keys are not both saved, so the other service is used: use the
+first statement instead. If it shows no row at all, the row is missing: use the
+first statement instead too.
+
+While the settings table cannot be read at all, every form that always asks for
+the check is refused with "try again in a few minutes", and sign-in asks for it
+(and so refuses) only after repeated failed tries (#377). Nothing needs doing:
+it stops when the database answers again.
 
 > 🔒 **Security:** `auth_creds.php` (shared) and `.auth/auth_creds.php`
 > (per-component, thin) are excluded from git via `.gitignore` and blocked

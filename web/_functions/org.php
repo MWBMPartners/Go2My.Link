@@ -241,31 +241,61 @@ function g2ml_renderAccessDenied(string $deniedMessage): void
 // ============================================================================
 
 /**
- * Whether an account is a global administrator, by its stored role or by the
- * 'global-admin' account type (the same test changeMemberRole() uses, #328).
+ * The SQL test, used inside a WHERE, that an account is a global administrator
+ * now: either it holds a 'global-admin' account type that is switched on, in
+ * date and in the [default] organisation (as getEffectiveRole() counts it), or
+ * it has no global-administrator account type row at all, switched on or off,
+ * and its stored role says GlobalAdmin (a role set directly, #368 review).
+ *
+ * The stored role alone is not trusted when such a row exists (#376): a
+ * revoked or expired 'global-admin' type leaves tblUsers.role saying
+ * GlobalAdmin until the role is worked out again, and an organisation change
+ * used to put that stale role back.
+ *
+ * It names the account three times, so it takes three '?' values, all the
+ * account number, and expects tblUsers to be called `u`.
+ *
+ * @return string  A bracketed condition.
+ */
+function g2ml_orgGlobalAdminCondition(): string
+{
+    // A global-administrator type that counts now, as getEffectiveRole() counts it.
+    $activeType = "EXISTS (SELECT 1 FROM `tblUserAccountTypes` `uat` JOIN `tblAccountTypes` `at` ON `at`.`accountTypeID` = `uat`.`accountTypeID` "
+        . "WHERE `uat`.`userUID` = ? AND `at`.`roleName` = 'GlobalAdmin' AND `uat`.`orgHandle` = '[default]' AND `uat`.`isActive` = 1 "
+        . "AND (`uat`.`expiresAt` IS NULL OR `uat`.`expiresAt` > NOW()) AND `at`.`isActive` = 1)";
+
+    // No global-administrator type row of any kind.
+    $noTypeRow = "NOT EXISTS (SELECT 1 FROM `tblUserAccountTypes` `uat2` JOIN `tblAccountTypes` `at2` ON `at2`.`accountTypeID` = `uat2`.`accountTypeID` "
+        . "WHERE `uat2`.`userUID` = ? AND `at2`.`roleName` = 'GlobalAdmin')";
+
+    // Either one, the second only with the stored role.
+    return '(' . $activeType . ' OR (' . $noTypeRow . " AND `u`.`role` = 'GlobalAdmin' AND `u`.`userUID` = ?))";
+}
+
+/**
+ * Whether an account is a global administrator now (#368 review, #376).
+ *
+ * A 'global-admin' account type that is switched on and in date always
+ * counts. The stored role counts only for an account with no
+ * global-administrator type row at all (one whose role was set directly), so
+ * a revoked type is never brought back by a stale stored role. A database
+ * fault answers false: a global administrator's role can be put back by hand,
+ * but a wrong "yes" would hand out the highest role.
  *
  * @param  int $userUID  The account.
  * @return bool
  */
 function g2ml_orgIsGlobalAdmin(int $userUID): bool
 {
-    // The stored role.
-    $row = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [$userUID]);
+    // One question to the database (g2ml_orgGlobalAdminCondition()).
+    $row = dbSelectOne(
+        'SELECT COUNT(*) AS `found` FROM `tblUsers` `u` WHERE `u`.`userUID` = ? AND ' . g2ml_orgGlobalAdminCondition(),
+        'iiii',
+        [$userUID, $userUID, $userUID, $userUID]
+    );
 
-    // Stored as a global administrator.
-    if (is_array($row) && $row['role'] === 'GlobalAdmin')
-    {
-        return true; // Yes.
-    }
-
-    // Or holding the account type that makes one.
-    if (function_exists('getEffectiveRole'))
-    {
-        return (getEffectiveRole($userUID) === 'GlobalAdmin'); // As the account types say.
-    }
-
-    // Neither.
-    return false;
+    // A global administrator only when the account was found and matched.
+    return (is_array($row) && (int) $row['found'] === 1);
 }
 
 /**
@@ -297,6 +327,13 @@ function g2ml_orgRoleToStore(bool $isGlobalAdmin, string $orgRole): string
  * types (syncEffectiveRole()), which lowers a global administrator who holds
  * no 'global-admin' type row (for example one whose role was set directly).
  *
+ * The flag read before the change is not enough on its own (#376): the
+ * account is checked again inside the same UPDATE, so a 'global-admin' type
+ * revoked in the meantime is never undone here. Because the account-type
+ * changes may already have lowered the stored role, the check inside the
+ * UPDATE trusts the earlier reading of the stored role only for an account
+ * with no global-administrator type row at all.
+ *
  * @param  int  $userUID        The account.
  * @param  bool $isGlobalAdmin  From g2ml_orgIsGlobalAdmin(), read before the change.
  * @return void
@@ -309,13 +346,31 @@ function g2ml_orgKeepGlobalAdmin(int $userUID, bool $isGlobalAdmin): void
         return; // Done.
     }
 
-    // Back to global administrator, only if something lowered it.
-    dbUpdate("UPDATE `tblUsers` SET `role` = 'GlobalAdmin' WHERE `userUID` = ? AND `role` <> 'GlobalAdmin'", 'i', [$userUID]);
+    // Back to global administrator, only if something lowered it and the
+    // account still counts as one: an active global-administrator type, or no
+    // such type row at all (the earlier reading of its role stands).
+    dbUpdate(
+        "UPDATE `tblUsers` SET `role` = 'GlobalAdmin' WHERE `userUID` = ? AND `role` <> 'GlobalAdmin' AND ("
+        . "EXISTS (SELECT 1 FROM `tblUserAccountTypes` `uat` JOIN `tblAccountTypes` `at` ON `at`.`accountTypeID` = `uat`.`accountTypeID` "
+        . "WHERE `uat`.`userUID` = ? AND `at`.`roleName` = 'GlobalAdmin' AND `uat`.`orgHandle` = '[default]' AND `uat`.`isActive` = 1 "
+        . "AND (`uat`.`expiresAt` IS NULL OR `uat`.`expiresAt` > NOW()) AND `at`.`isActive` = 1) "
+        . "OR NOT EXISTS (SELECT 1 FROM `tblUserAccountTypes` `uat2` JOIN `tblAccountTypes` `at2` ON `at2`.`accountTypeID` = `uat2`.`accountTypeID` "
+        . "WHERE `uat2`.`userUID` = ? AND `at2`.`roleName` = 'GlobalAdmin'))",
+        'iii',
+        [$userUID, $userUID, $userUID]
+    );
 
-    // The signed-in person's own session says the same.
+    // The signed-in person's own session says what is stored now.
     if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] === $userUID)
     {
-        $_SESSION['user_role'] = 'GlobalAdmin'; // As stored.
+        // The stored role, read back.
+        $stored = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [$userUID]);
+
+        // Only a role that was read is copied into the session.
+        if (is_array($stored))
+        {
+            $_SESSION['user_role'] = (string) $stored['role']; // As stored.
+        }
     }
 }
 
@@ -434,7 +489,21 @@ function createOrganisation(string $name, string $handle, array $options = []): 
 
     // Update session data
     $_SESSION['user_org_handle'] = $handle;
-    $_SESSION['user_role']       = 'Admin';
+
+    // The role as stored now, read after the keep step, so a global
+    // administrator's session is not lowered to Admin (#376).
+    $creatorRole = dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1', 'i', [(int) $currentUser['userUID']]);
+
+    // Read: as stored.
+    if (is_array($creatorRole))
+    {
+        $_SESSION['user_role'] = (string) $creatorRole['role']; // Admin, or GlobalAdmin kept.
+    }
+    else
+    {
+        // Not read: the role written above.
+        $_SESSION['user_role'] = g2ml_orgRoleToStore($creatorIsGlobalAdmin, 'Admin'); // The per-request check corrects it.
+    }
 
     if (function_exists('refreshSessionAccountTypes'))
     {
@@ -656,6 +725,15 @@ function removeMember(string $orgHandle, int $userUID): array
     // A global administrator removed from an organisation stays a global
     // administrator (#368 review).
     $memberIsGlobalAdmin = g2ml_orgIsGlobalAdmin($userUID);
+
+    // Only a global administrator may remove a global administrator from an
+    // organisation (#376): an organisation administrator could otherwise move
+    // staff out of the organisation they are working in. Either the stored
+    // role or the account types saying so is enough to refuse.
+    if (!hasMinimumRole($currentUser['role'], 'GlobalAdmin') && ($member['role'] === 'GlobalAdmin' || $memberIsGlobalAdmin))
+    {
+        return ['success' => false, 'error' => g2ml_words('org.members_error_remove_global_admin', 'A global administrator can only be removed from an organisation by another global administrator.')];
+    }
 
     $result = dbUpdate(
         "UPDATE tblUsers SET orgHandle = '[default]', role = ? WHERE userUID = ? AND orgHandle = ?",

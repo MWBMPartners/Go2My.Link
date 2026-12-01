@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧰 Follow-ups: signing out, signed-in devices, the anti-robot check, organisations, test-site sign-in (#372, #376, #377, #380, #369)
+
+- 🔒 Signing out now needs the "Sign out" button's form with its form token (#372). Before, any
+  website could sign a person out by linking to `/logout` or loading it as an image. A plain visit
+  to `/logout` now shows a page with the button. The main site and the dashboard each have their own
+  `/logout` (the dashboard's security policy lets its forms post only to the dashboard itself); the
+  account menu's "Log Out" is a small form on both and works without JavaScript. After signing out
+  of the dashboard the browser stays on the dashboard and is told it is signed out.
+- 🌍 The signed-in devices page (`/profile/sessions`) no longer has English written only in the
+  code: every message, label, button and question goes through the translations (#372).
+- 🔒 If the settings cannot be read, the anti-robot check is no longer treated as switched off
+  (#377). The settings are tried once more; if they still cannot be read, forms that always ask for
+  the check (sign-up, contact, forgotten password, a new confirmation link, the home page link form)
+  are refused with "try again in a few minutes". Sign-in asks for the check only after repeated
+  failed tries, so a person who types the right password still gets in.
+- 🔒 A site key may no longer equal any secret key, whichever was typed last (#377): a new secret
+  key equal to the other service's public site key used to be accepted. The staff page also says
+  that a form open while the service is switched is refused once.
+- 📝 `auth_creds.example.php` and the installer no longer define or describe CAPTCHA constants
+  nothing reads, and point to `/staff/captcha` instead; the deployment guide's recovery steps now say
+  that "0 rows affected" can mean "already set" as well as "row missing", with a query to tell (#377).
+- 🐛 When the settings cannot be read, sign-ins are no longer cut short, ended or renewed by the
+  built-in lengths, which may be shorter than the ones a global administrator set (#376).
+- 🔒 An organisation administrator can no longer remove a global administrator from the
+  organisation (#376). Whether an account is a global administrator now trusts the stored role only
+  when it has no global-administrator account type at all, and the step that puts the role back
+  after an organisation change checks again, so a revoked type is never undone by a stale role.
+  Creating an organisation no longer lowers a global administrator's session role to Admin.
+- 🐛 Chrome, Firefox and Opera on an iPhone or iPad are recognised by the device check (#376).
+- 🔒 On a test site, if its sign-in choice cannot be read, the gate shows no password box and takes
+  no password: it says the check cannot be made just now (#380). Setting a test site back to its own
+  sign-in ends every sign-in on it and every unused hand-over, so nobody stays in through a
+  go2my.link sign-in the site no longer accepts; the staff page says how many were ended.
+- 🔒 On a test site's dashboard, the signed-in devices page lists and signs out only that test
+  site's sign-ins; it used to end the person's live sign-ins too (#380). A password change still
+  ends them all.
+- 📝 The hand-over page's security policy was checked by reading it: the main site allows its own
+  small scripts, and the page adds the one target address to where forms may go, so the automatic
+  post runs (#380). A comment on `/test-sites` that overstated its 404 is corrected.
+- 📝 Starting a session on the main site only when something needs one (#369) was looked at and
+  left: every page makes a form token before it is sent, so it would need a larger change. The
+  reason is written in `session.php`.
+- 🗄️ On deploy: seed `124`; checklist row A82. Not yet reviewed by a second reviewer.
+
 ### 📚 Goals, requirements and plan documents (#315)
 
 - 📝 New: `docs/GOALS.md`, `docs/REQUIREMENTS.md` and `docs/PLAN.md`, linked from the README and the

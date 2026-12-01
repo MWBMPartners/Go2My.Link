@@ -839,6 +839,82 @@ function logoutUser(): void
 }
 
 // ============================================================================
+// 🚪 Signing out needs a button on our own page (#372)
+// ============================================================================
+// Signing out used to happen on any visit to /logout. Any other website could
+// then sign a person out by putting that address in a link or an image. Now
+// only a form sent from our own page, carrying its form token, signs anybody
+// out. A plain visit to /logout (an old bookmark, a link, a browser without
+// JavaScript) shows a page with a "Sign out" button instead. The main site and
+// the dashboard each have their own /logout page, because the dashboard's
+// security policy only lets its forms post to the dashboard itself.
+// ============================================================================
+
+/**
+ * PURE — what the sign-out page does with one request (#372).
+ *
+ * @param  string $method    The request method, for example 'GET' or 'POST'.
+ * @param  bool   $signedIn  Whether somebody is signed in on this request.
+ * @param  bool   $tokenOK   Whether a POST carried a good form token. Ignored
+ *                           for any other method.
+ * @return string  'sign_out' (sign the person out now), 'confirm' (show the
+ *                 button), 'refused' (a form whose token failed: show the
+ *                 button with a note) or 'signed_out' (nobody is signed in).
+ */
+function g2ml_signOutAction(string $method, bool $signedIn, bool $tokenOK): string
+{
+    // Nobody to sign out, whatever was sent.
+    if (!$signedIn)
+    {
+        return 'signed_out'; // Said so, or sent home.
+    }
+
+    // Anything but a form only ever shows the button.
+    if (strtoupper($method) !== 'POST')
+    {
+        return 'confirm'; // A link, a bookmark or an image never signs anyone out.
+    }
+
+    // A form from our own page.
+    if ($tokenOK)
+    {
+        return 'sign_out'; // Signed out now.
+    }
+
+    // A form whose token was old, used or missing.
+    return 'refused'; // The button is shown again.
+}
+
+/**
+ * PURE — where the browser goes after signing out, or when nobody was signed
+ * in, on each site (#372). Always an address on the same site: the dashboard's
+ * security policy refuses to follow a form to another site, so the dashboard
+ * shows its own "You are signed out" page.
+ *
+ * @param  string $site      'main' (go2my.link) or 'admin' (the dashboard).
+ * @param  bool   $signedOut True straight after signing out; false when nobody
+ *                           was signed in to begin with.
+ * @return string            A path on the same site.
+ */
+function g2ml_signOutNextAddress(string $site, bool $signedOut): string
+{
+    // The dashboard: its own sign-out page, which says the person is signed out.
+    if ($site === 'admin')
+    {
+        return '/logout'; // Shown to someone who is not signed in.
+    }
+
+    // The main site, straight after signing out: the home page says so.
+    if ($signedOut)
+    {
+        return '/?logged_out=1'; // As before #372.
+    }
+
+    // The main site, nobody signed in: the home page.
+    return '/';
+}
+
+// ============================================================================
 // 🔍 Authentication State Checks
 // ============================================================================
 

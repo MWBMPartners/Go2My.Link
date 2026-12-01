@@ -373,7 +373,7 @@ $termsBoxes = [
                     <li><a href="<?php echo g2ml_sanitiseOutput($termsPrivacyBase . '/privacy/export'); // The data download. ?>"><?php echo g2ml_sanitiseOutput(g2ml_termsText('terms_accept.refuse_export', 'Download a copy of your data')); // Its words. ?></a></li>
                     <li><a href="<?php echo g2ml_sanitiseOutput($termsPrivacyBase . '/profile'); // The profile page (D-109). ?>"><?php echo g2ml_sanitiseOutput(g2ml_termsText('terms_accept.refuse_profile', 'Correct your details or change your password')); // Its words. ?></a></li>
                     <li><a href="<?php echo g2ml_sanitiseOutput($termsPrivacyBase . '/privacy/delete'); // Account deletion. ?>"><?php echo g2ml_sanitiseOutput(g2ml_termsText('terms_accept.refuse_delete', 'Delete your account')); // Its words. ?></a></li>
-                    <li><a href="<?php echo g2ml_sanitiseOutput(g2ml_mainSiteURL('/logout')); // Signing out, as the menu does it. ?>"><?php echo g2ml_sanitiseOutput(g2ml_termsText('terms_accept.refuse_signout', 'Sign out')); // Its words. ?></a></li>
+                    <li><a href="<?php echo g2ml_sanitiseOutput('/logout'); // This site's sign-out page, which shows the "Sign out" button (#372). ?>"><?php echo g2ml_sanitiseOutput(g2ml_termsText('terms_accept.refuse_signout', 'Sign out')); // Its words. ?></a></li>
                 </ul>
 
                 <p>

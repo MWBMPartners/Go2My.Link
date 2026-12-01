@@ -249,31 +249,9 @@ if (!defined('GOOGLE_CLIENT_SECRET'))
 }
 
 /**
- * reCAPTCHA credentials (fallback).
- * Not read. CAPTCHA keys are tblSettings rows captcha.recaptcha_site_key and
- * captcha.recaptcha_secret_key (docs/INSTALL.md).
+ * The anti-robot check (CAPTCHA: Cloudflare Turnstile or Google reCAPTCHA v2)
+ * has NO keys in this file, and nothing reads any CAPTCHA constant (#377).
+ * After the first sign-in, a global administrator types the keys on the
+ * dashboard page /staff/captcha (#374), which saves them in tblSettings, the
+ * secret key encrypted. See docs/DEPLOYMENT.md, "Setting the CAPTCHA keys".
  */
-if (!defined('RECAPTCHA_SITE_KEY'))
-{
-    define('RECAPTCHA_SITE_KEY', '');
-}
-
-if (!defined('RECAPTCHA_SECRET_KEY'))
-{
-    define('RECAPTCHA_SECRET_KEY', '');
-}
-
-/**
- * CloudFlare Turnstile credentials (fallback).
- * Not read. CAPTCHA keys are tblSettings rows captcha.turnstile_site_key and
- * captcha.turnstile_secret_key (docs/INSTALL.md).
- */
-if (!defined('TURNSTILE_SITE_KEY'))
-{
-    define('TURNSTILE_SITE_KEY', '');
-}
-
-if (!defined('TURNSTILE_SECRET_KEY'))
-{
-    define('TURNSTILE_SECRET_KEY', '');
-}

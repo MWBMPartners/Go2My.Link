@@ -120,14 +120,14 @@ test('#365: only the listed places stay open, on each site', function (): void
         assert_false(g2ml_termsGatePlaceAllowed('A', 'route:' . $route), $route . ' should be closed on the main site'); // Closed.
     }
 
-    $adminOpen = ['accept-terms', 'privacy', 'privacy/export', 'privacy/delete', 'privacy/consent', 'profile', 'profile/sessions', 'display', 'errors/403']; // The dashboard.
+    $adminOpen = ['accept-terms', 'privacy', 'privacy/export', 'privacy/delete', 'privacy/consent', 'profile', 'profile/sessions', 'display', 'logout', 'errors/403']; // The dashboard; its own sign-out page since #372.
 
     foreach ($adminOpen as $route) // Each open page.
     {
         assert_true(g2ml_termsGatePlaceAllowed('Admin', 'route:' . $route), $route . ' should be open on the dashboard'); // Open.
     }
 
-    $adminClosed = ['', 'links', 'links/create', 'links/edit', 'linkspage', 'linkspage/preview', 'analytics', 'org', 'org/members/invite', 'profile/edit', 'api-keys', 'staff/links', 'staff/test-access', 'security/breach-response', 'privacy/exports', 'legal/terms', 'logout', '#invalid']; // The dashboard.
+    $adminClosed = ['', 'links', 'links/create', 'links/edit', 'linkspage', 'linkspage/preview', 'analytics', 'org', 'org/members/invite', 'profile/edit', 'api-keys', 'staff/links', 'staff/test-access', 'security/breach-response', 'privacy/exports', 'legal/terms', 'logoutx', '#invalid']; // The dashboard.
 
     foreach ($adminClosed as $route) // Each closed page.
     {
@@ -170,7 +170,7 @@ test('#365: every open dashboard page exists, and every other dashboard page is 
     }
 
     sort($open); // In order.
-    assert_same(['accept-terms', 'display', 'privacy', 'privacy/consent', 'privacy/delete', 'privacy/export', 'profile', 'profile/sessions'], $open, 'Only these dashboard pages may be open'); // Exactly these.
+    assert_same(['accept-terms', 'display', 'logout', 'privacy', 'privacy/consent', 'privacy/delete', 'privacy/export', 'profile', 'profile/sessions'], $open, 'Only these dashboard pages may be open'); // Exactly these; logout since #372.
     assert_true($closed >= 20, 'Only ' . $closed . ' closed pages were found'); // The rest are closed.
     assert_false(g2ml_termsGatePlaceAllowed('Admin', g2ml_termsGatePlace(true, false, '')), 'The dashboard home page'); // Closed.
 
@@ -256,7 +256,7 @@ test('#365: the menu offers only the open places while the Terms are not accepte
     assert_contains("'/profile'", $short); // The profile (D-109).
     assert_false(str_contains($short, "'/links'") || str_contains($short, "'/api-keys'") || str_contains($short, "'/analytics'") || str_contains($short, "'/org'"), 'The short menu offers closed pages'); // Nothing closed.
 
-    $logout = strpos($nav, "g2ml_mainSiteURL('/logout')"); // Signing out.
+    $logout = strpos($nav, '<form method="post" action="/logout" class="m-0">'); // Signing out, as a form to this site's own page (#372).
     assert_true($logout !== false && $logout > $end, 'Signing out is offered in both menus'); // After both.
 });
 

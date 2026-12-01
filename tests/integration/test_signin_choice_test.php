@@ -291,7 +291,8 @@ test('#158 D-111: "shared" — one press on go2my.link, with a form token, for a
         assert_same(401, $again['status']); // Works once.
 
         // Signing out on go2my.link ends the alpha sign-in.
-        g2mlSignInTest_live('/index.php?route=logout', $sid); // Signed out there.
+        g2mlGateTest_mark('live'); // The live copy.
+        g2mlDebugTest_signOut('main', 'go2my.link', 'G2ML_SESSION=' . $sid); // Signed out there, with the button's form (#372).
         assert_same(0, (int) $db->query("SELECT COUNT(*) FROM `tblUserSessions` WHERE `isActive` = 1 AND `copyName` = 'alpha' AND `userUID` = " . $person['uid'])->fetch_row()[0], 'the alpha sign-in is still open'); // Ended.
         g2mlGateTest_mark(''); // The address decides.
         assert_same(401, g2mlGateTest_request('main', 'alpha.go2my.link', '/index.php?route=about', [], 'G2ML_SESSION_ALPHA=' . $alphaSid)['status']); // Asked to sign in again.
@@ -360,7 +361,7 @@ test('#158 D-111: "live" — the password on go2my.link each time, a one-time co
 
         // Signing out of rc leaves go2my.link signed in.
         g2mlGateTest_mark(''); // The address decides.
-        g2mlGateTest_request('main', 'rc.go2my.link', '/index.php?route=logout', [], 'G2ML_SESSION_RC=' . $rcSid); // Signed out of rc.
+        g2mlDebugTest_signOut('main', 'rc.go2my.link', 'G2ML_SESSION_RC=' . $rcSid); // Signed out of rc, with the button's form (#372).
         assert_same(0, (int) $db->query("SELECT COUNT(*) FROM `tblUserSessions` WHERE `isActive` = 1 AND `copyName` = 'rc' AND `userUID` = " . $person['uid'])->fetch_row()[0], 'rc is still signed in'); // Ended.
         $still = g2mlSignInTest_live('/index.php?route=test-sites', $newSid); // go2my.link.
         assert_same(200, $still['status']); // Still signed in there.
@@ -374,7 +375,8 @@ test('#158 D-111: "live" — the password on go2my.link each time, a one-time co
         assert_same(1, (int) $db->query("SELECT COUNT(*) FROM `tblUserSessions` WHERE `isActive` = 1 AND `copyName` = 'production' AND `userUID` = " . $person['uid'])->fetch_row()[0], 'the earlier go2my.link sign-in was left open after signing in again'); // Only the new one.
         $handOver2 = g2mlSignInTest_handOver(g2mlSignInTest_live('/index.php?route=test-sites&copy=rc&signed_in=' . $found2[1], $thirdSid)['body']); // Straight back.
         assert_same(303, g2mlSignInTest_post('main', 'rc.go2my.link', $handOver2, 'https://go2my.link')['status']); // Signed in on rc.
-        g2mlSignInTest_live('/index.php?route=logout', $thirdSid); // Signed out on go2my.link.
+        g2mlGateTest_mark('live'); // The live copy.
+        g2mlDebugTest_signOut('main', 'go2my.link', 'G2ML_SESSION=' . $thirdSid); // Signed out on go2my.link, with the button's form (#372).
         assert_same(1, (int) $db->query("SELECT COUNT(*) FROM `tblUserSessions` WHERE `isActive` = 1 AND `copyName` = 'rc' AND `userUID` = " . $person['uid'])->fetch_row()[0], '"live": signing out on go2my.link ended the rc sign-in'); // Still open.
     }
     finally

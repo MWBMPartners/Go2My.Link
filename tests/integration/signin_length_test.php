@@ -579,7 +579,7 @@ test('#368: signing out ends the kept sign-in and deletes the cookie; on a test 
 {
     $person = g2mlSignInIt_user($db, 'User'); // An account.
     $kept   = g2mlSignInIt_row($db, $person['uid']); // Kept on live.
-    $answer = g2mlSignInIt_request('main', 'go2my.link', '/index.php?route=logout', [], 'G2ML_SIGNIN=' . $kept); // Signing out with the cookie alone.
+    $answer = g2mlDebugTest_signOut('main', 'go2my.link', 'G2ML_SIGNIN=' . $kept)['out']; // Signing out with the cookie alone, with the button's form (#372).
     assert_true(g2mlSignInIt_deletes($answer, 'G2ML_SIGNIN'), 'The cookie was not deleted'); // Deleted.
     assert_same(0, (int) g2mlSignInIt_rowValue($db, $kept, '`isActive`'), 'The sign-in was not ended'); // Ended.
 
@@ -588,7 +588,7 @@ test('#368: signing out ends the kept sign-in and deletes the cookie; on a test 
     $dash     = g2mlSignInIt_row($db, $admin['uid'], ['copy' => 'alpha', 'ticked' => 0, 'expires' => 3600]); // alpha.admin.go2my.link.
     $liveRow  = g2mlSignInIt_row($db, $admin['uid'], ['ticked' => 0, 'expires' => 3600]); // The live site.
     $sid      = g2mlSignInIt_session($main, $admin['uid'], 'GlobalAdmin'); // Signed in on alpha.go2my.link.
-    g2mlSignInIt_request('main', 'alpha.go2my.link', '/index.php?route=logout', [], 'G2ML_SESSION_ALPHA=' . $sid); // Signed out there.
+    g2mlDebugTest_signOut('main', 'alpha.go2my.link', 'G2ML_SESSION_ALPHA=' . $sid); // Signed out there, with the button's form (#372).
 
     assert_same(0, (int) g2mlSignInIt_rowValue($db, $main, '`isActive`')); // Ended.
     assert_same(0, (int) g2mlSignInIt_rowValue($db, $dash, '`isActive`'), 'The other alpha address stayed signed in'); // Ended too.

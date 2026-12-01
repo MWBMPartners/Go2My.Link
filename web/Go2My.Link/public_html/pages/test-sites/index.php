@@ -30,8 +30,14 @@
  *     again.
  * The test site is named only by ?copy=alpha, beta or rc, and the address the
  * hand-over goes to is built from that name, so the page cannot be used to
- * send anyone elsewhere. Anywhere else (a custom domain, local development)
- * the page does not exist (404).
+ * send anyone elsewhere.
+ *
+ * Anywhere else (an organisation's own domain, local development, or the live
+ * copy reached at an address that is not one of its own) the page answers
+ * with the status 404 and a short "Page not found" message of its own, not
+ * the site's usual 404 page, and does nothing else. The page itself still
+ * runs there, so the site's menu and footer are shown around that message
+ * (#380: this comment used to say the page "does not exist").
  *
  * @package    Go2My.Link
  * @subpackage ComponentA
@@ -241,7 +247,7 @@ if ($copy === null && g2ml_testSignInLiveSideHere()) // The live copy, at a live
     return; // Stop here.
 }
 
-// Nothing here on any other copy that is not a test copy.
+// Anywhere else: a 404 status with a short message, and nothing more (#380).
 if ($copy === null) // A custom domain, local development, or a copy nothing identifies.
 {
     http_response_code(404); // Not found.

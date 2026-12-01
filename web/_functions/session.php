@@ -168,6 +168,19 @@ function g2ml_sessionCookieDomain(string $environment, string $componentDomain):
 // Not starting a session there at all was looked at and left: those three
 // uses would each need changing, and the age step would then fail closed.
 //
+// The main site still starts a session, and so keeps a file for 25 hours, for
+// every visit, including one from a browser or program that sends no cookie
+// (#369). Starting one only when something needs it was looked at and left,
+// because it is neither simple nor safe today: every main-site page writes to
+// the session before anything is sent (header.php puts a form token for the
+// page's scripts in every page, and the cookie banner and the home page's link
+// form each make one too), so a lazily started session would be started on
+// every page anyway. Doing better means taking those tokens out of pages that
+// do not need them and starting the session at the first write, which has to
+// happen before the first byte of the page is sent; a token made after that
+// would be lost and its form refused. That is a larger change for its own
+// issue.
+//
 // If the folder cannot be made or written, or the host does not allow the
 // code to change these settings, the host's own settings are used, every
 // setting already changed is put back, the reason is written to the server's
@@ -741,27 +754,110 @@ function destroyUserSession(): void
 // ============================================================================
 
 /**
+ * PURE — which sign-ins the signed-in devices page may list and end on this
+ * copy of the site (#380).
+ *
+ * The test sites share the live database (D-029), so without a limit "Sign
+ * out all other devices" on a test site's dashboard also ended the person's
+ * live sign-ins. A test site now lists and ends only the sign-ins made on it.
+ * The live site (and local development) keeps listing and ending every one,
+ * test sites included, because the live account is the one they all use.
+ *
+ * @param  bool   $isTestCopy    Whether this is a test copy (alpha, beta, rc).
+ * @param  string $copyName      This copy's name, as written in copyName.
+ * @param  bool   $columnsExist  Whether tblUserSessions has the copyName column (migration 058).
+ * @return array{scope: string, copy: string}  scope 'all' (every copy), 'copy'
+ *         (only copyName = copy) or 'none' (a test copy that cannot tell its
+ *         sign-ins apart: nothing may be ended there).
+ */
+function g2ml_signInDevicesScope(bool $isTestCopy, string $copyName, bool $columnsExist): array
+{
+    // The live site, or local development: every sign-in of the account.
+    if (!$isTestCopy)
+    {
+        return ['scope' => 'all', 'copy' => '']; // No limit.
+    }
+
+    // A test copy that can tell its own sign-ins apart.
+    if ($columnsExist)
+    {
+        return ['scope' => 'copy', 'copy' => $copyName]; // Its own only.
+    }
+
+    // A test copy without migration 058: it cannot tell, so it ends nothing.
+    return ['scope' => 'none', 'copy' => $copyName];
+}
+
+/**
+ * g2ml_signInDevicesScope() for the copy that is running now.
+ *
+ * @return array{scope: string, copy: string}
+ */
+function g2ml_signInDevicesScopeNow(): array
+{
+    // This copy's name.
+    $copyName = g2ml_signInCopyName();
+
+    // Whether it is a test copy; environment.php is loaded on every page.
+    $isTestCopy = (function_exists('g2ml_isTestEnvironment') && g2ml_isTestEnvironment($copyName));
+
+    // The column is asked about only on a test copy, where it matters.
+    $columnsExist = false;
+
+    // Only then.
+    if ($isTestCopy)
+    {
+        $columnsExist = g2ml_signInColumnsExist(); // Migration 058 applied?
+    }
+
+    // The answer.
+    return g2ml_signInDevicesScope($isTestCopy, $copyName, $columnsExist);
+}
+
+/**
  * List all active sessions for a user.
  *
  * Returns session metadata (device, IP, last activity) with a 'isCurrent' flag
  * indicating which session belongs to the current request.
  *
- * @param  int   $userUID  The user's UID
- * @return array           Array of session records, each with 'isCurrent' flag
+ * @param  int   $userUID          The user's UID
+ * @param  bool  $onlyThisCopy     True on the signed-in devices page: a test
+ *                                 site lists only its own sign-ins (#380)
+ * @return array                   Array of session records, each with 'isCurrent' flag
  */
-function listUserSessions(int $userUID): array
+function listUserSessions(int $userUID, bool $onlyThisCopy = false): array
 {
-    $sessions = dbSelect(
-        "SELECT sessionUID, sessionToken, ipAddress, userAgent, deviceInfo,
-                lastActivityAt, expiresAt, createdAt
-         FROM tblUserSessions
-         WHERE userUID = ?
-           AND isActive = 1
-           AND expiresAt > NOW()
-         ORDER BY lastActivityAt DESC",
-        'i',
-        [$userUID]
-    );
+    // Every sign-in of the account, unless the copy limits it.
+    $sql    = "SELECT `sessionUID`, `sessionToken`, `ipAddress`, `userAgent`, `deviceInfo`,
+                `lastActivityAt`, `expiresAt`, `createdAt`
+         FROM `tblUserSessions`
+         WHERE `userUID` = ?
+           AND `isActive` = 1
+           AND `expiresAt` > NOW()";
+    $types  = 'i'; // The account number.
+    $params = [$userUID]; // Which account.
+
+    // A test site lists only the sign-ins made on it (#380).
+    if ($onlyThisCopy)
+    {
+        // Which sign-ins this copy may see.
+        $scope = g2ml_signInDevicesScopeNow();
+
+        // Its own only.
+        if ($scope['scope'] === 'copy')
+        {
+            $sql     .= ' AND `copyName` = ?'; // This copy.
+            $types   .= 's'; // Text.
+            $params[] = $scope['copy']; // Its name.
+        }
+        elseif ($scope['scope'] === 'none')
+        {
+            return []; // It cannot tell which are its own, so it shows none.
+        }
+    }
+
+    // Newest use first.
+    $sessions = dbSelect($sql . ' ORDER BY `lastActivityAt` DESC', $types, $params);
 
     if ($sessions === false)
     {
@@ -803,22 +899,42 @@ function listUserSessions(int $userUID): array
  *
  * Includes an ownership check — the session must belong to the specified user.
  *
- * @param  int  $sessionUID  The session UID to revoke
- * @param  int  $userUID     The user's UID (ownership check)
- * @return bool              True if the session was revoked
+ * @param  int  $sessionUID    The session UID to revoke
+ * @param  int  $userUID       The user's UID (ownership check)
+ * @param  bool $onlyThisCopy  True on the signed-in devices page: a test site
+ *                             ends only a sign-in made on it (#380)
+ * @return bool                True if the session was revoked
  */
-function revokeSession(int $sessionUID, int $userUID): bool
+function revokeSession(int $sessionUID, int $userUID, bool $onlyThisCopy = false): bool
 {
-    $result = dbUpdate(
-        "UPDATE tblUserSessions
-         SET isActive = 0
-         WHERE sessionUID = ?
-           AND userUID = ?
-           AND isActive = 1",
-        'ii',
-        [$sessionUID, $userUID]
-    );
+    // The sign-in, if it is this account's and still on.
+    $sql    = 'UPDATE `tblUserSessions` SET `isActive` = 0 WHERE `sessionUID` = ? AND `userUID` = ? AND `isActive` = 1';
+    $types  = 'ii'; // Two numbers.
+    $params = [$sessionUID, $userUID]; // Which sign-in, whose.
 
+    // A test site ends only its own sign-ins (#380).
+    if ($onlyThisCopy)
+    {
+        // Which sign-ins this copy may end.
+        $scope = g2ml_signInDevicesScopeNow();
+
+        // Its own only.
+        if ($scope['scope'] === 'copy')
+        {
+            $sql     .= ' AND `copyName` = ?'; // This copy.
+            $types   .= 's'; // Text.
+            $params[] = $scope['copy']; // Its name.
+        }
+        elseif ($scope['scope'] === 'none')
+        {
+            return false; // It cannot tell, so it ends nothing.
+        }
+    }
+
+    // Ended, if it matched.
+    $result = dbUpdate($sql, $types, $params);
+
+    // True only when a row changed.
     return ($result !== false && $result > 0);
 }
 
@@ -829,26 +945,51 @@ function revokeSession(int $sessionUID, int $userUID): bool
 /**
  * Revoke all active sessions for a user except the current one.
  *
- * Used after password change to force re-authentication on all other devices.
+ * Used after password change to force re-authentication on all other devices
+ * (every copy: the password is shared), and by "Sign Out All Others" on the
+ * signed-in devices page, where a test site ends only its own (#380).
  *
  * @param  int    $userUID       The user's UID
  * @param  string $currentToken  The current session's plaintext token (to keep active)
+ * @param  bool   $onlyThisCopy  True on the signed-in devices page: a test site
+ *                               ends only the sign-ins made on it (#380)
  * @return int|false             Number of sessions revoked, or false when the database
- *                               refused, which is not the same as "none to revoke" (#351)
+ *                               refused, which is not the same as "none to revoke" (#351),
+ *                               or when a test site cannot tell its own sign-ins apart
  */
-function revokeAllOtherSessions(int $userUID, string $currentToken): int|false
+function revokeAllOtherSessions(int $userUID, string $currentToken, bool $onlyThisCopy = false): int|false
 {
     $currentHash = hash('sha256', $currentToken);
 
-    $result = dbUpdate(
-        "UPDATE tblUserSessions
-         SET isActive = 0
-         WHERE userUID = ?
-           AND sessionToken != ?
-           AND isActive = 1",
-        'is',
-        [$userUID, $currentHash]
-    );
+    // Every other sign-in of the account that is still on.
+    $sql    = 'UPDATE `tblUserSessions` SET `isActive` = 0 WHERE `userUID` = ? AND `sessionToken` != ? AND `isActive` = 1';
+    $types  = 'is'; // A number, then text.
+    $params = [$userUID, $currentHash]; // Whose, and which to keep.
+
+    // A test site ends only its own sign-ins (#380).
+    if ($onlyThisCopy)
+    {
+        // Which sign-ins this copy may end.
+        $scope = g2ml_signInDevicesScopeNow();
+
+        // Its own only.
+        if ($scope['scope'] === 'copy')
+        {
+            $sql     .= ' AND `copyName` = ?'; // This copy.
+            $types   .= 's'; // Text.
+            $params[] = $scope['copy']; // Its name.
+        }
+        elseif ($scope['scope'] === 'none')
+        {
+            // Recorded so the owner knows what to do.
+            g2ml_serverLog('[Go2My.Link] WARNING: "Sign Out All Others" was refused on a test site, because tblUserSessions has no copyName column to tell its own sign-ins from the live ones. Apply migration 058 (#380).');
+
+            return false; // It cannot tell, so it ends nothing.
+        }
+    }
+
+    // Ended.
+    $result = dbUpdate($sql, $types, $params);
 
     // The count, or false: the caller must be able to tell them apart.
     return $result;
@@ -926,6 +1067,22 @@ function parseDeviceInfo(string $userAgent): string
     elseif (preg_match('/Vivaldi\//', $userAgent))
     {
         $browser = 'Vivaldi';
+    }
+    elseif (preg_match('/OPiOS\//', $userAgent))
+    {
+        // Opera on an iPhone or iPad names itself OPiOS, not OPR (#376).
+        $browser = 'Opera';
+    }
+    elseif (preg_match('/CriOS\//', $userAgent))
+    {
+        // Chrome on an iPhone or iPad names itself CriOS, not Chrome, and has
+        // no "Version/", so it used to read as an unknown browser (#376).
+        $browser = 'Chrome';
+    }
+    elseif (preg_match('/FxiOS\//', $userAgent))
+    {
+        // Firefox on an iPhone or iPad names itself FxiOS, not Firefox (#376).
+        $browser = 'Firefox';
     }
     elseif (preg_match('/Firefox\//', $userAgent))
     {
@@ -1338,6 +1495,28 @@ function g2ml_signInLengthNow(bool $staysSignedIn, string $role): int
         g2ml_signInDaysFrom($days),                  // Checked.
         g2ml_signInAdminHoursFrom($adminHours)       // Checked.
     );
+}
+
+/**
+ * Whether this site's sign-in lengths were read from the settings on this
+ * request (#376). When the settings could not be read, g2ml_signInLengthNow()
+ * gives the built-in lengths, which may be shorter than the ones a global
+ * administrator set, so nothing may be cut back by them. Outside a page (no
+ * settings.php loaded) the built-in lengths are all there is, so they count as
+ * known.
+ *
+ * @return bool
+ */
+function g2ml_signInLengthsKnown(): bool
+{
+    // No settings file: a command or a test, where the built-in lengths are the lengths.
+    if (!function_exists('g2ml_settingsReadNow'))
+    {
+        return true; // Known.
+    }
+
+    // Read on this request, or read now on a second try.
+    return g2ml_settingsReadNow();
 }
 
 /**
@@ -1943,6 +2122,17 @@ function g2ml_signInCapFromLastUse(int $sessionUID, int $length): void
  */
 function g2ml_signInCapAccount(int $userUID, string $role): bool
 {
+    // The settings could not be read: the built-in lengths could cut a longer
+    // set length for good, so nothing is cut now. The next request that uses
+    // each sign-in cuts it back once the settings can be read (#376).
+    if (!g2ml_signInLengthsKnown())
+    {
+        // Recorded, without personal data beyond the account number.
+        g2ml_serverLog('[Go2My.Link] WARNING: the sign-ins of account ' . $userUID . ' were not cut back to its new role\'s length, because the settings could not be read. Each is cut back when next used (#376).');
+
+        return true; // Nothing refused; nothing done.
+    }
+
     // The two lengths this role may have now.
     $tickedLength   = g2ml_signInLengthNow(true, $role);
     $untickedLength = g2ml_signInLengthNow(false, $role);
@@ -2004,6 +2194,10 @@ function g2ml_signInKeepUp(array $session, string $plainToken): bool
     // Whether the box was ticked; missing before migration 058.
     $staysSignedIn = (isset($session['staysSignedIn']) && (int) $session['staysSignedIn'] === 1);
 
+    // Whether the lengths can be read; asked first, so a second try at
+    // reading the settings can still give the real lengths below (#376).
+    $lengthsKnown = g2ml_signInLengthsKnown();
+
     // The longest this sign-in may last now.
     $length = g2ml_signInLengthNow($staysSignedIn, $role);
 
@@ -2013,6 +2207,28 @@ function g2ml_signInKeepUp(array $session, string $plainToken): bool
 
     // The row.
     $sessionUID = (int) $session['sessionUID'];
+
+    // The settings could not be read, so $length is only the built-in one. A
+    // global administrator may have set a longer one, and a cut or an end is
+    // for good, so nothing is cut, ended or renewed on this request (#376).
+    // The row's own expiry still ends the sign-in on time.
+    if (!$lengthsKnown)
+    {
+        // Unticked: a sign-in cookie still does not belong with it.
+        if (!$staysSignedIn && g2ml_signInKeptHere())
+        {
+            g2ml_signInCookieForget(); // Deleted, if there is one.
+        }
+
+        // Ticked: the cookie is sent again only when missing or different, with the row's own expiry.
+        if ($staysSignedIn && g2ml_signInCookieValue() !== $plainToken && g2ml_signInKeptHere())
+        {
+            g2ml_signInCookieSend($plainToken, time() + $secondsLeft); // Same token, unchanged expiry.
+        }
+
+        // Still signed in, as the row says.
+        return true;
+    }
 
     // Unticked.
     if (!$staysSignedIn)

@@ -319,7 +319,8 @@ test('#158 D-111: the gate reads the choice for a post from go2my.link only, and
     assert_same('https://go2my.link', G2ML_TEST_SIGNIN_LIVE_ORIGIN); // Exactly.
 
     // A test site set to a go2my.link choice refuses its own password form, without trying the password.
-    assert_contains("if (g2ml_testSignInModeAllowsLive(g2ml_testSignInMode(\$copy))) // This test site signs people in on go2my.link (#158, D-111).\n        {\n            \$error = g2ml_testGateText('test_signin.gate_no_password'", $gate); // Refused first.
+    // #380: and a choice that cannot be read refuses it too, without trying the password.
+    assert_contains("elseif (g2ml_testSignInModeAllowsLive(\$formMode)) // This test site signs people in on go2my.link (#158, D-111).\n        {\n            \$error = g2ml_testGateText('test_signin.gate_no_password'", $gate); // Refused first.
 });
 
 test('#158 D-111: a hand-over sign-in is unticked and still meets the account and Terms checks', function (): void
@@ -447,7 +448,12 @@ test('#158: seed 123 holds the three settings at "stay" and every new word with 
         assert_contains("('en-GB', '" . $use[1] . "', '" . str_replace("'", "''", $english) . "', 'Test sites: sign-in choice', 1)", $seed, $use[1]); // Seeded the same.
     }
 
-    assert_same(count($keys), substr_count($seed, "('en-GB', '"), 'seed 123 holds words no code uses'); // Nothing extra.
+    // test_signin.staff_unreadable stopped being used in #380: its words ("keeps
+    // its own sign-in") stopped being true, and test_access.signin_unreadable
+    // (seed 124) replaced it. It stays in seed 123, which may already be applied.
+    assert_false(isset($keys['test_signin.staff_unreadable']), 'the retired sentence is used again'); // Retired.
+    assert_contains("('en-GB', 'test_signin.staff_unreadable', ", $seed); // Still seeded.
+    assert_same(count($keys) + 1, substr_count($seed, "('en-GB', '"), 'seed 123 holds words no code uses'); // Nothing extra but the retired one.
 });
 
 test('#158: the changed files use no shorthand', function (): void

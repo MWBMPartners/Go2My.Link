@@ -165,7 +165,7 @@ test('display #354: signed in, the account value wins and changes on the Display
     $row = g2mlUnfinishedTest_row($db, 'SELECT `displayPrefs` FROM `tblUsers` WHERE `email` = ?', array($email));
     assert_same('light.auto.standard.auto', $row['displayPrefs']); // Saved on the account.
 
-    $out = g2mlDebugTest_get('main', 'go2my.link', '/index.php?route=logout', $saved['session']); // Sign out.
+    $out = g2mlDebugTest_signOut('main', 'go2my.link', g2ml_sessionCookieName(g2ml_environmentForHost('go2my.link')) . '=' . $saved['session'])['out']; // Sign out, with the button's form (#372).
     assert_true(preg_match_all('~^Set-Cookie: G2ML_SESSION=([A-Za-z0-9,-]+)~mi', $out['headers'], $cookies) >= 1, $out['headers']); // A new session.
     $newSession = $cookies[1][count($cookies[1]) - 1]; // The last one sent.
     assert_same(array(), g2mlDisplayHttpTest_sent($out, 'g2ml_theme'), 'A cookie was set without permission'); // No consent given.
@@ -182,8 +182,8 @@ test('display #354: signing out with optional cookies allowed brings the cookie 
     $consent = g2ml_consentCookieName(g2ml_environmentForHost('go2my.link'));
     $session = g2ml_sessionCookieName(g2ml_environmentForHost('go2my.link'));
     g2mlDebugTest_get('admin', 'go2my.link', '/index.php?route=display', $sessionID); // The value is read into the session.
-    $headers = array('Cookie: ' . $session . '=' . $sessionID . '; ' . $consent . '=1.0%3Af1%3Aa0%3Am0; g2ml_theme=light.auto.standard.auto'); // An older cookie.
-    $out     = g2mlFailTest_request('main', 'go2my.link', '/index.php?route=logout', $headers); // Sign out.
+    $cookie  = $session . '=' . $sessionID . '; ' . $consent . '=1.0%3Af1%3Aa0%3Am0; g2ml_theme=light.auto.standard.auto'; // An older cookie.
+    $out     = g2mlDebugTest_signOut('main', 'go2my.link', $cookie)['out']; // Sign out, with the button's form (#372).
     $lines   = g2mlDisplayHttpTest_sent($out, 'g2ml_theme');
     assert_true(count($lines) > 0, $out['headers']);
     assert_contains('g2ml_theme=dark.more.cvd.auto', implode("\n", $lines)); // Brought up to date.

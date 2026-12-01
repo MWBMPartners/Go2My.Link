@@ -409,11 +409,16 @@ if (function_exists('g2ml_termsPending'))
 
                         <li><hr class="dropdown-divider"></li>
 
-                        <?php // Log Out ?>
-                        <li><a class="dropdown-item" href="<?php echo g2ml_mainSiteURL('/logout'); ?>">
-                            <i class="fas fa-sign-out-alt fa-fw" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('nav.logout'); } else { echo 'Log Out'; } ?>
-                        </a></li>
+                        <?php // Log Out: a small form posting to this site's own /logout, with its token (#372). It needs no JavaScript. ?>
+                        <li>
+                            <form method="post" action="/logout" class="m-0">
+                                <?php echo g2ml_csrfField('sign_out'); // The form's token: only our own page can sign anybody out. ?>
+                                <button type="submit" class="dropdown-item">
+                                    <i class="fas fa-sign-out-alt fa-fw" aria-hidden="true"></i>
+                                    <?php if (function_exists('__')) { echo __('nav.logout'); } else { echo 'Log Out'; } // The menu words. ?>
+                                </button>
+                            </form>
+                        </li>
                     </ul>
                 </li>
                 <?php } else { ?>

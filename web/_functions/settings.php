@@ -145,6 +145,52 @@ function loadSettingsCache(): void
 }
 
 /**
+ * Whether the site-wide settings were read from the database on this request
+ * (#376, #377). When they could not be read, getSetting() answers every
+ * question with the default written in the code, which is not the same as the
+ * setting being empty: an anti-robot key "reads as empty", and a sign-in
+ * length reads as the built-in one. Code that would act on such a value in a
+ * way that cannot be undone (letting a form through without the check,
+ * cutting a sign-in short) asks this first.
+ *
+ * @return bool  True once loadSettingsCache() has read the settings.
+ */
+function g2ml_settingsLoaded(): bool
+{
+    // Set only by a successful loadSettingsCache().
+    return (isset($GLOBALS['_g2ml_settings_loaded']['System']) && $GLOBALS['_g2ml_settings_loaded']['System'] === true);
+}
+
+/**
+ * g2ml_settingsLoaded(), but when the read at the start of the page failed it
+ * is tried once more first, at most once a request, because a short database
+ * fault may have passed (#376, #377).
+ *
+ * @return bool  True when the settings are read now.
+ */
+function g2ml_settingsReadNow(): bool
+{
+    // Tried again at most once a request.
+    static $triedAgain = false;
+
+    // Read already.
+    if (g2ml_settingsLoaded())
+    {
+        return true; // Known.
+    }
+
+    // One more try; a failure is logged by loadSettingsCache() itself.
+    if (!$triedAgain)
+    {
+        $triedAgain = true; // Never twice.
+        loadSettingsCache(); // Reads them, or logs why not.
+    }
+
+    // Read now, or still unknown.
+    return g2ml_settingsLoaded();
+}
+
+/**
  * Keep live's values of the settings a test copy compares with (D-086). None of
  * them is secret, so nothing needs decrypting.
  *

@@ -323,6 +323,127 @@ function g2mlDebugTest_get(string $root, string $host, string $path, string $ses
 }
 
 /**
+ * One raw request to the temporary copy of the site, with a whole Cookie
+ * header, used by g2mlDebugTest_signOut().
+ *
+ * @param  string                $root    'main', 'admin', 'short' or 'links'.
+ * @param  string                $host    The Host header.
+ * @param  string                $path    Path and query.
+ * @param  string                $cookie  The whole Cookie header, or ''.
+ * @param  array<string, string> $post    Form fields; a POST when not empty.
+ * @return array{status: int, headers: string, body: string}
+ */
+function g2mlDebugTest_raw(string $root, string $host, string $path, string $cookie, array $post = array()): array
+{
+    $site   = g2mlDebugTest_site(); // The servers.
+    $header = 'Host: ' . $host . "\r\n"; // The address.
+
+    if ($cookie !== '') // Cookies to send.
+    {
+        $header .= 'Cookie: ' . $cookie . "\r\n"; // Sent.
+    }
+
+    $options = array('header' => $header, 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 30, 'method' => 'GET'); // A GET.
+
+    if (count($post) > 0) // A form.
+    {
+        $options['method']  = 'POST'; // Sent by POST.
+        $options['header'] .= "Content-Type: application/x-www-form-urlencoded\r\n"; // As a browser sends a form.
+        $options['content'] = http_build_query($post); // The fields.
+    }
+
+    $stream = fopen('http://127.0.0.1:' . $site['ports'][$root] . $path, 'r', false, stream_context_create(array('http' => $options))); // Ask.
+
+    if ($stream === false) // No answer at all.
+    {
+        throw new RuntimeException('No answer for ' . $path); // Stop the test.
+    }
+
+    $meta = stream_get_meta_data($stream); // The headers.
+    $body = (string) stream_get_contents($stream); // The body.
+    fclose($stream); // Done.
+
+    preg_match('#^HTTP/\S+ (\d{3})#', (string) $meta['wrapper_data'][0], $status); // The status code.
+
+    return array('status' => (int) $status[1], 'headers' => implode("\n", $meta['wrapper_data']), 'body' => $body); // The answer.
+}
+
+/**
+ * A Cookie header brought up to date with the cookies an answer set: a new
+ * value replaces the old one, and a deleted cookie is left out.
+ *
+ * @param  string                $cookie    The whole Cookie header, or ''.
+ * @param  array{headers: string} $response An answer.
+ * @return string
+ */
+function g2mlDebugTest_mergeCookies(string $cookie, array $response): string
+{
+    $jar = array(); // name => value, in order.
+
+    foreach (explode(';', $cookie) as $part) // Each cookie sent.
+    {
+        $pair = explode('=', trim($part), 2); // Name and value.
+
+        if (count($pair) === 2 && $pair[0] !== '') // A real cookie.
+        {
+            $jar[$pair[0]] = $pair[1]; // Kept.
+        }
+    }
+
+    preg_match_all('/^Set-Cookie: ([^=;\s]+)=([^;\r\n]*)/mi', $response['headers'], $found, PREG_SET_ORDER); // Each cookie set.
+
+    foreach ($found as $set) // In the order sent; the last one wins.
+    {
+        if ($set[2] === '' || $set[2] === 'deleted') // Deleted.
+        {
+            unset($jar[$set[1]]); // Left out.
+        }
+        else
+        {
+            $jar[$set[1]] = $set[2]; // The new value.
+        }
+    }
+
+    $parts = array(); // The header again.
+
+    foreach ($jar as $name => $value) // Each cookie kept.
+    {
+        $parts[] = $name . '=' . $value; // Name and value.
+    }
+
+    return implode('; ', $parts); // The new header.
+}
+
+/**
+ * Sign out as a browser does since #372: open /logout (which shows the "Sign
+ * out" button and signs nobody out), then send its form with its token.
+ *
+ * @param  string $root    'main' or 'admin'.
+ * @param  string $host    The Host header.
+ * @param  string $cookie  The whole Cookie header.
+ * @return array{confirm: array, out: array, cookie: string}  The page with the
+ *         button, the answer to the form, and the cookies sent with the form.
+ */
+function g2mlDebugTest_signOut(string $root, string $host, string $cookie): array
+{
+    $confirm = g2mlDebugTest_raw($root, $host, '/index.php?route=logout', $cookie); // The page with the button.
+    $cookie  = g2mlDebugTest_mergeCookies($cookie, $confirm); // A session started or renewed by that page.
+    $token   = ''; // The form's token.
+
+    foreach (explode('</form>', $confirm['body']) as $form) // Each form.
+    {
+        if (str_contains($form, 'action="/logout"') && preg_match('/name="_csrf_token" value="([^"]+)"/', $form, $match) === 1) // A sign-out form.
+        {
+            $token = html_entity_decode($match[1], ENT_QUOTES); // Its token.
+        }
+    }
+
+    $out = g2mlDebugTest_raw($root, $host, '/index.php?route=logout', $cookie, array('_csrf_token' => $token)); // The form, sent.
+
+    return array('confirm' => $confirm, 'out' => $out, 'cookie' => $cookie); // Both answers.
+}
+
+/**
  * Create a user with the given role and sign them in. Returns the PHP session
  * ID to send as a cookie. The user is removed when the test run ends.
  *

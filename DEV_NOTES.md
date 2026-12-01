@@ -202,6 +202,12 @@ Cross-subdomain session sharing uses cookie domain `.go2my.link` in production (
 
 Since #368 a sign-in can also be kept by the "Keep me signed in" cookie; see the section at the top of this file.
 
+Signing out is a form, never a link (#372): only a POST to `/logout` carrying the `sign_out` form token signs anybody out; a plain visit shows a "Sign out" button. Each site posts to its own `/logout`, because the dashboard's security policy (`form-action 'self'`) blocks a form, and any redirect after it, that goes to another site. The shared page is `_includes/sign_out_page.php`; the rules are `g2ml_signOutAction()` and `g2ml_signOutNextAddress()` in `auth.php`.
+
+On a test site the signed-in devices page lists and ends only that test site's sign-ins (`g2ml_signInDevicesScope()`, #380); a password change still ends every copy's sign-ins, because the password is shared.
+
+When the settings cannot be read (`g2ml_settingsReadNow()` in `settings.php` is false after one retry), `getSetting()` gives the defaults written in the code. Code that would do something lasting with such a value must check first: the anti-robot check becomes "unknown" and refuses (#377), and sign-ins are not cut by the built-in lengths (#376).
+
 ### 🛡️ Form Security Tokens (CSRF, #291)
 
 Every form carries a long random token (a CSRF token, for "cross-site request forgery"), made by `g2ml_csrfField()` / `g2ml_generateCSRFToken()` and checked by `g2ml_validateCSRFToken()` in `web/_functions/security.php`. Another website cannot read our pages, so it cannot know the token, and so cannot send a form in a visitor's name. The design, since #291:

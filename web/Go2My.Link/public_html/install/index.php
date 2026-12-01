@@ -706,8 +706,10 @@ if (!defined('ENCRYPTION_KEY_SECONDARY'))
 // }
 
 // 🔐 Third-party service credentials (fallback; primary storage is tblSettings)
-// Nothing reads these yet, and there is no settings screen. CAPTCHA keys are
-// the captcha.* rows of tblSettings (docs/INSTALL.md).
+// Nothing reads these yet. The anti-robot (CAPTCHA) keys are not set in this
+// file at all: a global administrator types them on the dashboard page
+// /staff/captcha after the first sign-in (docs/DEPLOYMENT.md, "Setting the
+// CAPTCHA keys").
 if (!defined('MS365_CLIENT_ID'))
 {
     define('MS365_CLIENT_ID', '');
@@ -726,26 +728,6 @@ if (!defined('GOOGLE_CLIENT_ID'))
 if (!defined('GOOGLE_CLIENT_SECRET'))
 {
     define('GOOGLE_CLIENT_SECRET', '');
-}
-
-if (!defined('RECAPTCHA_SITE_KEY'))
-{
-    define('RECAPTCHA_SITE_KEY', '');
-}
-
-if (!defined('RECAPTCHA_SECRET_KEY'))
-{
-    define('RECAPTCHA_SECRET_KEY', '');
-}
-
-if (!defined('TURNSTILE_SITE_KEY'))
-{
-    define('TURNSTILE_SITE_KEY', '');
-}
-
-if (!defined('TURNSTILE_SECRET_KEY'))
-{
-    define('TURNSTILE_SECRET_KEY', '');
 }
 PHP;
 

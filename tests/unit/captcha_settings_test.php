@@ -267,10 +267,11 @@ test('#374: the page asks the database who the administrator is, refuses before 
     assert_true(in_array('captcha_settings_changed', g2ml_activityStaffActions(), true)); // Always logged.
 });
 
-test('#374: every word of the page is in seed 118 with the English in the code', function (): void
+test('#374: every word of the page is in seed 118 (or 124, #377) with the English in the code', function (): void
 {
     $root = dirname(__DIR__, 2) . '/web/'; // The web folder.
     $seed = (string) file_get_contents($root . '_sql/seeds/118_captcha_settings_words.sql'); // The seed.
+    $seed .= (string) file_get_contents($root . '_sql/seeds/124_followups_sign_out_and_devices_words.sql'); // The sentence added for #377.
     $code = (string) file_get_contents($root . '_functions/captcha_settings.php') . (string) file_get_contents($root . 'Go2My.Link/_admin/public_html/pages/staff/captcha/index.php'); // The code.
 
     preg_match_all("/g2ml_words\\('(captcha_settings\\.[a-z_]+)', '((?:[^'\\\\]|\\\\.)*)'/", $code, $uses, PREG_SET_ORDER); // Every use.
@@ -286,7 +287,7 @@ test('#374: every word of the page is in seed 118 with the English in the code',
         assert_contains("('en-GB', '" . $use[1] . "', '" . str_replace("'", "''", $english) . "', 'Staff: anti-robot check', 1)", $seed, $use[1]); // Seeded the same.
     }
 
-    assert_same(count($keys), substr_count($seed, "('en-GB', '"), 'Seed 118 holds words no code uses'); // Nothing extra.
+    assert_same(count($keys), substr_count($seed, "', 'Staff: anti-robot check', 1)") + 1, 'Seed 118 or 124 holds words of this page no code uses'); // Nothing extra; the menu entry has its own context.
 });
 
 test('#374: the new files use no shorthand', function (): void

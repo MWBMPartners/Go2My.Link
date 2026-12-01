@@ -95,17 +95,38 @@ require_once G2ML_INCLUDES
 // ============================================================================
 // All admin pages require at least the 'User' role. Unauthenticated users
 // are redirected to the login page on the main go2my.link domain.
+//
+// One page is the exception: the sign-out page (#372). It must answer someone
+// who is not signed in, because it is where the browser lands just after
+// signing out, and the dashboard's security policy does not let that landing
+// be on another site. The route is worked out first (finding the page file
+// changes nothing), so the check below knows which page was asked for.
 // ============================================================================
 
-requireAuth('User');
+// The page asked for; none means the dashboard's home page.
+$route = '';
+
+// Only text counts (#292 already turns other shapes into nothing).
+if (isset($_GET['route']) && is_string($_GET['route']))
+{
+    $route = $_GET['route']; // As the server's rewrite rule passed it on.
+}
+
+$pagesDir = __DIR__ . DIRECTORY_SEPARATOR . 'pages'; // Where the pages are.
+$resolved = resolveRoute($route, $pagesDir); // The page file, if any.
+
+// The sign-out page, and only that page, is open to everyone (#372).
+$isSignOutPage = ($resolved['file'] !== null && $resolved['segments'] === ['logout']);
+
+// Every other page needs a signed-in person.
+if (!$isSignOutPage)
+{
+    requireAuth('User'); // Redirects to the sign-in page and stops when nobody is signed in.
+}
 
 // ============================================================================
 // 🔀 Step 5: Route the Request
 // ============================================================================
-
-$route    = $_GET['route'] ?? '';
-$pagesDir = __DIR__ . DIRECTORY_SEPARATOR . 'pages';
-$resolved = resolveRoute($route, $pagesDir);
 
 // ============================================================================
 // 📥 Step 5b: GDPR Data Export Download (#162)

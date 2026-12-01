@@ -974,7 +974,12 @@ function g2ml_testGateSignInUser(int $userUID): bool
 // Never the reverse: nothing here, and nothing on a test copy, ever starts a
 // sign-in on the live site. The settings start with "auth.", so every copy
 // reads the live value and no test copy can change it (test_copy.php).
-// Anything unknown or unreadable counts as "stay".
+// Anything unknown counts as "stay". A choice that cannot be read refuses
+// every way in that depends on it: go2my.link offers nothing and accepts no
+// hand-over, and the test site's gate shows no password box (#380).
+//
+// Switching a test site back to "stay" ends every sign-in on it, so nobody
+// stays in through a go2my.link sign-in the site no longer accepts (#380).
 
 // The only address a hand-over may come from besides the test site's own.
 if (!defined('G2ML_TEST_SIGNIN_LIVE_ORIGIN')) // Not set elsewhere.
@@ -1471,7 +1476,7 @@ function g2ml_testSignInChangeCheck(string $copy, mixed $mode, mixed $understood
  *
  * @param  string $copy          'alpha', 'beta' or 'rc'.
  * @param  string $mode          'stay', 'live' or 'shared'.
- * @param  string $from          The choice before.
+ * @param  string $from          The choice before, or 'unknown' when it could not be read.
  * @param  int    $staffUserUID  Who changed it.
  * @return bool                  False when nothing was saved.
  */
@@ -1491,22 +1496,90 @@ function g2ml_testSignInSave(string $copy, string $mode, string $from, int $staf
 
     $status = 'failed'; // Until saved.
     $code   = 500;      // Until saved.
+    $ended  = null;     // Sign-ins ended: only counted when switching back to "stay".
 
     if ($saved) // It worked.
     {
         $status = 'success'; // Saved.
         $code   = 200;       // Saved.
+
+        // Back to the test site's own sign-in: end every sign-in on it (#380).
+        if (g2ml_testSignInEndsSignIns($from, $mode))
+        {
+            $ended = g2ml_testSignInEndCopy($copy); // How many, or false.
+        }
+    }
+
+    $logData = ['copy' => $copy, 'from' => $from, 'to' => $mode]; // Which site, and what to what.
+
+    if ($ended !== null) // Sign-ins were to be ended.
+    {
+        $logData['signInsEnded'] = $ended; // How many, or false when it failed.
     }
 
     if (function_exists('logActivity')) // The activity log is loaded.
     {
         logActivity('test_signin_changed', $status, $code, [ // Staff changes are always recorded.
-            'userUID' => $staffUserUID,                                   // Who made the change.
-            'logData' => ['copy' => $copy, 'from' => $from, 'to' => $mode], // Which site, and what to what.
+            'userUID' => $staffUserUID, // Who made the change.
+            'logData' => $logData,      // What changed, and what was ended.
         ]);
     }
 
+    $GLOBALS['_g2ml_test_signin_ended'] = $ended; // For the staff page's message.
+
     return $saved; // Whether it was saved.
+}
+
+/**
+ * PURE — whether a change of a test site's choice ends the sign-ins on it
+ * (#380): a change to "stay" from anything else ("live", "shared", or
+ * 'unknown' when the choice before could not be read). Sign-ins made while the
+ * test site took go2my.link sign-ins were made through go2my.link, and the
+ * site no longer accepts those.
+ *
+ * @param  string $from  The choice before, or 'unknown'.
+ * @param  string $to    The choice now.
+ * @return bool
+ */
+function g2ml_testSignInEndsSignIns(string $from, string $to): bool
+{
+    return ($to === 'stay' && $from !== 'stay'); // Away from go2my.link sign-ins, or perhaps so.
+}
+
+/**
+ * End every sign-in on one test site, and every hand-over to it not yet used
+ * (#380). Used when the site goes back to its own sign-in. A sign-in made
+ * through go2my.link is not marked as such, so all of them are ended: people
+ * who signed in with the test site's own form simply sign in again. Ending a
+ * sign-in never lets anyone in.
+ *
+ * @param  string $copy  'alpha', 'beta' or 'rc'.
+ * @return int|false     How many sign-ins were ended, or false when the
+ *                       database refused or the sign-ins cannot be told apart.
+ */
+function g2ml_testSignInEndCopy(string $copy): int|false
+{
+    if (!in_array($copy, g2ml_testAccessCopies(), true) || !function_exists('dbUpdate') || !function_exists('dbDelete')) // Not a test site, or no database functions.
+    {
+        return false; // Nothing done.
+    }
+
+    // Hand-overs not yet used stop working at once.
+    dbDelete('DELETE FROM `tblTestCopyHandOvers` WHERE `copyName` = ? AND `usedAt` IS NULL', 's', [$copy]); // Tidy up.
+
+    if (!function_exists('g2ml_signInColumnsExist') || !g2ml_signInColumnsExist()) // No copyName column (migration 058).
+    {
+        g2ml_serverLog('[Go2My.Link] WARNING: the sign-ins on the test site ' . $copy . ' could not be ended after it went back to its own sign-in, because tblUserSessions has no copyName column. Apply migration 058 (#368, #380).'); // Say what to do.
+
+        return false; // Nothing to match them by.
+    }
+
+    // Every sign-in on that test site, of every account.
+    return dbUpdate(
+        'UPDATE `tblUserSessions` SET `isActive` = 0 WHERE `copyName` = ? AND `isActive` = 1',
+        's', // Text.
+        [$copy] // Which test site.
+    );
 }
 
 // ============================================================================
@@ -1721,6 +1794,31 @@ function g2ml_testGateCaptchaDue(): bool
     }
 
     return true; // Unknown: show it.
+}
+
+/**
+ * PURE — the gate page's verdict and sign-in choice, once the choice has been
+ * read (#380).
+ *
+ * Before #380 a choice that could not be read counted as "stay", so the gate
+ * showed its password box, and took passwords, even on a test site set to
+ * sign people in on go2my.link only. Now an unreadable choice makes the page
+ * say the check cannot be made just now (status 503), with no form at all.
+ *
+ * @param  string      $verdict  From g2ml_testGateVerdict().
+ * @param  string|null $mode     From g2ml_testSignInModeRead(); null when unreadable.
+ * @return array{verdict: string, mode: string}
+ */
+function g2ml_testGatePageChoice(string $verdict, ?string $mode): array
+{
+    // The check itself could not be made, or the choice cannot be read.
+    if ($verdict === 'unavailable' || $mode === null)
+    {
+        return ['verdict' => 'unavailable', 'mode' => 'stay']; // No form.
+    }
+
+    // Known: as read.
+    return ['verdict' => $verdict, 'mode' => $mode];
 }
 
 /**
@@ -2132,7 +2230,13 @@ function g2ml_testGateEnforce(): void
     // The gate's own sign-in form.
     if ($method === 'POST' && $kind === 'page' && isset($_POST['g2ml_test_gate']) && $_POST['g2ml_test_gate'] === 'sign_in') // It was sent.
     {
-        if (g2ml_testSignInModeAllowsLive(g2ml_testSignInMode($copy))) // This test site signs people in on go2my.link (#158, D-111).
+        $formMode = g2ml_testSignInModeRead($copy); // The choice, or null when it cannot be read (#380).
+
+        if ($formMode === null) // Not known: the password form may be switched off, so it is not tried (#380).
+        {
+            $error = ''; // No message of its own: the page below says the check cannot be made.
+        }
+        elseif (g2ml_testSignInModeAllowsLive($formMode)) // This test site signs people in on go2my.link (#158, D-111).
         {
             $error = g2ml_testGateText('test_signin.gate_no_password', 'This test site does not take passwords. Sign in on go2my.link instead.'); // Refused, without trying the password.
         }
@@ -2141,7 +2245,7 @@ function g2ml_testGateEnforce(): void
             $error = g2ml_testGateHandleSignIn(); // Try to sign in.
         }
 
-        if ($error === '') // Signed in.
+        if ($formMode !== null && $error === '') // Signed in.
         {
             if (!headers_sent()) // Headers can still be sent.
             {
@@ -2195,7 +2299,10 @@ function g2ml_testGateEnforce(): void
 
     if ($kind === 'page' && $verdict !== 'unavailable') // A page with a way to sign in.
     {
-        $pageMode = g2ml_testSignInMode($copy); // "stay" when it cannot be read (#158).
+        // Unreadable means "cannot check": no password box that may be switched off (#380).
+        $pageChoice = g2ml_testGatePageChoice($verdict, g2ml_testSignInModeRead($copy));
+        $verdict    = $pageChoice['verdict']; // 'unavailable' when the choice cannot be read.
+        $pageMode   = $pageChoice['mode']; // The choice, when known.
     }
 
     g2ml_testGateSetPass($copy, false); // No hidden pass.

@@ -123,7 +123,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
             }
             else
             {
-                $currentMode = g2ml_testSignInMode($postedCopy); // The choice in force; "stay" when unreadable.
+                $currentMode = g2ml_testSignInModeRead($postedCopy); // The choice in force, or null when it cannot be read.
+
+                if ($currentMode === null) // Not known (#380).
+                {
+                    $currentMode = 'unknown'; // Never equal to a choice, so any choice is saved, and "stay" ends the sign-ins.
+                }
+
                 $postedMode  = g2ml_postedText('signin_mode'); // The choice sent.
                 $check       = g2ml_testSignInChangeCheck($postedCopy, $postedMode, g2ml_postedText('understood'), $currentMode); // May it be saved?
 
@@ -132,6 +138,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
                     if (g2ml_testSignInSave($postedCopy, $postedMode, $currentMode, $staffUID)) // Saved and recorded.
                     {
                         $actionSuccess = g2ml_testGateText('test_signin.staff_saved', 'The sign-in choice for {copy} is now: {choice}.', ['copy' => $copyLabels[$postedCopy], 'choice' => g2ml_testSignInModeWords($postedMode)['label']]); // Say so.
+
+                        $signInsEnded = null; // Whether sign-ins were ended (#380).
+
+                        if (isset($GLOBALS['_g2ml_test_signin_ended'])) // Set by the save.
+                        {
+                            $signInsEnded = $GLOBALS['_g2ml_test_signin_ended']; // How many, or false.
+                        }
+
+                        if (is_int($signInsEnded)) // Back to its own sign-in: everyone there was signed out.
+                        {
+                            $actionSuccess .= ' ' . g2ml_testGateText('test_access.signin_ended', 'Sign-ins ended on {copy}: {count}. Everyone signs in again with the test site\'s own form.', ['copy' => $copyLabels[$postedCopy], 'count' => (string) $signInsEnded]); // Say how many.
+                        }
+                        elseif ($signInsEnded === false) // They could not be ended.
+                        {
+                            $actionError = g2ml_testGateText('test_access.signin_end_failed', 'The choice is saved, but the sign-ins on {copy} could not be ended, so people who came in through go2my.link stay signed in until each sign-in runs out. The reason is in the server\'s error log.', ['copy' => $copyLabels[$postedCopy]]); // Say so.
+                        }
                     }
                     else
                     {
@@ -337,7 +359,7 @@ foreach ($copyLabels as $copy => $copyLabel) // Each test site.
                 <h3 id="test-signin-<?php echo $copy; // Fixed words. ?>" class="h5"><?php echo g2ml_sanitiseOutput($copyLabel); // The test site. ?></h3>
 
                 <?php if ($modeNow === null) { // Cannot be read. ?>
-                <p class="mb-3"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.staff_unreadable', 'The choice cannot be read just now, so this test site keeps its own sign-in.')); // Said plainly. ?></p>
+                <p class="mb-3"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_access.signin_unreadable', 'The choice cannot be read just now. Until it can, this test site lets nobody sign in, and go2my.link cannot open it.')); // Said plainly (#380: it no longer falls back to its own sign-in). ?></p>
                 <?php } else { // The choice in force. ?>
                 <p class="mb-3"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.staff_current', 'In use now: {choice}', ['choice' => g2ml_testSignInModeWords($modeNow)['label']])); // Which. ?></p>
                 <?php } // End of the choice in force. ?>

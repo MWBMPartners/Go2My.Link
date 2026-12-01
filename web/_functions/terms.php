@@ -497,7 +497,7 @@ function g2ml_termsGatePlace(bool $isRouter, bool $isOpenScript, mixed $route): 
  * including the download itself, account deletion and cookie choices), the
  * profile page and its signed-in devices page (correcting one's details,
  * changing the password and signing other devices out, D-109), display
- * settings and the error pages. Nothing else: no links, LinksPages, analytics,
+ * settings, its own sign-out page (#372) and the error pages. Nothing else: no links, LinksPages, analytics,
  * exports, organisation, API keys (paused, D-108) or staff pages.
  *
  * @param  string $component  G2ML_COMPONENT: 'A' or 'Admin'.
@@ -553,6 +553,7 @@ function g2ml_termsGatePlaceAllowed(string $component, string $place): bool
             'route:profile',          // Correcting one's details, and the password (D-109).
             'route:profile/sessions', // Signed-in devices: seeing them and signing others out (D-109).
             'route:display',          // Display settings.
+            'route:logout',           // Signing out: the dashboard's own sign-out page (#372).
         ];
         // Whole sections.
         $openPrefixes = ['route:errors/'];

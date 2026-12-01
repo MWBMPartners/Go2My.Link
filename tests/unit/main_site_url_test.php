@@ -107,7 +107,9 @@ test('nav.php sends main-site pages through g2ml_mainSiteURL(), and keeps Home a
 {
     $source = _g2mlMainSiteUrlTestRead('web/_includes/nav.php');
 
-    $mainSitePaths = array('/about', '/features', '/pricing', '/help', '/logout', '/login', '/register');
+    // /logout is not here since #372: each site has its own sign-out page,
+    // and the menu's form posts to it on the same site.
+    $mainSitePaths = array('/about', '/features', '/pricing', '/help', '/login', '/register');
 
     foreach ($mainSitePaths as $path)
     {

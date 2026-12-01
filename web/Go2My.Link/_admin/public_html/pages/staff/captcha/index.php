@@ -307,7 +307,8 @@ $selected = $checkState['provider']; // The one in use, or ''.
         <div class="alert alert-warning" role="note">
             <h2 class="h5"><?php echo g2ml_sanitiseOutput(g2ml_words('captcha_settings.warning_heading', 'Before you change a key')); // The heading. ?></h2>
             <p class="mb-2"><?php echo g2ml_sanitiseOutput(g2ml_words('captcha_settings.warning_wrong_key', 'A wrong key can stop people signing up, sending the contact form, resetting a password, making a link on the home page, and signing in after failed tries. This page cannot test a key: it does not contact the provider.')); // The risk. ?></p>
-            <p class="mb-0"><?php echo g2ml_sanitiseOutput(g2ml_words('captcha_settings.warning_try_it', 'Stay signed in here. Straight after saving, open the contact form in a private window and send a message. If it is refused, correct the keys, or remove both keys to switch the check off.')); // How to check. ?></p>
+            <p class="mb-2"><?php echo g2ml_sanitiseOutput(g2ml_words('captcha_settings.warning_try_it', 'Stay signed in here. Straight after saving, open the contact form in a private window and send a message. If it is refused, correct the keys, or remove both keys to switch the check off.')); // How to check. ?></p>
+            <p class="mb-0"><?php echo g2ml_sanitiseOutput(g2ml_words('captcha_settings.warning_open_forms', 'When the service in use changes, a form that someone already has open still shows the old service\'s check, so it is refused once. The form then shows the new check, and sending it again works.')); // What a switch does to open forms (#377). ?></p>
         </div>
         <?php } // End of the copy notice or warning. ?>
 

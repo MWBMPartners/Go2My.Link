@@ -130,6 +130,38 @@ function g2ml_captchaSettingsKeyLooksValid(#[\SensitiveParameter] string $value)
 }
 
 /**
+ * PURE — whether any provider's site key is the same text as any provider's
+ * secret key (#377). The site keys are public, so such a pair would publish a
+ * secret, whichever of the two was typed last.
+ *
+ * @param  array<string, string> $keys  setting name => value, as they would be.
+ * @return bool
+ */
+function g2ml_captchaSettingsSiteKeyIsASecret(#[\SensitiveParameter] array $keys): bool
+{
+    foreach (G2ML_CAPTCHA_SETTINGS_PROVIDERS as $siteProvider) // Each site key.
+    {
+        $siteKey = $keys[$siteProvider['site']]; // Its value.
+
+        if ($siteKey === '') // Not set.
+        {
+            continue; // Nothing to compare.
+        }
+
+        foreach (G2ML_CAPTCHA_SETTINGS_PROVIDERS as $secretProvider) // Against each secret key.
+        {
+            if ($siteKey === $keys[$secretProvider['secret']]) // The same text.
+            {
+                return true; // A secret would be shown.
+            }
+        }
+    }
+
+    // No site key is a secret key.
+    return false;
+}
+
+/**
  * PURE — work out what one asked-for change would do, without saving anything.
  *
  * @param  array<string, string> $current     The four keys and the choice now.
@@ -235,18 +267,18 @@ function g2ml_captchaSettingsPlan(
 
     $after = array_merge($current, $writes); // The settings as they would be.
 
-    // The site key is printed in public pages, so it must never be one of the
-    // secret keys: that would publish the secret.
+    // A site key is printed in public pages, so it must never be one of the
+    // secret keys: that would publish the secret. Every site key is compared
+    // with every secret key, both ways round (#377): before, only this
+    // provider's site key was checked, so a new secret key equal to the OTHER
+    // provider's site key, which is already public, was let through.
     if (isset($writes[$siteID]) || isset($writes[$secretID])) // A key of this provider changes.
     {
-        foreach (G2ML_CAPTCHA_SETTINGS_PROVIDERS as $other) // Against each secret key.
+        if (g2ml_captchaSettingsSiteKeyIsASecret($after)) // Some site key is some secret key.
         {
-            if ($after[$siteID] !== '' && $after[$siteID] === $after[$other['secret']]) // The same text.
-            {
-                $refused['error'] = 'same'; // Say so.
+            $refused['error'] = 'same'; // Say so.
 
-                return $refused; // Refused.
-            }
+            return $refused; // Refused.
         }
     }
 

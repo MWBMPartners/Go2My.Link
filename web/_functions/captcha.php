@@ -41,6 +41,11 @@
  *     pair (site key AND secret key)     log: the check cannot be made
  *   - this file did not load             each form refuses (they all check
  *                                        that the function exists first)
+ *   - the settings could not be read     refused ("try again in a few
+ *                                        minutes"), never taken as "no keys";
+ *                                        sign-in still works until its
+ *                                        failed-try limit asks for the check
+ *                                        (#377)
  *
  * THE BROWSER SECURITY POLICY
  * The Content-Security-Policy header tells the browser which addresses a page
@@ -151,19 +156,78 @@ function g2ml_captchaChosenProvider(): string
 }
 
 /**
+ * PURE — the answer when the settings could not be read (#377).
+ *
+ * Before #377 a settings fault made every key read as empty, so the check
+ * counted as switched off and every form went through without it. Now the
+ * state is 'unknown': nobody can tell whether a key is set, so the check
+ * counts as switched on and cannot be made. A form that always asks for the
+ * check (sign-up, contact, forgotten password, a new confirmation link, the
+ * home page link form) is refused with "try again in a few minutes". Sign-in
+ * asks for the check only after repeated failed tries, so a person who types
+ * the right password still gets in; only someone who has already failed a few
+ * times waits. That is the choice made so that a settings fault never locks
+ * everyone out of signing in.
+ *
+ * @param  bool  $settingsRead  Whether the settings were read (g2ml_settingsLoaded()).
+ * @param  array{state: string, provider: string, siteKey: string, secretKey: string} $config
+ *                              What the keys add up to, from g2ml_captchaConfigFrom().
+ * @return array{state: string, provider: string, siteKey: string, secretKey: string}
+ */
+function g2ml_captchaConfigWhenRead(bool $settingsRead, #[\SensitiveParameter] array $config): array
+{
+    // Read: the keys decide.
+    if ($settingsRead)
+    {
+        return $config; // As worked out.
+    }
+
+    // Not read: nothing is known, and no key is handed out.
+    return ['state' => 'unknown', 'provider' => '', 'siteKey' => '', 'secretKey' => ''];
+}
+
+/**
+ * Whether the settings have been read on this request (settings.php →
+ * g2ml_settingsReadNow(), which tries once more when the first read failed).
+ * A copy of this file loaded without settings.php (a test that stands in its
+ * own getSetting()) counts as read.
+ *
+ * @return bool
+ */
+function g2ml_captchaSettingsRead(): bool
+{
+    // Without settings.php there is nothing to ask.
+    if (!function_exists('g2ml_settingsReadNow'))
+    {
+        return true; // The stand-in getSetting() answers.
+    }
+
+    // Read, or read now on a second try.
+    return g2ml_settingsReadNow();
+}
+
+/**
  * The CAPTCHA settings of this installation.
  *
  * @return array{state: string, provider: string, siteKey: string, secretKey: string}
+ *   state 'unknown' when the settings could not be read (#377)
  */
 function g2ml_captchaConfig(): array
 {
-    return g2ml_captchaConfigFrom(
+    // Read first, so a second try can still fill the values below.
+    $settingsRead = g2ml_captchaSettingsRead();
+
+    // What the keys add up to (all empty when they could not be read).
+    $config = g2ml_captchaConfigFrom(
         (string) getSetting('captcha.turnstile_site_key', ''),
         (string) getSetting('captcha.turnstile_secret_key', ''),
         (string) getSetting('captcha.recaptcha_site_key', ''),
         (string) getSetting('captcha.recaptcha_secret_key', ''),
         g2ml_captchaChosenProvider() // The chosen provider (D-107).
     );
+
+    // Unread settings are never taken as "no keys" (#377).
+    return g2ml_captchaConfigWhenRead($settingsRead, $config);
 }
 
 /**
@@ -333,6 +397,14 @@ function g2ml_captchaCheck(array $post): string
     if ($config['state'] === 'off')
     {
         return 'not_configured';
+    }
+
+    // The settings could not be read, so whether a key is set is not known (#377).
+    if ($config['state'] === 'unknown')
+    {
+        g2ml_serverLog('[Go2My.Link] ERROR: the settings could not be read, so the CAPTCHA cannot be checked. Forms that need it are being refused until the database answers again (#377).');
+
+        return 'unavailable'; // Refused: try again in a few minutes.
     }
 
     if ($config['state'] !== 'ready')
