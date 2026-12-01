@@ -631,11 +631,17 @@ settings:
   it never reads or replaces a browser's session or "Keep me signed in" cookie
   and leaves no session files. On a test copy it therefore needs an API key; a
   signed-in browser alone is not enough.
-- **Signing in to the dashboard still goes through the live site** for anyone
-  already let in by the test-site gate (below). The page
-  shown after signing in, and the dashboard's "please sign in" redirect, name
-  the live addresses. Use the gate's own sign-in form on each test address, or
-  the one-time hand-over at `/test-sites` on the copy's main address (#357). Menus, links between our sites and most links in e-mails
+- **Signing in on a test copy stays on that test copy** (#158, D-057). The page
+  shown after signing in is the copy's own `/test-sites` page (for example
+  `https://alpha.go2my.link/test-sites`), which hands the sign-in over to the
+  copy's dashboard; the dashboard's "please sign in" redirect goes to the copy's
+  own sign-in page; and the sign-in page accepts a full address only on the
+  copy's own dashboard (`https://alpha.admin.go2my.link/...`), never the live
+  one. The live site is unchanged and refuses a test copy's dashboard. The
+  forgotten-password, new-password and sign-up pages send someone already
+  signed in to the same places. How people sign in on each test site can also be
+  changed to go through go2my.link: see "How people sign in on each test site"
+  below. Menus, links between our sites and most links in e-mails
   use the test copy's own addresses (#294). The exceptions are the e-mails
   that confirm an address, set a new password or invite someone into an
   organisation: sent from a test copy, they link to the **live** main site
@@ -643,10 +649,7 @@ settings:
   not signed in or not named for it, and the database (so the token or the
   invitation) is shared. The gate's sign-in page links to the live site's "forgot
   password" and "send a new confirmation link" pages for the same reason; no
-  page of the test site is opened past the gate. The sign-in handoff cannot follow
-  until the owner decides how the two test addresses share a sign-in: today a
-  test copy's cookie belongs to one host name only, so pointing the redirects
-  at the test addresses would loop. The error pages on g2my.link and lnks.page,
+  page of the test site is opened past the gate. The error pages on g2my.link and lnks.page,
   and the holding pages, also still link to the live site.
 - The live sign-in cookie (`G2ML_SESSION`) is set for all of `go2my.link`, so a
   browser also sends it to the test addresses. Each test copy uses its own name
@@ -700,7 +703,8 @@ After signing in on `https://<copy>.go2my.link`, open **`/test-sites`** there
 address. The sign-in is handed over by a one-time form post: it works once,
 for about a minute, only on that address, carries no password, and is checked
 against the database again when used. The gate's sign-in form also works on
-every test address.
+every test address, unless that test site's sign-in choice is "live" or
+"shared" (see "How people sign in on each test site" below).
 
 **Static files (pictures, styles, scripts).** Apache sends these without PHP,
 so for test copies only the upload (`scripts/sftp-deploy.sh`, through
@@ -738,10 +742,62 @@ code, or the browser is closed.
 **The hand-over is accepted only from the copy's main address.** The address it
 is posted to checks the browser's `Origin` header is exactly
 `https://<copy>.go2my.link`, and refuses the post otherwise, including when the
-header is missing, without using the hand-over up. Refusals are written to the
+header is missing, without using the hand-over up. The one exception is
+`https://go2my.link` itself, accepted only when that test site's sign-in choice
+(below) is "live" or "shared", and only for a hand-over posted to the copy's
+main address; when the choice cannot be read it counts as "stay", so the post is
+refused. Refusals are written to the
 server's log without the hand-over. Used and expired hand-overs are deleted by
 the timed clean-up job a day after they expire, whether or not
 `retention.enforcement_enabled` is on.
+
+#### 🔀 How people sign in on each test site (#158, D-057, D-072, D-111)
+
+A global administrator chooses, for alpha, beta and release-candidate
+separately, on the **live** page `https://admin.go2my.link/staff/test-access`
+(the lower part of the page). The choice is kept in the System settings
+`auth.test_signin.alpha`, `auth.test_signin.beta` and `auth.test_signin.rc`
+(seed `123`). They start with `auth.`, so every copy reads the live value and no
+test copy can change it; a test copy's page only shows it. A missing setting, an
+unknown value or a database that cannot be read all count as "stay".
+
+| Choice | What a person sees on the test site | Signing out |
+|---|---|---|
+| **stay** (the default) | The gate's own e-mail and password form, as before. | Ends the sign-ins on that test site only. |
+| **live** | No password box: a button "Sign in on go2my.link". They type their password on go2my.link's sign-in page every time and are brought straight back to the test site's `/test-sites` page. Someone already signed in on go2my.link is still asked for the password. | Signing out of the test site leaves them signed in on go2my.link. |
+| **shared** | The same button, plus "Continue with your go2my.link sign-in": someone already signed in on go2my.link presses one button there and is in. | As for "live", and signing out on go2my.link also ends their sign-ins on that test site. |
+
+Choosing anything but "stay" shows a warning and is saved only with the "I
+understand" box ticked; the server checks the box. Every change is written to
+the activity log (`test_signin_changed`).
+
+How it works, and what keeps it safe:
+
+- **Only go2my.link makes the hand-over, never the reverse.** go2my.link's
+  `/test-sites` page (it lists the test sites the signed-in person may use whose
+  choice is "live" or "shared") makes the same one-time hand-over the test
+  sites use between their own addresses (#357), for the test site's main
+  address only, after checking through the go2my.link sign-in that the person
+  is named for that test site or is a global administrator. Nothing on a test
+  copy can start a sign-in on go2my.link.
+- **"shared"** needs a press of the button, which carries a form token, so
+  another website cannot make a browser open a test site.
+- **"live"** needs a password sign-in on go2my.link made to come back to that
+  test site. The sign-in page then sends the browser to
+  `/test-sites?copy=<copy>&signed_in=<code>`: the code works once, within ten
+  minutes, and only in the same browser's session.
+- `?copy=` can only be `alpha`, `beta` or `rc`, and the address the hand-over
+  goes to is built from that name, so the page cannot send anyone elsewhere.
+- A handed-over sign-in is an unticked one ("Keep me signed in" is not carried
+  over), is refused for an account that must set a new password, and the Terms
+  check runs on it as on every request (D-095).
+- With "live" or "shared", the gate's own password form is refused on the
+  server, not just hidden.
+
+Without seed `123` every test site keeps its own sign-in. Signing out on
+go2my.link ends shared sign-ins only once migration `058` is in (it needs the
+`copyName` column). See owner action **A81** in
+[PRE_LAUNCH_CHECKLIST.md](../PRE_LAUNCH_CHECKLIST.md).
 
 #### 🧪 Settings a test copy keeps for itself
 
@@ -920,9 +976,9 @@ reference. No migration is part of a new installation.
 2. 📋 All **22** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **80** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **81** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   fifty-seven later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   fifty-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -978,12 +1034,13 @@ reference. No migration is part of a new installation.
    `117_policy_storage_words.sql`,
    `118_captcha_settings_words.sql`,
    `119_data_download_copy_words.sql`,
-   `120_terms_next_sign_in_words.sql` (see the table below for
+   `120_terms_next_sign_in_words.sql`,
+   `123_test_signin_choice.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 80 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 81 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-12-01: 22 schema files, 2 stored procedures, 80 seeds,
+> 📝 Counts as at 2026-12-01: 22 schema files, 2 stored procedures, 81 seeds,
 > 38 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1030,6 +1087,10 @@ reference. No migration is part of a new installation.
 > migration of its own (it uses migration `056`'s columns). Seeds `118` and `119` belong to other
 > branches not yet merged.
 > (Seeds `114` and `115` belong to other branches not yet merged.)
+>
+> Seed `123`, how people sign in on each test site (three settings and their
+> words), was added for #158. It needs no migration of its own. Seeds `121` and
+> `122` belong to other branches not yet merged.
 
 #### 🚨 The collation check — do this first, every time
 
@@ -1160,9 +1221,10 @@ key names instead of words:
 | `118_captcha_settings_words.sql` | The setting `captcha.provider` (empty) and 55 strings for #374: the staff page `/staff/captcha` for the CAPTCHA keys and the choice of service (D-107), and its menu entry. No table change | The page and the menu entry show key names; a choice made on the page is still saved |
 | `119_data_download_copy_words.sql` | 4 strings for #371: what the Export page says on a copy that makes no data downloads, and the Timed Jobs page's sentence about stray download files. No table change | The Export page shows key names on such a copy; the Timed Jobs page shows the English written in the code |
 | `120_terms_next_sign_in_words.sql` | 27 strings for #365 (D-095): the `/accept-terms` page that asks accounts with no acceptance of the Terms to tick both sign-up boxes, its menu entry, the answer a script gets meanwhile, and the API's message and the API Keys page's label for a key paused until its owner accepts. No table change | Those places show the English written in the code |
+| `123_test_signin_choice.sql` | #158 (D-057, D-072, D-111): the settings `auth.test_signin.alpha`, `auth.test_signin.beta` and `auth.test_signin.rc` (each `stay`; a choice already made is kept) and 34 strings: the staff page's part for choosing how people sign in on each test site, the test-site gate's go2my.link buttons, go2my.link's `/test-sites` page and the note on its sign-in page. No table change | Every test site keeps its own sign-in, and those places show the English written in the code |
 
-All fifty-nine are safe to run more than once and safe on a database that already has them.
-Forty-six are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All sixty are safe to run more than once and safe on a database that already has them.
+Forty-seven are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.

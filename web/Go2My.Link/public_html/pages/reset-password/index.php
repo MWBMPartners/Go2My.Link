@@ -22,11 +22,20 @@
  * ============================================================================
  */
 
-// Redirect if already authenticated
+// Redirect if already authenticated: to this copy's own addresses, never
+// another copy's (#158, D-057). The live site goes to the profile page; a
+// test copy to its own /test-sites page (main_site_url.php).
 if (function_exists('isAuthenticated') && isAuthenticated())
 {
-    header('Location: https://admin.go2my.link/profile');
-    exit;
+    $signedInAddress = 'https://admin.go2my.link/profile'; // The live profile page, when the helper is missing.
+
+    if (function_exists('g2ml_afterSignInAddress')) // The copy-aware helper is loaded.
+    {
+        $signedInAddress = g2ml_afterSignInAddress('/profile'); // This copy's address.
+    }
+
+    header('Location: ' . $signedInAddress); // Sent there.
+    exit; // Nothing else runs.
 }
 
 // Kept out of search results (#282).

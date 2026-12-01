@@ -105,7 +105,11 @@ test('post-login redirect: the login page, the dashboard sign-in check and .htac
             'g2ml_safePostLoginRedirect($_POST[\'redirect\'])',
         ),
         'web/_functions/auth.php' => array(
-            '$redirectURL = \'https://admin.go2my.link\' . $redirectURL;',
+            // This copy's own dashboard and sign-in page since #158 (the live
+            // ones on the live site, unchanged).
+            '$redirectURL = $dashboardAddress . $redirectURL;',
+            '$dashboardAddress = g2ml_currentSiteURL(\'admin\', \'\');',
+            '$loginAddress     = g2ml_currentSiteURL(\'main\', \'/login\');',
         ),
         'web/Go2My.Link/public_html/.htaccess' => array(
             'RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]',

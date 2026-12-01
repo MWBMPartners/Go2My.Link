@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔀 How people sign in on each test site (2026-12-01, #158)
+
+- 🐛 Signing in on a test copy (alpha, beta, release-candidate) no longer sends anyone to the live
+  site (D-057). The page after signing in is the copy's own `/test-sites` page; the dashboard's
+  "please sign in" redirect goes to the copy's own sign-in page; the sign-in page accepts a full
+  address only on the copy's own dashboard, and the live site refuses a test copy's. The
+  forgotten-password, new-password and sign-up pages send someone already signed in to the same
+  places. The live site behaves as before.
+- ✨ A global administrator can choose, for each test site, on the live page `/staff/test-access`,
+  how people sign in there (D-072, D-111): **its own sign-in** (the default), **sign in on
+  go2my.link** (the test site shows only a button; the password is typed on go2my.link each time
+  and the person is brought straight back; signing out of the test site leaves go2my.link signed
+  in), or **one sign-in shared with go2my.link** (the same, plus one press for someone already
+  signed in on go2my.link, and signing out on go2my.link signs them out of the test site). Anything
+  but the default shows a warning and needs an "I understand" box ticked, checked by the server.
+  Each change is logged.
+- 🔒 Only go2my.link makes these hand-overs, for the test site's main address only, after checking
+  that the person is named for that test site or is a global administrator; nothing on a test copy
+  starts a sign-in on go2my.link. A test site accepts a hand-over posted from `https://go2my.link`
+  only while its choice is "live" or "shared", and counts an unreadable choice as "stay". The
+  one-press button carries a form token; the way back after a password sign-in uses a one-time code
+  that works only in the same browser, within ten minutes. `?copy=` can name only the three test
+  sites. Handed-over sign-ins are unticked, refused for an account that must set a new password,
+  and still checked for the Terms.
+- 🗄️ Seed `123` (three settings `auth.test_signin.alpha`, `.beta`, `.rc`, all "stay", and the words).
+  No migration.
+
 ### 📜 Older accounts accept the Terms at their next sign-in (2026-12-01, #365)
 
 - ✨ Accounts with no acceptance of the Terms recorded (moved from the old service, made before the

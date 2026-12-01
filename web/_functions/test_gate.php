@@ -46,6 +46,15 @@
  *      address (the Origin header), is checked against the database and never
  *      carries a password.
  *
+ *   4a. SIGNING IN THROUGH GO2MY.LINK (#158, D-057, D-072, D-111). Each test
+ *      site has a sign-in choice, set on the live /staff/test-access page:
+ *      "stay" (the default: its own form), "live" or "shared" (sign in on
+ *      go2my.link and be handed straight back). Only then is a hand-over
+ *      posted from https://go2my.link accepted, and only to the copy's main
+ *      address. Only the live copy makes those hand-overs; no test copy ever
+ *      starts a live sign-in. See the section "How people sign in on each
+ *      test site" below.
+ *
  *   5. STATIC FILES. The web server serves pictures, styles and scripts
  *      without PHP. On a test copy the upload script writes a rule into each
  *      .htaccess that asks for a cookie holding a long random code (the
@@ -753,24 +762,51 @@ function g2ml_testGateHandOverCreate(int $userUID, string $copy, string $targetH
 }
 
 /**
- * PURE — whether a hand-over was posted from the copy's main address. Browsers
- * send the Origin header with a form posted to another address, and the site's
- * Referrer-Policy (strict-origin-when-cross-origin) leaves it in place between
- * two HTTPS addresses. So a missing one is refused too. This stops another
- * site making a visitor's browser post a hand-over made for someone else.
+ * PURE — whether a hand-over was posted from an address allowed to send one.
+ * Browsers send the Origin header with a form posted to another address, and
+ * the site's Referrer-Policy (strict-origin-when-cross-origin) leaves it in
+ * place between two HTTPS addresses. So a missing one is refused too. This
+ * stops another site making a visitor's browser post a hand-over made for
+ * someone else.
+ *
+ * Two addresses are allowed:
+ *   - the copy's own main address (https://alpha.go2my.link), always;
+ *   - the live main site, https://go2my.link, only when this test site's
+ *     sign-in choice is "live" or "shared" (#158, D-111), and only for a
+ *     hand-over posted to the copy's main address. The caller reads the
+ *     choice; an unreadable one is "stay", so it is refused.
  *
  * @param  mixed  $origin  The request's Origin header, or null.
  * @param  string $copy    The copy that is running.
+ * @param  string $mode    The copy's sign-in choice (g2ml_testSignInMode()).
+ * @param  string $host    This request's address (the Host header).
  * @return bool
  */
-function g2ml_testGateHandOverOriginOK(mixed $origin, string $copy): bool
+function g2ml_testGateHandOverOriginOK(mixed $origin, string $copy, string $mode = 'stay', string $host = ''): bool
 {
     if (!is_string($origin)) // Not sent.
     {
         return false; // Refused.
     }
 
-    return ($origin === 'https://' . g2ml_testGateCopyHosts($copy)['main']); // Exactly that address.
+    $hosts = g2ml_testGateCopyHosts($copy); // The copy's addresses.
+
+    if ($origin === 'https://' . $hosts['main']) // Exactly the copy's main address.
+    {
+        return true; // Allowed, as always.
+    }
+
+    if ($origin !== G2ML_TEST_SIGNIN_LIVE_ORIGIN) // Neither that nor go2my.link.
+    {
+        return false; // Refused.
+    }
+
+    if (!g2ml_testSignInModeAllowsLive($mode)) // This test site keeps its own sign-in.
+    {
+        return false; // Refused.
+    }
+
+    return (g2ml_testGateNormaliseHost($host) === $hosts['main']); // Only to the copy's main address.
 }
 
 /**
@@ -917,6 +953,560 @@ function g2ml_testGateSignInUser(int $userUID): bool
     }
 
     return true; // Signed in.
+}
+
+// ============================================================================
+// 🔀 How people sign in on each test site (#158, D-057, D-072, D-111)
+// ============================================================================
+//
+// A global administrator chooses, for each test site, on the LIVE page
+// /staff/test-access (System settings auth.test_signin.alpha, .beta, .rc):
+//
+//   stay    The default. The test site's own sign-in form, as before.
+//   live    The test site shows only a button. The person signs in on
+//           go2my.link (typing the password there each time) and is brought
+//           straight back by a hand-over that the LIVE site makes. Signing
+//           out of the test site leaves them signed in on go2my.link.
+//   shared  The same, plus someone already signed in on go2my.link gets in by
+//           pressing one button there, and signing out on go2my.link also
+//           ends their sign-ins on that test site.
+//
+// Never the reverse: nothing here, and nothing on a test copy, ever starts a
+// sign-in on the live site. The settings start with "auth.", so every copy
+// reads the live value and no test copy can change it (test_copy.php).
+// Anything unknown or unreadable counts as "stay".
+
+// The only address a hand-over may come from besides the test site's own.
+if (!defined('G2ML_TEST_SIGNIN_LIVE_ORIGIN')) // Not set elsewhere.
+{
+    define('G2ML_TEST_SIGNIN_LIVE_ORIGIN', 'https://go2my.link'); // The live main site, exactly.
+}
+
+// How long after a password sign-in on go2my.link the way back still works,
+// in seconds: time enough to accept the Terms first if asked (D-095).
+if (!defined('G2ML_TEST_SIGNIN_FRESH_SECONDS')) // Not set elsewhere.
+{
+    define('G2ML_TEST_SIGNIN_FRESH_SECONDS', 600); // Ten minutes.
+}
+
+/**
+ * PURE — the three choices, the default first.
+ *
+ * @return array<int, string>
+ */
+function g2ml_testSignInModes(): array
+{
+    return ['stay', 'live', 'shared']; // "stay" is the default (D-057).
+}
+
+/**
+ * PURE — the setting that holds one test site's choice.
+ *
+ * @param  string $copy  'alpha', 'beta' or 'rc'.
+ * @return string        For example auth.test_signin.alpha.
+ */
+function g2ml_testSignInSettingName(string $copy): string
+{
+    return 'auth.test_signin.' . $copy; // Starts with "auth.", so shared by every copy.
+}
+
+/**
+ * PURE — a stored value as one of the three choices. Only an exact "live" or
+ * "shared" counts; anything else, a missing value included, is "stay".
+ *
+ * @param  mixed $value  The stored value.
+ * @return string        'stay', 'live' or 'shared'.
+ */
+function g2ml_testSignInModeFrom(mixed $value): string
+{
+    if ($value === 'live' || $value === 'shared') // One of the other two, exactly.
+    {
+        return $value; // As stored.
+    }
+
+    return 'stay'; // The default, for anything else.
+}
+
+/**
+ * One test site's choice, read straight from the live settings table (not the
+ * page's cache), so a fault is seen as a fault.
+ *
+ * @param  string $copy  'alpha', 'beta' or 'rc'.
+ * @return string|null   'stay', 'live' or 'shared'; null when it cannot be read.
+ */
+function g2ml_testSignInModeRead(string $copy): ?string
+{
+    if (!in_array($copy, g2ml_testAccessCopies(), true)) // Not a test site.
+    {
+        return 'stay'; // Nothing else is possible.
+    }
+
+    try
+    {
+        $rows = g2ml_testGateSelect( // The site-wide rows of the setting.
+            "SELECT `settingScope`, `settingValue`, `settingDefault` FROM `tblSettings` "
+            . "WHERE `settingID` = ? AND `settingScope` IN ('System', 'Default') AND `settingScopeRef` IS NULL",
+            's', // Text.
+            [g2ml_testSignInSettingName($copy)] // Its name.
+        );
+    }
+    catch (\Throwable $fault) // The database could not answer.
+    {
+        g2ml_serverLog('[Go2My.Link] WARNING: the test-site sign-in choice could not be read, so the test site keeps its own sign-in: ' . $fault->getMessage()); // Say why.
+        return null; // Unreadable.
+    }
+
+    $chosen = null; // No value until found.
+
+    foreach (['System', 'Default'] as $scope) // The usual order: System first.
+    {
+        foreach ($rows as $row) // Each row read.
+        {
+            if ($chosen === null && (string) $row['settingScope'] === $scope) // The first row of this scope.
+            {
+                $chosen = $row['settingValue']; // Its value.
+
+                if ($chosen === null) // No value of its own.
+                {
+                    $chosen = $row['settingDefault']; // Its default.
+                }
+
+                if ($chosen === null) // Neither.
+                {
+                    $chosen = ''; // Counted as found, and as "stay".
+                }
+            }
+        }
+    }
+
+    return g2ml_testSignInModeFrom($chosen); // "stay" when there is no row at all.
+}
+
+/**
+ * One test site's choice; "stay" when it cannot be read.
+ *
+ * @param  string $copy  'alpha', 'beta' or 'rc'.
+ * @return string        'stay', 'live' or 'shared'.
+ */
+function g2ml_testSignInMode(string $copy): string
+{
+    $mode = g2ml_testSignInModeRead($copy); // From the database.
+
+    if ($mode === null) // Unreadable.
+    {
+        return 'stay'; // Fail safe: the test site keeps its own sign-in.
+    }
+
+    return $mode; // The choice.
+}
+
+/**
+ * PURE — whether a choice lets go2my.link sign people in to the test site.
+ *
+ * @param  string $mode  From g2ml_testSignInMode().
+ * @return bool
+ */
+function g2ml_testSignInModeAllowsLive(string $mode): bool
+{
+    return ($mode === 'live' || $mode === 'shared'); // Only these two.
+}
+
+/**
+ * PURE — a test site named in a web address (?copy=), or null. Only the three
+ * exact names are accepted, so the address can never lead anywhere else.
+ *
+ * @param  mixed $value  The value sent.
+ * @return string|null   'alpha', 'beta', 'rc', or null.
+ */
+function g2ml_testSignInCopyFromQuery(mixed $value): ?string
+{
+    if (is_string($value) && in_array($value, g2ml_testAccessCopies(), true)) // Exactly one of the names.
+    {
+        return $value; // That test site.
+    }
+
+    return null; // Anything else.
+}
+
+/**
+ * PURE — the page on go2my.link that brings a person back to a test site.
+ *
+ * @param  string $copy  'alpha', 'beta' or 'rc'.
+ * @return string        A path on the live main site.
+ */
+function g2ml_testSignInReturnPath(string $copy): string
+{
+    return '/test-sites?copy=' . $copy; // On go2my.link.
+}
+
+/**
+ * PURE — the test site a sign-in page's "redirect" value asks to go back to,
+ * or null. Only the exact path g2ml_testSignInReturnPath() makes counts.
+ *
+ * @param  mixed $value  The redirect value.
+ * @return string|null   'alpha', 'beta', 'rc', or null.
+ */
+function g2ml_testSignInCopyFromReturn(mixed $value): ?string
+{
+    if (!is_string($value)) // Not text.
+    {
+        return null; // Not a way back.
+    }
+
+    foreach (g2ml_testAccessCopies() as $copy) // Each test site.
+    {
+        if ($value === g2ml_testSignInReturnPath($copy)) // Exactly its way back.
+        {
+            return $copy; // That test site.
+        }
+    }
+
+    return null; // Anything else.
+}
+
+/**
+ * PURE — the address of go2my.link's sign-in page that comes back to a test
+ * site afterwards.
+ *
+ * @param  string $copy  'alpha', 'beta' or 'rc'.
+ * @return string
+ */
+function g2ml_testSignInLiveLoginURL(string $copy): string
+{
+    return G2ML_TEST_SIGNIN_LIVE_ORIGIN . '/login?redirect=' . rawurlencode(g2ml_testSignInReturnPath($copy)); // The live sign-in page.
+}
+
+/**
+ * PURE — the address of go2my.link's page that opens a test site with the
+ * sign-in already held there.
+ *
+ * @param  string $copy  'alpha', 'beta' or 'rc'.
+ * @return string
+ */
+function g2ml_testSignInLiveContinueURL(string $copy): string
+{
+    return G2ML_TEST_SIGNIN_LIVE_ORIGIN . g2ml_testSignInReturnPath($copy); // The live page of test sites.
+}
+
+/**
+ * PURE — whether a copy may act as "go2my.link" for the test sites: make their
+ * hand-overs and end their shared sign-ins. Only the copy known to be live,
+ * not reached by a test address (the same rule as the timed jobs, D-058).
+ *
+ * @param  string $channel      From g2ml_copyChannel().
+ * @param  string $environment  From g2ml_resolveEnvironment().
+ * @return bool
+ */
+function g2ml_testSignInLiveSideFor(string $channel, string $environment): bool
+{
+    return g2ml_jobsAllowed($channel, $environment); // Live only.
+}
+
+/**
+ * g2ml_testSignInLiveSideFor() for the copy and request that are running now.
+ *
+ * @return bool
+ */
+function g2ml_testSignInLiveSideHere(): bool
+{
+    return g2ml_cleanupAllowed(); // The live copy, at a live address.
+}
+
+/**
+ * The name people know a test site by.
+ *
+ * @param  string $copy  'alpha', 'beta' or 'rc'.
+ * @return string        Plain text: escape it where it is printed.
+ */
+function g2ml_testSignInCopyLabel(string $copy): string
+{
+    if ($copy === 'alpha') // Alpha.
+    {
+        return g2ml_testGateText('test_access.copy_alpha', 'Alpha'); // Its name.
+    }
+
+    if ($copy === 'beta') // Beta.
+    {
+        return g2ml_testGateText('test_access.copy_beta', 'Beta'); // Its name.
+    }
+
+    return g2ml_testGateText('test_access.copy_rc', 'Release candidate'); // The release candidate.
+}
+
+/**
+ * What a sign-in choice is called on the staff page, and what it does.
+ *
+ * @param  string $mode  'stay', 'live' or 'shared'.
+ * @return array{label: string, help: string}  Plain text: escape it where printed.
+ */
+function g2ml_testSignInModeWords(string $mode): array
+{
+    if ($mode === 'live') // Sign in on go2my.link.
+    {
+        return [
+            'label' => g2ml_testGateText('test_signin.choice_live', 'Sign in on go2my.link'), // Its name.
+            'help'  => g2ml_testGateText('test_signin.choice_live_help', 'The test site shows only a button. People type their password on go2my.link each time and are brought straight back. Signing out of the test site leaves them signed in on go2my.link.'), // What it does.
+        ];
+    }
+
+    if ($mode === 'shared') // One sign-in shared with go2my.link.
+    {
+        return [
+            'label' => g2ml_testGateText('test_signin.choice_shared', 'One sign-in shared with go2my.link'), // Its name.
+            'help'  => g2ml_testGateText('test_signin.choice_shared_help', 'As above, and someone already signed in on go2my.link gets in with one press of a button. Signing out on go2my.link signs them out of the test site too.'), // What it does.
+        ];
+    }
+
+    return [ // The default.
+        'label' => g2ml_testGateText('test_signin.choice_stay', 'Its own sign-in (the default)'), // Its name.
+        'help'  => g2ml_testGateText('test_signin.choice_stay_help', 'People sign in on the test site itself, with their e-mail address and password. go2my.link plays no part.'), // What it does.
+    ];
+}
+
+/**
+ * Remember, on go2my.link, that the person has just signed in with their
+ * password to go back to a test site (the "live" choice). Returns a random code
+ * for the address of the way back; only its fingerprint is kept, and only in
+ * this browser's own session, so another site cannot make use of it.
+ *
+ * @param  string $copy  'alpha', 'beta' or 'rc'.
+ * @return string        32 hexadecimal characters.
+ */
+function g2ml_testSignInMarkFresh(string $copy): string
+{
+    $code = bin2hex(random_bytes(16)); // 128 random bits.
+
+    $_SESSION['_g2ml_test_signin_fresh'] = [ // Kept in this browser's session only.
+        'copy' => $copy,                 // Which test site.
+        'code' => hash('sha256', $code), // Its fingerprint, not the code itself.
+        'at'   => time(),                // When.
+    ];
+
+    return $code; // For the address of the way back.
+}
+
+/**
+ * Use the mark g2ml_testSignInMarkFresh() left: true only for the same test
+ * site, the same code, within G2ML_TEST_SIGNIN_FRESH_SECONDS. The mark is
+ * removed whatever the answer, so it works once.
+ *
+ * @param  string   $copy  The test site asked for.
+ * @param  mixed    $code  The code in the address.
+ * @param  int|null $now   The time (for tests); null for now.
+ * @return bool
+ */
+function g2ml_testSignInTakeFresh(string $copy, mixed $code, ?int $now = null): bool
+{
+    if (!isset($_SESSION['_g2ml_test_signin_fresh']) || !is_array($_SESSION['_g2ml_test_signin_fresh'])) // No mark.
+    {
+        return false; // Not just signed in.
+    }
+
+    $mark = $_SESSION['_g2ml_test_signin_fresh']; // The mark.
+    unset($_SESSION['_g2ml_test_signin_fresh']); // Used once, whatever the answer.
+
+    if ($now === null) // No time given.
+    {
+        $now = time(); // Now.
+    }
+
+    if (!is_string($code) || preg_match('/\A[0-9a-f]{32}\z/', $code) !== 1) // Not the shape made.
+    {
+        return false; // Refused.
+    }
+
+    if (!isset($mark['copy'], $mark['code'], $mark['at']) || $mark['copy'] !== $copy || !is_string($mark['code']) || !is_int($mark['at'])) // Another test site, or a broken mark.
+    {
+        return false; // Refused.
+    }
+
+    if ($mark['at'] > $now || ($now - $mark['at']) > G2ML_TEST_SIGNIN_FRESH_SECONDS) // From the future, or too old.
+    {
+        return false; // Refused.
+    }
+
+    return hash_equals($mark['code'], hash('sha256', $code)); // The same code.
+}
+
+/**
+ * PURE — what go2my.link's /test-sites page does for one test site.
+ *
+ * @param  string $mode     From g2ml_testSignInMode().
+ * @param  string $verdict  g2ml_testGateVerdict() for the person and that site.
+ * @param  bool   $fresh    The person has just signed in with their password
+ *                          to come back to this site (g2ml_testSignInTakeFresh()).
+ * @param  bool   $pressed  The person pressed this site's button, with a good
+ *                          form token.
+ * @return string  'hand_over' (send them now), 'offer_button' (one press,
+ *                 "shared"), 'offer_sign_in' (type the password again,
+ *                 "live") or 'refused' (not offered at all).
+ */
+function g2ml_testSignInLiveDecision(string $mode, string $verdict, bool $fresh, bool $pressed): string
+{
+    if (!g2ml_testSignInModeAllowsLive($mode) || $verdict !== 'allowed') // The site keeps its own sign-in, or the person may not use it.
+    {
+        return 'refused'; // Not offered.
+    }
+
+    if ($fresh) // Signed in with the password just now, to come back here.
+    {
+        return 'hand_over'; // Straight back.
+    }
+
+    if ($mode === 'shared' && $pressed) // One press of the button.
+    {
+        return 'hand_over'; // In.
+    }
+
+    if ($mode === 'shared') // The button is offered.
+    {
+        return 'offer_button'; // One press.
+    }
+
+    return 'offer_sign_in'; // "live": the password, typed again on go2my.link.
+}
+
+/**
+ * Make, on go2my.link, a hand-over to a test site's main address. Only the
+ * live copy makes one; the caller has already checked the choice and the
+ * person.
+ *
+ * @param  int    $userUID  The person signed in on go2my.link.
+ * @param  string $copy     'alpha', 'beta' or 'rc'.
+ * @return string           The hand-over to post, or '' when none was made.
+ */
+function g2ml_testSignInLiveHandOver(int $userUID, string $copy): string
+{
+    if (!g2ml_testSignInLiveSideHere() || !in_array($copy, g2ml_testAccessCopies(), true)) // Not go2my.link, or not a test site.
+    {
+        return ''; // None.
+    }
+
+    return g2ml_testGateHandOverCreate($userUID, $copy, g2ml_testGateCopyHosts($copy)['main']); // For the test site's main address only.
+}
+
+/**
+ * On go2my.link, when someone signs out: end their sign-ins on every test site
+ * set to "shared" (D-111), and any hand-over not yet used. When a choice
+ * cannot be read, its sign-ins are ended too, because ending a sign-in never
+ * lets anyone in. Does nothing anywhere but the live copy.
+ *
+ * @param  int $userUID  The person signing out.
+ * @return int           How many sign-ins were ended.
+ */
+function g2ml_testSignInEndShared(int $userUID): int
+{
+    if ($userUID <= 0 || !g2ml_testSignInLiveSideHere() || !function_exists('dbUpdate') || !function_exists('dbDelete')) // Nobody, not go2my.link, or no database functions.
+    {
+        return 0; // Nothing done.
+    }
+
+    $ended = 0; // None yet.
+
+    foreach (g2ml_testAccessCopies() as $copy) // Each test site.
+    {
+        $mode = g2ml_testSignInModeRead($copy); // Its choice, or null.
+
+        if ($mode !== null && $mode !== 'shared') // Known, and not shared.
+        {
+            continue; // Its sign-ins are its own.
+        }
+
+        // Hand-overs not yet used stop working at once.
+        dbDelete('DELETE FROM `tblTestCopyHandOvers` WHERE `userUID` = ? AND `copyName` = ? AND `usedAt` IS NULL', 'is', [$userUID, $copy]); // Tidy up.
+
+        if (!function_exists('g2ml_signInColumnsExist') || !g2ml_signInColumnsExist()) // No copyName column (migration 058).
+        {
+            g2ml_serverLog('[Go2My.Link] WARNING: signing out on go2my.link could not end the shared sign-ins on the test site ' . $copy . ', because tblUserSessions has no copyName column. Apply migration 058 (#368, #158).'); // Say what to do.
+            continue; // Nothing to match them by.
+        }
+
+        $count = dbUpdate( // Every sign-in of this person on that test site.
+            'UPDATE `tblUserSessions` SET `isActive` = 0 WHERE `userUID` = ? AND `copyName` = ? AND `isActive` = 1',
+            'is', // A number, then text.
+            [$userUID, $copy] // Who, and where.
+        );
+
+        if (is_int($count)) // The database answered.
+        {
+            $ended = $ended + $count; // Counted.
+        }
+    }
+
+    return $ended; // How many.
+}
+
+/**
+ * PURE — whether a change to a test site's choice may be saved.
+ *
+ * @param  string $copy        The test site the form names.
+ * @param  mixed  $mode        The choice sent.
+ * @param  mixed  $understood  The "I understand" box: '1' when ticked.
+ * @param  string $current     The choice now in force.
+ * @return string  'ok', 'unchanged', 'not_confirmed' (anything but "stay"
+ *                 needs the box ticked) or 'invalid'.
+ */
+function g2ml_testSignInChangeCheck(string $copy, mixed $mode, mixed $understood, string $current): string
+{
+    if (!in_array($copy, g2ml_testAccessCopies(), true) || !is_string($mode) || !in_array($mode, g2ml_testSignInModes(), true)) // Not a known site or choice.
+    {
+        return 'invalid'; // Refused.
+    }
+
+    if ($mode === $current) // Already so.
+    {
+        return 'unchanged'; // Nothing to save.
+    }
+
+    if ($mode !== 'stay' && $understood !== '1') // Away from the default, without the box ticked.
+    {
+        return 'not_confirmed'; // Refused until ticked (D-057).
+    }
+
+    return 'ok'; // May be saved.
+}
+
+/**
+ * Save a test site's choice, on the live copy only, and record who changed it.
+ *
+ * @param  string $copy          'alpha', 'beta' or 'rc'.
+ * @param  string $mode          'stay', 'live' or 'shared'.
+ * @param  string $from          The choice before.
+ * @param  int    $staffUserUID  Who changed it.
+ * @return bool                  False when nothing was saved.
+ */
+function g2ml_testSignInSave(string $copy, string $mode, string $from, int $staffUserUID): bool
+{
+    if (!function_exists('g2ml_liveSettingSavesAllowed') || !g2ml_liveSettingSavesAllowed() || !function_exists('setSetting')) // Not the live copy, or no settings functions.
+    {
+        return false; // Nothing saved.
+    }
+
+    if (!in_array($copy, g2ml_testAccessCopies(), true) || !in_array($mode, g2ml_testSignInModes(), true)) // Not a known site or choice.
+    {
+        return false; // Nothing saved.
+    }
+
+    $saved = setSetting(g2ml_testSignInSettingName($copy), $mode, 'System'); // Into the live settings.
+
+    $status = 'failed'; // Until saved.
+    $code   = 500;      // Until saved.
+
+    if ($saved) // It worked.
+    {
+        $status = 'success'; // Saved.
+        $code   = 200;       // Saved.
+    }
+
+    if (function_exists('logActivity')) // The activity log is loaded.
+    {
+        logActivity('test_signin_changed', $status, $code, [ // Staff changes are always recorded.
+            'userUID' => $staffUserUID,                                   // Who made the change.
+            'logData' => ['copy' => $copy, 'from' => $from, 'to' => $mode], // Which site, and what to what.
+        ]);
+    }
+
+    return $saved; // Whether it was saved.
 }
 
 // ============================================================================
@@ -1136,12 +1726,18 @@ function g2ml_testGateCaptchaDue(): bool
 /**
  * The gate's web page.
  *
+ * With the sign-in choice "live" or "shared" (#158, D-111) the password form
+ * is replaced by a link to go2my.link's sign-in page, which brings the person
+ * straight back; "shared" adds a link to continue with a sign-in already held
+ * on go2my.link.
+ *
  * @param  string $verdict  'sign_in', 'refused' or 'unavailable'.
  * @param  string $copy     'alpha', 'beta' or 'rc'.
  * @param  string $error    A message to show, or ''.
+ * @param  string $mode     The copy's sign-in choice: 'stay', 'live' or 'shared'.
  * @return string           The whole page.
  */
-function g2ml_testGatePage(string $verdict, string $copy, string $error): string
+function g2ml_testGatePage(string $verdict, string $copy, string $error, string $mode = 'stay'): string
 {
     $copyNames = ['alpha' => 'Alpha', 'beta' => 'Beta', 'rc' => 'Release candidate']; // How each copy is named.
     $copyLabel = $copy; // Until named.
@@ -1193,6 +1789,8 @@ function g2ml_testGatePage(string $verdict, string $copy, string $error): string
     $html .= 'label{display:block;font-weight:600;margin:0 0 .25rem}input{width:100%;font:inherit;padding:.6rem;margin:0 0 1rem;border:1px solid var(--line);border-radius:.375rem;color:var(--text);background:var(--back)}'; // Fields.
     $html .= 'button{font:inherit;font-weight:600;padding:.65rem 1.25rem;border:0;border-radius:.375rem;background:var(--accent);color:var(--accent-text);cursor:pointer;width:100%}'; // The button.
     $html .= 'a{color:var(--accent)}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.error{color:var(--error);font-weight:600}.muted{color:var(--muted)}'; // Links, focus and messages.
+    $html .= 'a.button{display:block;text-align:center;text-decoration:none;font-weight:600;padding:.65rem 1.25rem;border-radius:.375rem;border:2px solid var(--accent);background:var(--accent);color:var(--accent-text);margin:0 0 1rem}'; // A link that looks like the button (#158).
+    $html .= 'a.button.second{background:transparent;color:var(--accent)}a.button:last-child{margin-bottom:0}'; // The second, outlined; no gap after the last.
     $html .= '@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}'; // No movement.
     $html .= '@media (prefers-contrast:more){:root{--text:#000000;--muted:#000000;--back:#ffffff;--panel:#ffffff;--line:#000000;--accent:#0a3d7a;--accent-text:#ffffff;--error:#8a0010}'; // The device asks for more contrast (#354).
     $html .= '.panel,input{border-width:2px}:focus-visible{outline-width:5px}}'; // Thicker edges and ring.
@@ -1208,7 +1806,21 @@ function g2ml_testGatePage(string $verdict, string $copy, string $error): string
         $html .= '<p class="error" role="alert">' . htmlspecialchars($error, ENT_QUOTES, 'UTF-8') . '</p>'; // Say what.
     }
 
-    if ($verdict !== 'unavailable') // A form is only useful when the check can be made.
+    if ($verdict !== 'unavailable' && g2ml_testSignInModeAllowsLive($mode)) // Signing in happens on go2my.link (#158, D-111).
+    {
+        $html .= '<div class="panel">'; // The box the form used to be in.
+        $html .= '<p>' . htmlspecialchars(g2ml_testGateText('test_signin.gate_live', 'This test site uses your go2my.link account. Sign in on go2my.link and you will be brought straight back here.'), ENT_QUOTES, 'UTF-8') . '</p>'; // What happens.
+        $html .= '<a class="button" href="' . htmlspecialchars(g2ml_testSignInLiveLoginURL($copy), ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars(g2ml_testGateText('test_signin.gate_sign_in', 'Sign in on go2my.link'), ENT_QUOTES, 'UTF-8') . '</a>'; // The way there.
+
+        if ($mode === 'shared') // A sign-in already held on go2my.link may be used.
+        {
+            $html .= '<p>' . htmlspecialchars(g2ml_testGateText('test_signin.gate_shared', 'Already signed in on go2my.link? Continue with that sign-in. Signing out on go2my.link also signs you out here.'), ENT_QUOTES, 'UTF-8') . '</p>'; // What it does.
+            $html .= '<a class="button second" href="' . htmlspecialchars(g2ml_testSignInLiveContinueURL($copy), ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars(g2ml_testGateText('test_signin.gate_continue', 'Continue with your go2my.link sign-in'), ENT_QUOTES, 'UTF-8') . '</a>'; // The one-press way.
+        }
+
+        $html .= '</div>'; // End of the box.
+    }
+    elseif ($verdict !== 'unavailable') // A form is only useful when the check can be made.
     {
         $captchaType = 'none'; // No box until due.
         $siteKey     = '';     // No key until due.
@@ -1315,9 +1927,10 @@ function g2ml_testGatePolicy(string $captchaType): string
  * @param  string $verdict  'sign_in', 'refused' or 'unavailable'.
  * @param  string $copy     'alpha', 'beta' or 'rc'.
  * @param  string $error    A message for the page, or ''.
+ * @param  string $mode     The copy's sign-in choice, for the page (#158).
  * @return never
  */
-function g2ml_testGateRespond(string $verdict, string $copy, string $error): never
+function g2ml_testGateRespond(string $verdict, string $copy, string $error, string $mode = 'stay'): never
 {
     if (function_exists('g2ml_discardOutput')) // Anything printed so far.
     {
@@ -1397,7 +2010,7 @@ function g2ml_testGateRespond(string $verdict, string $copy, string $error): nev
         exit; // Done.
     }
 
-    $page = g2ml_testGatePage($verdict, $copy, $error); // The web page.
+    $page = g2ml_testGatePage($verdict, $copy, $error, $mode); // The web page.
     $captchaType = 'none'; // Until the page says otherwise.
 
     if (isset($GLOBALS['_g2ml_test_gate_captcha']) && is_string($GLOBALS['_g2ml_test_gate_captcha'])) // The page showed a box.
@@ -1464,11 +2077,18 @@ function g2ml_testGateEnforce(): void
         }
 
         $handedUID = 0; // Nobody until accepted.
+        $fromLive  = ($origin === G2ML_TEST_SIGNIN_LIVE_ORIGIN); // Posted from go2my.link (#158, D-111).
+        $mode      = 'stay'; // The sign-in choice matters only for a post from go2my.link.
+
+        if ($fromLive) // Only then is the database asked.
+        {
+            $mode = g2ml_testSignInMode($copy); // "stay" when it cannot be read, so refused.
+        }
 
         // Checked first, so a refused post does not use the hand-over up.
-        if (!g2ml_testGateHandOverOriginOK($origin, $copy)) // Not from the copy's main address.
+        if (!g2ml_testGateHandOverOriginOK($origin, $copy, $mode, $host)) // Not from an address allowed to send one.
         {
-            g2ml_testGateLogHandOverRefused('not posted from the main address of this test site', $copy, $host, $origin); // Recorded.
+            g2ml_testGateLogHandOverRefused('not posted from the main address of this test site, or from go2my.link while this test site keeps its own sign-in', $copy, $host, $origin); // Recorded.
         }
         else
         {
@@ -1486,11 +2106,18 @@ function g2ml_testGateEnforce(): void
         {
             if (g2ml_testGateSignInUser($handedUID)) // Now signed in.
             {
+                $landing = '/'; // This address's home page.
+
+                if ($fromLive) // Brought back from go2my.link to the main address.
+                {
+                    $landing = '/test-sites'; // Where the dashboard and the other addresses are opened from.
+                }
+
                 if (!headers_sent()) // Headers can still be sent.
                 {
                     g2ml_testGateSetPass($copy, true); // The hidden pass for this address.
                     header('Cache-Control: no-store, private'); // Never stored.
-                    header('Location: /', true, 303); // This address's home page, as a fresh request.
+                    header('Location: ' . $landing, true, 303); // On this address only, as a fresh request.
                 }
 
                 exit; // Done.
@@ -1505,7 +2132,14 @@ function g2ml_testGateEnforce(): void
     // The gate's own sign-in form.
     if ($method === 'POST' && $kind === 'page' && isset($_POST['g2ml_test_gate']) && $_POST['g2ml_test_gate'] === 'sign_in') // It was sent.
     {
-        $error = g2ml_testGateHandleSignIn(); // Try to sign in.
+        if (g2ml_testSignInModeAllowsLive(g2ml_testSignInMode($copy))) // This test site signs people in on go2my.link (#158, D-111).
+        {
+            $error = g2ml_testGateText('test_signin.gate_no_password', 'This test site does not take passwords. Sign in on go2my.link instead.'); // Refused, without trying the password.
+        }
+        else
+        {
+            $error = g2ml_testGateHandleSignIn(); // Try to sign in.
+        }
 
         if ($error === '') // Signed in.
         {
@@ -1557,8 +2191,15 @@ function g2ml_testGateEnforce(): void
         return; // The key check decides.
     }
 
+    $pageMode = 'stay'; // The page's sign-in choice; only a web page that can offer a sign-in needs it.
+
+    if ($kind === 'page' && $verdict !== 'unavailable') // A page with a way to sign in.
+    {
+        $pageMode = g2ml_testSignInMode($copy); // "stay" when it cannot be read (#158).
+    }
+
     g2ml_testGateSetPass($copy, false); // No hidden pass.
-    g2ml_testGateRespond($verdict, $copy, $error); // Refuse, and stop.
+    g2ml_testGateRespond($verdict, $copy, $error, $pageMode); // Refuse, and stop.
 }
 
 // ============================================================================

@@ -135,6 +135,54 @@ function g2ml_currentSiteURL(string $site, string $path = ''): string
 }
 
 /**
+ * PURE — where a signed-in person is sent from the sign-in page, the sign-up
+ * page and the password pages when nothing else was asked for (#158, D-057).
+ *
+ * The live site (and anything that is not a test copy) sends them to its
+ * dashboard, as before. A test copy keeps them on the test copy: its main
+ * address's /test-sites page, which hands the sign-in over to the copy's own
+ * dashboard (each test address has its own sign-in, #357). It never names a
+ * live address.
+ *
+ * @param  string $environment    'production', 'alpha', 'beta', 'rc' or 'local'.
+ * @param  string $dashboardPath  The dashboard page the live site sends them
+ *                                to, starting with a slash: '/' or '/profile'.
+ * @return string                 A full address.
+ */
+function g2ml_afterSignInAddressFor(string $environment, string $dashboardPath = '/'): string
+{
+    // A test copy: its own page of addresses.
+    if (in_array($environment, ['alpha', 'beta', 'rc'], true))
+    {
+        return g2ml_siteBaseURL('main', $environment) . '/test-sites'; // For example https://alpha.go2my.link/test-sites.
+    }
+
+    // Anything else: the dashboard, for example https://admin.go2my.link/ (unchanged).
+    return g2ml_siteBaseURL('admin', $environment) . $dashboardPath;
+}
+
+/**
+ * g2ml_afterSignInAddressFor() for the copy that is running now.
+ *
+ * @param  string $dashboardPath  As for g2ml_afterSignInAddressFor().
+ * @return string
+ */
+function g2ml_afterSignInAddress(string $dashboardPath = '/'): string
+{
+    // The live site, unless page_init.php says otherwise.
+    $environment = 'production';
+
+    // Worked out by page_init.php.
+    if (defined('G2ML_ENVIRONMENT'))
+    {
+        $environment = (string) constant('G2ML_ENVIRONMENT'); // Which copy.
+    }
+
+    // The address for that copy.
+    return g2ml_afterSignInAddressFor($environment, $dashboardPath);
+}
+
+/**
  * PURE — the address an e-mailed account link (confirming an e-mail address,
  * setting a new password) must open, for the copy that sends it.
  *

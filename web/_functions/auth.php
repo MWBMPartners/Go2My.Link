@@ -810,6 +810,14 @@ function logoutUser(): void
         $keptDisplay = $_SESSION['g2ml_display']; // Chosen during this visit.
     }
 
+    // On the live site only: signing out here also ends this person's
+    // sign-ins on any test site set to share the go2my.link sign-in (#158,
+    // D-111). Done first, while the account number is still known.
+    if ($userUID !== null && function_exists('g2ml_testSignInEndShared'))
+    {
+        g2ml_testSignInEndShared((int) $userUID); // Does nothing on a test copy.
+    }
+
     // Destroy the session (DB + PHP)
     destroyUserSession();
 
@@ -905,20 +913,40 @@ function requireAuth(string $minRole = 'User'): void
             g2ml_formStashAfterSignInEnded($_SESSION['_g2ml_signin_ended_uid']);
         }
 
-        $redirectURL = $_SERVER['REQUEST_URI'] ?? '/';
+        $redirectURL = '/'; // The home page, unless the address asked for is known.
 
-        // The login page lives on go2my.link, so a dashboard path on its own
-        // (for example /links) would send the person to a main-site page that
-        // does not exist after they sign in. Send the full dashboard address
-        // instead; the login page accepts full addresses only on that host
-        // (#281).
-        if (function_exists('g2ml_getComponent') && g2ml_getComponent() === 'Admin')
+        // The address asked for, to come back to after signing in.
+        if (isset($_SERVER['REQUEST_URI']) && is_string($_SERVER['REQUEST_URI']))
         {
-            $redirectURL = 'https://admin.go2my.link' . $redirectURL;
+            $redirectURL = $_SERVER['REQUEST_URI']; // Path and query.
         }
 
-        header('Location: https://go2my.link/login?redirect=' . urlencode($redirectURL));
-        exit;
+        // This copy's own addresses (#158, D-057): the live site's, or a test
+        // copy's such as alpha.go2my.link, so a sign-in on a test copy never
+        // goes through the live site. The live addresses only when the helper
+        // is not loaded.
+        $loginAddress     = 'https://go2my.link/login'; // The live sign-in page.
+        $dashboardAddress = 'https://admin.go2my.link';  // The live dashboard.
+
+        // The copy-aware helper is loaded (main_site_url.php).
+        if (function_exists('g2ml_currentSiteURL'))
+        {
+            $loginAddress     = g2ml_currentSiteURL('main', '/login'); // This copy's sign-in page.
+            $dashboardAddress = g2ml_currentSiteURL('admin', '');      // This copy's dashboard.
+        }
+
+        // The login page lives on the main site, so a dashboard path on its
+        // own (for example /links) would send the person to a main-site page
+        // that does not exist after they sign in. Send the full dashboard
+        // address instead; the login page accepts full addresses only on this
+        // copy's dashboard (#281, #158).
+        if (function_exists('g2ml_getComponent') && g2ml_getComponent() === 'Admin')
+        {
+            $redirectURL = $dashboardAddress . $redirectURL; // The full address.
+        }
+
+        header('Location: ' . $loginAddress . '?redirect=' . urlencode($redirectURL)); // To the sign-in page, and back.
+        exit; // Nothing else runs.
     }
 
     // Check role level
@@ -938,7 +966,15 @@ function requireAuth(string $minRole = 'User'): void
         echo '<div style="text-align:center;padding:60px;font-family:sans-serif;">';
         echo '<h1>403 — Access Denied</h1>';
         echo '<p>You do not have permission to access this page.</p>';
-        echo '<a href="https://go2my.link">Return to Homepage</a>';
+        $homeAddress = 'https://go2my.link'; // The live home page, when the helper is missing.
+
+        // This copy's own home page (#158): a test copy's, not the live one.
+        if (function_exists('g2ml_currentSiteURL'))
+        {
+            $homeAddress = g2ml_currentSiteURL('main', ''); // This copy's main address.
+        }
+
+        echo '<a href="' . htmlspecialchars($homeAddress, ENT_QUOTES, 'UTF-8') . '">Return to Homepage</a>'; // A way back.
         echo '</div></body></html>';
         exit;
     }

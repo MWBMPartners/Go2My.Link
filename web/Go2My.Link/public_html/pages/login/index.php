@@ -22,11 +22,43 @@
  * ============================================================================
  */
 
+// Where a signed-in person goes when nothing else was asked for: this copy's
+// own address, never another copy's (#158, D-057). The live site sends them
+// to its dashboard; a test copy to its own /test-sites page.
+$afterSignIn = 'https://admin.go2my.link/'; // The live dashboard, when the helper is missing.
+
+if (function_exists('g2ml_afterSignInAddress')) // The copy-aware helper is loaded (main_site_url.php).
+{
+    $afterSignIn = g2ml_afterSignInAddress('/'); // This copy's address.
+}
+
+// On go2my.link only: a sign-in made to go back to a test site whose sign-in
+// choice is "live" or "shared" (#158, D-111). The redirect value must be
+// exactly /test-sites?copy=alpha, beta or rc.
+$testSiteReturn = null; // The test site to go back to, if any.
+
+if (isset($_GET['redirect']) && function_exists('g2ml_testSignInCopyFromReturn') && g2ml_testSignInLiveSideHere()) // Asked for, on the live copy.
+{
+    $testSiteReturn = g2ml_testSignInCopyFromReturn($_GET['redirect']); // Only the exact path counts.
+}
+
 // Redirect if already authenticated
 if (function_exists('isAuthenticated') && isAuthenticated())
 {
-    header('Location: https://admin.go2my.link/');
-    exit;
+    if ($testSiteReturn === null) // The usual case.
+    {
+        header('Location: ' . $afterSignIn); // This copy's dashboard, or its /test-sites page.
+        exit; // Nothing else runs.
+    }
+
+    // A test site set to "live" asks for the password again on go2my.link
+    // every time (D-111), so the form is shown below. For any other choice the
+    // page of test sites decides what can be offered.
+    if (g2ml_testSignInMode($testSiteReturn) !== 'live')
+    {
+        header('Location: ' . g2ml_testSignInReturnPath($testSiteReturn)); // go2my.link's page of test sites.
+        exit; // Nothing else runs.
+    }
 }
 
 // Kept out of search results (#282).
@@ -205,6 +237,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             // "Keep me signed in" (D-100): only an exact "1" counts as ticked.
             $staysSignedIn = (isset($_POST['stay_signed_in']) && $_POST['stay_signed_in'] === '1');
 
+            // Someone already signed in who signs in again to open a test site
+            // (#158, D-111): the sign-ins this browser holds now end once the
+            // new one starts, so none is left open without a way to use it.
+            $previousTokens = []; // Their tokens, from the session and the cookie.
+
+            if (isset($_SESSION['session_token']) && is_string($_SESSION['session_token']) && $_SESSION['session_token'] !== '') // A sign-in in the session.
+            {
+                $previousTokens[] = $_SESSION['session_token']; // Its token.
+            }
+
+            if (function_exists('g2ml_signInCookieValue') && function_exists('g2ml_signInTokenShapeOK') && g2ml_signInTokenShapeOK(g2ml_signInCookieValue())) // A "Keep me signed in" cookie.
+            {
+                $previousTokens[] = g2ml_signInCookieValue(); // Its token.
+            }
+
             $result = loginUser($email, $password, $staysSignedIn);
 
             // A successful sign-in is not counted. A forced password reset or an
@@ -216,8 +263,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
             if ($result['success'])
             {
-                // Determine where to redirect
-                $postLoginRedirect = 'https://admin.go2my.link/';
+                // The earlier sign-ins of this browser, other than the new one.
+                $newToken = ''; // The new sign-in's token.
+
+                if (isset($_SESSION['session_token']) && is_string($_SESSION['session_token'])) // Set by loginUser().
+                {
+                    $newToken = $_SESSION['session_token']; // Read it.
+                }
+
+                foreach ($previousTokens as $previousToken) // Each earlier one.
+                {
+                    if (!hash_equals($newToken, $previousToken)) // Not the new one.
+                    {
+                        dbUpdate('UPDATE `tblUserSessions` SET `isActive` = 0 WHERE `sessionToken` = ?', 's', [hash('sha256', $previousToken)]); // Ended.
+                    }
+                }
+
+                // Determine where to redirect: this copy's own address (#158).
+                $postLoginRedirect = $afterSignIn;
 
                 $postRedirect = '';
 
@@ -229,6 +292,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 if ($postRedirect !== '')
                 {
                     $postLoginRedirect = $postRedirect;
+                }
+
+                // Back to a test site (#158, D-111): go2my.link's page of test
+                // sites, with a one-time code that only this browser's session
+                // can match, so it hands the sign-in over straight away.
+                if ($testSiteReturn !== null)
+                {
+                    $postLoginRedirect = g2ml_testSignInReturnPath($testSiteReturn) . '&signed_in=' . g2ml_testSignInMarkFresh($testSiteReturn); // Straight back.
                 }
 
                 header('Location: ' . $postLoginRedirect);
@@ -308,6 +379,12 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                             <?php echo g2ml_sanitiseOutput($flashMessage); ?>
                         </div>
                         <?php } ?>
+
+                        <?php if ($testSiteReturn !== null) { // Signing in to go back to a test site (#158, D-111). ?>
+                        <div class="alert alert-info" role="note">
+                            <?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.login_return', 'After you sign in, you will be taken back to the {copy} test site.', ['copy' => g2ml_testSignInCopyLabel($testSiteReturn)])); // Where they will go. ?>
+                        </div>
+                        <?php } // End of the note. ?>
 
                         <?php if ($formError !== '') { ?>
                         <div class="alert alert-danger" role="alert">

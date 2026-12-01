@@ -83,6 +83,7 @@ function g2ml_activityStaffActions(): array
         'contact_message_deleted',    // Staff deleted a contact message (#352).
         'test_access_granted',        // Staff named someone for a test site (#357).
         'test_access_removed',        // Staff removed someone from a test site (#357).
+        'test_signin_changed',        // Staff changed how people sign in on a test site (#158).
         'signin_length_changed',      // Staff changed how long sign-ins last (#368).
         'captcha_settings_changed',   // Staff changed the anti-robot check's keys (#374).
     ];

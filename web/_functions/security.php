@@ -1189,16 +1189,8 @@ function g2ml_postedText(string $name): string
 /**
  * Where to send someone after they sign in, or '' if $value is not safe.
  *
- * Two kinds of value are accepted:
- *   - a path on this site: one leading slash, not followed by another slash
- *     or a backslash (so "//evil.com" and "/\evil.com" are refused);
- *   - a full address on the dashboard, starting exactly with
- *     https://admin.go2my.link/ (the dashboard's sign-in check sends these,
- *     because a bare dashboard path such as /links would land on a page of
- *     the main site that does not exist, #281).
- * Any ASCII control character or backslash anywhere refuses the value:
- * browsers drop tabs and line breaks from inside an address, which can turn
- * "/<TAB>/evil.com" into "//evil.com".
+ * g2ml_safePostLoginRedirectFor() for the copy that is running now: the
+ * environment page_init.php worked out, or the live site when it has not.
  *
  * @param  string $value  The requested redirect target
  * @return string         $value unchanged when safe, otherwise ''
@@ -1206,39 +1198,90 @@ function g2ml_postedText(string $name): string
 #[\NoDiscard('the result is the safe redirect target (or an empty text); ignoring it skips the check')]
 function g2ml_safePostLoginRedirect(string $value): string
 {
-    if ($value === '' || preg_match('/[\x00-\x1F\x7F\\\\]/', $value) === 1)
+    $environment = 'production'; // The live site, unless page_init.php says otherwise.
+
+    if (defined('G2ML_ENVIRONMENT')) // page_init.php has worked out which copy this is.
     {
-        return '';
+        $environment = (string) constant('G2ML_ENVIRONMENT'); // Its answer.
     }
 
-    if (preg_match('/^\/(?!\/)/', $value) === 1)
+    return g2ml_safePostLoginRedirectFor($value, $environment); // The same rules for that copy.
+}
+
+/**
+ * PURE — where to send someone after they sign in on one copy of the site, or
+ * '' if $value is not safe.
+ *
+ * Two kinds of value are accepted:
+ *   - a path on this site: one leading slash, not followed by another slash
+ *     or a backslash (so "//evil.com" and "/\evil.com" are refused);
+ *   - a full address on THIS copy's dashboard: https://admin.go2my.link/ on
+ *     the live site, https://alpha.admin.go2my.link/ on the alpha test copy,
+ *     and so on (the dashboard's sign-in check sends these, because a bare
+ *     dashboard path such as /links would land on a page of the main site
+ *     that does not exist, #281). A test copy refuses the live dashboard and
+ *     the live site refuses a test copy's, so signing in never moves anyone
+ *     between copies (#158, D-057).
+ * Any ASCII control character or backslash anywhere refuses the value:
+ * browsers drop tabs and line breaks from inside an address, which can turn
+ * "/<TAB>/evil.com" into "//evil.com".
+ *
+ * @param  string $value        The requested redirect target
+ * @param  string $environment  'production', 'alpha', 'beta', 'rc' or 'local'
+ * @return string               $value unchanged when safe, otherwise ''
+ */
+#[\NoDiscard('the result is the safe redirect target (or an empty text); ignoring it skips the check')]
+function g2ml_safePostLoginRedirectFor(string $value, string $environment): string
+{
+    if ($value === '' || preg_match('/[\x00-\x1F\x7F\\\\]/', $value) === 1) // Empty, or a hidden character or backslash.
     {
-        return $value;
+        return ''; // Refused.
     }
 
-    if (strncmp($value, 'https://admin.go2my.link/', 25) !== 0)
+    if (preg_match('/^\/(?!\/)/', $value) === 1) // A path on this site.
     {
-        return '';
+        return $value; // Accepted as it is.
     }
 
-    $parts = parse_url($value);
+    $dashboardHost = 'admin.go2my.link'; // The live dashboard.
 
-    if (!is_array($parts))
+    if (in_array($environment, ['alpha', 'beta', 'rc'], true)) // A test copy.
     {
-        return '';
+        $dashboardHost = $environment . '.admin.go2my.link'; // Its own dashboard, for example alpha.admin.go2my.link.
     }
 
-    if (($parts['host'] ?? '') !== 'admin.go2my.link')
+    $prefix = 'https://' . $dashboardHost . '/'; // How a full dashboard address must start.
+
+    if (strncmp($value, $prefix, strlen($prefix)) !== 0) // Anywhere else, another copy's dashboard included.
     {
-        return '';
+        return ''; // Refused.
     }
 
-    if (isset($parts['user']) || isset($parts['pass']) || isset($parts['port']))
+    $parts = parse_url($value); // Split the address up, to check its host the way a browser would.
+
+    if (!is_array($parts)) // It could not be read.
     {
-        return '';
+        return ''; // Refused.
     }
 
-    return $value;
+    $host = ''; // No host until read.
+
+    if (isset($parts['host'])) // The address names a host.
+    {
+        $host = $parts['host']; // Its host.
+    }
+
+    if ($host !== $dashboardHost) // Not exactly this copy's dashboard.
+    {
+        return ''; // Refused.
+    }
+
+    if (isset($parts['user']) || isset($parts['pass']) || isset($parts['port'])) // A user name, password or port number.
+    {
+        return ''; // Refused.
+    }
+
+    return $value; // Accepted as it is.
 }
 
 /**

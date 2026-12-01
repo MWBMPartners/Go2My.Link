@@ -18,6 +18,12 @@
  * test copy and need no name here. Every change is written to the activity
  * log. Works without JavaScript.
  *
+ * Below the names, one block per test site sets how people sign in there
+ * (#158, D-057, D-072, D-111): its own sign-in (the default), sign in on
+ * go2my.link, or one sign-in shared with go2my.link. Anything but the default
+ * shows a warning and is saved only with the "I understand" box ticked, which
+ * the server checks. Each change is written to the activity log.
+ *
  * The test copies share the live database (D-029), so a copy that is not the
  * live one only shows the list: every change is refused there, as on the
  * Timed Jobs page (D-058).
@@ -100,7 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
         http_response_code(403); // This copy does not allow changes.
         $actionError = g2ml_testGateText('test_access.error_test_copy', 'Nothing changed. This is not the live copy of the site, so the list can only be read here. Make changes on the live site.'); // Say why.
     }
-    elseif (!isset($copyLabels[$postedCopy]) || ($postedChange !== 'add' && $postedChange !== 'remove')) // Not a known copy or change.
+    elseif (!isset($copyLabels[$postedCopy]) || ($postedChange !== 'add' && $postedChange !== 'remove' && $postedChange !== 'signin')) // Not a known copy or change.
     {
         $actionError = g2ml_testGateText('test_access.error_invalid', 'That change is not known.'); // Say so.
     }
@@ -109,7 +115,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
         $currentUser = getCurrentUser(); // The signed-in account.
         $staffUID    = (int) $currentUser['userUID']; // Its number.
 
-        if ($postedChange === 'add') // Add a name.
+        if ($postedChange === 'signin') // The test site's sign-in choice (#158, D-057, D-072, D-111).
+        {
+            if (!g2ml_validateCSRFToken($csrfToken, 'test_signin_' . $postedCopy)) // Old or forged form.
+            {
+                $actionError = g2ml_testGateText('test_access.error_session', 'Your session has expired. Please try again.'); // Say so.
+            }
+            else
+            {
+                $currentMode = g2ml_testSignInMode($postedCopy); // The choice in force; "stay" when unreadable.
+                $postedMode  = g2ml_postedText('signin_mode'); // The choice sent.
+                $check       = g2ml_testSignInChangeCheck($postedCopy, $postedMode, g2ml_postedText('understood'), $currentMode); // May it be saved?
+
+                if ($check === 'ok') // Yes.
+                {
+                    if (g2ml_testSignInSave($postedCopy, $postedMode, $currentMode, $staffUID)) // Saved and recorded.
+                    {
+                        $actionSuccess = g2ml_testGateText('test_signin.staff_saved', 'The sign-in choice for {copy} is now: {choice}.', ['copy' => $copyLabels[$postedCopy], 'choice' => g2ml_testSignInModeWords($postedMode)['label']]); // Say so.
+                    }
+                    else
+                    {
+                        $actionError = g2ml_testGateText('test_signin.staff_failed', 'The choice could not be saved. Please try again.'); // The database refused.
+                    }
+                }
+                elseif ($check === 'unchanged') // Nothing to do.
+                {
+                    $actionSuccess = g2ml_testGateText('test_signin.staff_unchanged', 'Nothing changed: {copy} was already set that way.', ['copy' => $copyLabels[$postedCopy]]); // Say so.
+                }
+                elseif ($check === 'not_confirmed') // The box was not ticked.
+                {
+                    $actionError = g2ml_testGateText('test_signin.staff_error_confirm', 'Nothing changed. Choosing anything other than the test site\'s own sign-in needs the box ticked. Read the warning, tick the box and save again.'); // Say what to do.
+                }
+                else
+                {
+                    $actionError = g2ml_testGateText('test_access.error_invalid', 'That change is not known.'); // Not a known choice.
+                }
+            }
+        }
+        elseif ($postedChange === 'add') // Add a name.
         {
             $formName = 'test_access_add_' . $postedCopy; // One form per copy.
 
@@ -174,6 +217,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
 }
 
 $list = g2ml_testAccessList(); // Everyone named, by copy; false when unreadable.
+
+$signInModes = []; // copy => the choice in force, or null when it cannot be read (#158).
+
+foreach ($copyLabels as $copy => $copyLabel) // Each test site.
+{
+    $signInModes[$copy] = g2ml_testSignInModeRead($copy); // From the live settings.
+}
 ?>
 
 <section class="py-4" aria-labelledby="staff-test-access-heading">
@@ -258,5 +308,66 @@ $list = g2ml_testAccessList(); // Everyone named, by copy; false when unreadable
         </section>
         <?php } // End of the copies. ?>
         <?php } // End of what is shown. ?>
+
+        <?php // How people sign in on each test site (#158, D-057, D-072, D-111). ?>
+        <h2 id="test-signin-heading" class="h4 mt-5 mb-2"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.staff_heading', 'How people sign in on each test site')); // The heading. ?></h2>
+        <p class="text-body-secondary mb-4"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.staff_intro', 'Choose, for each test site, whether people sign in on the test site itself or with their go2my.link sign-in. Either way, only the people named above and global administrators get in.')); // What this part is. ?></p>
+
+        <?php foreach ($copyLabels as $copy => $copyLabel) { // Each test site. ?>
+        <?php
+        $modeNow   = $signInModes[$copy]; // The choice in force, or null.
+        $modeShown = 'stay'; // The choice the form starts on.
+
+        if ($modeNow !== null) // Readable.
+        {
+            $modeShown = $modeNow; // The choice in force.
+        }
+
+        // After a refused change to this site, the choice sent stays picked,
+        // so it need not be chosen again (WCAG 3.3.7).
+        $refusedHere = ($actionError !== '' && $_SERVER['REQUEST_METHOD'] === 'POST' && g2ml_postedText('change') === 'signin' && g2ml_postedText('copy') === $copy && in_array(g2ml_postedText('signin_mode'), g2ml_testSignInModes(), true));
+
+        if ($refusedHere) // That is this site.
+        {
+            $modeShown = g2ml_postedText('signin_mode'); // The choice sent.
+        }
+        ?>
+        <section class="card shadow-sm mb-4" aria-labelledby="test-signin-<?php echo $copy; // Fixed words. ?>">
+            <div class="card-body">
+                <h3 id="test-signin-<?php echo $copy; // Fixed words. ?>" class="h5"><?php echo g2ml_sanitiseOutput($copyLabel); // The test site. ?></h3>
+
+                <?php if ($modeNow === null) { // Cannot be read. ?>
+                <p class="mb-3"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.staff_unreadable', 'The choice cannot be read just now, so this test site keeps its own sign-in.')); // Said plainly. ?></p>
+                <?php } else { // The choice in force. ?>
+                <p class="mb-3"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.staff_current', 'In use now: {choice}', ['choice' => g2ml_testSignInModeWords($modeNow)['label']])); // Which. ?></p>
+                <?php } // End of the choice in force. ?>
+
+                <?php if ($isLiveCopy) { // The form, on the live copy only. ?>
+                <form action="/staff/test-access" method="POST">
+                    <?php echo g2ml_csrfField('test_signin_' . $copy); // This form's token. ?>
+                    <input type="hidden" name="change" value="signin">
+                    <input type="hidden" name="copy" value="<?php echo $copy; // Fixed words. ?>">
+                    <fieldset class="mb-3">
+                        <legend class="form-label fs-6"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.staff_legend', 'Sign-in for {copy}', ['copy' => $copyLabel])); // The group's name. ?></legend>
+                        <?php foreach (g2ml_testSignInModes() as $modeOption) { // Each choice. ?>
+                        <?php $modeWords = g2ml_testSignInModeWords($modeOption); // Its name and what it does. ?>
+                        <div class="form-check mb-2">
+                            <input type="radio" class="form-check-input" id="test-signin-<?php echo $copy . '-' . $modeOption; // Fixed words. ?>" name="signin_mode" value="<?php echo $modeOption; // Fixed words. ?>" aria-describedby="test-signin-<?php echo $copy . '-' . $modeOption; // Fixed words. ?>-help" required<?php if ($modeOption === $modeShown) { echo ' checked'; } // The one in force, or the one just sent. ?>>
+                            <label class="form-check-label" for="test-signin-<?php echo $copy . '-' . $modeOption; // Fixed words. ?>"><?php echo g2ml_sanitiseOutput($modeWords['label']); // Its name. ?></label>
+                            <div id="test-signin-<?php echo $copy . '-' . $modeOption; // Fixed words. ?>-help" class="form-text"><?php echo g2ml_sanitiseOutput($modeWords['help']); // What it does. ?></div>
+                        </div>
+                        <?php } // End of the choices. ?>
+                    </fieldset>
+                    <div id="test-signin-<?php echo $copy; // Fixed words. ?>-warning" class="alert alert-warning" role="note"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.staff_warning', 'Warning: with either go2my.link choice, a go2my.link sign-in opens this test site, which works on the live data, and the test site\'s own sign-in form is switched off. With the shared sign-in, anyone using a browser that is signed in on go2my.link can open it with one press.')); // What the other choices risk (D-057). ?></div>
+                    <div class="form-check mb-3">
+                        <input type="checkbox" class="form-check-input" id="test-signin-<?php echo $copy; // Fixed words. ?>-understood" name="understood" value="1" aria-describedby="test-signin-<?php echo $copy; // Fixed words. ?>-warning"<?php if ($refusedHere) { echo ' aria-invalid="true"'; } // Marked after a refusal. ?>>
+                        <label class="form-check-label" for="test-signin-<?php echo $copy; // Fixed words. ?>-understood"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.staff_confirm', 'Only needed for a choice other than the test site\'s own sign-in: I have read the warning and understand what this choice does.')); // The tick. ?></label>
+                    </div>
+                    <button type="submit" class="btn btn-primary"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.staff_save', 'Save the choice for {copy}', ['copy' => $copyLabel])); // Do it. ?></button>
+                </form>
+                <?php } // End of the form. ?>
+            </div>
+        </section>
+        <?php } // End of the test sites. ?>
     </div>
 </section>

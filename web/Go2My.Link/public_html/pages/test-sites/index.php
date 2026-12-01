@@ -20,7 +20,18 @@
  * of a form, never in the web address, so it is not written to any log. No
  * password is carried.
  *
- * On the live copy the page does not exist (404).
+ * On go2my.link itself (the live copy only) the page lists the test sites the
+ * signed-in person may use whose sign-in choice is "live" or "shared" (#158,
+ * D-057, D-072, D-111), and makes the hand-over to a test site's main address:
+ *   - "shared": one press of a button, with a form token;
+ *   - "live": only straight after the person typed their password on
+ *     go2my.link's sign-in page to come back here (a one-time code in the
+ *     address, matched in their own session); otherwise a link to sign in
+ *     again.
+ * The test site is named only by ?copy=alpha, beta or rc, and the address the
+ * hand-over goes to is built from that name, so the page cannot be used to
+ * send anyone elsewhere. Anywhere else (a custom domain, local development)
+ * the page does not exist (404).
  *
  * @package    Go2My.Link
  * @subpackage ComponentA
@@ -31,8 +42,207 @@
 $pageRobots = 'noindex, nofollow'; // Never indexed.
 $copy       = g2ml_testGateCurrentCopy(); // Which test copy, if any.
 
-// Nothing here on the live copy.
-if ($copy === null) // Not a test copy.
+// ============================================================================
+// On go2my.link: open a test site with the go2my.link sign-in (#158, D-111)
+// ============================================================================
+if ($copy === null && g2ml_testSignInLiveSideHere()) // The live copy, at a live address.
+{
+    // Signed in on go2my.link, or sent to its sign-in page and back here.
+    requireAuth('User');
+
+    header('Cache-Control: no-store, private'); // Never stored.
+
+    $pageTitle = g2ml_testGateText('test_signin.live_title', 'Open a test site'); // The tab title.
+    $pageDesc  = g2ml_testGateText('test_signin.live_description', 'Open a test site you are named for with your go2my.link sign-in.'); // The page description.
+
+    $userUID = 0; // Nobody until read.
+
+    if (isset($_SESSION['user_uid'])) // Signed in (requireAuth() made sure).
+    {
+        $userUID = (int) $_SESSION['user_uid']; // The account.
+    }
+
+    $sessionToken = ''; // No token until read.
+
+    if (isset($_SESSION['session_token']) && is_string($_SESSION['session_token'])) // The sign-in's token.
+    {
+        $sessionToken = $_SESSION['session_token']; // Read it; the person is checked through it.
+    }
+
+    $askedCopy = null; // The test site named in the address, if any.
+
+    if (isset($_GET['copy'])) // One was named.
+    {
+        $askedCopy = g2ml_testSignInCopyFromQuery($_GET['copy']); // Only an exact name counts.
+    }
+
+    $freshCode = null; // The code of a password sign-in made to come back here.
+
+    if (isset($_GET['signed_in'])) // One was sent.
+    {
+        $freshCode = $_GET['signed_in']; // Checked against this browser's own session below.
+    }
+
+    $pressedCopy = null; // The test site whose button was pressed, if any.
+    $formError   = '';   // A message, if any.
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') // A button was pressed.
+    {
+        $postedCopy = g2ml_testSignInCopyFromQuery(g2ml_postedText('copy')); // Which test site.
+
+        if ($postedCopy === null) // Not one of them.
+        {
+            $formError = g2ml_testGateText('test_sites.error_unknown', 'That address is not part of this test site.'); // Say so.
+        }
+        elseif (!g2ml_validateCSRFToken(g2ml_postedText('_csrf_token'), 'test_signin_open_' . $postedCopy)) // Old or forged form.
+        {
+            $formError = g2ml_testGateText('test_sites.error_session', 'This page had been open too long. Please try again.'); // Say so.
+        }
+        else
+        {
+            $pressedCopy = $postedCopy; // A real press.
+        }
+    }
+
+    $offers       = []; // copy => 'offer_button' or 'offer_sign_in'.
+    $handOverCopy = null; // The test site to send the person to now, if any.
+
+    foreach (g2ml_testAccessCopies() as $siteCopy) // Each test site.
+    {
+        $siteMode = g2ml_testSignInMode($siteCopy); // Its choice; "stay" when unreadable.
+
+        if (!g2ml_testSignInModeAllowsLive($siteMode)) // It keeps its own sign-in.
+        {
+            continue; // Not offered, and nothing more is asked.
+        }
+
+        $verdict = g2ml_testGateVerdict($siteCopy, $userUID, g2ml_testGateAccountLookup($userUID, $siteCopy, $sessionToken)); // Named, or a global administrator?
+        $fresh   = false; // Not just signed in for this site, until shown.
+
+        if ($askedCopy === $siteCopy && $freshCode !== null) // Back from the sign-in page for this site.
+        {
+            $fresh = g2ml_testSignInTakeFresh($siteCopy, $freshCode); // Works once.
+        }
+
+        $decision = g2ml_testSignInLiveDecision($siteMode, $verdict, $fresh, ($pressedCopy === $siteCopy)); // What to do.
+
+        if ($decision === 'refused') // Not for this person.
+        {
+            continue; // Not offered.
+        }
+
+        if ($siteMode === 'shared') // One press.
+        {
+            $offers[$siteCopy] = 'offer_button'; // Offered as a button.
+        }
+        else
+        {
+            $offers[$siteCopy] = 'offer_sign_in'; // Offered as a new sign-in.
+        }
+
+        if ($decision === 'hand_over' && $handOverCopy === null) // Send them now.
+        {
+            $handOverCopy = $siteCopy; // This one.
+        }
+    }
+
+    $handOver   = ''; // The hand-over, once made.
+    $targetHost = ''; // Where it goes.
+
+    if ($handOverCopy !== null) // Someone to send.
+    {
+        $handOver = g2ml_testSignInLiveHandOver($userUID, $handOverCopy); // Made by go2my.link.
+
+        if ($handOver === '') // It could not be made.
+        {
+            $formError = g2ml_testGateText('test_signin.live_failed', 'The test site could not be opened just now. Please try again.'); // Say so.
+        }
+        else
+        {
+            $targetHost = g2ml_testGateCopyHosts($handOverCopy)['main']; // Its main address, from the name alone.
+
+            if (function_exists('g2ml_captchaBasePolicy')) // The main site's usual security policy is known.
+            {
+                // The usual policy, with that one address added to where forms may go.
+                $policy = g2ml_captchaBasePolicy(); // Directive => sources.
+                $policy['form-action'] .= ' https://' . $targetHost; // The one address.
+                $parts = []; // Directive texts.
+
+                foreach ($policy as $directive => $sources) // Each directive.
+                {
+                    $parts[] = $directive . ' ' . $sources; // Name, then sources.
+                }
+
+                header('Content-Security-Policy: ' . implode('; ', $parts)); // Sent instead of the usual one.
+            }
+        }
+    }
+    elseif ($pressedCopy !== null) // A press for a site not offered to this person.
+    {
+        $formError = g2ml_testGateText('test_signin.live_not_offered', 'That test site cannot be opened from here. It keeps its own sign-in, or your account is not named for it.'); // Say so.
+    }
+
+    $askedNotOffered = ($askedCopy !== null && !isset($offers[$askedCopy]) && $handOver === '' && $formError === ''); // Named in the address, but not for this person.
+    ?>
+
+<section class="py-5" aria-labelledby="test-signin-heading">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-7">
+                <h1 id="test-signin-heading" class="h2 mb-3"><?php echo g2ml_sanitiseOutput($pageTitle); // The heading. ?></h1>
+
+                <?php if ($formError !== '') { // Something went wrong. ?>
+                <div class="alert alert-danger" role="alert"><?php echo g2ml_sanitiseOutput($formError); // What. ?></div>
+                <?php } // End of the error. ?>
+
+                <?php if ($askedNotOffered) { // The site named cannot be opened by this person. ?>
+                <div class="alert alert-warning" role="alert"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.live_not_offered', 'That test site cannot be opened from here. It keeps its own sign-in, or your account is not named for it.')); // Why. ?></div>
+                <?php } // End of the notice. ?>
+
+                <?php if ($handOver !== '') { // Ready to go. ?>
+                <p><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_sites.going', 'Taking you to {address}. If nothing happens, press the button within a minute.', ['address' => $targetHost])); // What happens. ?></p>
+                <form id="g2ml-hand-over" method="POST" action="<?php echo g2ml_sanitiseOutput('https://' . $targetHost . '/'); // That address. ?>">
+                    <input type="hidden" name="g2ml_test_handover" value="<?php echo g2ml_sanitiseOutput($handOver); // Used once. ?>">
+                    <button type="submit" class="btn btn-primary"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_sites.continue', 'Continue')); // Go. ?></button>
+                </form>
+                <script>
+                    // Send the form at once; the button stays for anyone without scripts.
+                    document.getElementById('g2ml-hand-over').submit();
+                </script>
+                <?php } elseif (count($offers) === 0) { // Nothing to offer. ?>
+                <p><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.live_empty', 'No test site that you may use takes go2my.link sign-ins.')); // Said plainly. ?></p>
+                <?php } else { // The choices. ?>
+                <p><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.live_intro', 'These test sites let you in with your go2my.link sign-in. They work on the live data.')); // What this is. ?></p>
+                <ul class="list-unstyled">
+                    <?php foreach ($offers as $siteCopy => $offer) { // Each test site offered. ?>
+                    <li class="mb-3">
+                        <?php if ($offer === 'offer_button') { // "shared": one press. ?>
+                        <form method="POST" action="/test-sites" class="d-flex flex-wrap align-items-center gap-2">
+                            <?php echo g2ml_csrfField('test_signin_open_' . $siteCopy); // This form's own token. ?>
+                            <input type="hidden" name="copy" value="<?php echo g2ml_sanitiseOutput($siteCopy); // Fixed words. ?>">
+                            <button type="submit" class="btn btn-primary"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.live_open', 'Open {copy} with your go2my.link sign-in', ['copy' => g2ml_testSignInCopyLabel($siteCopy)])); // Where. ?></button>
+                            <span class="text-body-secondary small"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.live_shared_note', 'Signing out on go2my.link also signs you out there.')); // What else it means. ?></span>
+                        </form>
+                        <?php } else { // "live": the password again. ?>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <a class="btn btn-outline-primary" href="<?php echo g2ml_sanitiseOutput('/login?redirect=' . rawurlencode(g2ml_testSignInReturnPath($siteCopy))); // go2my.link's sign-in page, and back. ?>"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.live_sign_in_again', 'Sign in again to open {copy}', ['copy' => g2ml_testSignInCopyLabel($siteCopy)])); // Where. ?></a>
+                            <span class="text-body-secondary small"><?php echo g2ml_sanitiseOutput(g2ml_testGateText('test_signin.live_note', 'This test site asks for your password each time.')); // Why. ?></span>
+                        </div>
+                        <?php } // End of the offer. ?>
+                    </li>
+                    <?php } // End of the test sites. ?>
+                </ul>
+                <?php } // End of what is shown. ?>
+            </div>
+        </div>
+    </div>
+</section>
+    <?php
+    return; // Stop here.
+}
+
+// Nothing here on any other copy that is not a test copy.
+if ($copy === null) // A custom domain, local development, or a copy nothing identifies.
 {
     http_response_code(404); // Not found.
     $pageTitle = g2ml_testGateText('test_sites.not_here_title', 'Page not found'); // The tab title.
