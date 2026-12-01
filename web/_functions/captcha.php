@@ -18,7 +18,12 @@
  * component.
  *
  * Two providers are supported: Cloudflare Turnstile and Google reCAPTCHA v2.
- * Turnstile is used when both pairs of keys are filled in.
+ * The setting captcha.provider ('turnstile' or 'recaptcha') says which one a
+ * global administrator chose (#374, D-107). It is used while both of its keys
+ * are filled in. When nothing is chosen, the value is not one of those two, or
+ * the chosen provider's keys are incomplete, Turnstile is used if both of its
+ * keys are filled in, otherwise reCAPTCHA. So a choice alone never switches the
+ * check off or refuses a form while another provider has both keys.
  *
  * WHEN A FORM IS REFUSED (docs/decisions/D-042-fix-captcha-before-launch.md)
  *
@@ -76,8 +81,10 @@ unset($g2mlGuardScriptPath);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 /**
- * PURE — work out what the four key settings add up to.
+ * PURE — work out what the four key settings and the chosen provider add up to.
  *
+ * @param  string $chosenProvider  The captcha.provider setting; anything but
+ *                                 'turnstile' or 'recaptcha' counts as no choice.
  * @return array{state: string, provider: string, siteKey: string, secretKey: string}
  *   state: 'off' (no key at all), 'ready' (a provider has both keys) or
  *   'misconfigured' (some key is filled in but no provider has both).
@@ -86,13 +93,22 @@ function g2ml_captchaConfigFrom(
     string $turnstileSiteKey,
     string $turnstileSecretKey,
     string $recaptchaSiteKey,
-    string $recaptchaSecretKey
+    string $recaptchaSecretKey,
+    string $chosenProvider = ''
 ): array {
     $pairs = [
         'turnstile' => [trim($turnstileSiteKey), trim($turnstileSecretKey)],
         'recaptcha' => [trim($recaptchaSiteKey), trim($recaptchaSecretKey)],
     ];
     $anyKey = false;
+    $chosen = trim($chosenProvider); // The administrator's choice, if any (D-107).
+
+    // The chosen provider is looked at first. An unknown value matches neither,
+    // so the order stays Turnstile first.
+    if ($chosen === 'recaptcha') // Only this choice changes the order.
+    {
+        $pairs = ['recaptcha' => $pairs['recaptcha'], 'turnstile' => $pairs['turnstile']]; // Google's first.
+    }
 
     foreach ($pairs as $provider => $pair)
     {
@@ -123,6 +139,18 @@ function g2ml_captchaConfigFrom(
 }
 
 /**
+ * The administrator's choice of provider, as stored (D-107).
+ *
+ * @return string  The captcha.provider setting, trimmed; '' when never set. It
+ *                 may hold anything typed into the database: only 'turnstile'
+ *                 and 'recaptcha' count as a choice.
+ */
+function g2ml_captchaChosenProvider(): string
+{
+    return trim((string) getSetting('captcha.provider', '')); // The stored choice.
+}
+
+/**
  * The CAPTCHA settings of this installation.
  *
  * @return array{state: string, provider: string, siteKey: string, secretKey: string}
@@ -133,7 +161,8 @@ function g2ml_captchaConfig(): array
         (string) getSetting('captcha.turnstile_site_key', ''),
         (string) getSetting('captcha.turnstile_secret_key', ''),
         (string) getSetting('captcha.recaptcha_site_key', ''),
-        (string) getSetting('captcha.recaptcha_secret_key', '')
+        (string) getSetting('captcha.recaptcha_secret_key', ''),
+        g2ml_captchaChosenProvider() // The chosen provider (D-107).
     );
 }
 

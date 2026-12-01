@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🤖 A staff page for the CAPTCHA keys (#374, D-103)
+
+- ✨ New page `/staff/captcha` for global administrators (checked against the database): set the
+  Cloudflare Turnstile or Google reCAPTCHA v2 site key and secret key without a command line or
+  database editing. The secret is stored encrypted, never shown again, and kept when the box is
+  left empty. Removing keys, or leaving the check off or incomplete, needs a tick box.
+- ✨ Both services can keep their keys, and the page chooses which is used (D-107, new setting
+  `captcha.provider`). A service without both keys cannot be chosen. With no valid choice, or an
+  incomplete chosen service, Turnstile comes first as before. Switching the service in use needs a
+  tick box. The choice is shared by every copy and set on the live site only.
+- 🔒 A site key identical to a secret key is refused, because the site key is public. Changes are
+  logged without any key. Test copies can only look. The page does not contact the provider, so it
+  cannot tell whether a key is right.
+- 🗄️ **On deploy to an existing database:** apply seed `118_captcha_settings_words.sql`
+  (checklist row A76; one setting and the words). No table change.
+
 ### 🔑 "Keep me signed in" (2026-11-30, #368)
 
 - ✨ The sign-in page has a "Keep me signed in" box, unticked (D-100). Unticked, nothing changes: the

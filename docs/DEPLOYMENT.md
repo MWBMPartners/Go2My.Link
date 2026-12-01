@@ -747,7 +747,7 @@ Needs `web/_sql/migrations/053_test_copy_values.sql` on an existing database
   setting follows live ([D-070](decisions/D-070-test-copies-follow-live.md)).
   Saving the live value again removes the copy's own one.
 - Settings starting `cron.`, `retention.`, `gdpr.`, `security.`, `auth.` or
-  `org.`, CAPTCHA secret keys and other secret (encrypted) settings are the same
+  `org.`, CAPTCHA secret keys, the chosen CAPTCHA service (`captcha.provider`) and other secret (encrypted) settings are the same
   in every copy. A test copy shows the live value and **refuses to save them**;
   change them on the live site. `auth.` and `org.` are included because their
   values are written into shared records that the live site then trusts. The
@@ -912,9 +912,9 @@ reference. No migration is part of a new installation.
 2. 📋 All **22** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **76** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **78** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   fifty-four later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   fifty-five later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -967,12 +967,13 @@ reference. No migration is part of a new installation.
    `114_display_help_words.sql`,
    `115_data_export_contents_words.sql`,
    `116_signin_length.sql`,
-   `117_policy_storage_words.sql` (see the table below for
+   `117_policy_storage_words.sql`,
+   `118_captcha_settings_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 77 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 78 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 77 seeds,
+> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 78 seeds,
 > 38 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1142,9 +1143,10 @@ key names instead of words:
 | `115_data_export_contents_words.sql` | 25 strings for #366: what the data download holds and leaves out, on the Export page, the privacy dashboard and the "export ready" e-mail. No table change | Those places show key names instead of words |
 | `116_signin_length.sql` | #368: the settings `security.signin_lifetime_days` (30) and `security.signin_lifetime_admin_hours` (24), a new description for `security.session_lifetime` (now only for sign-ins without the tick), and 38 strings: the "Keep me signed in" box, the staff page `/staff/sign-in-length` and its menu entry, the cookie list's three sentences about the new cookie, the test-site gate's links to the live site for a new password or confirmation link, and two rewritten sentences of `113` about sign-in times (help page and accessibility statement). Apply with migration `058`. No table change | The lengths use their starting values from the code (30 days, 24 hours); the new places show the English written in the code, or key names in the menu; the help page and statement keep saying the change is still to come |
 | `117_policy_storage_words.sql` | 5 strings for #367: the Privacy and Cookie Policies say that a display choice saved while signed in is stored on the account whatever the cookie choice, and that sending the contact form makes activity records. Replaces three rows of `111`, including any edited by hand. New legal wording, needs the owner's review. No table change | Three places keep the older wording and the two new paragraphs show key names |
+| `118_captcha_settings_words.sql` | The setting `captcha.provider` (empty) and 55 strings for #374: the staff page `/staff/captcha` for the CAPTCHA keys and the choice of service (D-107), and its menu entry. No table change | The page and the menu entry show key names; a choice made on the page is still saved |
 
-All fifty-six are safe to run more than once and safe on a database that already has them.
-Forty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All fifty-seven are safe to run more than once and safe on a database that already has them.
+Forty-four are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -1804,17 +1806,95 @@ template exists only in the repository):
 
 2. 🗄️ Set database credentials: `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`
 3. 🔐 Set encryption salt: `ENCRYPTION_SALT` (generate a random 64-character hex string)
-4. 🔑 CAPTCHA keys do not go in this file: they are rows in `tblSettings`
-   (`captcha.*`). A staff settings page for them is coming (a follow-up, not in
-   this version); until then see [INSTALL.md](INSTALL.md), step 41. Fill in BOTH the site key and the secret
-   key of one provider; with only one of the pair, every form that uses the
-   CAPTCHA refuses (#334).
+4. 🔑 Set third-party API keys as needed (OAuth providers). The CAPTCHA keys
+   (Cloudflare Turnstile or Google reCAPTCHA v2) are **not** set in this file:
+   set them after the first sign-in, on the staff page described in "Setting the
+   CAPTCHA keys" below. Fill in BOTH the site key and the secret key of a
+   service; with only one of a pair (and no other complete pair), every form
+   that uses the CAPTCHA refuses (#334).
 5. 🔗 Ensure each component's thin include exists —
    `<Comp>/.auth/auth_creds.php` for `Go2My.Link`, `G2My.Link`, and
    `Lnks.page` — each just `require_once`s the shared file above so all three
    sites use the same database and keys. The web installer creates these
    automatically (0700 directory, 0600 file); the automatic upload never
    creates them (see Step 9 of the owner set-up above).
+
+## 🤖 Setting the CAPTCHA keys (#374, D-103)
+
+A global administrator sets the keys of the "are you human" check on the live
+dashboard page **`https://admin.go2my.link/staff/captcha`** (account menu,
+"Staff: anti-robot check"). No command line and no database editing is needed.
+
+- Get a site key and a secret key from one provider: Cloudflare Turnstile, or
+  Google reCAPTCHA version 2 (the tick box kind). Add the website's address
+  (`go2my.link`) to the key's list of allowed domains at the provider.
+- Type **both** keys and save. With only one of a pair, and no other complete
+  pair, every form that uses the check is refused (#334).
+- **Which service is used (D-107).** Both services can keep their keys. Choose
+  one under "Which service to use" (the setting `captcha.provider`). A service
+  can be chosen only when both of its keys are saved. The chosen service is used
+  while both are set; if they are not, or nothing is chosen (or the stored value
+  is neither `turnstile` nor `recaptcha`), Turnstile is used when both of its
+  keys are set, then reCAPTCHA. Any change that switches the service in use asks
+  for a tick box. Removing the chosen service's keys therefore moves the check
+  to the other service if that one is complete; the choice is remembered and
+  applies again when both keys are saved. The choice is shared by every copy and
+  can be changed on the live site only.
+- To change service without a gap: first choose the service in use (this
+  switches nothing), then save the second pair (the first stays in use), then
+  choose the second.
+- The page cannot test a key: it never contacts the provider. Stay signed in,
+  open the contact form in a private window and send a message. A wrong key can
+  stop sign-up, contact, password reset, home page links, and sign-in after
+  repeated failed tries. To undo it, correct the keys, choose the other service,
+  or remove both keys.
+- The secret key is stored encrypted with `ENCRYPTION_SALT` and is never shown
+  again; an empty secret box keeps it. Removing keys asks for a tick box.
+- Each change is written to the activity log without any key. Test copies can
+  only look at the page.
+- An existing database needs seed `118_captcha_settings_words.sql` (it adds the
+  `captcha.provider` setting and the words), or the page shows key names. A key
+  typed straight into `tblSettings` earlier still works, but the page reports
+  that it is not stored encrypted: type it again and save.
+
+### 🆘 If a wrong key stops you signing in
+
+After repeated failed tries, sign-in asks for the check too, so a wrong key can
+keep you out of the dashboard. To switch the check off, open the live database in
+**phpMyAdmin**, choose the SQL tab and run:
+
+```sql
+UPDATE `tblSettings`
+SET `settingValue` = ''
+WHERE `settingID` IN (
+    'captcha.turnstile_site_key',
+    'captcha.turnstile_secret_key',
+    'captcha.recaptcha_site_key',
+    'captcha.recaptcha_secret_key',
+    'captcha.provider'
+)
+AND `settingScope` = 'System';
+```
+
+It should report five rows changed (fewer if some were already empty). With the
+four keys empty no form asks for the check, so automated programs are not
+stopped by it; the choice of service is cleared too. Sign in, then set the keys
+and the choice again on `/staff/captcha`.
+
+If you know the **other** service's keys are right and are already saved, you can
+switch to it instead and keep the check on. Replace `turnstile` with `recaptcha`
+if that is the good one:
+
+```sql
+UPDATE `tblSettings`
+SET `settingValue` = 'turnstile'
+WHERE `settingID` = 'captcha.provider'
+AND `settingScope` = 'System';
+```
+
+If it reports no row changed and the check still uses the wrong service, the
+`captcha.provider` row is missing (seed `118` not applied): use the first
+statement instead.
 
 > 🔒 **Security:** `auth_creds.php` (shared) and `.auth/auth_creds.php`
 > (per-component, thin) are excluded from git via `.gitignore` and blocked

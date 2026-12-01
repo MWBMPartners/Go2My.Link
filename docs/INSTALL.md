@@ -640,37 +640,18 @@ database selected.
 
     **Check:** use `https://go2my.link/forgot-password` with the administrator's
     address; the message arrives.
-41. **CAPTCHA** (bot protection). **A staff settings page for the CAPTCHA keys is
-    coming**; it is a follow-up being built separately and is not in this
-    version. When your version has it, use it. Facts either way: fill in **both**
-    keys of one provider, Turnstile (`captcha.turnstile_…`) or reCAPTCHA
-    (`captcha.recaptcha_…`); Turnstile wins if both pairs are filled; with all
-    four empty the forms work with **no** bot protection; with only one of a
-    pair, every form that uses it refuses, as it also does while the provider
-    cannot be reached. The key constants in `auth_creds.php` are not read.
-
-    An alternative that works now: encrypt the secret key on your own computer
-    with your private copy from step 23, then paste the result in phpMyAdmin.
-    The key is not shown or saved in the command history. (Build the image as in
-    step 8 if you skipped Part 2.)
-
-    ```bash
-    read -rs SECRET
-    printf '%s\n' "$SECRET" | docker run --rm -i -v "$PWD":/app:ro -v "$HOME/g2ml-private":/keys:ro -w /app g2ml-php:8.4-test \
-      php -r 'require "/keys/auth_creds.php"; require "web/_functions/security.php"; echo g2ml_encrypt(trim((string) fgets(STDIN))), PHP_EOL;'
-    unset SECRET
-    ```
-
-    ```sql
-    UPDATE `tblSettings` SET `settingValue` = 'YOUR_SITE_KEY'
-     WHERE `settingID` = 'captcha.turnstile_site_key' AND `settingScope` = 'System';
-    UPDATE `tblSettings` SET `settingValue` = 'THE_ENCRYPTED_TEXT'
-     WHERE `settingID` = 'captcha.turnstile_secret_key' AND `settingScope` = 'System';
-    ```
-
-    Run both updates together. A secret pasted unencrypted also works, but is
-    stored unprotected and logs a warning on page loads.
-    **Check:** try the sign-up and contact forms in a browser.
+41. **CAPTCHA** (bot protection). Sign in as the global administrator and open
+    `https://admin.go2my.link/staff/captcha` (menu: Staff: anti-robot check).
+    Enter **both** the site key and the secret key of a service, Cloudflare
+    Turnstile or Google reCAPTCHA, and save. If you save keys for both, choose
+    which one to use on the same page. With all keys empty the forms work with
+    **no** bot protection; with only one key of a pair (and no other complete
+    pair), every form that uses the check refuses; it also refuses while the
+    service cannot be reached. The key constants in `auth_creds.php` are not
+    read. The page cannot test a key. If a wrong key stops you signing in, see
+    [DEPLOYMENT.md](DEPLOYMENT.md), "If a wrong key stops you signing in".
+    **Check:** straight afterwards, send a message from the contact form in a
+    private window.
 42. **Behind a reverse proxy only** (not Dreamhost's default): define
     `TRUSTED_PROXIES` in `auth_creds.php`, a comma-separated list of the proxy's
     addresses. Otherwise forwarded address headers are ignored, so they cannot
@@ -829,8 +810,8 @@ Run on 2026-11-30 against a throwaway MariaDB 11.4 database, with PHP 8.4 and
   move gave exactly that `FAIL`, and files 06 and 09 then cleared it;
 - `SHOW GRANTS FOR CURRENT_USER();` before and after removing the old database
   access, and the restore's two `DROP PROCEDURE` lines;
-- the queries of steps 20, 25, 40 and 44, step 50's file, and step 41's
-  encryption command with a made-up credentials file.
+- the queries of steps 20, 25, 40 and 44, and step 50's file. The staff page
+  that step 41 now uses was added afterwards and has not been tried in a browser.
 
 **Not tested:** phpMyAdmin at all (whether it shows every result table, runs
 these files without timing out, or accepts the combined file); anything on

@@ -50,7 +50,7 @@ test('#158: only live, or an unmarked copy on the built-in server, may change li
 test('#158: the shared settings are recognised, whatever their capitals', function (): void
 {
     foreach (['cron.enabled', 'retention.error_log_days', 'gdpr.x', 'security.x', 'Cron.Enabled', 'auth.password_reset_expiry',
-        'org.invitation_expiry', 'captcha.turnstile_secret_key', 'Captcha.reCAPTCHA_Secret_Key'] as $shared) // Shared.
+        'org.invitation_expiry', 'captcha.turnstile_secret_key', 'Captcha.reCAPTCHA_Secret_Key', 'captcha.provider', 'Captcha.Provider'] as $shared) // Shared.
     {
         assert_true(g2ml_testCopySettingIsShared($shared), $shared); // Each is shared.
     }

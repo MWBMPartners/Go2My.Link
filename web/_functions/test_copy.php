@@ -215,6 +215,11 @@ function g2ml_testCopySettingIsShared(string $settingID): bool
         return true; // Shared, even if its row is not marked secret.
     }
 
+    if ($name === 'captcha.provider') // Which CAPTCHA service is used (D-107).
+    {
+        return true; // Shared: it goes with the shared secret keys, and only the live site sets it.
+    }
+
     return false; // This copy may keep its own value.
 }
 

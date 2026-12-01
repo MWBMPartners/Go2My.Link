@@ -308,6 +308,14 @@ if (function_exists('getCurrentRoute')) {
                         </a></li>
                         <?php } ?>
 
+                        <?php // Staff only: the keys of the anti-robot check (#374) ?>
+                        <?php if (function_exists('hasMinimumRole') && isset($_SESSION['user_role']) && hasMinimumRole($_SESSION['user_role'], 'GlobalAdmin')) { // A global administrator. ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/captcha'); // The staff page. ?>">
+                            <i class="fas fa-robot fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.staff_captcha'); } else { echo 'Staff: anti-robot check'; } // The menu words. ?>
+                        </a></li>
+                        <?php } // End of the staff entry. ?>
+
                         <?php // Staff only: messages sent with the contact form (#352) ?>
                         <?php if (function_exists('hasMinimumRole') && isset($_SESSION['user_role']) && hasMinimumRole($_SESSION['user_role'], 'GlobalAdmin')) { ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/contact-messages'); ?>">

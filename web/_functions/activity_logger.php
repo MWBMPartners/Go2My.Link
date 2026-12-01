@@ -84,6 +84,7 @@ function g2ml_activityStaffActions(): array
         'test_access_granted',        // Staff named someone for a test site (#357).
         'test_access_removed',        // Staff removed someone from a test site (#357).
         'signin_length_changed',      // Staff changed how long sign-ins last (#368).
+        'captcha_settings_changed',   // Staff changed the anti-robot check's keys (#374).
     ];
 }
 
