@@ -50,12 +50,15 @@ test('#158: only live, or an unmarked copy on the built-in server, may change li
 test('#158: the shared settings are recognised, whatever their capitals', function (): void
 {
     foreach (['cron.enabled', 'retention.error_log_days', 'gdpr.x', 'security.x', 'Cron.Enabled', 'auth.password_reset_expiry',
-        'org.invitation_expiry', 'captcha.turnstile_secret_key', 'Captcha.reCAPTCHA_Secret_Key', 'captcha.provider', 'Captcha.Provider'] as $shared) // Shared.
+        'org.invitation_expiry', 'captcha.turnstile_secret_key', 'Captcha.reCAPTCHA_Secret_Key', 'captcha.provider', 'Captcha.Provider',
+        'captcha.turnstile_site_key', 'captcha.recaptcha_site_key', // The site keys pair with the secrets (#158 review).
+        'linkspage.adult_domains', 'legal.terms_version', 'shortcode.allowed_chars', 'Shortcode.Default_Length', 'shortcode.anonymous_length', // D-112.
+        'cuercode.scan_source_param', 'cuercode.scan_source_value', 'Analytics.GeoIP_DB_Path'] as $shared) // Shared: they decide what goes into records live trusts (D-112).
     {
         assert_true(g2ml_testCopySettingIsShared($shared), $shared); // Each is shared.
     }
 
-    foreach (['site.name', 'cronjob.x', 'api.security.x', 'captcha.turnstile_site_key', 'organisation.x'] as $own) // Not shared.
+    foreach (['site.name', 'cronjob.x', 'api.security.x', 'captchas.x', 'organisation.x', 'legal.privacy_version', 'shortcode.default_length_x', 'cuercode.integration_enabled'] as $own) // Not shared.
     {
         assert_false(g2ml_testCopySettingIsShared($own), $own); // Each may differ.
     }

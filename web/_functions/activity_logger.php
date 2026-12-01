@@ -86,6 +86,8 @@ function g2ml_activityStaffActions(): array
         'test_signin_changed',        // Staff changed how people sign in on a test site (#158).
         'signin_length_changed',      // Staff changed how long sign-ins last (#368).
         'captcha_settings_changed',   // Staff changed the anti-robot check's keys (#374).
+        'test_copy_value_changed',    // Staff changed a test site's own value (#158).
+        'test_copy_value_reset',      // Staff put a test site's values back to live (#158).
     ];
 }
 

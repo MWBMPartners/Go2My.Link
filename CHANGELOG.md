@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧪 A staff page for a test site's own values (#158, D-056, D-070, D-071, D-086)
+
+- ✨ New page `/staff/test-copy` on a test site's dashboard (alpha, beta, release candidate), for
+  global administrators (checked against the database). For every site-wide setting, piece of
+  wording, plan, feature, plan value and built-in LinksPage design it shows the live value beside
+  the test site's own, and lets you change one, make one follow live again, put a whole kind back,
+  or put the whole test site back (by typing its name). A view shows only what was changed, and
+  the wording can be searched by language and key. Works without JavaScript.
+- ✨ Only differences from live are kept; saving live's value again makes the row follow live. Each
+  value is checked against what its column may hold, and a setting against the live row's type and
+  allowed values. Keys live does not have are refused, except new wording in a language live knows
+  and a plan value live has no row for. Shared settings are listed with live's value only; secret
+  ones are not listed; neither can be saved. A setting live holds only as a Default row is saved
+  under that scope, so it keeps live's type. Values are stored trimmed as they are checked, and a
+  hand-typed row with other capitals or a trailing space is replaced, not kept beside the new one.
+  Saving a setting removes the copy's own row at the other level, so it cannot outrank the new
+  value, and new wording typed again with other capitals keeps its first spelling.
+- 🔒 More settings are always live's on a test copy, because they decide what is written into
+  shared records (owner decision D-112): `linkspage.adult_domains`, `legal.terms_version`, the three
+  `shortcode.` settings, the two `cuercode.scan_source_` settings, `analytics.geoip_db_path`, and every `captcha.` setting (the
+  site keys now go with their secret keys). A test copy ignores its own value for them.
+- 🐛 A test copy's own value for a setting live holds only as a Default row now keeps live's type
+  (it was read as text, so a switch set to off still counted as on).
+- 🔒 The page writes only `tblTestCopyValues` and the activity log, and other test sites are never
+  touched. Every change and reset is logged (`test_copy_value_changed`, `test_copy_value_reset`,
+  kept even with activity logging off), never with a design's HTML. If the test site cannot read its
+  values, the page warns in red and switches saving off; damaged rows can still be removed. The
+  wording and design forms warn that what is saved there is shown unfiltered. On the
+  live site the page only links to the three test sites, and reads none of their values; a copy
+  marked neither live nor test is refused. The menu entry appears on test sites only.
+- 📝 The deployment guide's hand-written SQL for changing and resetting a test site is replaced by
+  the page.
+- 🗄️ **On deploy to an existing database:** apply seed `121_test_copy_values_words.sql` (checklist
+  row A79; the words only). No table change.
+
 ### 🔀 How people sign in on each test site (2026-12-01, #158)
 
 - 🐛 Signing in on a test copy (alpha, beta, release-candidate) no longer sends anyone to the live

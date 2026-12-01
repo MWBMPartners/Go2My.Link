@@ -364,6 +364,14 @@ if (function_exists('g2ml_termsPending'))
                         </a></li>
                         <?php } // End of the staff entry. ?>
 
+                        <?php // Staff only, on a test site only: the values this test site keeps for itself (#158) ?>
+                        <?php if (function_exists('hasMinimumRole') && function_exists('g2ml_testCopyName') && g2ml_testCopyName() !== null && isset($_SESSION['user_role']) && hasMinimumRole($_SESSION['user_role'], 'GlobalAdmin')) { // A global administrator on a test site. ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/test-copy'); // The staff page. ?>">
+                            <i class="fas fa-vial fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.staff_test_copy'); } else { echo 'Staff: this test site\'s values'; } // The menu words. ?>
+                        </a></li>
+                        <?php } // End of the staff entry. ?>
+
                         <?php // Staff only: how long sign-ins last (#368) ?>
                         <?php if (function_exists('hasMinimumRole') && isset($_SESSION['user_role']) && hasMinimumRole($_SESSION['user_role'], 'GlobalAdmin')) { ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/sign-in-length'); ?>">

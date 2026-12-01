@@ -73,8 +73,24 @@ const G2ML_TEST_COPY_KINDS = ['setting', 'wording', 'plan', 'plan_feature', 'fea
 
 // Settings starting like this are the same in every copy: a test copy reads the
 // live value and cannot change it. auth. and org. values are stamped into shared
-// rows (expiry times, for example) that the live site then trusts.
-const G2ML_TEST_COPY_SHARED_PREFIXES = ['cron.', 'retention.', 'gdpr.', 'security.', 'auth.', 'org.', 'compliance.'];
+// rows (expiry times, for example) that the live site then trusts. captcha.
+// holds the keys, which go in pairs, and the chosen service (D-107).
+const G2ML_TEST_COPY_SHARED_PREFIXES = ['cron.', 'retention.', 'gdpr.', 'security.', 'auth.', 'org.', 'compliance.', 'captcha.'];
+
+// Single settings that decide what is written into shared records the live site
+// trusts, so they are always live's on a test copy (owner decision D-112):
+//   linkspage.adult_domains         which LinksPages are marked as adult content
+//   legal.terms_version             the Terms version recorded when someone agrees
+//   shortcode.allowed_chars, shortcode.default_length, shortcode.anonymous_length
+//                                   the shape of every new short code
+//   cuercode.scan_source_param, cuercode.scan_source_value
+//                                   whether a click is recorded as a QR scan (#158 review)
+//   analytics.geoip_db_path         which country file fills the country in the
+//                                   shared activity log (#158 review)
+const G2ML_TEST_COPY_SHARED_SETTINGS = [
+    'linkspage.adult_domains', 'legal.terms_version', 'shortcode.allowed_chars', 'shortcode.default_length',
+    'shortcode.anonymous_length', 'cuercode.scan_source_param', 'cuercode.scan_source_value', 'analytics.geoip_db_path',
+];
 
 // The longest row key the table holds. Longer ones are refused, never cut short.
 const G2ML_TEST_COPY_KEY_LENGTH = 255;
@@ -210,14 +226,9 @@ function g2ml_testCopySettingIsShared(string $settingID): bool
         }
     }
 
-    if (str_starts_with($name, 'captcha.') && str_contains($name, 'secret')) // A CAPTCHA secret key.
+    if (in_array($name, G2ML_TEST_COPY_SHARED_SETTINGS, true)) // Decides what goes into shared records (D-112).
     {
-        return true; // Shared, even if its row is not marked secret.
-    }
-
-    if ($name === 'captcha.provider') // Which CAPTCHA service is used (D-107).
-    {
-        return true; // Shared: it goes with the shared secret keys, and only the live site sets it.
+        return true; // Shared.
     }
 
     return false; // This copy may keep its own value.
@@ -385,12 +396,15 @@ function g2ml_testCopyWrite(string $dataKind, string $rowKey, array $changedColu
         $note = mb_substr($note, 0, 255, 'UTF-8'); // Fit its column.
     }
 
+    // The table ignores capitals and trailing spaces when matching keys, so a row
+    // typed by hand as "TCMPLAN " is the same row: its spelling is replaced too,
+    // because the readers match keys exactly (#158 review).
     $result = dbInsert( // Add the row, or replace the one already there.
         'INSERT INTO `tblTestCopyValues` (`copyName`, `dataKind`, `rowKey`, `changedColumns`, `changedByUserUID`, `note`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `changedColumns` = ?, `changedByUserUID` = ?, `note` = ?, '
+        . 'VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `rowKey` = ?, `changedColumns` = ?, `changedByUserUID` = ?, `note` = ?, '
         . '`changedAt` = CURRENT_TIMESTAMP',
-        'ssssissis',
-        [$copyName, $dataKind, $rowKey, $json, $userUID, $note, $json, $userUID, $note]
+        'sssssissis',
+        [$copyName, $dataKind, $rowKey, $json, $userUID, $note, $rowKey, $json, $userUID, $note]
     );
 
     unset($GLOBALS['_g2ml_test_copy_cache'][$dataKind]); // Read afresh next time.
@@ -491,10 +505,16 @@ function g2ml_testCopyOverlaySettings(array $rows): array
 
     $positions = []; // Where each live row sits, by its key.
     $sensitive = []; // Setting names that live marks as sensitive.
+    $dataTypes = []; // Lower-case setting name => live's data type, from any scope.
 
     foreach ($rows as $position => $row) // Look at every live row.
     {
         $positions[$row['settingScope'] . '|' . $row['settingID']] = $position; // Remember its place.
+
+        if (isset($row['settingDataType']) && (!isset($dataTypes[strtolower((string) $row['settingID'])]) || $row['settingScope'] === 'System')) // The System row's type wins.
+        {
+            $dataTypes[strtolower((string) $row['settingID'])] = $row['settingDataType']; // Remember it.
+        }
 
         if ((int) $row['isSensitive'] === 1) // A secret.
         {
@@ -536,13 +556,20 @@ function g2ml_testCopyOverlaySettings(array $rows): array
             continue; // Next change.
         }
 
-        $rows[] = [ // A row that only this copy has.
+        $dataType = 'string'; // As a new live row would be.
+
+        if (isset($dataTypes[strtolower($settingID)])) // Live has the setting at the other scope.
+        {
+            $dataType = $dataTypes[strtolower($settingID)]; // Read it the same way, so a switch stays a switch.
+        }
+
+        $rows[] = [ // A row that only this copy has at this scope.
             'settingID'       => $settingID, // Its name.
             'settingScope'    => $parts[0], // Its scope.
             'settingScopeRef' => null, // Site-wide.
             'settingValue'    => $value, // This copy's value.
             'settingDefault'  => null, // No default of its own.
-            'settingDataType' => 'string', // As a new live row would be.
+            'settingDataType' => $dataType, // Live's type, or text.
             'isSensitive'     => 0, // Never secret.
         ];
     }

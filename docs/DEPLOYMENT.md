@@ -810,12 +810,19 @@ Needs `web/_sql/migrations/053_test_copy_values.sql` on an existing database
 - A site-wide setting saved there goes only into `tblTestCopyValues`. Every other
   setting follows live ([D-070](decisions/D-070-test-copies-follow-live.md)).
   Saving the live value again removes the copy's own one.
-- Settings starting `cron.`, `retention.`, `gdpr.`, `security.`, `auth.` or
-  `org.`, CAPTCHA secret keys, the chosen CAPTCHA service (`captcha.provider`) and other secret (encrypted) settings are the same
-  in every copy. A test copy shows the live value and **refuses to save them**;
-  change them on the live site. `auth.` and `org.` are included because their
-  values are written into shared records that the live site then trusts. The
-  encryption key cannot be changed there either.
+- Settings starting `cron.`, `retention.`, `gdpr.`, `security.`, `auth.`,
+  `org.`, `compliance.` or `captcha.` (all CAPTCHA keys, which go in pairs, and
+  the chosen service), the settings that decide what is written into shared
+  records the live site trusts (owner decision D-112: `linkspage.adult_domains`,
+  `legal.terms_version`, `shortcode.allowed_chars`, `shortcode.default_length`,
+  `shortcode.anonymous_length`, and also `cuercode.scan_source_param` and
+  `cuercode.scan_source_value`, which decide whether a click is recorded as a QR
+  scan, and `analytics.geoip_db_path`, which decides the country recorded in the
+  shared activity log), and every secret (encrypted) setting are the same in every copy. A test
+  copy shows the live value, ignores any row of its own for them, and **refuses
+  to save them**; change them on the live site. `auth.` and `org.` are included
+  because their values are written into shared records that the live site then
+  trusts. The encryption key cannot be changed there either.
 - Organisation and personal settings are shared data: saving one on a test copy
   changes it for the live site too.
 - The Timed Jobs page on a test copy therefore answers that a change could not be
@@ -848,9 +855,53 @@ own limit and the live one applies (owner decision D-086). A refusal caused by
 the live limit says so. Statistics history and country figures use the same
 stricter plan values.
 
-**Wording, plans and LinksPage designs.** There is no screen for changing these
-on a test copy yet: a row is added to `tblTestCopyValues` by hand.
-`changedColumns` is a JSON object holding only the columns that differ.
+**Seeing and changing a test copy's values: the staff page `/staff/test-copy`.**
+On a test copy's dashboard (for example `https://alpha.admin.go2my.link/staff/test-copy`,
+menu "Staff: this test site's values"), a global administrator sees, for every
+site-wide setting, piece of wording, plan, feature, plan value and built-in
+LinksPage design, the live value beside the test copy's own, and can:
+
+- **Edit** a row. Only the values that differ from live are kept; saving live's
+  values again removes the row, so it follows live (D-070). Each value is
+  checked against what its column may hold (an empty box means "none", or "no
+  limit", only where the column allows it), and a setting against the live
+  row's data type and allowed values. A key live does not have is refused,
+  except new wording for a key in a language live knows (the "Add words" form)
+  and a plan value for a plan and feature live has but no row for. Keys longer
+  than 255 characters are refused. Shared settings are listed with live's value
+  only ("Live only"); secret ones are not listed; neither can be saved. A setting
+  live holds only as a Default row is kept under that scope, so it keeps live's
+  type (a switch stays a switch), and any row of the copy's own at the other
+  level is removed, so an older one cannot outrank the new value. New wording
+  typed again with other capitals keeps the spelling first saved. Numbers, switches, addresses and values from a
+  fixed list are stored without surrounding spaces, as they are checked. A row
+  typed by hand with other capitals or a trailing space is replaced when the row
+  is saved.
+- **Follow live** for one row, **put a whole kind back**, or **put the whole
+  test copy back** (type the copy's name, for example `alpha`, to confirm).
+  Other test copies are never touched.
+- Show **only what this test copy has changed**, and search the wording by
+  language and part of the key, 50 at a time.
+
+Every change and reset is written to the activity log (`test_copy_value_changed`,
+`test_copy_value_reset`; kept even with activity logging off), never with a
+design's HTML or CSS. Plan values are shown as live picks them today (the latest
+row in effect). The page writes nothing but `tblTestCopyValues` and the activity
+log. If some of the copy's values cannot be read, the page warns in red and
+switches saving off (D-071); rows that cannot be read are listed and can still be
+removed. If the table cannot be reached at all, nothing can be changed. Design
+HTML and CSS saved there are shown on that copy's LinksPages unfiltered, so paste
+only code you trust. The same goes for wording: many pages print it as HTML, and
+some live wording holds links and bold text, so it is not filtered either; the
+wording forms say so.
+
+On the **live** dashboard the page only links to the three test copies' pages; it
+reads and writes none of their values. A copy marked neither live nor test is
+refused. An existing database needs seed `121_test_copy_values_words.sql`, or the
+page and its menu entry show key names.
+
+Behind the page, each row of `tblTestCopyValues` holds one changed live row;
+`changedColumns` is a JSON object holding only the columns that differ:
 
 | `dataKind` | `rowKey` (spelled exactly as live spells it) | Columns that may differ |
 | --- | --- | --- |
@@ -870,14 +921,8 @@ replace a row that live uses, because the database is shared. They may add new
 rows and new tables. To show something different, store it in
 `tblTestCopyValues`. Nothing enforces this: check each SQL file before applying it.
 
-There is no screen for putting a test copy back to live yet. Run the line for the
-copy you want to reset:
-
-```sql
-DELETE FROM `tblTestCopyValues` WHERE `copyName` = 'alpha';
-DELETE FROM `tblTestCopyValues` WHERE `copyName` = 'beta';
-DELETE FROM `tblTestCopyValues` WHERE `copyName` = 'rc';
-```
+To put a test copy back to live, use "Put the whole test site back to live" at
+the bottom of that copy's `/staff/test-copy` page.
 
 ### 🔒 Switching uploads off
 
@@ -976,9 +1021,9 @@ reference. No migration is part of a new installation.
 2. 📋 All **22** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **81** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **82** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   fifty-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   fifty-nine later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -1035,12 +1080,13 @@ reference. No migration is part of a new installation.
    `118_captcha_settings_words.sql`,
    `119_data_download_copy_words.sql`,
    `120_terms_next_sign_in_words.sql`,
+   `121_test_copy_values_words.sql`,
    `123_test_signin_choice.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 81 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 82 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-12-01: 22 schema files, 2 stored procedures, 81 seeds,
+> 📝 Counts as at 2026-12-01: 22 schema files, 2 stored procedures, 82 seeds,
 > 38 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1221,10 +1267,11 @@ key names instead of words:
 | `118_captcha_settings_words.sql` | The setting `captcha.provider` (empty) and 55 strings for #374: the staff page `/staff/captcha` for the CAPTCHA keys and the choice of service (D-107), and its menu entry. No table change | The page and the menu entry show key names; a choice made on the page is still saved |
 | `119_data_download_copy_words.sql` | 4 strings for #371: what the Export page says on a copy that makes no data downloads, and the Timed Jobs page's sentence about stray download files. No table change | The Export page shows key names on such a copy; the Timed Jobs page shows the English written in the code |
 | `120_terms_next_sign_in_words.sql` | 27 strings for #365 (D-095): the `/accept-terms` page that asks accounts with no acceptance of the Terms to tick both sign-up boxes, its menu entry, the answer a script gets meanwhile, and the API's message and the API Keys page's label for a key paused until its owner accepts. No table change | Those places show the English written in the code |
+| `121_test_copy_values_words.sql` | 152 strings for #158: the staff page `/staff/test-copy`, where a global administrator on a test copy sees, changes and resets that copy's own values, and its menu entry (test copies only). No table change | The page and its menu entry show key names instead of words |
 | `123_test_signin_choice.sql` | #158 (D-057, D-072, D-111): the settings `auth.test_signin.alpha`, `auth.test_signin.beta` and `auth.test_signin.rc` (each `stay`; a choice already made is kept) and 34 strings: the staff page's part for choosing how people sign in on each test site, the test-site gate's go2my.link buttons, go2my.link's `/test-sites` page and the note on its sign-in page. No table change | Every test site keeps its own sign-in, and those places show the English written in the code |
 
-All sixty are safe to run more than once and safe on a database that already has them.
-Forty-seven are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All sixty-one are safe to run more than once and safe on a database that already has them.
+Forty-eight are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.

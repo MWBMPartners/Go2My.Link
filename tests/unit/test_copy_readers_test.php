@@ -100,6 +100,12 @@ test('#158: every query on the tables a test copy may change is known, so a new 
         '_functions/pricing.php tblFeatures' => 2, // The feature list, live and test copy.
         '_functions/pricing.php tblTierFeatures' => 1, // A plan's values (overlaid by the resolver).
         '_functions/test_copy.php tblLinksPageTemplates' => 1, // A test copy's design list.
+        // The staff page /staff/test-copy shows live's rows beside the test copy's,
+        // so it reads live on purpose and overlays only where it shows the copy's.
+        '_functions/test_copy_manage.php tblFeatures' => 3, // The feature list, the plan values' features, and a save's check.
+        '_functions/test_copy_manage.php tblLinksPageTemplates' => 1, // The built-in designs.
+        '_functions/test_copy_manage.php tblSubscriptionTiers' => 3, // The plan list, the plan values' plans, and a save's check.
+        '_functions/test_copy_manage.php tblTranslations' => 5, // The search (count and page), the changed list, a save and the edit form.
         'Go2My.Link/_admin/public_html/pages/org/settings/index.php tblSubscriptionTiers' => 1, // The plan drop-down.
         'Lnks.page/_functions/linkspage_resolver.php tblLinksPageTemplates' => 3, // Showing a page.
     ];
