@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧹 Data download files are no longer left behind (#371)
+
+- 🔒 Test copies (alpha, beta, release-candidate) and copies nothing identifies no longer make or send
+  personal data downloads. Their files were never cleaned up. On a test copy the Export page says to
+  use the live site, which holds the same data; on a copy nothing identifies it asks people to
+  contact us. Local development with `php -S`, or with a marker file saying `live`, still works.
+- 🐛 The expired-download clean-up keeps the stored path when the file is outside this copy's exports
+  folder or cannot be deleted, counts it and tries again. Such rows go to the back of the queue (at
+  most 50 are retried a run), so they do not hold up others, and one line per run is logged.
+- 🐛 A stray file that cannot be deleted is now logged and counted. An unreadable exports folder is
+  reported by its own name, not as a database failure.
+- 📝 The Timed Jobs page says that half-written and unrecorded download files are removed even with
+  the clean-up off.
+- 🗄️ Existing databases need seed `119_data_download_copy_words.sql`.
+
 ### 🤖 A staff page for the CAPTCHA keys (#374, D-103)
 
 - ✨ New page `/staff/captcha` for global administrators (checked against the database): set the

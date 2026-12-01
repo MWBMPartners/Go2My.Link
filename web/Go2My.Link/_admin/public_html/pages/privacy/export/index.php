@@ -46,6 +46,9 @@ $userUID     = $currentUser['userUID'];
 // Handle export request (POST)
 // ============================================================================
 
+// False on a test copy: no file is made or sent there (#371).
+$downloadsAllowed = g2ml_dataDownloadsAllowed();
+
 $actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
 $actionError   = '';
 
@@ -53,7 +56,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
     $csrfToken = $_POST['_csrf_token'] ?? '';
 
-    if (!g2ml_validateCSRFToken($csrfToken, 'data_export'))
+    if (!$downloadsAllowed) // A form sent again, or from an old page (#371).
+    {
+        // The notice below says why, so only this is said here.
+        $actionError = g2ml_words('export.nothing_done', 'Nothing was done.');
+    }
+    elseif (!g2ml_validateCSRFToken($csrfToken, 'data_export'))
     {
         if (function_exists('__')) {
             $actionError = __('export.error_csrf');
@@ -99,7 +107,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionErr
 // so this page never reveals which reason applied.
 // ============================================================================
 
-if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['export_error']))
+// Where downloads are refused, the notice below says why instead.
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['export_error']) && $downloadsAllowed)
 {
     if (function_exists('__')) {
         $actionError = __('export.error_download_unavailable');
@@ -256,7 +265,18 @@ foreach ($exportRequests as $req)
             </div>
             <div class="card-body">
 
-                <?php if ($pendingExport !== null) { ?>
+                <?php if (!$downloadsAllowed) { // A test copy (#371). ?>
+                <!-- No downloads on this copy: no request button and no download link -->
+                <div class="alert alert-info mb-0" role="status">
+                    <i class="fas fa-info-circle" aria-hidden="true"></i>
+                    <?php if (g2ml_dataDownloadsRefusedOnTestCopy()) { // Points to the live site. ?>
+                    <?php echo g2ml_sanitiseOutput(g2ml_dataDownloadsRefusedText()); // Where to go instead. ?>
+                    <?php } else { // A copy nothing identifies: contact us. ?>
+                    <a class="alert-link" href="<?php echo g2ml_sanitiseOutput(g2ml_mainSiteURL('/contact')); ?>"><?php echo g2ml_sanitiseOutput(g2ml_dataDownloadsRefusedText()); // The sentence, as a link. ?></a>
+                    <?php } // End of the two notices. ?>
+                </div>
+
+                <?php } elseif ($pendingExport !== null) { ?>
                 <!-- Pending export -->
                 <div class="alert alert-info mb-0" role="status">
                     <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>

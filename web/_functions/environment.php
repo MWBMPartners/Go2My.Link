@@ -262,6 +262,55 @@ function g2ml_breachResponseAllowed(): bool
 }
 
 /**
+ * Whether this copy may make and hand out personal data download files (#371).
+ *
+ * Such a file holds a person's data and must be removed again. Only the live
+ * copy runs the clean-ups, and it only reaches its own folder, so a file made
+ * on a test copy would stay on the server for good. Local development is
+ * allowed too, as for the breach response (the same rule).
+ *
+ * @param  string $channel          From g2ml_copyChannel().
+ * @param  string $environment      From g2ml_resolveEnvironment().
+ * @param  string $serverInterface  The value of PHP_SAPI.
+ * @return bool
+ */
+function g2ml_dataDownloadsAllowedFor(string $channel, string $environment, string $serverInterface): bool
+{
+    return g2ml_breachResponseAllowedFor($channel, $environment, $serverInterface); // The live copy, or local development.
+}
+
+/**
+ * g2ml_dataDownloadsAllowedFor() for the copy and request that are running now.
+ *
+ * @return bool
+ */
+function g2ml_dataDownloadsAllowed(): bool
+{
+    $environment = 'production'; // Used when page_init.php has not been loaded.
+
+    if (function_exists('g2ml_getEnvironment')) // The page start-up has worked it out.
+    {
+        $environment = g2ml_getEnvironment(); // Use its answer.
+    }
+
+    return g2ml_dataDownloadsAllowedFor(g2ml_currentCopyChannel(), $environment, PHP_SAPI); // Decide.
+}
+
+/**
+ * Whether a refusal of data downloads is on a test copy or test address, rather
+ * than on a copy nothing identifies, which may be the live site itself (#371).
+ * The two are told different things.
+ *
+ * @param  string $channel      From g2ml_copyChannel().
+ * @param  string $environment  From g2ml_resolveEnvironment().
+ * @return bool
+ */
+function g2ml_dataDownloadsOnTestCopy(string $channel, string $environment): bool
+{
+    return (g2ml_isTestEnvironment($channel) || g2ml_isTestEnvironment($environment)); // Either says "test".
+}
+
+/**
  * The name of the sign-in session cookie. Each test copy has its own, because a
  * browser also sends the live site's go2my.link cookie to addresses under
  * go2my.link; with one shared name the two would overwrite each other.

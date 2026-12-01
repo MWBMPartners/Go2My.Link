@@ -201,7 +201,7 @@ is a test copy. Otherwise the file `.g2ml-channel` at the top of the copy (besid
 | Automatic upload | Every real upload writes it, before any code |
 | New installation with the installer, no file yet | When you press the final button, the installer writes `live` only if the folder is named `live` or you opened it on a live address (`go2my.link`, `www.go2my.link`, and so on). Otherwise it shows a notice and you create the file yourself |
 | Installation without the installer, or an existing one | Create `web/.g2ml-channel` containing `live` yourself |
-| Local development | Nothing needed to browse the site. To try timed jobs or clean-ups, or to save site-wide settings, create `web/.g2ml-channel` containing `live` (git ignores it), only against a local database |
+| Local development | Nothing needed to browse the site. To try timed jobs or clean-ups, to save site-wide settings, or (under a web server other than `php -S`) to make a data download, create `web/.g2ml-channel` containing `live` (git ignores it), only against a local database |
 
 **Only a copy known to be `live` runs timed jobs and clean-ups.** A copy with no
 file, or an unreadable or unrecognised one, serves pages normally but removes no
@@ -608,6 +608,14 @@ settings:
   (owner decision D-058, #178).
 - A test copy can still change live data in every other way: whatever a signed-in
   person does there is real.
+- **A test copy makes and sends no personal data downloads** (#371). Its Export
+  page says to use the live site, and nothing is written or e-mailed. The live
+  clean-ups reach only the live copy's own `_uploads/exports/`, so a file made on
+  a test copy would never be removed. A copy nothing identifies makes none
+  either, and asks people to contact us. That includes a local set-up under a
+  normal web server (Apache, nginx) with no marker file: create
+  `web/.g2ml-channel` containing `live` (local database only). PHP's built-in
+  server (`php -S`) can make one without it.
 - **Test copies send real email** to real people, using the live email settings.
 
 #### ⚠️ Limits of the test copies
@@ -912,9 +920,9 @@ reference. No migration is part of a new installation.
 2. 📋 All **22** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **78** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **79** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   fifty-five later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   fifty-six later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -968,12 +976,13 @@ reference. No migration is part of a new installation.
    `115_data_export_contents_words.sql`,
    `116_signin_length.sql`,
    `117_policy_storage_words.sql`,
-   `118_captcha_settings_words.sql` (see the table below for
+   `118_captcha_settings_words.sql`,
+   `119_data_download_copy_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 78 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 79 without needing to
    know about the gap in the numbers.
 
-> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 78 seeds,
+> 📝 Counts as at 2026-11-30: 22 schema files, 2 stored procedures, 79 seeds,
 > 38 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1144,9 +1153,10 @@ key names instead of words:
 | `116_signin_length.sql` | #368: the settings `security.signin_lifetime_days` (30) and `security.signin_lifetime_admin_hours` (24), a new description for `security.session_lifetime` (now only for sign-ins without the tick), and 38 strings: the "Keep me signed in" box, the staff page `/staff/sign-in-length` and its menu entry, the cookie list's three sentences about the new cookie, the test-site gate's links to the live site for a new password or confirmation link, and two rewritten sentences of `113` about sign-in times (help page and accessibility statement). Apply with migration `058`. No table change | The lengths use their starting values from the code (30 days, 24 hours); the new places show the English written in the code, or key names in the menu; the help page and statement keep saying the change is still to come |
 | `117_policy_storage_words.sql` | 5 strings for #367: the Privacy and Cookie Policies say that a display choice saved while signed in is stored on the account whatever the cookie choice, and that sending the contact form makes activity records. Replaces three rows of `111`, including any edited by hand. New legal wording, needs the owner's review. No table change | Three places keep the older wording and the two new paragraphs show key names |
 | `118_captcha_settings_words.sql` | The setting `captcha.provider` (empty) and 55 strings for #374: the staff page `/staff/captcha` for the CAPTCHA keys and the choice of service (D-107), and its menu entry. No table change | The page and the menu entry show key names; a choice made on the page is still saved |
+| `119_data_download_copy_words.sql` | 4 strings for #371: what the Export page says on a copy that makes no data downloads, and the Timed Jobs page's sentence about stray download files. No table change | The Export page shows key names on such a copy; the Timed Jobs page shows the English written in the code |
 
-All fifty-seven are safe to run more than once and safe on a database that already has them.
-Forty-four are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All fifty-eight are safe to run more than once and safe on a database that already has them.
+Forty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.

@@ -645,9 +645,9 @@ test('cron retention (#167): expired export sweep unlinks a confined file and NU
 
 // ============================================================================
 // (7) Path confinement — a tampered/escaping exportFilePath is NEVER
-//     unlinked, but the DB path is still NULLed.
+//     unlinked, and its stored path is kept until the file is gone (#371).
 // ============================================================================
-test('cron retention (#167): a path escaping the exports directory is never unlinked, only NULLed', function () use ($db): void
+test('cron retention (#167, #371): a path outside the exports directory is never unlinked, keeps its stored path and is reported', function () use ($db): void
 {
     $marker  = 'cronret167_escape_' . substr(hash('sha256', (string) microtime(true)), 0, 12);
     $userUID = g2ml_cronret_test_insert_user($db, $marker);
@@ -658,14 +658,23 @@ test('cron retention (#167): a path escaping the exports directory is never unli
     $requestUID = g2ml_cronret_test_insert_export_request($db, $userUID, $evilFilePath, -1);
 
     $deadline = microtime(true) + 30;
-    g2ml_retentionPurgeExpiredExports($deadline);
+    $report = g2ml_retentionPurgeExpiredExports($deadline);
 
     assert_true(is_file($evilFilePath), 'A path outside the exports directory is NEVER unlinked');
 
     $row = g2ml_cronret_test_fetch_export_request($db, $requestUID);
-    assert_same(null, $row['exportFilePath'], 'The DB path is still NULLed even though the file was left alone');
+    assert_same($evilFilePath, $row['exportFilePath'], 'The DB path is kept, as the only record of the file');
+    assert_true(isset($report['notDeleted']) && $report['notDeleted'] >= 1, 'The file left behind is counted');
+    assert_true(isset($report['error']), 'A failure is named');
+    assert_same('delete_failed', $report['error'], 'And named as a failed delete');
 
+    // Once somebody has removed it, the next run forgets the path.
     unlink($evilFilePath);
+    clearstatcache();
+    g2ml_retentionPurgeExpiredExports(microtime(true) + 30);
+
+    $row = g2ml_cronret_test_fetch_export_request($db, $requestUID);
+    assert_same(null, $row['exportFilePath'], 'The path is cleared once the file is gone');
 
     $cleanupStatement = mysqli_prepare($db, 'DELETE FROM `tblDataDeletionRequests` WHERE `userUID` = ?');
     mysqli_stmt_bind_param($cleanupStatement, 'i', $userUID);
@@ -789,6 +798,135 @@ test('cron retention (#366): old part files and unrecorded export files go, new 
         foreach (glob($folder . 'export_' . $marker . '_*') as $path) // Anything left.
         {
             unlink($path); // Remove it.
+        }
+
+        $db->query('DELETE FROM `tblDataDeletionRequests` WHERE `userUID` = ' . $userUID); // Its requests.
+        $db->query('DELETE FROM `tblUsers` WHERE `userUID` = ' . $userUID); // The account.
+    }
+});
+
+// ============================================================================
+// Files that cannot be removed (#371)
+// ============================================================================
+
+test('cron retention (#371): more than one batch of stuck rows does not stop later ones', function () use ($db): void // One case.
+{
+    $marker  = 'cronret371_' . substr(hash('sha256', (string) microtime(true)), 0, 12); // A fresh marker.
+    $userUID = g2ml_cronret_test_insert_user($db, $marker); // An account.
+    $stuck   = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_it_stuck_' . $marker . '.json'; // Outside the folder.
+    $later   = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports' . DIRECTORY_SEPARATOR . 'export_' . $marker . '_after.json'; // Inside it.
+    $log     = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_it_log_' . $marker . '.txt'; // Where log lines go.
+    $saved   = getSetting('retention.enforcement_enabled', false); // The switch now.
+    $divisor = getSetting('retention.probabilistic_divisor', 500); // The page-visit chance now.
+    $logWas  = (string) ini_get('error_log'); // The log setting now.
+
+    try // Whatever happens, tidy up.
+    {
+        file_put_contents($stuck, '{}'); // A file nothing here may delete.
+        file_put_contents($later, '{}'); // An ordinary expired one.
+
+        for ($i = 0; $i < 55; $i++) // More than one batch.
+        {
+            g2ml_cronret_test_insert_export_request($db, $userUID, $stuck, -1); // Stuck.
+        }
+
+        $laterUID = g2ml_cronret_test_insert_export_request($db, $userUID, $later, -1); // After them.
+        $previous = ini_set('error_log', $log); // Catch the log lines.
+        $report   = g2ml_retentionPurgeExpiredExports(microtime(true) + 30); // One run.
+        clearstatcache(); // Look afresh.
+
+        assert_true($report['notDeleted'] >= 55, 'Each stuck row is counted'); // Reported.
+        assert_false(is_file($later), 'The later file was reached and deleted'); // Not starved.
+        assert_same(null, g2ml_cronret_test_fetch_export_request($db, $laterUID)['exportFilePath']); // Forgotten.
+        assert_same(1, substr_count((string) file_get_contents($log), 'g2ml_retentionPurgeExpiredExports'), 'One line for the run'); // Not one per row.
+
+        // A later expired row is reached by an ordinary page visit too.
+        file_put_contents($later, '{}'); // Another ordinary expired one.
+        $newUID = g2ml_cronret_test_insert_export_request($db, $userUID, $later, -1); // Its row.
+        file_put_contents($log, ''); // Start the log again.
+        setSetting('retention.enforcement_enabled', true, 'System'); // Switched on.
+        setSetting('retention.probabilistic_divisor', 1, 'System'); // Every visit.
+        g2ml_cronMaybeRunProbabilisticRetention('production', 'live'); // The page visit.
+        clearstatcache(); // Look afresh.
+
+        assert_false(is_file($later), 'The page visit deleted it'); // Reached.
+        assert_same(null, g2ml_cronret_test_fetch_export_request($db, $newUID)['exportFilePath']); // Forgotten.
+        assert_same(1, substr_count((string) file_get_contents($log), 'g2ml_retentionPurgeExpiredExports'), 'Still one line'); // Not one per row.
+
+        $again = g2ml_retentionPurgeExpiredExports(microtime(true) + 30); // A further run.
+        assert_same(50, $again['notDeleted'], 'At most one batch of failed rows is tried again'); // Bounded.
+    }
+    finally // Always runs.
+    {
+        ini_set('error_log', $logWas); // Put the log setting back.
+        setSetting('retention.enforcement_enabled', $saved, 'System'); // Put the switch back.
+        setSetting('retention.probabilistic_divisor', $divisor, 'System'); // And the chance.
+
+        foreach ([$stuck, $later, $log] as $path) // Anything left.
+        {
+            if (is_file($path)) // Only if still there.
+            {
+                unlink($path); // Remove it.
+            }
+        }
+
+        $db->query('DELETE FROM `tblDataDeletionRequests` WHERE `userUID` = ' . $userUID); // Its requests.
+        $db->query('DELETE FROM `tblUsers` WHERE `userUID` = ' . $userUID); // The account.
+    }
+});
+
+test('cron retention (#371): a file that cannot be deleted keeps its path, and is counted with the clean-up on and off', function () use ($db): void // One case.
+{
+    $marker  = 'cronret371b_' . substr(hash('sha256', (string) microtime(true)), 0, 12); // A fresh marker.
+    $userUID = g2ml_cronret_test_insert_user($db, $marker); // An account.
+    $folder  = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports'; // Where exports go.
+    $expired = $folder . DIRECTORY_SEPARATOR . 'export_' . $marker . '_expired.json'; // Recorded and expired.
+    $stray   = $folder . DIRECTORY_SEPARATOR . 'export_' . $marker . '_stray.json.part'; // Half written.
+    $saved   = getSetting('retention.enforcement_enabled', false); // The setting now.
+    $mode    = fileperms($folder) & 0777; // The folder's permissions now.
+
+    try // Whatever happens, tidy up.
+    {
+        file_put_contents($expired, '{}'); // Some content.
+        file_put_contents($stray, '{'); // Some content.
+        touch($stray, time() - (G2ML_RETENTION_STRAY_EXPORT_HOURS * 3600) - 600); // Old enough.
+        $requestUID = g2ml_cronret_test_insert_export_request($db, $userUID, $expired, -1); // Its row.
+        chmod($folder, 0500); // Nothing in it can be removed.
+
+        // Permissions do not stop the root user (as in the Docker test
+        // images), so run this file as another user to check the rest.
+        if (!is_writable($folder)) // Not the root user.
+        {
+            setSetting('retention.enforcement_enabled', false, 'System'); // Switched off.
+            $report = g2ml_cronRunRetentionJob(30, 500, false); // The timed job.
+            assert_true(isset($report['strayExports']['notDeleted']), 'The stray file is counted'); // Reported.
+            assert_true(isset($report['strayExports']['error'])); // A failure is named.
+            assert_same('delete_failed', $report['strayExports']['error']); // By its own name.
+            assert_true(isset($report['failed']), 'The run counts a failure'); // Counted.
+
+            $sweep = g2ml_retentionPurgeExpiredExports(microtime(true) + 30); // Switched on.
+            assert_true(isset($sweep['notDeleted']) && $sweep['notDeleted'] >= 2, 'Both files are counted'); // Reported.
+            assert_true(isset($sweep['error'])); // A failure is named.
+            assert_same('delete_failed', $sweep['error']); // By its own name.
+            assert_same($expired, g2ml_cronret_test_fetch_export_request($db, $requestUID)['exportFilePath']); // Kept.
+
+            chmod($folder, 0300); // Files can be reached but not listed.
+            $sweep = g2ml_retentionPurgeExpiredExports(microtime(true) + 30); // Again.
+            assert_true(isset($sweep['error'])); // A failure is named.
+            assert_same('folder_unreadable', $sweep['error'], 'Not called a database failure'); // Its own name.
+        }
+    }
+    finally // Always runs.
+    {
+        chmod($folder, $mode); // Put the permissions back.
+        setSetting('retention.enforcement_enabled', $saved, 'System'); // Put the switch back.
+
+        foreach ([$expired, $stray] as $path) // Anything left.
+        {
+            if (is_file($path)) // Only if still there.
+            {
+                unlink($path); // Remove it.
+            }
         }
 
         $db->query('DELETE FROM `tblDataDeletionRequests` WHERE `userUID` = ' . $userUID); // Its requests.

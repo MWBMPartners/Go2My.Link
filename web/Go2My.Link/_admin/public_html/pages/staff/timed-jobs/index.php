@@ -658,6 +658,9 @@ if ($confirmChange === 'retention_on')
     }
 }
 
+// Stray export files go even while the clean-up is off (#366, #371).
+$strayExportText = g2ml_timedJobsText('timed_jobs.stray_export_files', 'Half-written data download files, and download files that no request points to, are removed once they are {hours} hours old, even with the clean-up off. This happens on timer calls and now and then on ordinary page visits.', ['hours' => (string) G2ML_RETENTION_STRAY_EXPORT_HOURS]);
+
 // What switching the clean-up on or off means for the periods of #346 and #352.
 $cleanUpDeletes = '';
 
@@ -683,6 +686,8 @@ elseif ($confirmChange === 'retention_off')
     $cleanUpDeletes = g2ml_timedJobsText('timed_jobs.confirm_retention_off_keeps_text', 'Old fault records, unaccepted invitations and cookie choice records are no longer deleted either.');
     // The same for saved contact messages (#352).
     $cleanUpDeletes .= ' ' . g2ml_timedJobsText('timed_jobs.confirm_retention_off_contact_text', 'Old saved contact form messages are no longer deleted either.');
+    // What still goes (#371).
+    $cleanUpDeletes .= ' ' . $strayExportText;
 }
 
 // The current mode, shown on the confirmation of any change to the main switch
@@ -1082,7 +1087,9 @@ $cancelLink  = '/staff/timed-jobs';
                     [
                         'id'      => 'retention',
                         'heading' => g2ml_timedJobsText('timed_jobs.switch_retention_heading', 'Clean-up of old records'),
-                        'help'    => g2ml_timedJobsText('timed_jobs.switch_retention_help', 'Removes expired data downloads and old sign-in sessions. Activity records are not changed because of their age unless a number of days has been set for that; none is set to start with. Form attempt records are removed after a day whatever this says.'),
+                        'help'    => g2ml_timedJobsText('timed_jobs.switch_retention_help', 'Removes expired data downloads and old sign-in sessions. Activity records are not changed because of their age unless a number of days has been set for that; none is set to start with. Form attempt records are removed after a day whatever this says.')
+                            // Stray export files go too (#371).
+                            . ' ' . $strayExportText,
                         'on'      => $retentionOn,
                         // A second sentence, added by #346.
                         // The #346 sentence first.

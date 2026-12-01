@@ -937,6 +937,18 @@ test('timed jobs: seed 092 holds every key the page uses, with the same English 
         $rows[$match[1]] = str_replace("''", "'", $match[2]);
     }
 
+    // #371 added its row in seed 119; no key may be in two seeds.
+    preg_match_all('/\(\'en-GB\', \'(timed_jobs\.[a-z0-9_]+)\', \'((?:[^\']|\'\')*)\',/', (string) file_get_contents($root . '_sql/seeds/119_data_download_copy_words.sql'), $stray, PREG_SET_ORDER);
+
+    // Take each row in turn.
+    foreach ($stray as $match)
+    {
+        // Only one seed holds it.
+        assert_false(isset($rows[$match[1]]), 'In two seeds: ' . $match[1]);
+        // Keep it.
+        $rows[$match[1]] = str_replace("''", "'", $match[2]);
+    }
+
     // The page and, for the problem e-mail, the library (#342).
     $page = (string) file_get_contents($root . 'Go2My.Link/_admin/public_html/pages/staff/timed-jobs/index.php')
         . (string) file_get_contents($root . '_functions/timed_jobs.php');

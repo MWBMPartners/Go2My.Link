@@ -1525,118 +1525,270 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
 
 /**
  * Sweep expired data-export bundles: for every tblDataDeletionRequests row
- * with requestType='export' whose exportExpiresAt has passed, confine the
- * stored path to the exports directory (g2ml_retentionPathIsConfined() — the
- * same strncmp guard g2ml_streamExportDownload() already uses), unlink the
- * file if present, then NULL exportFilePath on the row (the row itself is
- * kept as an audit trail). A path that fails confinement is NEVER unlinked —
- * only logged — and its DB path is left untouched for investigation.
+ * with requestType='export' whose exportExpiresAt has passed, delete the file
+ * and then NULL exportFilePath on the row (the row itself is kept as an audit
+ * trail).
+ *
+ * The path is cleared only once the file is gone (#371). A file is deleted only
+ * when it is inside this copy's exports folder (g2ml_retentionPathIsConfined(),
+ * the same check g2ml_streamExportDownload() makes). A file that is elsewhere,
+ * or that cannot be deleted, keeps its stored path and has lastAttemptAt set.
+ * Once somebody removes it by hand, a later run clears the path.
+ *
+ * Rows never tried come first, 50 at a time until none is left or time runs
+ * out. Rows that failed before come after them, at most 50 a run, the longest
+ * waiting first. So rows that can never be finished do not stop the others,
+ * and 'notDeleted' counts only those tried in this run. One line is logged per
+ * run, however many files are left.
  *
  * Then removes stray export files (g2ml_retentionSweepStrayExportFiles()).
  *
  * @param  float $deadline  microtime(true) value to stop looping by.
- * @return array            {swept, orphansSwept, partial}
+ * @return array            {swept, orphansSwept, partial}; 'notDeleted' when a
+ *                          file is left behind, and 'error' on a failure.
  */
 function g2ml_retentionPurgeExpiredExports(float $deadline): array
 {
-    $exportsDir     = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports';
-    $realExportsDir = realpath($exportsDir);
+    $exportsDir     = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports'; // This copy's own exports folder.
+    $realExportsDir = realpath($exportsDir); // Where it really is; false without one.
 
-    $swept   = 0;
-    $partial = false;
-    // Set when the database cannot be read or written (#342).
-    $queryFailed = false;
+    // What happens to the rows.
+    $tally = [
+        'swept'       => 0,     // Rows finished.
+        'outside'     => 0,     // Files outside this copy's folder.
+        'failed'      => 0,     // Files that could not be deleted.
+        'example'     => 0,     // One row left behind, for the log line.
+        'partial'     => false, // Set when time runs out.
+        'queryFailed' => false, // Set when the database cannot be read or written (#342).
+    ];
 
-    $expiredRows = dbSelect(
-        "SELECT `requestUID`, `exportFilePath`
-           FROM `tblDataDeletionRequests`
-          WHERE `requestType` = 'export'
-            AND `exportFilePath` IS NOT NULL
-            AND `exportExpiresAt` IS NOT NULL
-            AND `exportExpiresAt` < NOW()
-          LIMIT 50",
-        '',
-        []
-    );
+    // Read before anything is tried, so a row that fails now is not tried twice.
+    $retryRows = g2ml_retentionExpiredExportRows(true);
 
-    if ($expiredRows === false)
+    // false means the database could not be read.
+    if ($retryRows === false)
     {
-        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeExpiredExports — failed to query expired export rows.');
-        $expiredRows = [];
-        $queryFailed = true; // Say so in the report.
+        $tally['queryFailed'] = true; // Say so in the report.
+        $retryRows            = []; // Nothing to try again.
     }
 
-    foreach ($expiredRows as $expiredRow)
+    // Rows never tried: every one, a batch at a time.
+    do // Read a batch, then deal with it.
     {
-        if (microtime(true) >= $deadline)
+        $newRows = g2ml_retentionExpiredExportRows(false); // Each finished or marked row leaves this list.
+
+        if ($newRows === false) // The database could not be read.
         {
-            $partial = true;
-            break;
+            $tally['queryFailed'] = true; // Say so in the report.
+            break; // Stop.
         }
 
-        $requestUID = (int) $expiredRow['requestUID'];
-        $filePath   = (string) $expiredRow['exportFilePath'];
-
-        if ($realExportsDir !== false)
+        // false means time ran out or the database would not be written.
+        if (!g2ml_retentionFinishExpiredExports($newRows, $realExportsDir, $deadline, $tally))
         {
-            $realFilePath = realpath($filePath);
-
-            if ($realFilePath !== false && g2ml_retentionPathIsConfined($realExportsDir, $realFilePath))
-            {
-                if (is_file($realFilePath))
-                {
-                    unlink($realFilePath);
-                }
-            }
-            elseif ($realFilePath !== false)
-            {
-                g2ml_serverLog(
-                    '[Go2My.Link] ERROR: g2ml_retentionPurgeExpiredExports — exportFilePath escapes the exports '
-                    . 'directory for requestUID ' . $requestUID . '; leaving the file untouched.'
-                );
-            }
+            break; // Stop, rather than read the same rows again.
         }
+    }
+    while (count($newRows) === 50); // A full batch may have more after it.
 
-        $cleared = dbUpdate( // Forget the path of the removed file.
-            "UPDATE `tblDataDeletionRequests` SET `exportFilePath` = NULL WHERE `requestUID` = ?",
-            'i',
-            [$requestUID]
+    // Then the ones that failed before.
+    g2ml_retentionFinishExpiredExports($retryRows, $realExportsDir, $deadline, $tally);
+
+    // Expired files that are still on disk.
+    $notDeleted = $tally['outside'] + $tally['failed'];
+
+    // One line for the whole run.
+    if ($notDeleted > 0)
+    {
+        g2ml_serverLog(
+            '[Go2My.Link] ERROR: g2ml_retentionPurgeExpiredExports — expired export files left in place this run: '
+            . $tally['outside'] . ' outside this copy\'s exports folder (remove by hand), ' . $tally['failed']
+            . ' that could not be deleted; for example requestUID ' . $tally['example'] . '. Their stored paths are kept.'
         );
+    }
 
-        // false means the stored path could not be cleared.
-        if ($cleared === false)
-        {
-            $queryFailed = true; // Say so in the report.
-        }
-
-        $swept = $swept + 1;
+    // The database failed somewhere.
+    if ($tally['queryFailed'])
+    {
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeExpiredExports — failed to read or update expired export rows.'); // Say so once.
     }
 
     // Files on disk that no request row points at, and half-written ones.
     $strayReport = g2ml_retentionSweepStrayExportFiles($deadline);
 
     // Either part may have run out of time.
-    if ($strayReport['partial'])
-    {
-        $partial = true; // Say so.
-    }
-
-    // Either part may have failed to read the database.
-    if (isset($strayReport['error']))
-    {
-        $queryFailed = true; // Say so.
-    }
+    $partial = ($tally['partial'] || $strayReport['partial']);
 
     // What was done.
-    $report = ['swept' => $swept, 'orphansSwept' => $strayReport['orphansSwept'], 'partial' => $partial];
+    $report = ['swept' => $tally['swept'], 'orphansSwept' => $strayReport['orphansSwept'], 'partial' => $partial];
 
-    // A failure is added to it.
-    if ($queryFailed)
+    // Files left behind by either part.
+    $leftBehind = $notDeleted;
+
+    // The stray part says how many it could not delete.
+    if (isset($strayReport['notDeleted']))
     {
-        $report['error'] = 'query_failed'; // Counted by the retention job.
+        $leftBehind = $leftBehind + $strayReport['notDeleted']; // Add them.
+    }
+
+    // Only said when there are some.
+    if ($leftBehind > 0)
+    {
+        $report['notDeleted'] = $leftBehind; // How many.
+    }
+
+    // One failure is named, and counted by the retention job.
+    if ($tally['queryFailed'])
+    {
+        $report['error'] = 'query_failed'; // The database.
+    }
+    elseif (isset($strayReport['error']))
+    {
+        $report['error'] = $strayReport['error']; // What the stray part met, by its own name.
+    }
+    elseif ($notDeleted > 0)
+    {
+        $report['error'] = 'delete_failed'; // An expired file is still there.
     }
 
     return $report; // The finished report.
+}
+
+/**
+ * Up to 50 expired export rows that still store a file path (#371).
+ *
+ * @param  bool $triedBefore  True for rows whose file could not be removed
+ *                            before (longest waiting first); false for the rest.
+ * @return array|false        The rows, or false when the database cannot be read.
+ */
+function g2ml_retentionExpiredExportRows(bool $triedBefore): array|false
+{
+    // Rows never tried, oldest request first.
+    $choice = "`lastAttemptAt` IS NULL ORDER BY `requestUID`";
+
+    // Rows that failed before, longest waiting first.
+    if ($triedBefore)
+    {
+        $choice = "`lastAttemptAt` IS NOT NULL ORDER BY `lastAttemptAt`, `requestUID`"; // The other list.
+    }
+
+    // $choice is one of the two fixed texts above, never anything typed in.
+    return dbSelect(
+        "SELECT `requestUID`, `exportFilePath`
+           FROM `tblDataDeletionRequests`
+          WHERE `requestType` = 'export'
+            AND `exportFilePath` IS NOT NULL
+            AND `exportExpiresAt` IS NOT NULL
+            AND `exportExpiresAt` < NOW()
+            AND " . $choice . "
+          LIMIT 50",
+        '', // No values.
+        [] // None to bind.
+    );
+}
+
+/**
+ * Remove the file of each row given, then clear its stored path, or mark the row
+ * as tried when the file is still there (#371).
+ *
+ * @param  array        $rows            From g2ml_retentionExpiredExportRows().
+ * @param  string|false $realExportsDir  This copy's exports folder.
+ * @param  float        $deadline        microtime(true) value to stop by.
+ * @param  array        $tally           Counted into.
+ * @return bool                          False to stop: out of time, or a row
+ *                                       could not be updated.
+ */
+function g2ml_retentionFinishExpiredExports(array $rows, string|false $realExportsDir, float $deadline, array &$tally): bool
+{
+    // One row at a time.
+    foreach ($rows as $row)
+    {
+        // Out of time for this run.
+        if (microtime(true) >= $deadline)
+        {
+            $tally['partial'] = true; // More may be left.
+
+            return false; // Stop.
+        }
+
+        $requestUID = (int) $row['requestUID']; // The row's number.
+        // Remove the file first; the path is the only record of where it is.
+        $outcome = g2ml_retentionRemoveExpiredExportFile($realExportsDir, (string) $row['exportFilePath']);
+
+        // The file is gone.
+        if ($outcome === 'gone')
+        {
+            // Forget the path of the removed file.
+            $sql = "UPDATE `tblDataDeletionRequests` SET `exportFilePath` = NULL WHERE `requestUID` = ?";
+        }
+        else // It is still there.
+        {
+            // Keep the path, and send the row to the back of the queue.
+            $sql = "UPDATE `tblDataDeletionRequests` SET `lastAttemptAt` = UTC_TIMESTAMP() WHERE `requestUID` = ?";
+
+            $tally[$outcome]  = $tally[$outcome] + 1; // 'outside' or 'failed'.
+            $tally['example'] = $requestUID; // For the log line.
+        }
+
+        // false means the row could not be changed.
+        if (dbUpdate($sql, 'i', [$requestUID]) === false)
+        {
+            $tally['queryFailed'] = true; // Say so in the report.
+
+            return false; // Stop.
+        }
+
+        // Finished.
+        if ($outcome === 'gone')
+        {
+            $tally['swept'] = $tally['swept'] + 1; // One more.
+        }
+    }
+
+    return true; // All of them were dealt with.
+}
+
+/**
+ * Delete one expired export file, and say what became of it (#371).
+ *
+ * A file PHP cannot see at all (for example behind a folder it may not enter)
+ * counts as gone: it cannot be told apart from one that was removed.
+ *
+ * @param  string|false $realExportsDir  This copy's exports folder (already
+ *                                       realpath()'d); false when there is none.
+ * @param  string       $filePath        The path stored on the request row.
+ * @return string                        'gone' when no file is seen at the path;
+ *                                       'outside' when it is not in this copy's
+ *                                       folder; 'failed' when it could not be
+ *                                       deleted.
+ */
+function g2ml_retentionRemoveExpiredExportFile(string|false $realExportsDir, string $filePath): string
+{
+    // Ask the file system again, not PHP's memory of it.
+    clearstatcache(true, $filePath);
+
+    // Nothing there: removed earlier.
+    if (!file_exists($filePath))
+    {
+        return 'gone'; // Nothing to do.
+    }
+
+    // Where the file really is.
+    $realFilePath = realpath($filePath);
+
+    // Only a file inside this copy's own exports folder is ever deleted.
+    if ($realExportsDir === false || $realFilePath === false || !g2ml_retentionPathIsConfined($realExportsDir, $realFilePath))
+    {
+        return 'outside'; // Left alone.
+    }
+
+    // @ keeps PHP's own warning (which names the full path) off the page.
+    if (is_file($realFilePath) && @unlink($realFilePath))
+    {
+        return 'gone'; // Deleted.
+    }
+
+    return 'failed'; // Still there.
 }
 
 /**
@@ -1650,7 +1802,8 @@ function g2ml_retentionPurgeExpiredExports(float $deadline): array
  * be read, the file is kept.
  *
  * @param  float $deadline  microtime(true) value to stop looping by.
- * @return array            {orphansSwept, partial}, with 'error' on a failure.
+ * @return array            {orphansSwept, partial}; 'notDeleted' when a stray
+ *                          file could not be deleted, and 'error' on a failure.
  */
 function g2ml_retentionSweepStrayExportFiles(float $deadline): array
 {
@@ -1673,18 +1826,23 @@ function g2ml_retentionSweepStrayExportFiles(float $deadline): array
     }
 
     // Every name in it: https://www.php.net/manual/en/function.scandir.php
-    $entries = scandir($exportsDir);
+    // @ because the failure is logged just below, without the full path.
+    $entries = @scandir($exportsDir);
 
     // false means it could not be listed.
     if ($entries === false)
     {
         $report['error'] = 'folder_unreadable'; // Counted by the retention job.
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionSweepStrayExportFiles — the exports folder could not be read.'); // Say so.
 
         return $report; // Stop.
     }
 
     // A file changed after this moment is too new to touch.
     $oldest = time() - (G2ML_RETENTION_STRAY_EXPORT_HOURS * 3600);
+
+    // The name of one file that could not be deleted, for the log line.
+    $lastLeft = '';
 
     // One name at a time.
     foreach ($entries as $entry)
@@ -1748,7 +1906,38 @@ function g2ml_retentionSweepStrayExportFiles(float $deadline): array
         if (@unlink($entryPath))
         {
             $report['orphansSwept'] = $report['orphansSwept'] + 1; // One more.
+            continue; // Done.
         }
+
+        // Ask the file system again, not PHP's memory of it.
+        clearstatcache(true, $entryPath);
+
+        // Another run may have removed it a moment ago; that is not a failure.
+        if (!file_exists($entryPath) && !is_link($entryPath))
+        {
+            continue; // Gone anyway.
+        }
+
+        // The first one starts the count.
+        if (!isset($report['notDeleted']))
+        {
+            $report['notDeleted'] = 0; // None so far.
+        }
+
+        $report['notDeleted'] = $report['notDeleted'] + 1; // One more left behind.
+        $lastLeft             = $entry; // For the log line.
+
+        // An earlier failure keeps its name.
+        if (!isset($report['error']))
+        {
+            $report['error'] = 'delete_failed'; // Counted by the retention job.
+        }
+    }
+
+    // One line for the whole run, with a file name only, never the full path.
+    if (isset($report['notDeleted']))
+    {
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionSweepStrayExportFiles — stray export files that could not be deleted: ' . $report['notDeleted'] . '; for example ' . $lastLeft); // Say so.
     }
 
     return $report; // What happened.

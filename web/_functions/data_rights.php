@@ -96,6 +96,16 @@ const G2ML_EXPORT_PART_ENDING = '.part'; // Renamed away once the file is whole.
  */
 function g2ml_requestDataExport(int $userUID): array
 {
+    // Only where the files are cleaned up again; never on a test copy (#371).
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
+
+    // Refused before anything is read, written or e-mailed.
+    if (!g2ml_dataDownloadsAllowed())
+    {
+        // Say where to go instead.
+        return ['success' => false, 'error' => g2ml_dataDownloadsRefusedText()];
+    }
+
     $db = getDB();
 
     if ($db === null)
@@ -416,6 +426,65 @@ function g2ml_requestDataExport(int $userUID): array
 
         return ['success' => false, 'error' => 'Export failed. Please try again later.'];
     }
+}
+
+/**
+ * Whether the copy and request running now are a test copy or test address (#371).
+ *
+ * @return bool  False for a copy nothing identifies, at an ordinary address.
+ */
+function g2ml_dataDownloadsRefusedOnTestCopy(): bool
+{
+    // The copy rules.
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
+
+    // Used when page_init.php has not been loaded.
+    $environment = 'production';
+
+    // The page start-up has worked it out.
+    if (function_exists('g2ml_getEnvironment'))
+    {
+        $environment = g2ml_getEnvironment(); // Use its answer.
+    }
+
+    return g2ml_dataDownloadsOnTestCopy(g2ml_currentCopyChannel(), $environment); // Decide.
+}
+
+/**
+ * What a person is told where data downloads are refused (#371). Only a test
+ * copy points to the live site: a copy nothing identifies may be that site.
+ * Neither sentence says whether anything was attempted.
+ *
+ * @return string  The sentences, in the page's language where possible.
+ */
+function g2ml_dataDownloadsRefusedText(): string
+{
+    // On a test copy: where to go instead.
+    if (g2ml_dataDownloadsRefusedOnTestCopy())
+    {
+        return g2ml_dataDownloadsWords('export.notice_test_copy', 'This copy of the site cannot make or send data downloads. Sign in on the live site, admin.go2my.link, and use the Export Your Data page there.');
+    }
+
+    // On a copy nothing identifies.
+    return g2ml_dataDownloadsWords('export.notice_unidentified', 'Data downloads cannot be made or sent here at the moment. Please contact us.');
+}
+
+/**
+ * One translated sentence, or the English given when translations are not loaded.
+ *
+ * @param  string $key      The translation key.
+ * @param  string $english  The English.
+ * @return string
+ */
+function g2ml_dataDownloadsWords(string $key, string $english): string
+{
+    // The translated sentence.
+    if (function_exists('__'))
+    {
+        return __($key);
+    }
+
+    return $english;
 }
 
 /**
@@ -849,6 +918,17 @@ function g2ml_handleDataExportDownloadRequest(): void
     }
 
     $userUID = (int) $currentUser['userUID'];
+
+    // A test copy hands out no files either (#371); the page it goes back to says why.
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
+
+    // Refused here: nothing is read, and nothing is logged as downloaded.
+    if (!g2ml_dataDownloadsAllowed())
+    {
+        // Back to the Export page, without the "link unavailable" message.
+        header('Location: /privacy/export');
+        exit;
+    }
 
     $rawRequestUID = '';
 

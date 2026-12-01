@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS `tblDataDeletionRequests` (
         COMMENT 'D-047: when the organisation question e-mail first failed to send. After gdpr.org_choice_send_retry_days the account is erased anyway and the question counts as unanswered',
 
     `lastAttemptAt`         DATETIME            DEFAULT NULL
-        COMMENT 'When the erasure was last tried and did not complete. The scheduled job takes requests never tried first, then the longest-waiting, so a request that keeps failing never blocks the others',
+        COMMENT 'When the erasure (for a download request: removing its expired file) was last tried and did not complete. The clean-up takes requests never tried first, then the longest-waiting, so a request that keeps failing never blocks the others',
 
     `adminNotes`            TEXT                DEFAULT NULL
         COMMENT 'Internal notes from admin processing',
