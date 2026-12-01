@@ -1,64 +1,105 @@
 # 🤝 HANDOFF — Go2My.Link
 
-**Updated:** 2026-12-01. Current state only; overwrite it, keep it to about one screen. Older notes:
+**Updated:** 2026-12-01, at a pause point. Current state only; overwrite it. Older notes:
 [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-up-to-2026-11-29.md).
 
 ## Goal
 
-Carry on without stopping until the first version can be installed and launched, with the old data
-moved across. Put every question to the owner as a question. Scope: essentials first (D-001),
-widened by D-053 and D-054. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-118)
-and #243 before asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents.
+Get the first version ready to install and launch, with the old data moved across. Put every
+question to the owner as a question, naming the records, what happens today and what each choice
+leaves. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-130) and #243 before
+asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents at once.
 
 What done means: [docs/GOALS.md](../docs/GOALS.md). What must be in place:
-[docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md). Order of the remaining work:
-[docs/PLAN.md](../docs/PLAN.md).
+[docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md). Order of the work:
+[docs/PLAN.md](../docs/PLAN.md). Wizard and updater:
+[docs/plans/2026-12-01-install-upgrade-and-updater.md](../docs/plans/2026-12-01-install-upgrade-and-updater.md).
 
 ## Where the work is
 
-- **Working branch:** `feat/2026-09-21-linkspage-and-sweep` (push finished pieces, D-005). One pull
-  request to `alpha` when everything below is done (D-016; ask the owner first). Last code commit:
-  `4527a08` (#341). Landed since 2026-11-30: #357, #349, #351, #364, #322, #337, #354, #367, #366,
-  #318, #368, #374, #371, #365, #158, #341, #375, #315 (documents).
-- **In flight** (`.claude/worktrees/`, nothing committed there):
-  `w379` erasure answers tied to their organisation (#379, D-113 to D-116; migration 059, seed 122,
-  row A80; third round of fixes) · `wfollow` security follow-ups #372, #377, #376, #380, #369
-  (seed 124, row A82) · 
-  Each needs: Opus review until nothing blocking, merge, full tests, commit, push, issue comment.
-- **Codex reviews:** two catch-up reviews done and fixed (except #379). A third, of
-  `cff6d78..496cd9a`, stopped at the allowance: resume session `01a22fea-e6c1-7170-a36d-eb39f660b512`
-  after 2026-12-01 09:20 (`codex exec resume`, in `.claude/worktrees/codex-rv`). Then review
-  `496cd9a..` (the #158 work onwards).
-- **Next free numbers:** seed 125, migration 060, checklist A83, decision D-119.
+- **Working branch:** `feat/2026-09-21-linkspage-and-sweep`, worked on locally as `work/2026-11-27`
+  in `.claude/worktrees/main-line`. Push finished pieces there (D-005). One pull request to `alpha`
+  when everything is done (D-016; ask the owner first). Nothing has been merged to `alpha`.
+- **Last code commit:** `48492dc` (#379), pushed; this handoff is committed on top of it.
+- **Landed 2026-11-30 and 2026-12-01:** #357, #349, #351 (points 2–5), #364, #322, #337, #354,
+  #367, #366, #318, #368, #374, #371, #365, #158, #341, #375, #315, #372, #376, #377, #380, #382, #379.
+
+## Unfinished work (not committed; it exists only on this Mac)
+
+Folders are under `.claude/worktrees/`. Their changes are staged there at most. Do not remove,
+reset or reuse these folders.
+
+| Folder (branch) | What | State at the pause | To finish |
+|---|---|---|---|
+| `w351b` (`wt/351-leaked`) | #351 point 1: refuse leaked passwords (D-120); seed 125, row A83 | Finished and staged (25 files). Reviewed twice by Opus (nothing blocking). A last set of four fixes (3-second time limit using its own connection code, hidden sensitive values, limits on password change and reset, test runner safety) was applied afterwards: the helper's full test run passed (1663 unit, 675 database), but these four are **not reviewed**. The real leaked-password service has never been contacted (row A83) | Opus review of the last four fixes, merge (seed lists and counts will clash), run all tests, commit |
+| `w383a` (`wt/383-w1`) | #383 piece W1: new SQL reader and runner (`web/_functions/setup/sql_runner.php`; nothing uses it yet) | Built and staged; the builder's full test run passed. Not reviewed; no changelog entry | Opus review, merge. For W3/W4: apply the session settings of `schema/000_create_database.sql` on every new connection, and store the runner's `resumeAt` |
+| `w384u` (`wt/384-u1`) | #384 pieces U1 and U2: version and signature checks (`web/_functions/version.php`, `update_keys.php` with no key yet, `update_verify.php`) | Built and staged; unit tests passed. Not reviewed; no changelog entry. `G2ML_VERSION` is set to `1.0.0-rc.1` as a stand-in (the owner has not chosen it) | Opus review, merge. U3 must write manifests with `g2ml_updateCanonicalJson()`. Ask the owner about signing with both keys while moving to their own key |
+
+If a helper was cut off by the pause, read what is in its folder against its brief in the plan or
+issue before trusting it, and finish it with a new helper.
 
 ## Next, in order
 
-#356 erasure wording · #373 · #321 spelling sweep (alone) · #351 point 1 (leaked passwords) · #336
-convert all code (last, alone) · goals, requirements and plan documents and the documentation sweep
-(#315) · pull request, then read the first GitHub run · rehearsal with the owner's old-database
-export.
+1. Finish the three folders above.
+2. Wizard and updater (#383, #384), in the plan's order: W2, W3, W4 (Opus for W2 and W4), then
+   W5–W10 and U3–U8. Owner answers: D-123 to D-129. The release signing key is kept by GitHub at
+   first, later by the owner (D-125), so key changing must work from the start.
+3. Small follow-ups: #356 erasure wording (needs the lawyer's view) · #373 · #370 · #378 (after
+   launch) · #381 and #324 (inside W7b) · #385.
+4. #321 spelling sweep (on its own, nothing else in flight).
+5. #336 convert all code to the owner's rules (last, on its own; leave out the old installer).
+6. Documentation sweep, then ask the owner and open the one pull request to `alpha`; read the first
+   GitHub run (the #341 jobs have never run; D-117).
+7. Rehearse the install with the owner's old-database export (D-010).
+
+**Next free numbers:** seed 127, migration 060, checklist A85, decision D-131. (Seed 125 and row A83
+belong to `w351b`.)
+
+## Reviews owed
+
+- **Codex** (a different AI system must review Claude's work). Done: two catch-up reviews, and their
+  findings fixed. A third, of `cff6d78..496cd9a`, stopped at the usage allowance: resume session
+  `01a22fea-e6c1-7170-a36d-eb39f660b512` after 2026-12-01 14:23, from `.claude/worktrees/codex-rv`
+  (checked out at `496cd9a`), with `codex exec resume -c sandbox_mode="read-only"
+  -c model="gpt-6-astra" <session> "<prompt>"`. The first limit was about 04:47 that day; the
+  owner's rule allows resuming for 12 hours, after that ask the owner. Then review `496cd9a..HEAD`.
+- Commit messages say where a change is not yet reviewed.
+
+## Issues and records
+
+- **Many fixed issues are still open** on GitHub (each has a comment naming the commit). They are on
+  the working branch only. Closing them, and labelling them done, is still to do: ask the owner
+  whether to close now or when the pull request merges.
+- Open questions not yet put to the owner are in comments on #379, #365 and #366's legal box (#322).
+- `docs/privacy/data-inventory.md` and `docs/LEGAL_REVIEW.md` feed the legal review.
 
 ## How to work
 
-- Merge a finished worktree: `git -C <wt> add -A`, then `git diff --cached --binary` applied here with
-  `git apply --3way --index`. Seed, migration and checklist lists and counts clash: keep both sides
-  (D-055). Two new things can break each other: always run every test after merging.
+- Build with a helper in its own worktree; review with an **Opus** helper until nothing blocking
+  (after 5 unclean rounds, ask); then merge: in the worktree `git add -A`, then
+  `git diff --cached --binary` applied in `main-line` with `git apply --3way --index`.
+- Seed, migration and checklist lists and counts clash on merge: keep both sides (D-055). Counts are
+  checked by `tests/unit/unfinished_controls_test.php`. Always run every test after merging.
 - Tests: `sh .claude/programme/run-tests.sh all` with its own `G2ML_TEST_DB_CONTAINER` and
-  `G2ML_TEST_NET`; add the `--add-host` settings in `tests/README.md` if public names fail in Docker.
-  Failure details are in `/tmp/<container>_*.txt`.
+  `G2ML_TEST_NET` (needs Docker; never start or stop it without asking). Failure details are in
+  `/tmp/<container>_*.txt`.
 - Then `sh scripts/sync-ai-context.sh`, CHANGELOG, commit (`G2ML_ALLOW_COMMIT=1`), push
-  (`G2ML_ALLOW_PUSH=1`), comment on the issue.
-- Review each change with an Opus reviewer; after 5 unclean rounds, ask. **Codex catch-up owed** for
-  everything since #319; run with `codex exec -s read-only -c model="gpt-6-astra"`.
+  (`G2ML_ALLOW_PUSH=1`) to the working branch, comment on the issue.
+- Each decision: one new file in `docs/decisions/` plus a README row and an issue comment; the
+  register test checks that a replaced or narrowed record's status names the new one.
 
 ## Last verified
 
-1638 unit and 670 database tests, PHP 8.4, 8.5 and 8.6, MySQL 8.4 and MariaDB 11.4: all passed
-(#158). On GitHub only the lint and database-import checks run on pushes. No page has been checked in the owner's browser.
+On this Mac, at `48492dc` on 2026-12-01: 1678 unit tests (PHP 8.4, 8.5, 8.6) and 716 database tests (the same three, each with MySQL 8.4 and MariaDB 11.4): all passed. On GitHub only the lint and database-import checks run on pushes. No page has been
+checked in the owner's browser, on a real server, or with real outside services.
 
 ## Waiting on the owner
 
 The old database export (D-010) · outgoing e-mail with SPF and DKIM · security@go2my.link receiving
-mail (D-059) · legal review (D-014) · Dreamhost folder and GitHub environment (`docs/DEPLOYMENT.md`,
-"Owner set-up") · CAPTCHA keys · retiring the old database user (D-015) ·
-`PRE_LAUNCH_CHECKLIST.md` rows A1 to A81 · a disk clean-up (free space swung between 5 and 57 GB on 2026-11-30; about 50 old worktrees under `.claude/worktrees/`).
+mail (D-059) · legal review (D-014, `docs/LEGAL_REVIEW.md`) · Dreamhost folder and GitHub
+environment (`docs/DEPLOYMENT.md`, "Owner set-up") · anti-robot keys (staff page
+`/staff/captcha`) · retiring the old database user, only at the end of the move (D-015) · the release
+signing key (D-125, when #384 is built) · GitHub settings in `docs/CI_CHECKS.md`, including CodeQL ·
+`PRE_LAUNCH_CHECKLIST.md` rows A1 to A84 · whether to delete this session's leftovers (temporary
+folder about 1.6 GB, and finished worktrees under `.claude/worktrees/`, about 31 MB each; nothing has
+been deleted).
