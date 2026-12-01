@@ -130,3 +130,5 @@ tracked on its own issue.
 | [D-112](D-112-test-sites-use-live-values-for-settings-that-write-shared-records.md) | 2026-12-01 | Test sites use live values for settings that write into shared records | In force |
 | [D-113](D-113-left-organisation-removed-if-it-has-no-other-member.md) | 2026-12-01 | A removal answer about an organisation the person has left is still carried out if it has no other member | In force |
 | [D-114](D-114-logs-are-enough-for-unconfirmed-answers.md) | 2026-12-01 | For a removal answer that cannot be tied to an organisation, logs are enough | In force |
+| [D-115](D-115-later-member-blocks-an-old-removal.md) | 2026-12-01 | Anyone who has been in the organisation since the answer blocks an old "remove" | In force |
+| [D-116](D-116-silence-never-removes-a-left-organisation.md) | 2026-12-01 | Not answering never removes an organisation the person has left | In force |
