@@ -21,7 +21,7 @@ number beside a dated decision. It cannot tell whether a record is still true.
 
 | No. | Date | Decision | Status |
 |---|---|---|---|
-| [D-001](D-001-install-scope.md) | 2026-11-26 | Install scope: essentials first | In force; widened by D-053, D-054, D-068 and D-078 |
+| [D-001](D-001-install-scope.md) | 2026-11-26 | Install scope: essentials first | In force; widened by D-053, D-054, D-068, D-078 and D-122 |
 | [D-002](D-002-install-starts-with-old-data.md) | 2026-11-26 | New install moves the old data too | In force |
 | [D-003](D-003-org-links-share-g2my-codes.md) | 2026-11-26 | Organisation links share the g2my.link codes | In force |
 | [D-004](D-004-dev-team-plugin-install.md) | 2026-11-26 | The owner installs the dev-team plugin | In force |
@@ -141,3 +141,7 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-118](D-118-checks-may-contact-osv-and-semgrep.md) | 2026-12-01 | Two checks may contact osv.dev and semgrep.dev | In force |
 | [D-119](D-119-a-later-joiner-blocks-removal-by-silence.md) | 2026-12-01 | Anyone joining since the question blocks removal by silence | In force |
 | [D-120](D-120-leaked-passwords-refused-before-launch.md) | 2026-12-01 | New passwords are checked against known leaked passwords before launch | In force |
+| [D-121](D-121-install-upgrade-wizard-and-update-checker.md) | 2026-12-01 | One wizard for install and upgrade, and updates from the dashboard | In force |
+| [D-122](D-122-wizard-and-updater-before-launch.md) | 2026-12-01 | Both the wizard and the updater are built before launch | In force |
+| [D-123](D-123-updates-from-github-first-updater-later.md) | 2026-12-01 | Updates come from signed GitHub releases first, MWBM Updater later | In force |
+| [D-124](D-124-github-upload-and-install-button-by-setting.md) | 2026-12-01 | The GitHub upload stays; the install button is off until switched on | In force |
