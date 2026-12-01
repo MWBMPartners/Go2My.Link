@@ -121,3 +121,5 @@ tracked on its own issue.
 | [D-103](D-103-no-command-line-on-the-host.md) | 2026-11-30 | The host is set up with web tools only | In force |
 | [D-104](D-104-owners-old-account-is-listed-not-moved.md) | 2026-11-30 | The owner's old account is listed, not merged into the new administrator | In force |
 | [D-105](D-105-move-reads-the-old-database-on-the-host.md) | 2026-11-30 | The data move reads the old database already on the host; the export is never uploaded | In force |
+| [D-106](D-106-data-downloads-refused-on-test-sites.md) | 2026-12-01 | Personal data downloads are refused on test sites | In force |
+| [D-107](D-107-captcha-provider-chooser.md) | 2026-12-01 | A global administrator chooses which anti-robot service is used | In force |
