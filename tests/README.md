@@ -23,6 +23,7 @@
 | `tests/integration/` | DB-backed tests against a real MySQL or MariaDB database: the redirect lookup (`sp_lookupShortURL`), sign-in and registration, API keys and endpoints, analytics, LinksPage, data export, scheduled jobs, custom domains, pricing and more. |
 | `tests/integration/legacy_data_move_test.php` | The old MWlink data move (#317), end to end: the installer's own import into a database with a made-up name, the old tables from the fixture below in another, then the check, the move, the verification, a second run, an updated export, and the check stopping on broken old tables. Creates and drops its two databases. |
 | `tests/fixtures/legacy_mwlink_fixture.sql` | **Invented** data in the shape the move scripts assume the old MWlink tables have (no real person, link or key). Its columns must match the list `web/_sql/dry_run.sql` checks; `tests/unit/legacy_data_move_test.php` fails when they do not. |
+| `tests/fixtures/legacy_mwlink_2026_12_08_shape.sql` | **Invented** data with the table definitions (names, column types, keys, MyISAM and utf8mb4_unicode_ci, TIMESTAMP dates) of the old MWlink export of 2026-12-08. No real row, name, address or key. `tests/unit/legacy_data_move_test.php` checks it against `dry_run.sql`'s column list and the invented-only rules. Not yet loaded by any database test (work item L6 of the installer live-import plan). |
 
 ## 🧩 Assertion helpers
 

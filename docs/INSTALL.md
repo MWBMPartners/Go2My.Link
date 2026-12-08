@@ -167,8 +167,11 @@ project folder and upload it nowhere (D-010).
    grep -nE '^(CREATE DATABASE|USE )' "$HOME/g2ml-private/old.sql"
    ```
 
-   **Check:** no output is expected. If it prints a name, the file chooses its
-   own database: use that name instead of `g2ml_old` below.
+   **Check:** the export of 2026-12-08 does **not** come out clean. It prints a
+   `CREATE DATABASE` line and a `USE` line, both naming `mwtools_mwlink`, because
+   the file chooses its own database name. Use the name the command prints
+   instead of `g2ml_old` in step 9 and the steps after it. A file that prints
+   nothing needs no change: keep `g2ml_old`.
 8. **Start a throwaway database and build the new one in it.**
 
     ```bash
@@ -496,7 +499,7 @@ the old short links may pause for a few seconds (not measured).
     ```
 
 36. **`09_007_migrate_activity_log.sql`**, **again and again**: each run copies up
-    to 10,000 history rows (about 43 runs for 429,000).
+    to 10,000 history rows (about 63 runs for about 621,000, and growing).
     **Check:** the file's own report shows `rowsLeft`; stop repeating at `0`.
     Then `oldRows` equals `copied`. (While the old service is still answering,
     it adds rows, so a few more may appear; run the file once more.) If a run

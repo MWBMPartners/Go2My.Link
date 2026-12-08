@@ -96,7 +96,7 @@ const G2ML_MOVE_OLD_NAME_IN_FILES = 'mwtools_mwlink';
 
 // The most batches of the activity history one run will copy before giving
 // up (10,000 rows each, so 100 million rows). It only stops a loop that can
-// never end; the real history is about 43 batches.
+// never end; the 2026-12-08 export's history is about 63 batches.
 const G2ML_MOVE_MAX_BATCHES = 10000;
 
 /**

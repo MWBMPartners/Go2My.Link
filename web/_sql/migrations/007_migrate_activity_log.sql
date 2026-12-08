@@ -8,7 +8,7 @@
 -- Go2My.Link — Old data move, step 007: the activity history
 -- =============================================================================
 -- Copies the old activity history (mwtools_mwlink.tblActivityLog, about
--- 429,000 rows) into tblActivityLog. Part of the old data move (#317); run
+-- 621,000 rows in the 2026-12-08 export, and growing) into tblActivityLog. Part of the old data move (#317); run
 -- last, normally through web/_sql/move_old_data.php, which repeats this file
 -- until everything is copied.
 --
@@ -86,7 +86,7 @@
 -- updated export later) is still copied on the next run (#317 review). By
 -- hand: run this file until its report says rowsLeft = 0. After an updated
 -- export (D-018), run it again. The record holds one small row per history
--- row (about 429,000).
+-- row (about 621,000 in the 2026-12-08 export).
 
 -- The verification script (web/_sql/verify_old_data_move.sql) compares every
 -- copied row with its old row, allowing for the deliberate clean-ups after

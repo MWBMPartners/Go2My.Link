@@ -32,7 +32,7 @@ The existing old MWlink database (today called `mwtools_mwlink`; MyISAM, utf8mb4
 | Table | Records | Migrated? |
 | --- | --- | --- |
 | `tblShortURLs` | 480 | ✅ Yes — core short URL records |
-| `tblActivityLog` | 429,611 | ✅ Yes — all of it, copied exactly (owner decision D-018), in batches of 10,000 |
+| `tblActivityLog` | about 621,000 (2026-12-08 export) | ✅ Yes — all of it, copied exactly (owner decision D-018), in batches of 10,000 |
 | `tblQRCodes` | 55 | ❌ **NO** — QR codes handled by separate first-party service |
 | `tblSettingsDictionary` | 23 | ✅ Yes — expanded with new settings |
 | `tblCustomerOrg` | 5 | ✅ Yes — mapped to tblOrganisations |
@@ -644,7 +644,7 @@ row it leaves behind, with the reason.
 4. 🔗 **Short URLs** (480 records) — preserve `urlUID`, set `isActive=1`, map org FK, set the owner (`createdByUserUID`) and the g2my.link code (`sharedShortCode`)
 5. ⚙️ **Settings** (23 definitions + 1 value) — only those the new site does not have
 6. 👥 **Account types** (`008`) — for the old accounts only
-7. 📊 **Activity Log** (429K records) — all of it, copied exactly, in batches
+7. 📊 **Activity Log** (about 621K records in the 2026-12-08 export) — all of it, copied exactly, in batches
 8. ⏭️ **Skip** `tblQRCodes` (handled by separate first-party QR service)
 9. ⏭️ **Skip** `tblLicenses` (legacy NetPLAYER)
 

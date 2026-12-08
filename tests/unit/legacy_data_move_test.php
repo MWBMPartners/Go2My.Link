@@ -325,3 +325,199 @@ test('#317 review: an unknown or misspelt option is refused before anything conn
     assert_same('check', $parsed['options']['step']);
     assert_same('Salem874', $parsed['options']['links-owner']);
 });
+
+/**
+ * The tables of a SQL file's CREATE TABLE statements: each table's engine,
+ * collation and columns (type, and whether the type has a size in brackets).
+ *
+ * @param  string $sql
+ * @return array<string, array{engine: string, collation: string, columns: array<string, array{type: string, sized: bool}>}>
+ */
+function g2ml_ldm_unit_tables(string $sql): array
+{
+    $tables = [];
+
+    preg_match_all('/CREATE TABLE `(\w+)` \((.*?)\n\) ENGINE=(\w+) DEFAULT CHARSET=\w+ COLLATE=(\w+);/s', $sql, $matches, PREG_SET_ORDER);
+
+    foreach ($matches as $match)
+    {
+        $columns = [];
+
+        preg_match_all('/^\s+`(\w+)`\s+([a-z]+)(\([^)]*\))?/m', $match[2], $fields, PREG_SET_ORDER);
+
+        foreach ($fields as $field)
+        {
+            $sized = false;
+
+            if (isset($field[3]) && $field[3] !== '')
+            {
+                $sized = true;
+            }
+
+            $columns[$field[1]] = ['type' => $field[2], 'sized' => $sized];
+        }
+
+        $tables[$match[1]] = ['engine' => $match[3], 'collation' => $match[4], 'columns' => $columns];
+    }
+
+    return $tables;
+}
+
+/**
+ * The seven old tables' columns the move checks, from dry_run.sql's first list:
+ * one entry per column, as "table.column", with its kind.
+ *
+ * @param  string $dryRun
+ * @return array<int, array{table: string, column: string, kind: string}>
+ */
+function g2ml_ldm_unit_checked_columns(string $dryRun): array
+{
+    $lists  = g2ml_ldm_unit_lists($dryRun, 'old columns');
+    $checks = [];
+
+    preg_match_all('~\'(tbl\w+)\'(?:\s+AS\s+`oldTable`)?,\s*\'(\w+)\'(?:\s+AS\s+`oldColumn`)?,\s*\'([\w-]+)\'~', $lists[0], $matches, PREG_SET_ORDER);
+
+    foreach ($matches as $match)
+    {
+        $checks[] = ['table' => $match[1], 'column' => $match[2], 'kind' => $match[3]];
+    }
+
+    return $checks;
+}
+
+test('#317 L1: the shape fixture has the ten old tables, all MyISAM and utf8mb4_unicode_ci, with no DATETIME except in the licence table', function (): void
+{
+    $tables = g2ml_ldm_unit_tables(g2ml_ldm_unit_read('tests/fixtures/legacy_mwlink_2026_12_08_shape.sql'));
+
+    $names = array_keys($tables);
+    sort($names);
+    assert_same(
+        ['tblActivityLog', 'tblCategories', 'tblCustomerAPIs', 'tblCustomerOrg', 'tblCustomers', 'tblLicenses', 'tblQRCodes', 'tblSettings', 'tblSettingsDictionary', 'tblShortURLs'],
+        $names
+    );
+
+    foreach ($tables as $name => $table)
+    {
+        assert_same('MyISAM', $table['engine'], $name . ' is MyISAM');
+        assert_same('utf8mb4_unicode_ci', $table['collation'], $name . ' is utf8mb4_unicode_ci');
+
+        if ($name === 'tblLicenses')
+        {
+            continue;
+        }
+
+        foreach ($table['columns'] as $column => $definition)
+        {
+            assert_false($definition['type'] === 'datetime', $name . '.' . $column . ' is a DATETIME: every date the move reads is a TIMESTAMP (plan section 3, item 2)');
+        }
+    }
+});
+
+test('#317 L1: every column dry_run.sql checks is in the shape fixture, of a kind the check accepts', function (): void
+{
+    $dryRun = g2ml_ldm_unit_read('web/_sql/dry_run.sql');
+    $tables = g2ml_ldm_unit_tables(g2ml_ldm_unit_read('tests/fixtures/legacy_mwlink_2026_12_08_shape.sql'));
+    $checks = g2ml_ldm_unit_checked_columns($dryRun);
+
+    assert_same(77, count($checks), 'dry_run.sql checks 77 columns');
+
+    $integers = ['tinyint', 'smallint', 'mediumint', 'int', 'bigint'];
+    $binaries = ['binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'bit', 'geometry', 'point', 'linestring', 'polygon'];
+
+    foreach ($checks as $check)
+    {
+        $name = $check['table'] . '.' . $check['column'];
+
+        assert_true(isset($tables[$check['table']]), 'The fixture has the table ' . $check['table']);
+        assert_true(isset($tables[$check['table']]['columns'][$check['column']]), 'The fixture has the column ' . $name);
+
+        $type  = $tables[$check['table']]['columns'][$check['column']]['type'];
+        $sized = $tables[$check['table']]['columns'][$check['column']]['sized'];
+
+        if ($check['kind'] === 'number' || $check['kind'] === 'flag')
+        {
+            assert_true(in_array($type, $integers, true), $name . ' is a whole number in the fixture');
+        }
+
+        if ($check['kind'] === 'date' || $check['kind'] === 'exact-date')
+        {
+            assert_same('timestamp', $type, $name . ' is a TIMESTAMP in the fixture');
+            assert_false($sized, $name . ' has no size, so no fractions of a second');
+        }
+
+        if ($check['kind'] === 'key' || $check['kind'] === 'text')
+        {
+            assert_false(in_array($type, $binaries, true), $name . ' is not binary in the fixture');
+        }
+    }
+});
+
+test('#317 L1: the shape fixture keeps the four history columns, and never lists the old password salt or hash', function (): void
+{
+    $tables  = g2ml_ldm_unit_tables(g2ml_ldm_unit_read('tests/fixtures/legacy_mwlink_2026_12_08_shape.sql'));
+    $checked = [];
+
+    foreach (g2ml_ldm_unit_checked_columns(g2ml_ldm_unit_read('web/_sql/dry_run.sql')) as $check)
+    {
+        $checked[] = $check['table'] . '.' . $check['column'];
+    }
+
+    foreach (['toolVerBuildTime', 'logReqIPHex', 'logReqData', 'requestLastUpdate'] as $column)
+    {
+        assert_true(isset($tables['tblActivityLog']['columns'][$column]), 'The fixture has tblActivityLog.' . $column);
+    }
+
+    foreach (['custUserSalt', 'custUserPassHash', 'custPassword'] as $secret)
+    {
+        assert_false(in_array('tblCustomers.' . $secret, $checked, true), 'dry_run.sql never lists tblCustomers.' . $secret);
+    }
+});
+
+test('#317 L1: the shape fixture is invented: example.com and example.test addresses, documentation IP addresses, no USE or CREATE DATABASE', function (): void
+{
+    $fixture = g2ml_ldm_unit_read('tests/fixtures/legacy_mwlink_2026_12_08_shape.sql');
+
+    assert_false(preg_match('/^\s*(USE|CREATE DATABASE)\b/mi', $fixture) === 1, 'The fixture has no USE or CREATE DATABASE line');
+
+    preg_match_all('/[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+)/', $fixture, $mails);
+    assert_true(count($mails[1]) > 0, 'The fixture has e-mail addresses to check');
+
+    foreach ($mails[1] as $domain)
+    {
+        assert_true(preg_match('/^(?:[a-z0-9-]+\.)*example\.(?:com|test)$/', $domain) === 1, 'E-mail domain ' . $domain . ' is invented');
+    }
+
+    preg_match_all('~https?://([^/\s\'"\\\\]+)~', $fixture, $hosts);
+
+    foreach ($hosts[1] as $host)
+    {
+        assert_true(preg_match('/^(?:[a-z0-9-]+\.)*example\.(?:com|test|org)$/', $host) === 1, 'Link host ' . $host . ' is invented');
+    }
+
+    preg_match_all('/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/', $fixture, $ips);
+
+    foreach ($ips[0] as $ip)
+    {
+        assert_true(str_starts_with($ip, '198.51.100.') || str_starts_with($ip, '203.0.113.'), 'IP address ' . $ip . ' is in a documentation range');
+    }
+});
+
+test('#317 L1: the batch count and the row count in the documents and comments are the 2026-12-08 ones', function (): void
+{
+    $files = [
+        'docs/INSTALL.md',
+        'docs/MIGRATION_PLAN.md',
+        'docs/DATABASE.md',
+        'web/_sql/migrations/007_migrate_activity_log.sql',
+        'web/_sql/move_old_data.php',
+    ];
+
+    foreach ($files as $file)
+    {
+        $text = g2ml_ldm_unit_read($file);
+
+        assert_false(preg_match('/about 43\s*(>\s*)?(runs|batches)|for 429,000|about 429,000|429,611|429K/', $text) === 1, $file . ' still has the old batch or row count');
+    }
+
+    assert_contains('about 63 runs for about 621,000', g2ml_ldm_unit_read('docs/INSTALL.md'), 'docs/INSTALL.md has the 2026-12-08 batch count');
+});

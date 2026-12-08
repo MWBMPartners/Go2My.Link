@@ -94,8 +94,8 @@ Complete **all** items before beginning the migration:
 
 ## 2️⃣ Migration Execution Steps
 
-> ⏱️ **Estimated time:** 1-2 hours, plus the activity history (about 43
-> batches of 10,000 rows; on this host you run file 09 in phpMyAdmin once per batch,
+> ⏱️ **Estimated time:** 1-2 hours, plus the activity history (about 63
+> batches of 10,000 rows, for about 621,000 rows in the 2026-12-08 export; on this host you run file 09 in phpMyAdmin once per batch,
 > see [INSTALL.md](INSTALL.md), Part 4).
 
 > 🧭 **Phases A–C are what the web installer does** (`/install/`, owner
@@ -325,7 +325,7 @@ it is (see "The verification's three results").
 | D5 | `web/_sql/migrations/004_migrate_shorturls.sql` | Short links: owner, number, code, destination, alias, UTM values, dates; `createdVia = 'import'`; and each link's g2my.link code by the rule of migration `044` (D-003). |
 | D6 | `web/_sql/migrations/006_migrate_settings.sql` | Settings, only those the new site does not have at all. |
 | D7 | `web/_sql/migrations/008_migrate_account_types.sql` | The account type of each old account (admin or user). Only adds what is missing; touches no other account. |
-| D8 | `web/_sql/migrations/007_migrate_activity_log.sql` | The activity history, **all of it, copied exactly** (D-018), 10,000 rows per run; each row is linked to the account its old username belongs to when that account came across; the program repeats it until nothing is left (about 43 runs for 429,000 rows). |
+| D8 | `web/_sql/migrations/007_migrate_activity_log.sql` | The activity history, **all of it, copied exactly** (D-018), 10,000 rows per run; each row is linked to the account its old username belongs to when that account came across; the program repeats it until nothing is left (about 63 runs for about 621,000 rows in the 2026-12-08 export, and growing). |
 | Verify | `web/_sql/verify_old_data_move.sql` | Changes nothing. Counts every kind of old row against what was brought and what was listed (none may be neither), lists every old row left behind with its old details, lists the things a person must look at (below), and compares every copied history row with its old row, value by value. It allows for, and counts, the deliberate clean-ups after the move, only on the rows they apply to (see Phase E). Ends with one line: PASS, NEEDS YOUR DECISION or FAIL (below). |
 
 Each file is one transaction: a file that fails changes nothing, and the
