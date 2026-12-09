@@ -592,7 +592,8 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
     catch (\Throwable $problem)
     {
         // Any fault is doubt. The message is not shown: it could hold a server detail.
-        $facts['database_ok'] = false;
+        // (database_ok is left as it was: it is only ever true after the database was confirmed, and
+        // the rows below are what the decision then lacks.)
         $facts['other_rows']  = null;
         $facts['user']        = null;
         $facts['password_ok'] = false;
