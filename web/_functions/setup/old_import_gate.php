@@ -120,8 +120,8 @@ if (!defined('G2ML_OLD_IMPORT_DUMMY_HASH'))
  *   password_ok    bool  A password typed just now matched this account.
  *   reauth_at      int   When the window was last renewed (Unix time), 0 for never.
  *   typed_at       int   When the password was last typed (Unix time), 0 for never.
- *   now            int   The time now (Unix time).
- *   max_minutes    int   How long the window stays open without a step.
+ *   now            int   The time now (Unix time). g2ml_oldImportGatherFacts() always sets it to time().
+ *   max_minutes    int   How long the window stays open without a step (15 at most).
  *
  * @param  array<string, mixed> $facts
  * @return array{allowed: bool, mode: string, reason: string, message: string, reauth_at: int, typed_at: int}
@@ -249,7 +249,8 @@ function g2ml_oldImportDecide(array $facts): array
         $typedAt = $facts['typed_at'];
     }
 
-    if (isset($facts['max_minutes']) && is_int($facts['max_minutes']) && $facts['max_minutes'] > 0)
+    // The window can be made shorter, never longer.
+    if (isset($facts['max_minutes']) && is_int($facts['max_minutes']) && $facts['max_minutes'] > 0 && $facts['max_minutes'] < G2ML_OLD_IMPORT_REAUTH_MINUTES)
     {
         $maxMinutes = $facts['max_minutes'];
     }
@@ -343,6 +344,25 @@ function g2ml_oldImportCount(mysqli $db, string $sql): ?int
 }
 
 /**
+ * PURE. The channel a request may claim. 'command_line' is believed only when
+ * PHP really runs on the command line; anything else is the web, the stricter
+ * channel (no first install without the installer's proofs).
+ *
+ * @param  string $asked  The channel the caller claims.
+ * @param  string $sapi   PHP_SAPI (a parameter so a test can try other values).
+ * @return string  'command_line' or 'web'.
+ */
+function g2ml_oldImportChannel(string $asked, string $sapi): string
+{
+    if ($asked === 'command_line' && $sapi === 'cli')
+    {
+        return 'command_line';
+    }
+
+    return 'web';
+}
+
+/**
  * Read the facts the decision needs. Reads only; nothing is written. A
  * database fault gives null (or false) for the fact it affected, which refuses.
  *
@@ -353,9 +373,12 @@ function g2ml_oldImportCount(mysqli $db, string $sql): ?int
  *   user_uid         int     The account number (a signed-in session), or
  *   username         string  the user name (the command line);
  *   password         string  A password typed just now (checked here), or
- *   reauth_at, typed_at  int  the times kept from the last allowed step;
- *   now              int     The time now (default: time());
- *   max_minutes      int     How long the window stays open without a step.
+ *   reauth_at, typed_at  int  the times kept from the last allowed step.
+ *                    THESE TWO COME ONLY FROM THE WIZARD'S SERVER-SIDE SESSION,
+ *                    never from a form, a cookie or an address.
+ *   now              int     Ignored: the clock is always time(), so a caller
+ *                    cannot move it.
+ *   max_minutes      int     May only make the 15 minute window shorter.
  *
  * @param  mysqli               $db        The NEW site's database.
  * @param  string               $lockFile  The install lock file's path.
@@ -364,12 +387,8 @@ function g2ml_oldImportCount(mysqli $db, string $sql): ?int
  */
 function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request): array
 {
+    // The clock is the server's own. A 'now' in the request is not believed.
     $now = time();
-
-    if (isset($request['now']) && is_int($request['now']))
-    {
-        $now = $request['now'];
-    }
 
     $facts = [
         'database_ok' => false,
@@ -394,7 +413,7 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
 
     if (isset($request['channel']) && is_string($request['channel']))
     {
-        $facts['channel'] = $request['channel'];
+        $facts['channel'] = g2ml_oldImportChannel($request['channel'], PHP_SAPI);
     }
 
     foreach (['reauth_at', 'typed_at', 'max_minutes'] as $key)
@@ -441,11 +460,13 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
         }
 
         // Rows that are neither global administrators nor brought in by the import.
-        $sql = "SELECT COUNT(*) FROM `tblUsers` AS `u` WHERE `u`.`role` <> 'GlobalAdmin'";
+        // The role in effect now counts, not the stored one: an administrator whose grant has run out is an ordinary row.
+        $sql = 'SELECT COUNT(*) FROM `tblUsers` AS `u` WHERE ' . g2ml_effectiveRoleSQL('u') . " <> 'GlobalAdmin'";
 
         if ($mapTables > 0)
         {
-            $sql .= " AND NOT EXISTS (SELECT 1 FROM `tblLegacyImportMap` AS `m` WHERE `m`.`legacyTable` = 'tblCustomers' AND `m`.`newKey` = CAST(`u`.`userUID` AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci)";
+            // Exact (binary) matches only.
+            $sql .= " AND NOT EXISTS (SELECT 1 FROM `tblLegacyImportMap` AS `m` WHERE `m`.`legacyTable` = 'tblCustomers' COLLATE utf8mb4_bin AND `m`.`newKey` = CAST(`u`.`userUID` AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin)";
         }
 
         $facts['other_rows'] = g2ml_oldImportCount($db, $sql);
@@ -589,6 +610,8 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
  * @param  mysqli               $db        The NEW site's database.
  * @param  string               $lockFile  The install lock file's path (web/_auth_keys/.installed).
  * @param  array<string, mixed> $request   See g2ml_oldImportGatherFacts(); 'site_database' is required.
+ *                                         'reauth_at' and 'typed_at' must come from the server-side
+ *                                         session only. 'now' is ignored (the clock is time()).
  * @return array{allowed: bool, mode: string, reason: string, message: string, reauth_at: int, typed_at: int}
  */
 function g2ml_oldImportAllowed(mysqli $db, string $lockFile, array $request): array
@@ -606,13 +629,12 @@ function g2ml_oldImportAllowed(mysqli $db, string $lockFile, array $request): ar
  * @param  string $siteDatabase  The site's own database name.
  * @param  int    $userUID       The signed-in account.
  * @param  string $password      What was just typed.
- * @param  int    $now           The time now (Unix time).
  * @return array{ok: bool, reauth_at: int, typed_at: int, message: string}
  */
-function g2ml_oldImportReauthenticate(mysqli $db, string $lockFile, string $siteDatabase, int $userUID, string $password, int $now): array
+function g2ml_oldImportReauthenticate(mysqli $db, string $lockFile, string $siteDatabase, int $userUID, string $password): array
 {
     // The web channel with no first-install proof: only the global-administrator route can say yes.
-    $decision = g2ml_oldImportAllowed($db, $lockFile, ['site_database' => $siteDatabase, 'channel' => 'web', 'user_uid' => $userUID, 'password' => $password, 'now' => $now]);
+    $decision = g2ml_oldImportAllowed($db, $lockFile, ['site_database' => $siteDatabase, 'channel' => 'web', 'user_uid' => $userUID, 'password' => $password]);
 
     if ($decision['allowed'] === true && $decision['mode'] === 'global_admin')
     {

@@ -461,8 +461,9 @@ The import may run only (a) on a first install, or (b) for a signed-in global ad
 Anyone else is refused with one fixed sentence. Any doubt refuses.
 
 - **First install** means: the install lock file (`web/_auth_keys/.installed`) is not there, AND the
-  users table holds nothing except global administrator accounts and accounts the import itself
-  brought in (rows of `tblLegacyImportMap`; if that table is not there, there are none), AND, for
+  users table holds nothing except accounts whose role in effect now is global administrator (a
+  stored administrator whose grant has run out counts as an ordinary row) and accounts the import
+  itself brought in (rows of `tblLegacyImportMap`; if that table is not there, there are none), AND, for
   a web request, the install token was checked, the request is over https and the site is not a
   test copy. Any other account row (even a suspended or erased one) means the site is in use. The
   first administrator already exists during a real wizard install (the old links with no owner go
@@ -482,13 +483,17 @@ bring newer records, move, finish) the request handler must call
 in `web/_functions/setup/old_import_gate.php`. `$request` holds `site_database` (the configured
 database name, required), `channel` (`'web'`), `install_token_ok`, `https` and `test_copy` (booleans,
 for first-install mode), `user_uid` (the signed-in account), `reauth_at` and `typed_at` (the two Unix
-times kept in the session; never the password) and optionally `now` and `max_minutes`. It returns
+times kept in the wizard's SERVER-SIDE session only, never taken from a form, cookie or address, and
+never the password) and optionally `max_minutes` (which can only shorten the 15 minute window). The
+gate always uses `time()` as the clock: a `now` in the request is ignored, so a caller cannot move the
+clock. The `command_line` channel is believed only when PHP really runs on the command line; the wizard
+always uses `web`. It returns
 `allowed`, `mode` (`first_install`, `global_admin` or `refused`), `reason`, `message`, and, for an
 allowed `global_admin` step, the new `reauth_at` and `typed_at` that the wizard MUST store. When
 `allowed` is false the step does nothing at all, shows `message`, and writes nothing (no state row, no
 copy, no log entry that holds a value). The re-typed password screen calls
 `g2ml_oldImportReauthenticate(mysqli $db, string $lockFile, string $siteDatabase, int $userUID,
-string $password, int $now)` and keeps the two times it returns. A page that shows an import screen
+string $password)` and keeps the two times it returns. A page that shows an import screen
 without calling the gate is a fault, even when the screen "does nothing yet".
 
 **What the gate does NOT do, so the wizard must.** It writes nothing, so it cannot count wrong

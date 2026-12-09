@@ -58,7 +58,6 @@ $g2mlOig       = [
     'user'     => $user,
     'password' => $password,
     'link'     => null,
-    'now'      => 2000000000,
     'ids'      => [],
     'secret'   => 'Invented-Gate-Password-1',
 ];
@@ -190,7 +189,7 @@ function g2ml_oig_i_user(string $label, array $changes = []): int
 
 /**
  * Ask the gate on the throwaway database. Defaults: the command line, the right
- * database name and lock file, and the fixed test time.
+ * database name and lock file. The clock is the real one (the gate ignores any 'now').
  *
  * @param  array<string, mixed> $request  Request keys that replace the defaults.
  * @param  string|null          $lock     Another lock file path.
@@ -201,7 +200,7 @@ function g2ml_oig_i_gate(array $request, ?string $lock = null, ?mysqli $link = n
 {
     global $g2mlOig;
 
-    $full = ['site_database' => $g2mlOig['database'], 'channel' => 'command_line', 'now' => $g2mlOig['now']];
+    $full = ['site_database' => $g2mlOig['database'], 'channel' => 'command_line'];
 
     foreach ($request as $key => $value)
     {
@@ -219,6 +218,33 @@ function g2ml_oig_i_gate(array $request, ?string $lock = null, ?mysqli $link = n
     }
 
     return g2ml_oldImportAllowed($link, $lock, $full);
+}
+
+/**
+ * Ask the gate as if the clock read another time. The public entry point does
+ * not allow that (its clock is time()), so this reads the facts the same way
+ * and moves only the clock in them before the decision.
+ *
+ * @param  int                  $userUID
+ * @param  array<string, mixed> $request  Request keys.
+ * @param  int                  $clock    The time the decision should see.
+ * @return array<string, mixed>
+ */
+function g2ml_oig_i_at(int $userUID, array $request, int $clock): array
+{
+    global $g2mlOig;
+
+    $full = ['site_database' => $g2mlOig['database'], 'channel' => 'command_line', 'user_uid' => $userUID];
+
+    foreach ($request as $key => $value)
+    {
+        $full[$key] = $value;
+    }
+
+    $facts        = g2ml_oldImportGatherFacts(g2ml_oig_i_link(), $g2mlOig['folder'] . DIRECTORY_SEPARATOR . '.installed', $full);
+    $facts['now'] = $clock;
+
+    return g2ml_oldImportDecide($facts);
 }
 
 /**
@@ -328,6 +354,25 @@ test('D-134 gate (database): the first administrator already being there is stil
     assert_true(g2ml_oig_i_gate([])['allowed'], 'only an administrator row (and no record table): still a first install, nobody asked');
 });
 
+test('D-134 gate (database): an administrator whose grant has expired counts as an ordinary row, so it is not a first install', function () use (&$g2mlOig): void
+{
+    $web    = ['channel' => 'web', 'install_token_ok' => true, 'https' => true, 'test_copy' => false];
+    $lapsed = g2ml_oig_i_user('lapsed', ['role' => 'GlobalAdmin']);
+
+    assert_true(g2ml_oig_i_gate([])['allowed'], 'before the grant, a stored administrator is only an administrator row');
+
+    g2ml_oig_i_exec("INSERT INTO `tblUserAccountTypes` (`userUID`, `orgHandle`, `accountTypeID`, `expiresAt`, `isActive`) VALUES (" . $lapsed . ", '[default]', 'global-admin', '2001-01-01 00:00:00', 1)");
+
+    assert_false(g2ml_oig_i_gate([])['allowed'], 'a stored GlobalAdmin whose grant ran out is an ordinary row: not a first install');
+    assert_false(g2ml_oig_i_gate($web)['allowed'], 'the same on the web with every proof');
+    assert_false(g2ml_oig_i_gate(['channel' => 'web'])['allowed'], 'and with no token at all');
+
+    g2ml_oig_i_exec('DELETE FROM `tblUserAccountTypes` WHERE `userUID` = ' . $lapsed);
+    g2ml_oig_i_exec('DELETE FROM `tblUsers` WHERE `userUID` = ' . $lapsed);
+
+    assert_true(g2ml_oig_i_gate([])['allowed'], 'back to administrator rows only');
+});
+
 test('D-134 gate (database): the lock file makes it a site in use, so a caller who is nobody is refused', function () use (&$g2mlOig): void
 {
     $lock = $g2mlOig['folder'] . DIRECTORY_SEPARATOR . '.installed';
@@ -398,41 +443,50 @@ test('D-134 gate (database): accounts the import brought in do not count, but a 
 test('D-134 gate (database): a current global administrator is allowed with the right password or a recent step, and the window slides', function () use (&$g2mlOig): void
 {
     $admin = $g2mlOig['ids']['admin_ok'];
-    $now   = $g2mlOig['now'];
+    $start = time();
 
     $typed = g2ml_oig_i_ask($admin, ['password' => $g2mlOig['secret']]);
     assert_true($typed['allowed'], 'the right password typed now');
     assert_same('global_admin', $typed['mode']);
-    assert_same($now, $typed['reauth_at']);
-    assert_same($now, $typed['typed_at']);
+    assert_true($typed['reauth_at'] >= $start && $typed['reauth_at'] <= time(), 'the window starts at the real time');
+    assert_same($typed['reauth_at'], $typed['typed_at']);
+
+    // A time in the request is not believed, and a longer window is not given.
+    $lied = g2ml_oig_i_ask($admin, ['password' => $g2mlOig['secret'], 'now' => 5, 'max_minutes' => 600]);
+    assert_true($lied['allowed']);
+    assert_true($lied['reauth_at'] >= $start, 'a made-up time is ignored');
+    $widened = g2ml_oig_i_ask($admin, ['reauth_at' => time() - 1200, 'typed_at' => time() - 1200, 'max_minutes' => 600]);
+    assert_false($widened['allowed'], 'a 20 minute gap is still refused with a longer window asked for');
+
+    $t0 = $typed['typed_at'];
 
     // 10 minutes later, no password: allowed, window renewed, typed time kept.
-    $next = g2ml_oig_i_ask($admin, ['now' => $now + 600, 'reauth_at' => $typed['reauth_at'], 'typed_at' => $typed['typed_at']]);
+    $next = g2ml_oig_i_at($admin, ['reauth_at' => $typed['reauth_at'], 'typed_at' => $t0], $t0 + 600);
     assert_true($next['allowed']);
-    assert_same($now + 600, $next['reauth_at']);
-    assert_same($now, $next['typed_at']);
+    assert_same($t0 + 600, $next['reauth_at']);
+    assert_same($t0, $next['typed_at']);
 
     // A gap over 15 minutes needs the password again.
-    assert_false(g2ml_oig_i_ask($admin, ['now' => $now + 600 + 901, 'reauth_at' => $next['reauth_at'], 'typed_at' => $next['typed_at']])['allowed']);
+    assert_false(g2ml_oig_i_at($admin, ['reauth_at' => $next['reauth_at'], 'typed_at' => $t0], $t0 + 600 + 901)['allowed']);
 
     // The 8 hour cap, with a recent last step.
-    assert_false(g2ml_oig_i_ask($admin, ['now' => $now + 28800 + 1, 'reauth_at' => $now + 28800, 'typed_at' => $now])['allowed'], 'over 8 hours since the password');
-    assert_true(g2ml_oig_i_ask($admin, ['now' => $now + 28800, 'reauth_at' => $now + 28800 - 60, 'typed_at' => $now])['allowed'], 'exactly 8 hours');
+    assert_false(g2ml_oig_i_at($admin, ['reauth_at' => $t0 + 28800, 'typed_at' => $t0], $t0 + 28800 + 1)['allowed'], 'over 8 hours since the password');
+    assert_true(g2ml_oig_i_at($admin, ['reauth_at' => $t0 + 28800 - 60, 'typed_at' => $t0], $t0 + 28800)['allowed'], 'exactly 8 hours');
 
     // By user name, the way the command line asks.
     assert_true(g2ml_oig_i_gate(['username' => 'oig_admin_ok', 'password' => $g2mlOig['secret']])['allowed'], 'found by user name');
 
     // The wizard's helper hands back the two times to keep.
-    $kept = g2ml_oldImportReauthenticate(g2ml_oig_i_link(), $g2mlOig['folder'] . DIRECTORY_SEPARATOR . '.installed', $g2mlOig['database'], $admin, $g2mlOig['secret'], $now);
+    $kept = g2ml_oldImportReauthenticate(g2ml_oig_i_link(), $g2mlOig['folder'] . DIRECTORY_SEPARATOR . '.installed', $g2mlOig['database'], $admin, $g2mlOig['secret']);
     assert_true($kept['ok']);
-    assert_same($now, $kept['reauth_at']);
-    assert_same($now, $kept['typed_at']);
+    assert_true($kept['reauth_at'] >= $start);
+    assert_same($kept['reauth_at'], $kept['typed_at']);
 });
 
 test('D-134 gate (database): wrong password, stale time, future time, other people and odd accounts are refused, and nothing changes', function () use (&$g2mlOig): void
 {
     $admin = $g2mlOig['ids']['admin_ok'];
-    $now   = $g2mlOig['now'];
+    $now   = time();
 
     $staff     = g2ml_oig_i_user('staff', ['role' => 'Admin']);
     $suspended = g2ml_oig_i_user('suspended', ['role' => 'GlobalAdmin', 'isSuspended' => 1]);
@@ -478,7 +532,7 @@ test('D-134 gate (database): wrong password, stale time, future time, other peop
     assert_same('wrong_database', $cases['wrong database name']['reason']);
 
     // The wizard's helper gives no time for a wrong password.
-    $bad = g2ml_oldImportReauthenticate(g2ml_oig_i_link(), $g2mlOig['folder'] . DIRECTORY_SEPARATOR . '.installed', $g2mlOig['database'], $admin, 'Not-The-Password', $now);
+    $bad = g2ml_oldImportReauthenticate(g2ml_oig_i_link(), $g2mlOig['folder'] . DIRECTORY_SEPARATOR . '.installed', $g2mlOig['database'], $admin, 'Not-The-Password');
     assert_false($bad['ok']);
     assert_same(0, $bad['reauth_at']);
 

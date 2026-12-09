@@ -321,6 +321,39 @@ test('D-134 gate: each allowed step renews the window, up to 8 hours after the t
     assert_same(0, $refused['typed_at']);
 });
 
+test('D-134 gate: the command-line channel is believed only when PHP runs on the command line', function (): void
+{
+    assert_same('command_line', g2ml_oldImportChannel('command_line', 'cli'));
+    assert_same('web', g2ml_oldImportChannel('command_line', 'apache2handler'), 'claimed command line under a web server');
+    assert_same('web', g2ml_oldImportChannel('command_line', 'fpm-fcgi'));
+    assert_same('web', g2ml_oldImportChannel('command_line', 'cli-server'), 'the built-in web server is the web');
+    assert_same('web', g2ml_oldImportChannel('command_line', ''));
+    assert_same('web', g2ml_oldImportChannel('web', 'cli'));
+    assert_same('web', g2ml_oldImportChannel('anything', 'cli'));
+    assert_same('web', g2ml_oldImportChannel('', 'cli'));
+});
+
+test('D-134 gate: a caller cannot widen the 15 minute window, only shorten it', function (): void
+{
+    // 20 minutes since the last step, with a wider window asked for.
+    foreach ([60, 600, 100000] as $minutes)
+    {
+        assert_false(g2ml_oldImportDecide(g2ml_oig_facts(['reauth_at' => 1000000 - 1200, 'typed_at' => 1000000 - 1200, 'max_minutes' => $minutes]))['allowed'], 'a window of ' . $minutes . ' minutes asked for');
+    }
+
+    // 14 minutes is fine at the cap, and 14 minutes is too long for a 10 minute window.
+    assert_true(g2ml_oldImportDecide(g2ml_oig_facts(['reauth_at' => 1000000 - 840, 'typed_at' => 1000000 - 840, 'max_minutes' => 600]))['allowed']);
+    assert_false(g2ml_oldImportDecide(g2ml_oig_facts(['reauth_at' => 1000000 - 840, 'typed_at' => 1000000 - 840, 'max_minutes' => 10]))['allowed']);
+});
+
+test('D-134 gate: the gate reads its clock from time() and not from the request (source check)', function (): void
+{
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/setup/old_import_gate.php');
+
+    assert_contains('$now = time();', $source);
+    assert_false(str_contains($source, "\$request['now']"), 'the request is never asked for a time');
+});
+
 test('D-134 gate: the lock file reader tells present, absent and unknown apart', function (): void
 {
     $folder = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_oig_' . bin2hex(random_bytes(4));
