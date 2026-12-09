@@ -152,3 +152,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-129](D-129-add-only-changes-wait-for-an-administrator.md) | 2026-12-01 | Add-only database changes wait for an administrator, with a banner | In force |
 | [D-130](D-130-expired-staff-access-keeps-the-sign-in.md) | 2026-12-01 | When staff access expires the person stays signed in as an ordinary account | In force |
 | [D-131](D-131-wizard-reads-old-database-live.md) | 2026-12-08 | The wizard reads the old database live, even on another server, through a temporary copy | In force |
+| [D-132](D-132-copy-route-encrypts-the-new-server-link.md) | 2026-12-09 | The command-line copy route encrypts its link to the new database by default | In force |

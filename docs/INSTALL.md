@@ -598,6 +598,38 @@ If you ever have command-line PHP with access to both databases, one command
 does steps 28 to 37 instead
 ([One command](MIGRATION_PLAN.md#️-one-command)).
 
+### 🌐 Old database on another server (command-line copy, back-up route 2)
+
+Use this only when the old database is on a different server from the new one
+and the wizard cannot be used. Run it on your own computer, not on the host, with
+the new database accepting connections from your computer. It copies the old
+tables into a temporary database on the new server, then runs the move on that copy.
+
+1. Make a temporary database on the new server (for example `TEMP_NAME`), with the same user.
+2. On the old server, make a read-only user for the copy and note its name.
+3. Run the copy, and type the old password when asked (or set `G2ML_OLD_PASSWORD`):
+
+   ```bash
+   php web/_sql/move_old_data.php --copy-from-old --old-host=OLD_HOST --old-user=READER \
+     --old-db=OLD_NAME --temp-db=TEMP_NAME --new-db=NEW_NAME --then-move
+   ```
+
+4. When it says 0, the move and the check have run on the copy. When you have
+   finished, empty the temporary copy with `--finish` (same options, no `--then-move`),
+   and delete the temporary database and the old read-only user in the hosting panel.
+
+The old password is never put on the command line. The program stops with
+exit code 3 and tells you which old column needs `--accept-columns=TABLE.COLUMN`
+if it is harmless. Full options are in [MIGRATION_PLAN.md](MIGRATION_PLAN.md), Phase D.
+The connection to the new server is encrypted, and the certificate is checked
+by default when the new server is remote. On your own computer (`localhost`) the
+default is no encryption, because nothing leaves the computer. A plain connection
+to a remote server needs `--new-encryption=none` typed by name, and prints a warning.
+
+**The command-line entry has not yet been run end to end over two real servers.**
+The two-server tests (work item L6, `scripts/test-two-server.sh`) exist, but this
+entry is tested only for its refusals and option checks so far.
+
 ### 🔁 Starting the move again
 
 > 🛑 **This wipes data.** Restoring a backup removes everything written to the new

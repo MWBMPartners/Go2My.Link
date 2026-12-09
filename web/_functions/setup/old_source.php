@@ -143,6 +143,10 @@ function g2ml_oldSourceRuleSentence(string $code): string
         'cannot_connect'      => 'The old server could not be reached.',
         'statement_refused'   => 'That request was refused, because only reading is allowed on the old database.',
         'no_read_only_transaction' => 'That request was refused, because it was not inside a read-only transaction.',
+        'certificate_untrusted' => 'The old server\'s security certificate was not accepted: it is not trusted, or it does not match the name you typed. Safer fixes first: give the old server\'s certificate file; or type the name the certificate holds (not an IP address). Last resort, only if you trust the network between the two servers: choose "encrypted, certificate not checked". The data is still encrypted, but the old server\'s identity is not confirmed, so someone in between could read or change the traffic.',
+        'no_encryption'       => 'The old server does not offer an encrypted connection. Ask for encryption to be turned on at the old server. Only if the old database is on this hosting\'s private network, tick that and choose "not encrypted" (the password and the data then cross the network readable).',
+        'ca_not_found'        => 'This server has no list of trusted certificate authorities that can be found, so the old server\'s certificate cannot be checked. Safer fix first: give the old server\'s certificate file. Last resort, only if you trust the network between the two servers: choose "encrypted, certificate not checked". The data is still encrypted, but the old server\'s identity is not confirmed, so someone in between could read or change the traffic.',
+        'ca_file_unreadable'  => 'The certificate file you gave cannot be read.',
         'settings_changed'    => 'The connection settings are not the ones used when the password was typed. Test the connection again and type the password.',
         'secret_missing'      => 'The old database password is no longer held. Type it again to carry on from where the copy stopped.',
         'secret_expired'      => 'The old database password was held for 60 minutes and has been forgotten. Type it again to carry on.',
@@ -1435,6 +1439,13 @@ function g2ml_oldSourceOpen(array $settings, #[\SensitiveParameter] string $pass
         // that a resume can be tied to them.
         $session[G2ML_OLD_SOURCE_FINGERPRINT_KEY] = g2ml_oldSourceFingerprint($settings);
     }
+    else
+    {
+        // A failed counted open must not leave a held password tied to the
+        // settings of an EARLIER open: forget the fingerprint, so a resume is
+        // refused until a counted open succeeds again.
+        unset($session[G2ML_OLD_SOURCE_FINGERPRINT_KEY]);
+    }
 
     return $result;
 }
@@ -1477,8 +1488,17 @@ function g2ml_oldSourceResume(array $settings, ?string $cookieKey, array &$sessi
 
     if (!g2ml_oldSourceSecretHeld($session, $time))
     {
-        $failure['code']    = 'secret_missing';
-        $failure['message'] = g2ml_oldSourceRuleSentence('secret_missing');
+        // Not held: say whether it ran out (and wipe it) or was never there.
+        $why  = '';
+        $read = g2ml_oldSourceSecretRead($session, $cookieKey, $time, $why);
+
+        if ($read !== false || $why === '')
+        {
+            $why = 'secret_missing';
+        }
+
+        $failure['code']    = $why;
+        $failure['message'] = g2ml_oldSourceRuleSentence($why);
 
         return $failure;
     }
@@ -1655,6 +1675,304 @@ function g2ml_oldSourceOpenInternal(array $settings, #[\SensitiveParameter] stri
 }
 
 /**
+ * Decide, from the text the database driver gave, which of a few fixed
+ * problems a failed encrypted connection is. The text is ONLY used to choose;
+ * it is never returned or shown.
+ *
+ * @param  string $driverText  The driver's exception text plus any warnings it printed.
+ * @return string  'certificate', 'no_encryption', or '' when it is neither.
+ */
+function g2ml_oldSourceConnectProblemKind(string $driverText): string
+{
+    if (preg_match('/certificate|did not match|subjectaltname|self.signed|verify failed|unable to get local issuer/i', $driverText) === 1)
+    {
+        return 'certificate';
+    }
+
+    if (preg_match('/(does not|doesn\'t|not) (support|offer|have)[^.]{0,20}(ssl|tls|encrypt)|ssl[^.]{0,30}(not supported|not available|disabled)|server does not support|no ssl/i', $driverText) === 1)
+    {
+        return 'no_encryption';
+    }
+
+    return '';
+}
+
+/**
+ * The failure answer for a failed connection. The driver's text only chooses
+ * between fixed sentences.
+ *
+ * @param  array<string, mixed> $failure
+ * @param  int                  $number      The error number.
+ * @param  string               $driverText  The driver's text (never returned).
+ * @param  string               $encryption  The encryption setting in use.
+ * @return array<string, mixed>
+ */
+function g2ml_oldSourceConnectFailure(array $failure, int $number, string $driverText, string $encryption): array
+{
+    $failure['code']    = 'cannot_connect';
+    $failure['number']  = $number;
+    $failure['message'] = g2ml_oldSourceErrorSentence($number);
+
+    if ($encryption !== G2ML_OLD_SOURCE_ENCRYPTION_NONE)
+    {
+        $kind = g2ml_oldSourceConnectProblemKind($driverText);
+
+        if ($kind === 'certificate' && $encryption === G2ML_OLD_SOURCE_ENCRYPTION_VERIFY)
+        {
+            $failure['code']    = 'certificate_untrusted';
+            $failure['message'] = g2ml_oldSourceRuleSentence('certificate_untrusted') . ' (error ' . $number . ')';
+        }
+        elseif ($kind === '' && $number === 2006)
+        {
+            $failure['message'] = $failure['message'] . ' With encryption asked for, this can also mean the old server does not offer encryption: ask for encryption to be turned on there.';
+        }
+        elseif ($kind === 'no_encryption')
+        {
+            $failure['code']    = 'no_encryption';
+            $failure['message'] = g2ml_oldSourceRuleSentence('no_encryption') . ' (error ' . $number . ')';
+        }
+    }
+
+    return $failure;
+}
+
+/**
+ * Find a list of trusted certificate authorities on this server: the file or
+ * folder OpenSSL itself uses, then a few well-known places. PHP's database
+ * driver (mysqlnd) does NOT check a server certificate unless a certificate
+ * authority file or folder is also given, so "verify" needs one.
+ *
+ * @param  array<int, string> $extraFiles  Extra file paths to try (for tests).
+ * @return array{file: string, dir: string}  Empty strings when none is found.
+ */
+function g2ml_oldSourceSystemCaLocations(array $extraFiles = []): array
+{
+    $files = $extraFiles;
+    $dirs  = [];
+    $found = openssl_get_cert_locations();
+
+    if (isset($found['default_cert_file']) && is_string($found['default_cert_file']))
+    {
+        $files[] = $found['default_cert_file'];
+    }
+
+    if (isset($found['default_cert_dir']) && is_string($found['default_cert_dir']))
+    {
+        $dirs[] = $found['default_cert_dir'];
+    }
+
+    $files[] = '/etc/ssl/certs/ca-certificates.crt';
+    $files[] = '/etc/pki/tls/certs/ca-bundle.crt';
+    $files[] = '/etc/ssl/cert.pem';
+    $files[] = '/etc/ssl/ca-bundle.pem';
+    $dirs[]  = '/etc/ssl/certs';
+
+    foreach ($files as $file)
+    {
+        if ($file !== '' && is_file($file) && is_readable($file) && filesize($file) > 0)
+        {
+            return ['file' => $file, 'dir' => ''];
+        }
+    }
+
+    foreach ($dirs as $dir)
+    {
+        if ($dir !== '' && is_dir($dir) && is_readable($dir))
+        {
+            $entries = scandir($dir);
+
+            if (is_array($entries) && count($entries) > 2)
+            {
+                return ['file' => '', 'dir' => $dir];
+            }
+        }
+    }
+
+    return ['file' => '', 'dir' => ''];
+}
+
+/**
+ * Set up certificate checking on a connection that is not yet open: the given
+ * certificate authority file, or else the system's list. The driver (mysqlnd)
+ * checks nothing unless one of these is set.
+ *
+ * @param  mysqli $link    From mysqli_init(), not yet connected.
+ * @param  string $caFile  A certificate authority file, or '' for the system's.
+ * @return string  '' when set up; 'ca_file_unreadable' or 'ca_not_found' when
+ *                 checking cannot be done (the caller must then refuse).
+ */
+function g2ml_oldSourceApplyVerify(mysqli $link, string $caFile): string
+{
+    if ($caFile !== '')
+    {
+        if (!is_readable($caFile))
+        {
+            return 'ca_file_unreadable';
+        }
+
+        $link->ssl_set(null, null, $caFile, null, null);
+
+        return '';
+    }
+
+    $locations = g2ml_oldSourceSystemCaLocations();
+
+    if ($locations['file'] === '' && $locations['dir'] === '')
+    {
+        return 'ca_not_found';
+    }
+
+    $systemFile = null;
+    $systemDir  = null;
+
+    if ($locations['file'] !== '')
+    {
+        $systemFile = $locations['file'];
+    }
+
+    if ($locations['dir'] !== '')
+    {
+        $systemDir = $locations['dir'];
+    }
+
+    $link->ssl_set(null, null, $systemFile, $systemDir, null);
+
+    return '';
+}
+
+/**
+ * Open an ENCRYPTED, certificate-CHECKED connection to any database server,
+ * for example the NEW server in the command-line route. It is not for the old
+ * server: it does no host-name or address check, counts no tries, and does not
+ * make the session read-only (the caller may need to write).
+ *
+ * Same refusals as for the old server: no certificate list or an unreadable
+ * certificate file is refused ('ca_not_found', 'ca_file_unreadable'), and the
+ * connection is closed with 'not_encrypted' unless the server reports a cipher
+ * in use. The time limits are the same (5 seconds to connect, 30 per read).
+ * Only plain sentences are returned; the driver's text and the password never
+ * are. The database library's report mode is put back afterwards.
+ *
+ * @param  string $host      Server name.
+ * @param  int    $port
+ * @param  string $user
+ * @param  string $password
+ * @param  string $database  Database to select ('' for none).
+ * @param  string $caFile    A certificate authority file, or '' for the system's list.
+ * @return array{ok: bool, link: mysqli|null, code: string, number: int, message: string, encrypted: bool, server_version: string}
+ */
+function g2ml_oldSourceOpenEncrypted(string $host, int $port, string $user, #[\SensitiveParameter] string $password, string $database, string $caFile = ''): array
+{
+    $failure = [
+        'ok'             => false,
+        'link'           => null,
+        'code'           => 'cannot_connect',
+        'number'         => 0,
+        'message'        => g2ml_oldSourceRuleSentence('cannot_connect'),
+        'encrypted'      => false,
+        'server_version' => '',
+    ];
+
+    $driver  = new mysqli_driver();
+    $oldMode = $driver->report_mode;
+
+    $driver->report_mode = MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT;
+
+    $caught    = '';
+    $handlerOn = false;
+    $link      = mysqli_init();
+
+    if ($link === false)
+    {
+        $driver->report_mode = $oldMode;
+
+        return $failure;
+    }
+
+    try
+    {
+        $link->options(MYSQLI_OPT_CONNECT_TIMEOUT, G2ML_OLD_SOURCE_CONNECT_SECONDS);
+        $link->options(MYSQLI_OPT_READ_TIMEOUT, G2ML_OLD_SOURCE_READ_SECONDS);
+        $link->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, true);
+
+        $problem = g2ml_oldSourceApplyVerify($link, $caFile);
+
+        if ($problem !== '')
+        {
+            $failure['code']    = $problem;
+            $failure['message'] = g2ml_oldSourceRuleSentence($problem);
+
+            return $failure;
+        }
+
+        $handlerOn = true;
+
+        set_error_handler(
+            static function (int $level, string $text) use (&$caught): bool
+            {
+                $caught = $caught . ' ' . $text;
+
+                return true;
+            }
+        );
+
+        $link->real_connect($host, $user, $password, $database, $port, null, MYSQLI_CLIENT_SSL);
+        $link->set_charset('utf8mb4');
+
+        $cipher = $link->query("SHOW SESSION STATUS LIKE 'Ssl_cipher'");
+        $row    = [];
+
+        if ($cipher instanceof mysqli_result)
+        {
+            $fetched = $cipher->fetch_row();
+
+            if (is_array($fetched))
+            {
+                $row = $fetched;
+            }
+
+            $cipher->free();
+        }
+
+        if (!isset($row[1]) || !is_string($row[1]) || $row[1] === '')
+        {
+            $link->close();
+            $failure['code']    = 'not_encrypted';
+            $failure['number']  = 2026;
+            $failure['message'] = g2ml_oldSourceRuleSentence('not_encrypted');
+
+            return $failure;
+        }
+
+        return [
+            'ok'             => true,
+            'link'           => $link,
+            'code'           => '',
+            'number'         => 0,
+            'message'        => '',
+            'encrypted'      => true,
+            'server_version' => (string) $link->server_info,
+        ];
+    }
+    catch (mysqli_sql_exception $exception)
+    {
+        $number = (int) $exception->getCode();
+        $result = g2ml_oldSourceConnectFailure($failure, $number, $exception->getMessage() . ' ' . $caught, G2ML_OLD_SOURCE_ENCRYPTION_VERIFY);
+
+        return $result;
+    }
+    finally
+    {
+        if ($handlerOn === true)
+        {
+            restore_error_handler();
+        }
+
+        $driver->report_mode = $oldMode;
+    }
+}
+
+/**
  * Make the connection itself, once the form, the tries and the address have
  * been checked. The caller has already made the library throw on errors.
  *
@@ -1688,6 +2006,9 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
         return $failure;
     }
 
+    $caught    = '';
+    $handlerOn = false;
+
     try
     {
         $link->options(MYSQLI_OPT_CONNECT_TIMEOUT, G2ML_OLD_SOURCE_CONNECT_SECONDS);
@@ -1697,11 +2018,41 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
         {
             $link->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, true);
 
-            if (isset($settings['ca_file']) && is_string($settings['ca_file']) && $settings['ca_file'] !== '')
+            // The driver checks nothing unless a certificate authority file or
+            // folder is set (see g2ml_oldSourceApplyVerify()). If none can be
+            // found (a host with no list of authorities), "verify" is refused
+            // rather than quietly accepting any certificate.
+            $caFileGiven = '';
+
+            if (isset($settings['ca_file']) && is_string($settings['ca_file']))
             {
-                $link->ssl_set(null, null, $settings['ca_file'], null, null);
+                $caFileGiven = $settings['ca_file'];
+            }
+
+            $caProblem = g2ml_oldSourceApplyVerify($link, $caFileGiven);
+
+            if ($caProblem !== '')
+            {
+                $failure['code']    = $caProblem;
+                $failure['message'] = g2ml_oldSourceRuleSentence($caProblem);
+
+                return $failure;
             }
         }
+
+        // The driver prints warnings of its own on a failed encrypted
+        // connection (for example about the certificate name). Catch them so
+        // they never reach the page; they are only used to pick a sentence.
+        $handlerOn = true;
+
+        set_error_handler(
+            static function (int $level, string $text) use (&$caught): bool
+            {
+                $caught = $caught . ' ' . $text;
+
+                return true;
+            }
+        );
 
         $link->real_connect(
             (string) $settings['host'],
@@ -1715,11 +2066,9 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
     }
     catch (mysqli_sql_exception $exception)
     {
-        $number = (int) $exception->getCode();
+        $number  = (int) $exception->getCode();
+        $failure = g2ml_oldSourceConnectFailure($failure, $number, $exception->getMessage() . ' ' . $caught, $encryption);
 
-        $failure['code']         = 'cannot_connect';
-        $failure['number']       = $number;
-        $failure['message']      = g2ml_oldSourceErrorSentence($number);
         $failure['seen_address'] = '';
 
         if ($number === 1130)
@@ -1728,6 +2077,13 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
         }
 
         return $failure;
+    }
+    finally
+    {
+        if ($handlerOn === true)
+        {
+            restore_error_handler();
+        }
     }
 
     return g2ml_oldSourceFinishConnect($link, $encryption, $failure);
@@ -1842,7 +2198,11 @@ function g2ml_oldSourceFinishConnect(mysqli $link, string $encryption, array $fa
  */
 function g2ml_oldSourceSecretStore(array &$session, #[\SensitiveParameter] string $password, int $now): string|false
 {
-    g2ml_oldSourceSecretWipe($session);
+    // Replace any earlier secret, but KEEP the settings fingerprint: it belongs
+    // to the last counted open, which may have come just before this call. So
+    // "open, then store" and "store, then open" both leave a resume possible.
+    // (A wipe, at the end, on cancel or on failure, still forgets both.)
+    unset($session[G2ML_OLD_SOURCE_SESSION_KEY]);
 
     $key        = bin2hex(random_bytes(32));
     $ciphertext = g2ml_encrypt($password, $key);

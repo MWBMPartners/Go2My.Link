@@ -629,13 +629,195 @@ test('old source: a resume is refused for a changed setting, no secret, a wrong 
     // The address check still runs on a resume.
     assert_same('host_not_public', g2ml_oldSourceResume($settings, $key, $session, $private, $now)['code']);
 
-    assert_same('secret_missing', g2ml_oldSourceResume($settings, $key, $session, $public, $now + 3600)['code']);
+    assert_same('secret_expired', g2ml_oldSourceResume($settings, $key, $session, $public, $now + 3600)['code'], 'Exactly 60 minutes is expired.');
+    assert_false(isset($session[G2ML_OLD_SOURCE_SESSION_KEY]), 'And it is wiped.');
 
     // A wipe forgets the fingerprint too.
     g2ml_oldSourceSecretStore($session, G2ML_OLD_SOURCE_TEST_PASSWORD, $now);
     $session[G2ML_OLD_SOURCE_FINGERPRINT_KEY] = 'x';
     g2ml_oldSourceSecretWipe($session);
     assert_false(isset($session[G2ML_OLD_SOURCE_FINGERPRINT_KEY]));
+});
+
+test('old source: open then store, and store then open, both leave a resume possible', function (): void
+{
+    $settings = g2mlOldSourceTest_settings(['encryption' => 'noverify']);
+    $now      = 1800000000;
+
+    // Order 1: a counted open wrote the fingerprint, then the secret is stored.
+    $first = [G2ML_OLD_SOURCE_FINGERPRINT_KEY => g2ml_oldSourceFingerprint($settings)];
+    $key   = g2ml_oldSourceSecretStore($first, G2ML_OLD_SOURCE_TEST_PASSWORD, $now);
+    assert_same(g2ml_oldSourceFingerprint($settings), $first[G2ML_OLD_SOURCE_FINGERPRINT_KEY]);
+    assert_true(is_string($key));
+
+    // Order 2: the secret is stored, then the counted open writes the fingerprint.
+    $second = [];
+    g2ml_oldSourceSecretStore($second, G2ML_OLD_SOURCE_TEST_PASSWORD, $now);
+    $second[G2ML_OLD_SOURCE_FINGERPRINT_KEY] = g2ml_oldSourceFingerprint($settings);
+    assert_same($first[G2ML_OLD_SOURCE_FINGERPRINT_KEY], $second[G2ML_OLD_SOURCE_FINGERPRINT_KEY]);
+
+    // Both are ready for a resume: neither is refused for its settings.
+    $public = static function (string $name): array
+    {
+        return ['93.184.216.34'];
+    };
+    $answer = g2ml_oldSourceResume($settings, (string) $key, $first, $public, $now + 1);
+    assert_false($answer['code'] === 'settings_changed' || $answer['code'] === 'secret_missing', $answer['code']);
+
+    // A wipe still forgets both.
+    g2ml_oldSourceSecretWipe($first);
+    assert_false(isset($first[G2ML_OLD_SOURCE_FINGERPRINT_KEY]));
+    assert_false(isset($first[G2ML_OLD_SOURCE_SESSION_KEY]));
+});
+
+test('old source: the driver\'s text only chooses between fixed sentences', function (): void
+{
+    assert_same('certificate', g2ml_oldSourceConnectProblemKind("mysqli::real_connect(): Peer certificate CN=`x' did not match expected CN=`y'"));
+    assert_same('certificate', g2ml_oldSourceConnectProblemKind('SSL operation failed: certificate verify failed'));
+    assert_same('certificate', g2ml_oldSourceConnectProblemKind('self-signed certificate'));
+    assert_same('no_encryption', g2ml_oldSourceConnectProblemKind("The server doesn't support SSL"));
+    assert_same('no_encryption', g2ml_oldSourceConnectProblemKind('Server does not support SSL connections'));
+    assert_same('', g2ml_oldSourceConnectProblemKind('Connection refused'));
+    assert_same('', g2ml_oldSourceConnectProblemKind(''));
+
+    $base    = ['ok' => false, 'link' => null, 'code' => '', 'number' => 0, 'message' => '', 'encrypted' => false, 'seen_address' => '', 'server_version' => ''];
+    $secret  = G2ML_OLD_SOURCE_TEST_PASSWORD;
+    $raw     = "Peer certificate CN=`host' did not match, password " . $secret;
+
+    $cert = g2ml_oldSourceConnectFailure($base, 2002, $raw, 'verify');
+    assert_same('certificate_untrusted', $cert['code']);
+    assert_contains('certificate', $cert['message']);
+    assert_contains('(error 2002)', $cert['message']);
+    assert_false(strpos($cert['message'], $secret) !== false, 'The driver text is never returned.');
+    assert_false(strpos($cert['message'], 'CN=') !== false);
+
+    // With "not checked" a certificate complaint is not a certificate sentence.
+    assert_same('cannot_connect', g2ml_oldSourceConnectFailure($base, 2002, $raw, 'noverify')['code']);
+
+    $plain = g2ml_oldSourceConnectFailure($base, 2006, "The server doesn't support SSL", 'noverify');
+    assert_same('no_encryption', $plain['code']);
+    assert_contains('private network', $plain['message']);
+
+    $none = g2ml_oldSourceConnectFailure($base, 2003, "The server doesn't support SSL", 'none');
+    assert_same('cannot_connect', $none['code']);
+    assert_contains('could not be reached', $none['message']);
+});
+
+test('old source: a list of trusted authorities is found from a given file, and nothing is accepted when none exists', function (): void
+{
+    $file = tempnam(sys_get_temp_dir(), 'g2mlca');
+    file_put_contents($file, "not a real certificate, only a stand-in for the test\n");
+
+    $found = g2ml_oldSourceSystemCaLocations([$file]);
+    assert_same($file, $found['file']);
+
+    $empty = tempnam(sys_get_temp_dir(), 'g2mlca');
+    $none  = g2ml_oldSourceSystemCaLocations([$empty, '/no/such/file.pem']);
+    assert_false($none['file'] === $empty, 'An empty file is not used.');
+
+    unlink($file);
+    unlink($empty);
+
+    foreach (['ca_not_found', 'ca_file_unreadable', 'certificate_untrusted', 'no_encryption'] as $code)
+    {
+        assert_true(strlen(g2ml_oldSourceRuleSentence($code)) > 30, $code);
+    }
+});
+
+test('old source: an unreadable certificate file is refused before connecting', function (): void
+{
+    $file     = tempnam(sys_get_temp_dir(), 'g2mlold');
+    $session  = [];
+    $public   = static function (string $name): array
+    {
+        return ['93.184.216.34'];
+    };
+    $settings = g2mlOldSourceTest_settings(['ca_file' => '/no/such/authority.pem']);
+
+    $result = g2ml_oldSourceOpen($settings, G2ML_OLD_SOURCE_TEST_PASSWORD, $session, $file, $public, 1800000000);
+
+    assert_same('ca_file_unreadable', $result['code']);
+    assert_same(0, $result['number']);
+
+    unlink($file);
+});
+
+test('old source: a failed counted open forgets the fingerprint, so an older password cannot be resumed', function (): void
+{
+    $now      = 1800000000;
+    $file     = tempnam(sys_get_temp_dir(), 'g2mlold');
+    $session  = [];
+    $public   = static function (string $name): array
+    {
+        return ['93.184.216.34'];
+    };
+    $first    = g2mlOldSourceTest_settings();
+    $second   = g2mlOldSourceTest_settings(['host' => 'other.example.com']);
+
+    // The first settings had a good counted open; a new password is then stored.
+    $session[G2ML_OLD_SOURCE_FINGERPRINT_KEY] = g2ml_oldSourceFingerprint($first);
+    $key = (string) g2ml_oldSourceSecretStore($session, 'second-invented-pass', $now);
+
+    // A counted open with new settings fails (a bad port, so before connecting).
+    $second['port'] = '22';
+    $failed = g2ml_oldSourceOpen($second, 'second-invented-pass', $session, $file, $public, $now);
+    assert_false($failed['ok']);
+    assert_false(isset($session[G2ML_OLD_SOURCE_FINGERPRINT_KEY]), 'The old fingerprint is gone.');
+
+    // So a resume with the FIRST settings is refused and sends nothing anywhere.
+    $resume = g2ml_oldSourceResume($first, $key, $session, $public, $now + 1);
+    assert_same('settings_changed', $resume['code']);
+    assert_same(null, $resume['link']);
+
+    unlink($file);
+});
+
+test('old source: the certificate and no-certificate-list sentences give the safer fixes first and name the risk', function (): void
+{
+    foreach (['certificate_untrusted', 'ca_not_found'] as $code)
+    {
+        $sentence = g2ml_oldSourceRuleSentence($code);
+        $safer    = strpos($sentence, 'certificate file');
+        $last     = strpos($sentence, 'Last resort');
+
+        assert_true($safer !== false && $last !== false && $safer < $last, $code . ': safer fix before the last resort');
+        assert_contains('read or change the traffic', $sentence);
+    }
+
+    assert_contains('type the name the certificate holds', g2ml_oldSourceRuleSentence('certificate_untrusted'));
+});
+
+test('old source: error 2006 with encryption asked for hints at missing encryption, without relabelling or suggesting "none"', function (): void
+{
+    $base = ['ok' => false, 'link' => null, 'code' => '', 'number' => 0, 'message' => '', 'encrypted' => false, 'seen_address' => '', 'server_version' => ''];
+
+    foreach (['verify', 'noverify'] as $choice)
+    {
+        $answer = g2ml_oldSourceConnectFailure($base, 2006, 'MySQL server has gone away', $choice);
+
+        assert_same('cannot_connect', $answer['code']);
+        assert_contains('does not offer encryption', $answer['message']);
+        assert_contains('turned on', $answer['message']);
+        assert_false(stripos($answer['message'], 'not encrypted') !== false, 'It never suggests the unencrypted choice.');
+    }
+
+    $none = g2ml_oldSourceConnectFailure($base, 2006, 'MySQL server has gone away', 'none');
+    assert_false(strpos($none['message'], 'does not offer encryption') !== false);
+});
+
+test('old source: the encrypted-connection helper refuses without a certificate file it can read, and shows no password', function (): void
+{
+    $answer = g2ml_oldSourceOpenEncrypted('db.example.com', 3306, 'writer', G2ML_OLD_SOURCE_TEST_PASSWORD, 'new_db', '/no/such/authority.pem');
+
+    assert_false($answer['ok']);
+    assert_same('ca_file_unreadable', $answer['code']);
+    assert_same(null, $answer['link']);
+    assert_false(strpos(json_encode($answer), G2ML_OLD_SOURCE_TEST_PASSWORD) !== false);
+
+    $driver = new mysqli_driver();
+    $before = $driver->report_mode;
+    g2ml_oldSourceOpenEncrypted('127.0.0.1', 59873, 'writer', G2ML_OLD_SOURCE_TEST_PASSWORD, 'new_db', '/no/such/authority.pem');
+    assert_same($before, $driver->report_mode, 'The report mode is put back.');
 });
 
 test('old source: a name with only IPv6 addresses gets its own sentence', function (): void

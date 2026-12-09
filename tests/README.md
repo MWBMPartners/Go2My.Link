@@ -22,9 +22,10 @@
 | `tests/integration/failure_pages_test.php` | Real requests for #292: the 500 page with nothing half-built, `503` with `Retry-After` when the database is unreachable, and lists sent where text is expected. Does not cover Apache's own `.htaccess` answers. |
 | `tests/integration/` | DB-backed tests against a real MySQL or MariaDB database: the redirect lookup (`sp_lookupShortURL`), sign-in and registration, API keys and endpoints, analytics, LinksPage, data export, scheduled jobs, custom domains, pricing and more. |
 | `tests/integration/legacy_data_move_test.php` | The old MWlink data move (#317), end to end: the installer's own import into a database with a made-up name, the old tables from the fixture below in another, then the check, the move, the verification, a second run, an updated export, and the check stopping on broken old tables. Creates and drops its two databases. |
-| `tests/integration/old_source_copy_test.php` | The copier for the old MWlink tables (L5 of the installer live-import plan, #383): copies the invented 2026-12-08-shaped fixture from one throwaway database to another on the same server (standing in for two servers) and checks that a full copy equals the old tables, a cut-off batch leaves nothing behind and resumes to the same result, running again adds nothing twice, "Bring newer records" picks up new and changed rows, vanished rows are counted not removed, and emptying at Finish leaves nothing of the copy. Real two-server tests are work item L6. Its pure parts are in `tests/unit/old_source_copy_test.php`. |
+| `tests/integration/old_source_copy_test.php` | The copier for the old MWlink tables (L5 of the installer live-import plan, #383): copies the invented 2026-12-08-shaped fixture from one throwaway database to another on the same server (standing in for two servers) and checks that a full copy equals the old tables, a cut-off batch leaves nothing behind and resumes to the same result, running again adds nothing twice, "Bring newer records" picks up new and changed rows, vanished rows are counted not removed, and emptying at Finish leaves nothing of the copy. The real two-server tests are `tests/two_server/` (below). Its pure parts are in `tests/unit/old_source_copy_test.php`. |
 | `tests/fixtures/legacy_mwlink_fixture.sql` | **Invented** data in the shape the move scripts assume the old MWlink tables have (no real person, link or key). Its columns must match the list `web/_sql/dry_run.sql` checks; `tests/unit/legacy_data_move_test.php` fails when they do not. |
-| `tests/fixtures/legacy_mwlink_2026_12_08_shape.sql` | **Invented** data with the table definitions (names, column types, keys, MyISAM and utf8mb4_unicode_ci, TIMESTAMP dates) of the old MWlink export of 2026-12-08. No real row, name, address or key. `tests/unit/legacy_data_move_test.php` checks it against `dry_run.sql`'s column list and the invented-only rules. Not yet loaded by any database test (work item L6 of the installer live-import plan). |
+| `tests/fixtures/legacy_mwlink_2026_12_08_shape.sql` | **Invented** data with the table definitions (names, column types, keys, MyISAM and utf8mb4_unicode_ci, TIMESTAMP dates) of the old MWlink export of 2026-12-08. No real row, name, address or key. `tests/unit/legacy_data_move_test.php` checks it against `dry_run.sql`'s column list and the invented-only rules. Loaded by the database tests of `tests/integration/old_source_copy_test.php` and by the two-server tests in `tests/two_server/`. |
+| `tests/two_server/` and `tests/run_two_server.php` | The **two-server tests** for the installer's live import (work item L6, #383): real encryption with a self-signed certificate, the read-only protection against a database user that may write, resuming, the whole stage over an old and a new server, "two routes, one result", the private-address rule, the checked connection to the new server (`g2ml_oldSourceOpenEncrypted`) and the real command-line program `web/_sql/move_old_data.php` run as a child process (`--copy-from-old --then-move`, `--finish`, the new-server encryption defaults, the refusals). They need TWO separate database servers, so `tests/run.php` and `tests/run_integration.php` never look in that folder and `tests/run_two_server.php` skips cleanly (exit 0) when the servers are not there. Started by `scripts/test-two-server.sh`; see "Running the two-server tests" below. |
 
 ## 🧩 Assertion helpers
 
@@ -172,6 +173,31 @@ The integration tests seed only the minimum they need (the `free`
 subscription tier, the `[default]` organisation, and a few `tblShortURLs`
 rows) and clean up their own rows on each run, so they are repeatable against
 the same database.
+
+## ▶️ Running the two-server tests (needs Docker)
+
+`sh scripts/test-two-server.sh` runs the tests in `tests/two_server/` against two separate database servers
+on one private Docker network, for each pair of engines in `G2ML_TS_PAIRS` (default: MySQL 8.4 to MySQL
+8.4, MariaDB 11.4 to MySQL 8.4, MySQL 8.4 to MariaDB 11.4, MariaDB 11.4 to MariaDB 11.4; the middle two are
+the mixed pairs; the pair is written OLD,NEW). It starts three servers: the OLD one (a self-signed
+certificate made for the run, and its own clock zone of +05:00), the NEW one (the same certificate, which
+names both servers) and a PLAIN one that offers no encryption at all. Then, for each PHP version in `G2ML_PHP_VERSIONS` (default `8.4`), it runs
+`tests/run_two_server.php` in a PHP container on the same network. It prints a final `OVERALL exit=N` line.
+
+- Every container (with its storage volume), the network and the temporary certificate folder it makes are
+  removed when it ends, also when it is stopped. Only the names starting `G2ML_TS_PREFIX` (default
+  `g2ml-ts`) are touched.
+- A result is only worth something when its output has the `Old server:` and `New server:` lines (the script
+  checks this). The result files are `/tmp/g2ml-ts_<php>_<old>_to_<new>.txt`.
+- All data is invented. The tests make databases and database users with made-up names and drop them at the
+  end.
+- Run by hand (for example against servers you started yourself): set `G2ML_TS_OLD_HOST`, `G2ML_TS_OLD_ROOT_PASS`,
+  `G2ML_TS_NEW_HOST` (root, no password), optionally `G2ML_TS_PLAIN_HOST` / `G2ML_TS_PLAIN_ROOT_PASS` and
+  `G2ML_TS_CA_FILE` (the old server's certificate file), then `php tests/run_two_server.php`.
+- Not covered, because the test servers cannot show it: the real Dreamhost servers (see the plan's list of
+  what only the real host can show), error 1130 ("this server is not allowed"; it needs a server with no
+  account that matches the caller, which the standard images do not allow), and the wizard screens (work
+  item L7).
 
 ## 🔍 Linting
 

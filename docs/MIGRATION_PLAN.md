@@ -537,6 +537,58 @@ about this database's schema history.
 - The move cannot be run again after that (D-018 reruns happen before it). The
   two record tables may then be dropped.
 
+#### 🌐 The old database on another server (back-up route 2, work item L8)
+
+When the old database is on a different server from the new one, the move cannot
+read both in one statement. The command-line program can first copy the old
+tables it needs into a temporary database on the new server, then run the move
+and the check on that copy. Run it on your own computer, not on the host.
+
+```bash
+php web/_sql/move_old_data.php --copy-from-old --old-host=OLD_HOST --old-user=READER \
+  --old-db=OLD_NAME --temp-db=TEMP_NAME --new-db=NEW_NAME --then-move
+```
+
+- **Privacy of the new-server connection.** The database password and every copied
+  record travel to the NEW server, and when you run the program on your own computer
+  that means across the internet. So the connection to the new server is encrypted:
+  `--new-encryption=verify` is the default for a remote host, which checks the
+  server's certificate (give the certificate file with `--new-ca-file=PATH` if the
+  system list does not have it). On this computer (`localhost`, `127.0.0.1`, `::1`
+  or a local socket) the default is `none`, because nothing leaves the computer.
+  `--new-encryption=noverify` encrypts without checking the certificate and prints a
+  warning. `--new-encryption=none` on a remote host is allowed only when you type it,
+  and it prints a warning that the data would be readable on the network. After
+  connecting, the program checks that the session really is encrypted.
+- **Old-server encryption.** `--old-encryption` is `verify` unless you choose
+  otherwise. Only `none` needs `--old-private-network`; `noverify` does not.
+- **The old password is never put on the command line.** Set `G2ML_OLD_PASSWORD`
+  for the run, or leave it out and the program asks for it, with the typing hidden.
+  If the program is stopped with Ctrl+C, it puts the terminal's typing back on
+  (where the PHP `pcntl` extension is present). A program killed with `kill -9` cannot
+  do that; then run `stty echo` in the same terminal.
+- `--then-move` runs the check, the move and the verification on the temporary
+  copy. Add the Phase D options (`--links-owner`, `--accept-columns` and so on) as needed.
+- `--finish` empties the temporary database. It connects to the old server again,
+  read-only, because the copier needs the list of columns it copied. Delete the
+  temporary database in the hosting panel afterwards.
+- Exit codes: 0 done; 1 stopped (the copy failed or the old database does not fit);
+  2 used wrongly; 3 needs your decision (an old column needs `--accept-columns=TABLE.COLUMN`).
+- **Not yet run end to end over two servers.** The two-server tests exist
+  (work item L6: `scripts/test-two-server.sh`, `tests/two_server/`, see
+  `tests/README.md`), but this command-line entry itself has not yet been run
+  end to end over two real servers. Only its refusals and option checks are
+  tested by the unit tests.
+
+**Decision applied from the owner's privacy principle (adds to D-131; the decision
+file and the index are to be written by the coordinator).** The copy from an old
+server runs on the owner's computer, so the connection to the new server must be
+encrypted with the certificate checked by default. A plain connection is allowed only
+on this computer, or when the owner types the setting by name, and then a warning
+is printed. Recorded here because the decision came from the owner's standing
+principle that personal data must not cross a network readable, not from a
+question put to the owner.
+
 ### Phase E: Activity Log
 
 The activity history is no longer a separate, optional step: it is step D8
