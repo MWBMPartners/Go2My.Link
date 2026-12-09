@@ -105,7 +105,22 @@
  *   environment variable G2ML_OLD_PASSWORD, or the program asks for it with
  *   the typing hidden when it runs in a terminal. It is never printed or kept.
  *   Exit codes: 1 = FAIL (the copy did not fit or did not finish), 2 = used
- *   wrongly, 3 = NEEDS YOUR DECISION (an old column needs --accept-columns).
+ *   wrongly, 3 = NEEDS YOUR DECISION (an old column needs --accept-columns),
+ *   4 = REFUSED (not a first install and no global administrator, D-134).
+ *
+ * WHO MAY RUN THE IMPORT (owner decision D-134)
+ *   The steps that write into the site (--step=move, --step=all or no --step,
+ *   --copy-from-old, --then-move and --finish) run only (a) on a first install:
+ *   web/_auth_keys/.installed is not there and the users table holds only
+ *   global administrators and accounts the import itself brought in, or (b) for
+ *   a global administrator on a site in use. For (b) the program needs their
+ *   user name and password: environment variables G2ML_ADMIN_USER and
+ *   G2ML_ADMIN_PASSWORD, or typed when a terminal is attached (the password
+ *   with the typing hidden). Any option with "pass" in its name is still
+ *   refused. --step=check and --step=verify only read, so they stay open. The
+ *   connection must be on the --new-db database. A refusal changes nothing and
+ *   exits with 4. This is a second line of defence: anyone who can run the
+ *   program already holds the database credentials.
  *
  * The connection can come from the environment instead of a credentials
  * file (used on a throwaway local database, D-010): G2ML_MOVE_DB_HOST,
@@ -154,6 +169,9 @@ const G2ML_MOVE_OLD_PASSWORD_VARIABLE = 'G2ML_OLD_PASSWORD';
 // docs/plans/2026-12-08-installer-live-import-from-old-database.md). The
 // copier and its checks live in the setup folder, beside the wizard.
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'old_source_copy.php';
+
+// Who may run the import (owner decision D-134): a first install, or a global administrator.
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'old_import_gate.php';
 
 /**
  * The files of the move, in order, relative to web/_sql.
@@ -782,7 +800,7 @@ function g2ml_move_parse_options(array $arguments): array
         // The message does not repeat what was typed.
         if (preg_match('/pass/i', $matches[1]) === 1)
         {
-            return ['options' => [], 'error' => 'The old password is never taken from the command line. Set the environment variable G2ML_OLD_PASSWORD, or leave the password out so the program asks you to type it.'];
+            return ['options' => [], 'error' => 'A password is never taken from the command line. Set the environment variable G2ML_OLD_PASSWORD (old database) or G2ML_ADMIN_PASSWORD (global administrator), or leave the password out so the program asks you to type it.'];
         }
 
         if (!in_array($matches[1], $known, true))
@@ -1108,9 +1126,10 @@ function g2ml_move_on_interrupt(int $signal): void
  * owner then runs "stty echo" in the same terminal. Returns false when the
  * typing cannot be hidden (no "stty"), so nothing is shown on the screen.
  *
+ * @param  string $prompt  The words shown before the typing.
  * @return string|false
  */
-function g2ml_move_read_hidden_line(): string|false
+function g2ml_move_read_hidden_line(string $prompt = 'Old database password (typing is hidden): '): string|false
 {
     static $registered = false;
 
@@ -1146,7 +1165,7 @@ function g2ml_move_read_hidden_line(): string|false
     try
     {
         shell_exec('stty -echo 2>/dev/null'); // Stop the typed letters from showing.
-        fwrite(STDERR, 'Old database password (typing is hidden): ');
+        fwrite(STDERR, $prompt);
         $line = fgets(STDIN);
     }
     finally
@@ -1467,6 +1486,122 @@ function g2ml_move_old_password(): array
     }
 
     return ['ok' => false, 'password' => '', 'message' => 'No old database password was given, so nothing was connected. Set the environment variable G2ML_OLD_PASSWORD, or run this in a terminal so the program asks you to type it.'];
+}
+
+/**
+ * The full path of the install lock file that marks a finished install.
+ *
+ * @return string
+ */
+function g2ml_move_lock_file_path(): string
+{
+    // The folder is named first, then the file in it: the file is absent on a site not yet installed.
+    $authFolder = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_auth_keys';
+
+    return $authFolder . DIRECTORY_SEPARATOR . '.installed';
+}
+
+/**
+ * Get a global administrator's user name and password for the import gate
+ * (owner decision D-134). The user name comes from G2ML_ADMIN_USER or is typed
+ * when a terminal is attached; the password comes from G2ML_ADMIN_PASSWORD or
+ * is typed with the typing hidden. Neither is ever taken from the command
+ * line, printed or kept.
+ *
+ * @return array{ok: bool, username: string, password: string, message: string}
+ */
+function g2ml_move_admin_credentials(): array
+{
+    $username = '';
+    $password = '';
+    $fromUser = getenv('G2ML_ADMIN_USER');
+    $fromPass = getenv('G2ML_ADMIN_PASSWORD');
+
+    if (is_string($fromUser))
+    {
+        $username = $fromUser;
+    }
+
+    if (is_string($fromPass))
+    {
+        $password = $fromPass;
+    }
+
+    $terminal = false;
+
+    if (function_exists('stream_isatty') && stream_isatty(STDIN))
+    {
+        $terminal = true;
+    }
+
+    if ($username === '' && $terminal)
+    {
+        fwrite(STDERR, 'Global administrator user name: ');
+        $typedName = fgets(STDIN);
+
+        if (is_string($typedName))
+        {
+            $username = trim($typedName);
+        }
+    }
+
+    if ($password === '' && $terminal)
+    {
+        $typed = g2ml_move_read_hidden_line('Global administrator password (typing is hidden): ');
+
+        if (is_string($typed))
+        {
+            $password = $typed;
+        }
+    }
+
+    if ($username === '' || $password === '')
+    {
+        return ['ok' => false, 'username' => '', 'password' => '', 'message' => 'This site is already installed, so a global administrator must prove who they are. Set G2ML_ADMIN_USER and G2ML_ADMIN_PASSWORD, or run this in a terminal so the program asks.'];
+    }
+
+    return ['ok' => true, 'username' => $username, 'password' => $password, 'message' => ''];
+}
+
+/**
+ * The import gate for the command line (owner decision D-134). On a first
+ * install (no global administrator yet, no install lock file) nothing is asked.
+ * On an installed site a global administrator's user name and password are
+ * needed. Reads only: a refusal leaves the database as it was.
+ *
+ * @param  mysqli $db            The NEW site's database.
+ * @param  string $siteDatabase  The site database being written (--new-db); the connection must be on it.
+ * @return int  0 when allowed, 4 when refused (the reason is written to the error output).
+ */
+function g2ml_move_gate(mysqli $db, string $siteDatabase): int
+{
+    $lockFile = g2ml_move_lock_file_path();
+    $first    = g2ml_oldImportAllowed($db, $lockFile, ['site_database' => $siteDatabase, 'channel' => 'command_line']);
+
+    if ($first['allowed'] === true)
+    {
+        return 0;
+    }
+
+    $credentials = g2ml_move_admin_credentials();
+
+    if ($credentials['ok'] !== true)
+    {
+        fwrite(STDERR, $credentials['message'] . PHP_EOL);
+        return 4;
+    }
+
+    $decision = g2ml_oldImportAllowed($db, $lockFile, ['site_database' => $siteDatabase, 'channel' => 'command_line', 'username' => $credentials['username'], 'password' => $credentials['password']]);
+
+    if ($decision['allowed'] !== true)
+    {
+        fwrite(STDERR, $decision['message'] . PHP_EOL);
+        return 4;
+    }
+
+    echo 'Signed in as a global administrator for this import.' . PHP_EOL;
+
+    return 0;
 }
 
 /**
@@ -1793,6 +1928,22 @@ function g2ml_move_old_source_main(array $options, string $oldDatabase, string $
         return 2;
     }
 
+    // Who may run the import (D-134): checked before the old server is connected to.
+    $gateLink = g2ml_move_connect_copy($newSettings);
+
+    if ($gateLink === false)
+    {
+        return 1;
+    }
+
+    $gate = g2ml_move_gate($gateLink, (string) $newSettings['name']);
+    mysqli_close($gateLink);
+
+    if ($gate !== 0)
+    {
+        return $gate;
+    }
+
     echo 'Old database: ' . $oldDatabase . PHP_EOL . 'Temporary database (on the new server): ' . $tempDb . PHP_EOL;
 
     // The tries file holds only a count per day.
@@ -1846,6 +1997,7 @@ function g2ml_move_main(array $arguments): int
             . '       [--old-host=HOST] [--old-port=PORT] [--old-user=USER]' . PHP_EOL
             . '       [--old-encryption=verify|noverify|none] [--old-ca-file=PATH]' . PHP_EOL
             . '       [--old-private-network]   (the old password: G2ML_OLD_PASSWORD, or typed)' . PHP_EOL
+            . '       (an installed site also needs a global administrator: G2ML_ADMIN_USER and G2ML_ADMIN_PASSWORD, or typed)' . PHP_EOL
             . '       [--new-encryption=verify|noverify|none] [--new-ca-file=PATH]' . PHP_EOL
             . 'See the top of this file and docs/MIGRATION_PLAN.md.' . PHP_EOL;
 
@@ -1936,6 +2088,18 @@ function g2ml_move_main(array $arguments): int
     if ($db === false)
     {
         return 1;
+    }
+
+    // The steps that write into the new site need the gate; the read-only checks stay open.
+    if ($step === 'move' || $step === 'all')
+    {
+        $gate = g2ml_move_gate($db, $name);
+
+        if ($gate !== 0)
+        {
+            mysqli_close($db);
+            return $gate;
+        }
     }
 
     echo 'New database: ' . $name . PHP_EOL . 'Old database: ' . $oldDatabase . PHP_EOL;

@@ -253,7 +253,8 @@ look for machines inside the hosting company's private network. This kind of att
 **Access to the stage.** The wizard's own rules (#383, W7a):
 - install mode needs the token file and HTTPS;
 - upgrade mode needs a global administrator signed in to the wizard, with the password typed again
-  for the stage (valid for 10 minutes);
+  for the stage (valid for 15 minutes, renewed by each allowed step, never beyond 8 hours after the
+  password was typed; see section 14a);
 - POST only, with a token against forged requests (CSRF);
 - the page cannot be shown inside another site's frame.
 
@@ -453,6 +454,59 @@ stated.
 
 **Order:** L1 → L3 and L4 (can be built side by side) → L5 → L6 → L2 → L7 (once W7b exists) → L8 → L9.
 L1 to L6 do not need the wizard, so they can be built and tested before the wizard work reaches W8.
+
+### 14a. Who may run the import (D-134, tightened by D-135), a rule for L7 and W8
+
+The import may run only (a) on a first install, or (b) for a signed-in global administrator.
+Anyone else is refused with one fixed sentence. Any doubt refuses.
+
+- **First install** means: the install lock file (`web/_auth_keys/.installed`) is not there, AND the
+  users table holds nothing except global administrator accounts and accounts the import itself
+  brought in (rows of `tblLegacyImportMap`; if that table is not there, there are none), AND, for
+  a web request, the install token was checked, the request is over https and the site is not a
+  test copy. Any other account row (even a suspended or erased one) means the site is in use. The
+  first administrator already exists during a real wizard install (the old links with no owner go
+  to Salem874), so administrator rows are allowed.
+- **Global administrator** means a current, active, not suspended, not locked out, not erased
+  global administrator who typed their password within the last 15 minutes. Each allowed step
+  renews that window (the result carries the new times), but never beyond 8 hours after the password
+  was typed. A step is refused when the account is no longer an active global administrator.
+- **The right database.** The gate checks that the connection is on the site's own database
+  (`SELECT DATABASE()` equals the name the caller gives) and refuses otherwise.
+
+**The rule for the wizard (L7 and W8).** Before EVERY import step (start, copy batch, resume,
+bring newer records, move, finish) the request handler must call
+
+`g2ml_oldImportAllowed(mysqli $db, string $lockFile, array $request): array`
+
+in `web/_functions/setup/old_import_gate.php`. `$request` holds `site_database` (the configured
+database name, required), `channel` (`'web'`), `install_token_ok`, `https` and `test_copy` (booleans,
+for first-install mode), `user_uid` (the signed-in account), `reauth_at` and `typed_at` (the two Unix
+times kept in the session; never the password) and optionally `now` and `max_minutes`. It returns
+`allowed`, `mode` (`first_install`, `global_admin` or `refused`), `reason`, `message`, and, for an
+allowed `global_admin` step, the new `reauth_at` and `typed_at` that the wizard MUST store. When
+`allowed` is false the step does nothing at all, shows `message`, and writes nothing (no state row, no
+copy, no log entry that holds a value). The re-typed password screen calls
+`g2ml_oldImportReauthenticate(mysqli $db, string $lockFile, string $siteDatabase, int $userUID,
+string $password, int $now)` and keeps the two times it returns. A page that shows an import screen
+without calling the gate is a fault, even when the screen "does nothing yet".
+
+**What the gate does NOT do, so the wizard must.** It writes nothing, so it cannot count wrong
+passwords: the wizard limits attempts itself (the existing form rate limit). It does not check
+two-step sign-in (2FA) or "must change password" (`forcePasswordReset`): the wizard checks both. For
+first-install mode the wizard must check the install token, https and the test-copy flag before it
+passes them as true. It must clear `reauth_at` and `typed_at` whenever the session's account changes
+or the session is renewed for another account. The command-line gate is a second line of defence
+(anyone who can run it already holds database credentials) and does not replace the wizard's own
+sign-in.
+
+**Test requirement for the L7 tests.** For each step above: a request with no session, an ordinary
+signed-in account, a suspended or switched-off administrator, an administrator whose last step is
+older than 15 minutes, one past the 8-hour cap, and a request after the site is locked must each be
+refused AND leave the database (including the copier's state table and the temporary database)
+exactly as it was, proved by comparing before and after. One request by a fresh global administrator
+and one on a first install with every proof must be allowed. The gate's own tests are
+`tests/unit/old_import_gate_test.php` and `tests/integration/old_import_gate_test.php`.
 
 ## 15. ⚠️ Risks, and what cannot be tested here
 

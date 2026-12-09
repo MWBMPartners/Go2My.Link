@@ -154,3 +154,5 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-131](D-131-wizard-reads-old-database-live.md) | 2026-12-08 | The wizard reads the old database live, even on another server, through a temporary copy | In force |
 | [D-132](D-132-copy-route-encrypts-the-new-server-link.md) | 2026-12-09 | The command-line copy route encrypts its link to the new database by default | In force |
 | [D-133](D-133-build-the-wizard-before-the-import-screen.md) | 2026-12-09 | The new setup wizard is built first; the live-import screen goes into it | In force |
+| [D-134](D-134-old-data-import-first-install-or-global-admin.md) | 2026-12-09 | The old-data import runs only on a first install, or for a global administrator who has typed their password again | In force |
+| [D-135](D-135-import-gate-first-install-and-password-window.md) | 2026-12-09 | What "first install" means for the import gate, and how long a typed password lasts | In force |

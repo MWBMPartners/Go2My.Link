@@ -99,6 +99,9 @@ function g2ml_ts_cli_env(): array
         'G2ML_MOVE_DB_USER' => 'g2ml_ts_newuser',
         'G2ML_MOVE_DB_PASS' => (string) $g2mlTs['newUserPass'],
         'G2ML_OLD_PASSWORD' => $g2mlTs['roPassword'],
+        // The test site already has its global administrator (D-134), so the program asks for them.
+        'G2ML_ADMIN_USER'     => (string) $g2mlTs['admin']['username'],
+        'G2ML_ADMIN_PASSWORD' => (string) $g2mlTs['admin']['password'],
     ];
 }
 
@@ -112,7 +115,7 @@ function g2ml_ts_cli_assert_no_secrets(array $run): void
 {
     global $g2mlTs;
 
-    foreach ([$g2mlTs['roPassword'], (string) ($g2mlTs['newUserPass'] ?? 'x'), $g2mlTs['rwPassword']] as $secret)
+    foreach ([$g2mlTs['roPassword'], (string) ($g2mlTs['newUserPass'] ?? 'x'), $g2mlTs['rwPassword'], (string) $g2mlTs['admin']['password']] as $secret)
     {
         assert_false(str_contains($run['out'], $secret), 'not in the output');
         assert_false(str_contains($run['err'], $secret), 'not in the error output');
@@ -267,4 +270,122 @@ test('#383 L8 command line: --finish empties the temporary database and touches 
     // Finishing again is harmless.
     $again = g2ml_ts_cli(array_merge(g2ml_ts_cli_base($g2mlTs['cli']['old'], $temp, $site), ['--new-ca-file=' . $g2mlTs['caFile'], '--finish']), g2ml_ts_cli_env());
     assert_same(0, $again['exit'], $again['out'] . $again['err']);
+});
+
+test('D-134 command line: on an installed site the import is refused without a global administrator, with a wrong password or an ordinary account, and changes nothing', function () use (&$g2mlTs): void
+{
+    $site    = $g2mlTs['cli']['site'];
+    $temp    = 'g2ml_ts_cligate_' . $g2mlTs['suffix'];
+    $newRoot = g2ml_ts_root('new');
+
+    g2ml_ts_create_database('new', $temp);
+
+    // An ordinary account on the same site, with its own invented password. It also means the site is in use, not a first install (D-135).
+    $statement = mysqli_prepare($newRoot, 'INSERT INTO `' . $site . '`.`tblUsers` (`username`, `email`, `passwordHash`, `role`) VALUES (?, ?, ?, ?)');
+    $name      = 'ordinary_gate';
+    $email     = 'ordinary.gate@example.test';
+    $hash      = password_hash('Ordinary-Invented-Pass-4', PASSWORD_DEFAULT);
+    $role      = 'User';
+    mysqli_stmt_bind_param($statement, 'ssss', $name, $email, $hash, $role);
+    mysqli_stmt_execute($statement);
+    mysqli_stmt_close($statement);
+
+    $snapshot = function () use ($newRoot, $site, $temp): string
+    {
+        $tables = g2ml_ts_value($newRoot, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $temp . "'");
+        $links  = g2ml_ts_value($newRoot, 'SELECT COUNT(*) FROM `' . $site . '`.`tblShortURLs`');
+        $logs   = g2ml_ts_value($newRoot, 'SELECT COUNT(*) FROM `' . $site . '`.`tblActivityLog`');
+        $users  = g2ml_ts_value($newRoot, 'SELECT COUNT(*) FROM `' . $site . '`.`tblUsers`');
+
+        return $tables . '/' . $links . '/' . $logs . '/' . $users;
+    };
+
+    $before = $snapshot();
+
+    $cases = [
+        'no credentials'   => ['', ''],
+        'wrong password'   => [(string) $g2mlTs['admin']['username'], 'Wrong-Invented-Admin-Pass-5'],
+        'ordinary account' => ['ordinary_gate', 'Ordinary-Invented-Pass-4'],
+        'no such account'  => ['nobody_here', 'Whatever-Invented-6'],
+    ];
+
+    foreach ($cases as $label => $pair)
+    {
+        $env = g2ml_ts_cli_env();
+        unset($env['G2ML_ADMIN_USER'], $env['G2ML_ADMIN_PASSWORD']);
+
+        if ($pair[0] !== '')
+        {
+            $env['G2ML_ADMIN_USER']     = $pair[0];
+            $env['G2ML_ADMIN_PASSWORD'] = $pair[1];
+        }
+
+        foreach ([['--copy-from-old', '--then-move'], ['--finish'], ['--step=move'], ['--step=all']] as $route)
+        {
+            // The two --step routes work on one server, so they take no old-server options.
+            if ($route[0] === '--step=move' || $route[0] === '--step=all')
+            {
+                $arguments = ['--old-db=' . $g2mlTs['cli']['old'], '--new-db=' . $site];
+            }
+            else
+            {
+                $arguments = array_merge(g2ml_ts_cli_base($g2mlTs['cli']['old'], $temp, $site), ['--new-ca-file=' . $g2mlTs['caFile']]);
+            }
+
+            $run = g2ml_ts_cli(array_merge($arguments, $route), $env);
+
+            assert_same(4, $run['exit'], $label . ' / ' . $route[0] . ' is refused with exit 4: ' . $run['out'] . $run['err']);
+            g2ml_ts_cli_assert_no_secrets($run);
+            assert_false(str_contains($run['out'] . $run['err'], 'Wrong-Invented-Admin-Pass-5'), 'the wrong password is not repeated');
+            assert_false(str_contains($run['out'] . $run['err'], 'Ordinary-Invented-Pass-4'), 'the other password is not repeated');
+        }
+    }
+
+    assert_same($before, $snapshot(), 'no refusal created a table or changed a row');
+
+    // A password option on the command line stays refused, whatever its name.
+    $env = g2ml_ts_cli_env();
+    $run = g2ml_ts_cli(array_merge(g2ml_ts_cli_base($g2mlTs['cli']['old'], $temp, $site), ['--admin-password=Typed-Here-7', '--copy-from-old']), $env);
+    assert_same(2, $run['exit']);
+    assert_false(str_contains($run['out'] . $run['err'], 'Typed-Here-7'));
+
+    // The right administrator and password get through: the copy runs.
+    $allowed = g2ml_ts_cli(array_merge(g2ml_ts_cli_base($g2mlTs['cli']['old'], $temp, $site), ['--new-ca-file=' . $g2mlTs['caFile'], '--copy-from-old']), g2ml_ts_cli_env());
+    assert_same(0, $allowed['exit'], $allowed['out'] . $allowed['err']);
+    assert_contains('Signed in as a global administrator', $allowed['out']);
+    assert_true((int) g2ml_ts_value($newRoot, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $temp . "'") > 0, 'the copy was made');
+    g2ml_ts_cli_assert_no_secrets($allowed);
+});
+
+test('D-134 command line: a first install (only the first administrator, no lock file) needs no credentials', function () use (&$g2mlTs): void
+{
+    $lock = dirname(__DIR__, 2) . '/web/_auth_keys/.installed';
+
+    if (file_exists($lock))
+    {
+        echo '        SKIPPED: this checkout has an install lock file, so it cannot stand in for a first install' . PHP_EOL;
+        return;
+    }
+
+    $suffix  = $g2mlTs['suffix'];
+    $site    = 'g2ml_ts_clifirst_' . $suffix;
+    $temp    = 'g2ml_ts_clifirsttmp_' . $suffix;
+    $newRoot = g2ml_ts_root('new');
+
+    g2ml_ts_new_site($site);
+    g2ml_ts_create_database('new', $temp);
+    g2ml_ts_make_new_user();
+
+    // The fresh site holds only the installer's own global administrator: still a first install.
+    assert_same('1', g2ml_ts_value($newRoot, 'SELECT COUNT(*) FROM `' . $site . '`.`tblUsers`'));
+
+    $env = g2ml_ts_cli_env();
+    unset($env['G2ML_ADMIN_USER'], $env['G2ML_ADMIN_PASSWORD']);
+
+    $run = g2ml_ts_cli(array_merge(g2ml_ts_cli_base($g2mlTs['cli']['old'], $temp, $site), ['--new-ca-file=' . $g2mlTs['caFile'], '--copy-from-old']), $env);
+
+    assert_same(0, $run['exit'], $run['out'] . $run['err']);
+    assert_false(str_contains($run['out'], 'Signed in as a global administrator'), 'nobody was asked');
+    assert_true((int) g2ml_ts_value($newRoot, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $temp . "'") > 0, 'the copy was made');
+    g2ml_ts_cli_assert_no_secrets($run);
 });

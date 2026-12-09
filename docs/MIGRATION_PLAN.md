@@ -562,6 +562,18 @@ php web/_sql/move_old_data.php --copy-from-old --old-host=OLD_HOST --old-user=RE
   connecting, the program checks that the session really is encrypted.
 - **Old-server encryption.** `--old-encryption` is `verify` unless you choose
   otherwise. Only `none` needs `--old-private-network`; `noverify` does not.
+- **Who may run it (owner decisions D-134 and D-135).** The steps that write into the site
+  (`--step=move`, `--step=all`, `--copy-from-old`, `--then-move` and `--finish`) run
+  only (a) on a first install: `web/_auth_keys/.installed` is not there and the users table
+  holds only global administrators and accounts the import itself brought in (rows of
+  `tblLegacyImportMap`), or (b) for a global administrator on a site in use, whose user name and
+  password come from `G2ML_ADMIN_USER` and `G2ML_ADMIN_PASSWORD` or are typed when asked (the
+  password with the typing hidden, never on the command line). The connection must be on the
+  `--new-db` database. `--step=check` and `--step=verify` only read, so they stay open. Any doubt
+  (a database error, an unreadable lock file) refuses. A refusal changes nothing and exits with 4.
+  The check is `g2ml_oldImportAllowed()` in `web/_functions/setup/old_import_gate.php`. It is a
+  second line of defence: anyone who can run the program already holds database credentials, and it
+  does not replace the wizard's own sign-in.
 - **The old password is never put on the command line.** Set `G2ML_OLD_PASSWORD`
   for the run, or leave it out and the program asks for it, with the typing hidden.
   If the program is stopped with Ctrl+C, it puts the terminal's typing back on
@@ -573,7 +585,8 @@ php web/_sql/move_old_data.php --copy-from-old --old-host=OLD_HOST --old-user=RE
   read-only, because the copier needs the list of columns it copied. Delete the
   temporary database in the hosting panel afterwards.
 - Exit codes: 0 done; 1 stopped (the copy failed or the old database does not fit);
-  2 used wrongly; 3 needs your decision (an old column needs `--accept-columns=TABLE.COLUMN`).
+  2 used wrongly; 3 needs your decision (an old column needs `--accept-columns=TABLE.COLUMN`);
+  4 refused (not a first install and no global administrator, D-134).
 - **Not yet run end to end over two servers.** The two-server tests exist
   (work item L6: `scripts/test-two-server.sh`, `tests/two_server/`, see
   `tests/README.md`), but this command-line entry itself has not yet been run

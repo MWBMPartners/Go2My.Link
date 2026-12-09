@@ -618,6 +618,17 @@ tables into a temporary database on the new server, then runs the move on that c
    finished, empty the temporary copy with `--finish` (same options, no `--then-move`),
    and delete the temporary database and the old read-only user in the hosting panel.
 
+**Who may run it (owner decisions D-134 and D-135).** The copy, the move and `--finish`
+run only (a) on a first install: `web/_auth_keys/.installed` is not there, and the site's users
+table holds only global administrators and accounts the import itself brought in, or (b) for a
+global administrator on a site in use. For (b) the program needs their user name and password: set
+`G2ML_ADMIN_USER` and `G2ML_ADMIN_PASSWORD` for the run, or leave them out and it asks (the password
+with the typing hidden). A password is never accepted on the command line. The connection must be on
+the `--new-db` database. If the answer is "no", it changes nothing and stops with exit code 4. The
+read-only `--step=check` and `--step=verify` stay open to anyone with database access. This check is a
+second line of defence: anyone who can run the program already holds the database credentials, and it
+does not replace the wizard's own sign-in.
+
 The old password is never put on the command line. The program stops with
 exit code 3 and tells you which old column needs `--accept-columns=TABLE.COLUMN`
 if it is harmless. Full options are in [MIGRATION_PLAN.md](MIGRATION_PLAN.md), Phase D.
