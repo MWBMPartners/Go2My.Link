@@ -153,3 +153,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-130](D-130-expired-staff-access-keeps-the-sign-in.md) | 2026-12-01 | When staff access expires the person stays signed in as an ordinary account | In force |
 | [D-131](D-131-wizard-reads-old-database-live.md) | 2026-12-08 | The wizard reads the old database live, even on another server, through a temporary copy | In force |
 | [D-132](D-132-copy-route-encrypts-the-new-server-link.md) | 2026-12-09 | The command-line copy route encrypts its link to the new database by default | In force |
+| [D-133](D-133-build-the-wizard-before-the-import-screen.md) | 2026-12-09 | The new setup wizard is built first; the live-import screen goes into it | In force |
