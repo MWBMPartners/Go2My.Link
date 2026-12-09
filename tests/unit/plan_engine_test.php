@@ -249,6 +249,32 @@ test('plan engine (W4): a step that was cut off is decided by the server, then t
     assert_same('run', $items['migration:306_marked']['action']);
 });
 
+test('plan engine (W4): a run is started only when it will write something, including putting right a cut-off step that needs a person', function (): void
+{
+    $dead = g2ml_w4u_row('started', '', 3, 1); // Started by run 3, which is not alive.
+
+    // A cut-off step still recorded as "started" that needs a person: the run marks it as cut off.
+    $started = g2ml_w4u_decide(array(
+        g2ml_w4u_step('311_started_needs_person', array('ledgerRow' => $dead, 'stillRunning' => 'not-running', 'rerunnable' => false, 'probeResult' => 'not-applied')),
+    ), array('mode' => 'upgrade'));
+    assert_true(g2ml_planHasWork(array('baselinePending' => false, 'items' => $started['items'])));
+
+    // Already marked as cut off: nothing to write until a person decides.
+    $marked = g2ml_w4u_decide(array(
+        g2ml_w4u_step('312_marked_needs_person', array('ledgerRow' => g2ml_w4u_row('interrupted', '', 3, 1), 'stillRunning' => 'not-running', 'rerunnable' => false, 'probeResult' => 'not-applied')),
+    ), array('mode' => 'upgrade'));
+    assert_false(g2ml_planHasWork(array('baselinePending' => false, 'items' => $marked['items'])));
+
+    // Waiting for the server: nothing is written either.
+    $busy = g2ml_w4u_decide(array(
+        g2ml_w4u_step('313_still_running', array('ledgerRow' => $dead, 'stillRunning' => 'running')),
+    ), array('mode' => 'upgrade'));
+    assert_false(g2ml_planHasWork(array('baselinePending' => false, 'items' => $busy['items'])));
+
+    // A finished install whose upgrade steps are still to be recorded as baseline.
+    assert_true(g2ml_planHasWork(array('baselinePending' => true, 'items' => array())));
+});
+
 test('plan engine (W4): a started step is carried on only by its own run with a resume, and left alone while another live run works on it', function (): void
 {
     $mine  = g2ml_w4u_row('started', '', 7, 25);

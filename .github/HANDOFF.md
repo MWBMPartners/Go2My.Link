@@ -41,12 +41,16 @@ Two helpers were working at the same time; the reboot stopped both. Check each a
    **W4 must add** to `g2ml_planProbeCheck`: `indexColumn` (use `g2ml_stepsIndexColumnQuery()`, holds when
    count above 0) and `noRow` (reuse `g2ml_planRowValueQuery()`, holds when count is 0).
    Next: Opus re-check of these fixes only, then commit properly.
-2. **#383 W4 plan engine** (Opus builder): `web/_functions/setup/plan_engine.php`,
-   `tests/unit/plan_engine_test.php`, `tests/integration/plan_engine_test.php` (new). Detects fresh /
-   adoptable / tracked / test-copy databases, adopts by probes, builds the plan per mode, runs steps in a
-   ~20 s budget under the run lock, never auto-runs data-move or action steps. Needs: its tests run, a fresh
-   install through the engine matching the command-line import, full integration 0 failed, then Opus review.
-   It depends on the ledger signatures (kept backward compatible).
+2. **#383 W4 plan engine: BUILT and tested, NOT reviewed.** `web/_functions/setup/plan_engine.php` plus unit
+   and integration tests, docs in `docs/DEPLOYMENT.md` ("The plan engine") and CHANGELOG. It already handles the
+   `indexColumn` and `noRow` probe checks. Tests run by its builder: unit 1986 pass (PHP 8.4, 8.5, 8.6); lint
+   0 problems; plan-engine database tests 11/11 on MySQL 8.4 and MariaDB 11.4; full database suite on PHP 8.4
+   798 pass, 0 fail on both engines. NOT RUN: database suites on PHP 8.5/8.6, `scripts/test-two-server.sh`.
+   Because the review-fix pass (item 1) and W4 were built together, the 798/0 run also covers item 1's code,
+   which clears item 1's earlier two database failures (on PHP 8.4 only).
+   Next: Opus review of W4 and of the item 1 fixes together, then Codex.
+   Side finding: `tests/integration/signin_length_test.php` lines 875 and 881 print an
+   "Undefined array key error" warning but pass; open an issue.
 
 Known small follow-ups to open as issues if not already: clearing/keeping user numbers on erasure (decide), W1
 scan gaps (`MODIFY`/`CHANGE`, `KILL`), `VALUES()` deprecation, `stepID` collation.

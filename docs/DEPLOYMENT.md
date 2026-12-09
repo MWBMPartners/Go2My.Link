@@ -1863,6 +1863,52 @@ with the upload. It uses `CREATE TABLE IF NOT EXISTS`, so running it again chang
 already have the tables (`web/_sql/schema/060_upgrade_ledger.sql`). The library
 `web/_functions/setup/ledger.php` also creates them itself when they are missing.
 
+#### ⚙️ The plan engine — how the coming wizard will run the SQL steps (#383, W4)
+
+`web/_functions/setup/plan_engine.php` is the part of the new install and upgrade wizard that decides which
+SQL files to run and runs them. It has no page of its own yet (the wizard screens come later, W7a and W7b), and
+nothing on the live site calls it. Until the wizard exists, the manual steps in this document still apply.
+
+What it does, in plain words:
+
+- **Looks at the database first, and changes nothing while it looks.** It says whether the database is empty
+  (a fresh install), holds the site's tables but no record of steps (an older database from before the
+  record), or already has the record (`tblUpgradeLedger`). It also says whether this copy of the site is a test
+  copy (alpha, beta or rc), from the copy's folder name or its `.g2ml-channel` marker; nothing can make a test
+  copy count as live.
+- **An older database is "adopted" by read-only checks.** Each step in `web/_sql/steps.json` has a check
+  that looks for what the step adds (a table, a column, a key, a procedure, a setting, a wording row or a
+  row with given values). A step whose check finds everything in place is recorded as adopted and not run.
+  It never runs a step just to find out whether it has run. If a step that is not safe to run twice is only
+  partly there, or its check cannot be completed, it waits for a person.
+- **Builds a plan for one of three modes**: a fresh install, an upgrade, or a test copy. A test copy only
+  runs steps marked safe to share with live, and never one that changes rows already there; everything else
+  is listed as waiting for the live copy. Steps are ordered by the list. An upgrade has a "before the new code"
+  phase and an "after the new code" phase; each call runs one phase and says which is next. Migration 044
+  runs a second time after the code, with link-making paused. Steps that may apply by themselves (D-129) are
+  kept apart from those that wait for an administrator.
+- **Runs the steps in short bursts.** Each request takes the run lock, then runs steps for up to 20 seconds
+  (a setting, never more than 300), renewing the lock at every step, and stops cleanly when the time is used.
+  The wizard then calls it again. A long file that can be stopped part way is carried on from where it
+  stopped; a file that must run in one go is never cut. Every statement the engine sends starts with a short
+  comment naming the step, so a later request can see in the server's list of running statements whether a
+  step is still running.
+- **Stops when a step fails**, records it as failed with a plain sentence (never the statement or any value
+  from it), and gives the lock back. Run again after fixing the cause, it carries on from the statement that
+  failed when that is safe, otherwise from the top of the file when the step is safe to run twice, otherwise
+  it asks a person.
+- **A step cut off part way** (the request died) is found from the record. While the server still runs one
+  of its statements, the engine waits. Otherwise: if its check shows its changes in place it is recorded as
+  done; if it is safe to run twice it runs again from its top; if not, a person decides "done" or "run again"
+  after looking in phpMyAdmin. If the server's list cannot be read, it never guesses: a person decides.
+- **Never runs the old-data move or the launch actions** (for example `052`). They appear in the plan as
+  "needs a person", with the reason. The old-data import has its own stage and its own access check (D-134).
+- **Running it again changes nothing.** A finished install records every upgrade step it already contains as
+  baseline, so the next upgrade runs only the new ones.
+
+Not yet checked: the real Dreamhost host and its time limits. Its tests run on MySQL 8.4 and MariaDB 11.4
+(see `tests/README.md`).
+
 #### 🏢 Migration `059` — which organisation an organisation answer is about (needed on an EXISTING database)
 
 `web/_sql/migrations/059_org_choice_organisation.sql` adds four columns to

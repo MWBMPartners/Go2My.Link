@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⚙️ The plan engine for the install and upgrade wizard (#383, W4 of the install and upgrade plan, D-121, D-129, D-133)
+
+- ✨ A new library, `web/_functions/setup/plan_engine.php`, decides which SQL steps a database needs and runs
+  them. It recognises an empty database, an older one with no record of steps, one with the record, and a
+  test copy. An older database is adopted by each step's read-only check, never by running a step to see.
+  It builds the plan for a fresh install, an upgrade (before and after the new code) or a test copy (only
+  steps that add, never one that changes rows already there), runs steps in bursts of about 20 seconds under
+  the run lock, stops cleanly when the time is up, and carries on in the next request. A failed step stops
+  the run with a plain sentence and is retried from the right place; a step cut off part way is waited for,
+  recorded as done, run again or left for a person, depending on the server, its check and whether it is safe
+  to run twice. The old-data move and the launch actions are only ever listed for a person. Nothing calls it
+  yet; the wizard screens (W7a, W7b) will. It takes a connection and returns arrays; it never reads request
+  data or prints.
+- 🧪 Tests: the decisions from tables of record states with no database, and on MySQL 8.4 and MariaDB 11.4 a
+  fresh install matching the command-line import row for row, a second run changing nothing, stop and
+  carry on over new connections, adoption of an older database, a test copy, two runs at once, a failing
+  step, cut-off steps and a stale resume.
+
 ### 📒 The upgrade ledger and the run lock (#383, W3 of the install and upgrade plan, D-121, D-125 to D-130, D-133)
 
 - ✨ Two new tables, `tblUpgradeLedger` and `tblUpgradeRuns` (schema `060`, migration `060` with its undo
