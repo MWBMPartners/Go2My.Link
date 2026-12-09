@@ -2286,6 +2286,11 @@ function g2ml_planHasWork(array $plan): bool
         {
             return true;
         }
+
+        if ($item['action'] === 'needs-person' && $item['blocking'] === true && $item['ledgerState'] === 'in-progress') // A cut-off step still recorded as started: the record is put right.
+        {
+            return true;
+        }
     }
 
     foreach ($plan['items'] as $item) // In order, this phase only.

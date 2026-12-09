@@ -795,18 +795,23 @@ test('plan engine db: the probe checks answer correctly on a real database, incl
     assert_same(null, g2ml_planProbeCheck($fresh, array('check' => 'table', 'table' => 'tbl`Settings')), 'never a name of another shape');
     assert_same(null, g2ml_planProbeCheck($fresh, array('check' => 'noSuchCheck')));
 
-    // Every probe in the real list holds on a fresh install.
+    // Every probe of an install or upgrade step in the real list holds on a fresh install.
     $notHolding = array();
 
     foreach (g2ml_w4_manifest()['steps'] as $entry)
     {
+        if (!in_array($entry['kind'], array('schema', 'procedure', 'seed', 'migration'), true)) // The old-data move and the actions are never part of an install.
+        {
+            continue;
+        }
+
         if ($entry['probe'] !== null && g2ml_planProbe($fresh, $entry['probe']) !== 'applied')
         {
             $notHolding[] = $entry['file'];
         }
     }
 
-    assert_same(array(), $notHolding, 'these probes do not hold on a fresh install');
+    assert_same(array(), $notHolding, 'these probes do not hold on a fresh install: ' . implode(', ', $notHolding));
 });
 
 test('plan engine db: running the engine again changes nothing, in both reporting modes', function (): void
@@ -1241,7 +1246,7 @@ test('plan engine db: steps that were cut off are run again when safe, recorded 
     // The run does 110 and 112, and stops at 111 without touching it.
     $stopped = g2ml_planRun($connection, $root, 'upgrade', $options);
     assert_same('waiting', $stopped['status'], $stopped['message']);
-    assert_true($stopped['lockReleased']);
+    assert_true($stopped['lockReleased'], 'the lock is given back while waiting');
 
     $record = g2ml_w4_ledger($connection);
     assert_same('done', $record['migration:110_w4_safe']);
@@ -1256,11 +1261,11 @@ test('plan engine db: steps that were cut off are run again when safe, recorded 
     // Once the server has stopped, 111 (not safe to run twice, its check does not hold) needs a person.
     $byID = g2ml_w4_items(g2ml_planBuild($connection, $root, 'upgrade', $options));
     assert_same('needs-person', $byID['migration:111_w4_unsafe']['action'], $byID['migration:111_w4_unsafe']['reason']);
-    assert_true($byID['migration:111_w4_unsafe']['blocking']);
+    assert_true($byID['migration:111_w4_unsafe']['blocking'], 'a person must decide before the run goes on');
 
     $first = g2ml_planRun($connection, $root, 'upgrade', $options);
     assert_same('needs-person', $first['status'], $first['message']);
-    assert_true($first['lockReleased']);
+    assert_true($first['lockReleased'], 'the lock is given back when a person is needed');
     assert_same('interrupted', g2ml_w4_ledger($connection)['migration:111_w4_unsafe'], 'the step a person must check is marked as cut off');
     assert_same('0', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` = 20')[0][0], '111 was never run blindly');
 

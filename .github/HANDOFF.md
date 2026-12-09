@@ -27,21 +27,20 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 They were committed as one "WIP" commit just so nothing is lost. **Do not trust them until re-tested.**
 Two helpers were working at the same time; the reboot stopped both. Check each against its brief:
 
-1. **Fix pass for the review findings on `28feab3`** (Sonnet builder; edits to `ledger.php`,
-   `sql_runner.php`, `steps.json`, `steps_manifest.php`, migration/schema 060, their tests, and
-   `docs/privacy/data-inventory.md`). The Opus reviews found, and this pass was to fix:
-   - **W3:** a run that lost the lock can still write the ledger (make writes conditional on holding the
-     lock, in the same statement); ledger/lock writes inside a step's open transaction vanish (needs a
-     separate autocommit connection, plus a guard); the "cleared on erasure" comment on
-     `appliedByUserUID` and `startedByUserUID` is untrue (say the number is kept; add inventory rows);
-     message-cleaning gaps; `RecordStart` can reset a finished row; `runLockAcquire` can hide an error as "held".
-   - **W1:** classifier misses quoted `@variables` and `LAST_INSERT_ID()`/`ROW_COUNT()` etc; a stateful list
-     can be resumed half-way; a failed stateful run leaves its transaction open (needs ROLLBACK); executable
-     comments (`/*!99999 … */`) and backticked lock functions mis-read; `USE` counts as stateless; header not honest.
-   - **W2:** probe for migration 019 true when the step stopped half-way (needs an `indexColumn` check);
-     probe for 013 cannot see its last UPDATE; migration 044 appears twice so `after` names are ambiguous.
-   After it: run unit suite, then ledger + sql_runner integration, then the full integration suite on MySQL 8.4
-   and MariaDB 11.4 (all must end 0 failed), then an Opus re-check of the fixes only.
+1. **Fix pass for the review findings on `28feab3`: FINISHED by the builder, not yet re-checked by Opus.**
+   All W1, W2 and W3 findings are fixed, with tests (it did not commit; the edits are in `93cacb8`/`4ff51bb`).
+   Tests it ran: unit 1984 pass, 1 fail (the "#158 query readers" test, because W4's new
+   `plan_engine.php` query on `tblTranslations` is not registered there); `ledger_test` 16/16 and
+   `sql_runner_test` 22/22 on MySQL 8.4 and MariaDB 11.4 (PHP 8.4); full database suite on 8.4 had 2 fails
+   on MySQL and 1 on MariaDB (W4's "steps that were cut off are run again" test, expected 'run' got 'skip';
+   plus a one-off "installer: finishing writes the credentials files" on MySQL that passed alone).
+   NOT RUN: PHP 8.5/8.6 database suites, `scripts/test-two-server.sh`, 8.6 unit run.
+   Differences to know: 013's probe uses a new `noRow` check instead of being made rerunnable (its final
+   UPDATE is NOT a no-op the second time); `RecordStart` refuses done/baseline/adopted rows unless
+   `$reRunnable` is true; message cleaning cuts text after any apostrophe.
+   **W4 must add** to `g2ml_planProbeCheck`: `indexColumn` (use `g2ml_stepsIndexColumnQuery()`, holds when
+   count above 0) and `noRow` (reuse `g2ml_planRowValueQuery()`, holds when count is 0).
+   Next: Opus re-check of these fixes only, then commit properly.
 2. **#383 W4 plan engine** (Opus builder): `web/_functions/setup/plan_engine.php`,
    `tests/unit/plan_engine_test.php`, `tests/integration/plan_engine_test.php` (new). Detects fresh /
    adoptable / tracked / test-copy databases, adopts by probes, builds the plan per mode, runs steps in a
