@@ -102,7 +102,7 @@ unset($g2mlUrlAsciiPath);
  *
  * 📖 Reference: https://www.php.net/manual/en/function.openssl-encrypt.php
  */
-function g2ml_encrypt(string $plaintext, ?string $key = null): string|false
+function g2ml_encrypt(#[\SensitiveParameter] string $plaintext, #[\SensitiveParameter] ?string $key = null): string|false
 {
     // Use the primary encryption salt if no key provided
     if ($key !== null) {
@@ -164,7 +164,7 @@ function g2ml_encrypt(string $plaintext, ?string $key = null): string|false
  *
  * 📖 Reference: https://www.php.net/manual/en/function.openssl-decrypt.php
  */
-function g2ml_decrypt(string $encrypted, ?string $key = null): string|false
+function g2ml_decrypt(string $encrypted, #[\SensitiveParameter] ?string $key = null): string|false
 {
     // Use the primary encryption salt if no key provided
     if ($key !== null) {

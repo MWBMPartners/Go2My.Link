@@ -102,6 +102,10 @@ Nobody else, and no assistant, should do these.
    - Path B: the new database must be on the **same database host** as the old
      one. Give the new user **read access** (`SELECT`) to the old database. It
      needs no right to change it.
+   - Reaching the old database from the install wizard over the network (planned,
+     #383, D-131): the old server must have an IPv4 address. A server name that
+     has only an IPv6 address is refused, because the connection looks names up
+     through the system, which here finds IPv4 only.
 
    **Check:** sign in to phpMyAdmin as the new user. You see the new database,
    and for path B the old one. Then run:

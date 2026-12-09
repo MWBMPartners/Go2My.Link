@@ -474,7 +474,10 @@ L1 to L6 do not need the wizard, so they can be built and tested before the wiza
    it is wiped after 60 minutes.
 7. **A hostile or wrong "old server"** could send strange table definitions. Defences: the allow-list,
    names checked, values always passed as data and never as SQL.
-8. **The history grows** past the estimate. Batches adapt, and the progress bar counts from the real
+8. **IPv6-only old servers are not supported.** The name check refuses a server name that has only an
+   IPv6 address (the sentence says so), because the connection looks names up through the system, which
+   finds IPv4 only. Not expected to matter for the old Dreamhost server.
+9. **The history grows** past the estimate. Batches adapt, and the progress bar counts from the real
    number.
 
 **Only the real host can show (checklist rows):**
