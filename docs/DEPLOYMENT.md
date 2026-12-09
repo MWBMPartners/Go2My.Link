@@ -1854,6 +1854,15 @@ after its last use; global administrators always get
 session storage described under "Session storage" only for its forms; the
 sign-in itself comes back from the cookie when PHP has thrown the session away.
 
+#### 📒 Migration `060` — the upgrade ledger and the run lock (needed on an EXISTING database)
+
+`web/_sql/migrations/060_upgrade_ledger.sql` adds two empty tables, `tblUpgradeLedger` (which SQL steps have
+been applied) and `tblUpgradeRuns` (one row per install or upgrade run, also the run lock) (#383, W3). Nothing
+existing changes and nothing reads them until the install and upgrade wizard is built, so it is safe to run
+with the upload. It uses `CREATE TABLE IF NOT EXISTS`, so running it again changes nothing. Fresh installs
+already have the tables (`web/_sql/schema/060_upgrade_ledger.sql`). The library
+`web/_functions/setup/ledger.php` also creates them itself when they are missing.
+
 #### 🏢 Migration `059` — which organisation an organisation answer is about (needed on an EXISTING database)
 
 `web/_sql/migrations/059_org_choice_organisation.sql` adds four columns to
@@ -1973,6 +1982,7 @@ including the right to create a stored procedure.
 | `009`, `013`, `015`, `016`, `043` to `047`, `050`, `051`, `053`, `054`, `055`, `056` | Removes the new columns or tables only when they hold nothing that would be lost |
 | `058` | Removes the two sign-in columns only when no sign-in that is still on has "Keep me signed in" ticked |
 | `059` | Removes `tblDataDeletionRequests.orgChoiceOrgHandle`, `orgChoiceAskedAt`, `orgChoiceAnsweredAt` and `orgChoiceLeftOrgs`, and `tblOrganisations.lastJoinedAt`, only when none of them holds a value |
+| `060` | Removes `tblUpgradeLedger` and `tblUpgradeRuns`, only when both are empty |
 
 On a database that has been in use, many of the guarded files will refuse. That
 is intended.

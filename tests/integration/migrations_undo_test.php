@@ -342,10 +342,10 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     assert_true($import['ok'], $last['file']);
 });
 
-test('undo (#340) 042, 043, 045 to 059: undo and run again, newest first', function (): void
+test('undo (#340) 042, 043, 045 to 060: undo and run again, newest first', function (): void
 {
     // Empty tables and untouched columns.
-    foreach (['059', '058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
+    foreach (['060', '059', '058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
     {
         // The full circle.
         g2ml_undo_round_trip($number);
@@ -457,6 +457,9 @@ test('undo (#340): an undo refuses, and changes nothing, when information would 
     // Remove the request, then the account.
     g2ml_undo_query("DELETE `r` FROM `tblDataDeletionRequests` AS `r` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `r`.`userUID` WHERE `u`.`username` = 'undo-059'");
     g2ml_undo_query("DELETE FROM `tblUsers` WHERE `username` = 'undo-059'");
+    // A recorded upgrade step, and a recorded run (#383, W3).
+    g2ml_undo_refuses('060', "INSERT INTO `tblUpgradeLedger` (`stepID`, `stepKind`, `fileName`, `stepStatus`, `recordedAt`) VALUES ('migration:undo-test', 'migration', 'undo-test.sql', 'done', UTC_TIMESTAMP())", 'SELECT COUNT(*) FROM `tblUpgradeLedger`', 'DELETE FROM `tblUpgradeLedger`');
+    g2ml_undo_refuses('060', "INSERT INTO `tblUpgradeRuns` (`lockSlot`, `lockTokenHash`, `startedAt`, `heartbeatAt`) VALUES (1, REPEAT('b', 64), UTC_TIMESTAMP(), UTC_TIMESTAMP())", 'SELECT COUNT(*) FROM `tblUpgradeRuns`', 'DELETE FROM `tblUpgradeRuns`');
     // A person named for a test site (#357).
     g2ml_undo_refuses('057', "INSERT INTO `tblTestCopyAccess` (`userUID`, `copyName`) VALUES (1, 'alpha')", 'SELECT COUNT(*) FROM `tblTestCopyAccess`', 'DELETE FROM `tblTestCopyAccess`');
     // A test copy difference.

@@ -1,0 +1,152 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * Unit tests — the upgrade ledger and run lock, the parts with no database
+ * (piece W3, #383; web/_functions/setup/ledger.php)
+ * ============================================================================
+ *
+ * Checks the file checksum, the step name, the cleaning of the one sentence the
+ * ledger may store, the decision table that says what to do about a step, and
+ * that the three SQL files (schema 060, migration 060, undo 060) exist, agree
+ * and follow the house rules. The database side is
+ * tests/integration/ledger_test.php.
+ *
+ * Helper names start g2ml_w3u_ so they cannot clash with other test files.
+ *
+ * @package    Go2My.Link
+ * @subpackage Tests
+ * @since      #383 (W3)
+ * ============================================================================
+ */
+
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 2) . '/web/_functions/setup/ledger.php';
+
+/**
+ * The text of a file under web/_sql.
+ *
+ * @param  string $relative The path under web/_sql.
+ * @return string
+ */
+function g2ml_w3u_read(string $relative): string
+{
+    return (string) file_get_contents(dirname(__DIR__, 2) . '/web/_sql/' . $relative);
+}
+
+test('ledger (W3): the checksum ignores line endings and a byte-order mark', function (): void
+{
+    $unix = g2ml_ledgerChecksumText("SELECT 1;\nSELECT 2;\n");
+
+    assert_same(64, strlen($unix));
+    assert_same($unix, g2ml_ledgerChecksumText("SELECT 1;\r\nSELECT 2;\r\n"));
+    assert_same($unix, g2ml_ledgerChecksumText("SELECT 1;\rSELECT 2;\r"));
+    assert_same($unix, g2ml_ledgerChecksumText("\xEF\xBB\xBFSELECT 1;\nSELECT 2;\n"));
+    assert_not_same($unix, g2ml_ledgerChecksumText("SELECT 1;\nSELECT 3;\n"));
+    assert_same(hash('sha256', "a\nb"), g2ml_ledgerChecksumText("a\r\nb"));
+});
+
+test('ledger (W3): the checksum of a file, and of a missing file', function (): void
+{
+    $path = dirname(__DIR__, 2) . '/web/_sql/schema/060_upgrade_ledger.sql';
+
+    assert_same(g2ml_ledgerChecksumText((string) file_get_contents($path)), g2ml_ledgerChecksumFile($path));
+    assert_same('', g2ml_ledgerChecksumFile($path . '.missing'));
+    assert_same('', g2ml_ledgerChecksumFile(dirname($path)));
+});
+
+test('ledger (W3): step names', function (): void
+{
+    assert_same('migration:060_upgrade_ledger', g2ml_ledgerStepID('migration', '060_upgrade_ledger.sql'));
+    assert_same('migration:060_upgrade_ledger', g2ml_ledgerStepID('migration', 'web/_sql/migrations/060_upgrade_ledger.SQL'));
+    assert_same('seed:018_x', g2ml_ledgerStepID('seed', 'C:\\folder\\018_x.sql'));
+    assert_same('schema:noextension', g2ml_ledgerStepID('schema', 'noextension'));
+});
+
+test('ledger (W3): the sentence is cleaned before it is stored', function (): void
+{
+    assert_same("Duplicate entry '[removed]' for key '[removed]'", g2ml_ledgerCleanMessage("Duplicate entry 'jo@example.com' for key 'UQ_email'"));
+    assert_same('Cannot reach [address] now', g2ml_ledgerCleanMessage('Cannot reach 192.168.10.4 now'));
+    assert_same('A "[removed]" and `[removed]`', g2ml_ledgerCleanMessage('A "secret" and `tblUsers`'));
+    assert_same('one line two', g2ml_ledgerCleanMessage("one line\n\ttwo"));
+    assert_same(500, strlen(g2ml_ledgerCleanMessage(str_repeat('x', 900))));
+    assert_same('', g2ml_ledgerCleanMessage("   \n  "));
+});
+
+test('ledger (W3): the decision table', function (): void
+{
+    $sum  = str_repeat('a', 64);
+    $diff = str_repeat('b', 64);
+
+    assert_same('new', g2ml_ledgerClassify(null, $sum, false));
+
+    foreach (array('done', 'baseline', 'adopted', 'skipped') as $status)
+    {
+        $row = array('stepStatus' => $status, 'fileChecksum' => $sum);
+        assert_same('applied', g2ml_ledgerClassify($row, $sum, false), $status);
+        assert_same('changed', g2ml_ledgerClassify($row, $diff, false), $status . ' changed, a migration');
+        assert_same('offer-again', g2ml_ledgerClassify($row, $diff, true), $status . ' changed, re-runnable');
+    }
+
+    // Nothing to compare: never reported as changed.
+    assert_same('applied', g2ml_ledgerClassify(array('stepStatus' => 'baseline', 'fileChecksum' => ''), $diff, false));
+    assert_same('applied', g2ml_ledgerClassify(array('stepStatus' => 'done', 'fileChecksum' => $sum), '', false));
+
+    assert_same('in-progress', g2ml_ledgerClassify(array('stepStatus' => 'started', 'fileChecksum' => $sum), $diff, false));
+    assert_same('interrupted', g2ml_ledgerClassify(array('stepStatus' => 'interrupted', 'fileChecksum' => $sum), $sum, true));
+    assert_same('failed', g2ml_ledgerClassify(array('stepStatus' => 'failed', 'fileChecksum' => $sum), $sum, false));
+});
+
+test('ledger (W3): the lists of statuses, kinds and ways', function (): void
+{
+    assert_same(array('started', 'done', 'failed', 'interrupted', 'baseline', 'adopted', 'skipped'), g2ml_ledgerStatuses());
+    assert_true(in_array('data-move', g2ml_ledgerKinds(), true));
+    assert_true(in_array('command_line', g2ml_ledgerVias(), true));
+    assert_same(600, G2ML_LEDGER_STALE_SECONDS);
+});
+
+test('ledger (W3): schema 060, migration 060 and undo 060 exist and agree', function (): void
+{
+    $schema = g2ml_w3u_read('schema/060_upgrade_ledger.sql');
+    $mig    = g2ml_w3u_read('migrations/060_upgrade_ledger.sql');
+    $undo   = g2ml_w3u_read('migrations_undo/060_upgrade_ledger.sql');
+
+    // The two CREATE TABLE blocks are written the same in the schema and the migration.
+    foreach (array('tblUpgradeLedger', 'tblUpgradeRuns') as $table)
+    {
+        assert_same(1, preg_match('/CREATE TABLE IF NOT EXISTS `' . $table . '` \(.*?COMMENT=\'[^\']*\';/s', $schema, $inSchema), $table . ' in the schema');
+        assert_same(1, preg_match('/CREATE TABLE IF NOT EXISTS `' . $table . '` \(.*?COMMENT=\'[^\']*\';/s', $mig, $inMigration), $table . ' in the migration');
+        assert_same($inSchema[0], $inMigration[0], $table);
+        assert_contains('ENGINE=InnoDB', $inSchema[0]);
+        assert_contains('COLLATE=utf8mb4_unicode_ci', $inSchema[0]);
+    }
+
+    // Neither makes anything else, drops anything or changes a row.
+    assert_same(2, preg_match_all('/^\s*CREATE\s/mi', $mig));
+    assert_same(0, preg_match('/^\s*(DROP|ALTER|UPDATE|DELETE|INSERT|TRUNCATE)\b/mi', $schema . $mig));
+
+    // The undo names only these two tables.
+    assert_same(1, preg_match('/^\s*DROP TABLE `tblUpgradeLedger`;/m', $undo));
+    assert_same(1, preg_match('/^\s*DROP TABLE `tblUpgradeRuns`;/m', $undo));
+    assert_same(2, preg_match_all('/^\s*DROP TABLE\b/mi', $undo));
+});
+
+test('ledger (W3): the library never calls GET_LOCK and has no statement text column', function (): void
+{
+    $library = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/setup/ledger.php');
+    $code    = (string) preg_replace('#/\*.*?\*/#s', '', $library); // Comments may explain why.
+    $code    = (string) preg_replace('#^\s*//.*$#m', '', $code);
+
+    assert_same(0, preg_match('/GET_LOCK|RELEASE_LOCK/i', $code));
+
+    $schema = g2ml_w3u_read('schema/060_upgrade_ledger.sql');
+    assert_same(0, preg_match('/`(statement|statementText|sqlText|query|value|values)`/i', $schema));
+});

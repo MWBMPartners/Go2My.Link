@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📒 The upgrade ledger and the run lock (#383, W3 of the install and upgrade plan, D-121, D-125 to D-130, D-133)
+
+- ✨ Two new tables, `tblUpgradeLedger` and `tblUpgradeRuns` (schema `060`, migration `060` with its undo
+  file), and a library, `web/_functions/setup/ledger.php`. The ledger records which SQL steps have been
+  applied, with the SHA-256 of each file, who ran it and when, how many statements ran and how it ended
+  (started, done, failed, interrupted, baseline, adopted or skipped). It never stores statement text or data
+  values, and the one sentence it keeps has quoted values and addresses masked. A step still started when its
+  run has ended or gone quiet is found as interrupted. An existing database is adopted by recording its steps
+  as baseline without overwriting any real record. Nothing calls it yet; the plan engine and the wizard
+  (W4 and later) will.
+- 🔒 The run lock stops two administrators, or two browser tabs, running the steps at once. It is a table row
+  with a heartbeat, not `GET_LOCK`, which ends with each web request's connection and may be refused on shared
+  hosting. A holder silent for 10 minutes is reported as stale, and another run can take it over only when
+  asked; the old holder then cannot renew it and knows to stop.
+- 🧪 Tests: the steps and states, interrupted detection, two connections and four racing PHP processes for the
+  lock, heartbeat, stale takeover, the migration run twice, the undo, and schema file, migration and the
+  library's own creation ending in the same shape, on MySQL 8.4 and MariaDB 11.4.
+
 ### 📜 The old history's four extra columns now come across (#383, L2 of the live-import plan, D-018)
 
 - ✨ The old activity history of the 2026-12-08 export has four columns the move did not read:
