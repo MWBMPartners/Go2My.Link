@@ -1151,7 +1151,7 @@ test('steps probes: every name and value a probe looks for is written in its own
                 }
             }
 
-            if ($check['check'] === 'rowValue') // Each column named, each text value written.
+            if ($check['check'] === 'rowValue' || $check['check'] === 'noRow') // Each column named, each text value written.
             {
                 foreach ($check['where'] as $column => $value)
                 {
@@ -1192,6 +1192,8 @@ test('steps validate: a probe may use only the fixed read-only checks, with plai
         array('check' => 'setting', 'key' => 'auth.test_signin.alpha'),
         array('check' => 'wording', 'locale' => 'en-GB', 'key' => 'errorpage.500_title'),
         array('check' => 'rowValue', 'table' => 'tblOrganisations', 'where' => array('orgHandle' => '[default]', 'orgFallbackURL' => null, 'sortOrder' => 2)),
+        array('check' => 'indexColumn', 'table' => 'tblSettings', 'index' => 'UQ_setting_scope', 'column' => 'settingScopeRefKey'),
+        array('check' => 'noRow', 'table' => 'tblOrgShortDomains', 'where' => array('isActive' => 1, 'verificationStatus' => 'pending')),
     );
     assert_same(array(), g2ml_stepsProbeProblems($good, 'X'));
     assert_same(array(), g2ml_stepsProbeProblems(null, 'X'));
@@ -1214,12 +1216,162 @@ test('steps validate: a probe may use only the fixed read-only checks, with plai
         array(array(array('check' => 'rowValue', 'table' => 'tblA', 'where' => array('a' => 1.5))), 'not text, a whole number or null'),
         array(array(array('check' => 'rowValue', 'table' => 'tblA', 'where' => array('a' => str_repeat('x', 10001)))), 'longer than 10000'),
         array(array(array('check' => 'rowValue', 'table' => 'tblA', 'where' => array('a b' => 1))), 'not a plain name'),
+        array(array(array('check' => 'indexColumn', 'table' => 'tblA', 'index' => 'UQ_a')), 'has no "column"'),
+        array(array(array('check' => 'indexColumn', 'table' => 'tblA', 'column' => 'c')), 'has no "index"'),
+        array(array(array('check' => 'indexColumn', 'index' => 'UQ_a', 'column' => 'c')), 'has no "table"'),
+        array(array(array('check' => 'indexColumn', 'table' => 'tblA', 'index' => 'UQ_a', 'column' => 'c`; DROP TABLE `x')), 'not a plain name'),
+        array(array(array('check' => 'indexColumn', 'table' => 'tblA', 'index' => 'UQ a', 'column' => 'c')), 'not a plain name'),
+        array(array(array('check' => 'indexColumn', 'table' => 'tblA', 'index' => 'UQ_a', 'column' => 'c', 'sql' => 'SELECT 1')), 'unknown field "sql"'),
+        array(array(array('check' => 'noRow', 'table' => 'tblA', 'where' => array())), 'one to four columns'),
+        array(array(array('check' => 'noRow', 'table' => 'tblA', 'where' => array('a' => 1.5))), 'not text, a whole number or null'),
+        array(array(array('check' => 'noRow', 'table' => 'tblA')), 'has no "where"'),
     );
 
     foreach ($bad as $case)
     {
         assert_contains($case[1], implode(' | ', g2ml_stepsProbeProblems($case[0], 'X')));
     }
+});
+
+
+test('steps probes: migration 019 is applied only when the settings key covers the new column', function ()
+{
+    $entry = g2mlStepsTest_byFile()['migrations/019_settings_scope_dedupe.sql'];
+    $found = false;
+
+    foreach ($entry['probe'] as $check)
+    {
+        // The key keeps its name before and after the file, so a plain index check proves nothing.
+        assert_false($check['check'] === 'index' && $check['index'] === 'UQ_setting_scope', 'a plain index check on UQ_setting_scope is true before the step ran');
+
+        if ($check['check'] === 'indexColumn' && $check['table'] === 'tblSettings' && $check['index'] === 'UQ_setting_scope' && $check['column'] === 'settingScopeRefKey')
+        {
+            $found = true;
+        }
+    }
+
+    assert_true($found, 'the probe must look inside the key for settingScopeRefKey');
+});
+
+test('steps probes: the question for an indexColumn check is read-only, uses plain names, and refuses anything else', function ()
+{
+    $query = g2ml_stepsIndexColumnQuery(array('check' => 'indexColumn', 'table' => 'tblSettings', 'index' => 'UQ_setting_scope', 'column' => 'settingScopeRefKey'));
+    assert_same('sss', $query['types']);
+    assert_same(array('tblSettings', 'UQ_setting_scope', 'settingScopeRefKey'), $query['values']);
+    assert_contains('`COLUMN_NAME` = ?', $query['sql']);
+    assert_contains('`INDEX_NAME` = ?', $query['sql']);
+    assert_same(3, substr_count($query['sql'], '?'));
+    assert_same(0, preg_match('/\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b/i', $query['sql']));
+
+    assert_same(null, g2ml_stepsIndexColumnQuery(array('table' => 'tblSettings', 'index' => 'UQ')));
+    assert_same(null, g2ml_stepsIndexColumnQuery(array('table' => 'tbl Settings', 'index' => 'UQ', 'column' => 'c')));
+    assert_same(null, g2ml_stepsIndexColumnQuery(array('table' => 'tblSettings', 'index' => 'UQ', 'column' => 'c`')));
+    assert_same(null, g2ml_stepsIndexColumnQuery(array('table' => 'tblSettings', 'index' => 5, 'column' => 'c')));
+});
+
+test('steps probes: migration 013 cannot look finished when its last statement has not run', function ()
+{
+    $entry = g2mlStepsTest_byFile()['migrations/013_short_domain_verification.sql'];
+    $seen  = array();
+
+    foreach ($entry['probe'] as $check)
+    {
+        if ($check['check'] === 'noRow' && $check['table'] === 'tblOrgShortDomains')
+        {
+            assert_same(1, $check['where']['isActive']);
+            $seen[] = $check['where']['verificationStatus'];
+        }
+    }
+
+    sort($seen);
+    assert_same(array('failed', 'pending'), $seen, 'a probe for "no active domain is pending or failed"');
+    assert_false($entry['rerunnable'], 'Run again later, the same UPDATE would verify domains with no DNS proof');
+    assert_contains('ledger', $entry['probeBecause']);
+});
+
+test('steps order: a file named in "after" means its first run, and no mode\'s order loops', function ()
+{
+    $manifest = g2mlStepsTest_manifest();
+
+    foreach (g2ml_stepsModes() as $mode)
+    {
+        $answer = g2ml_stepsForMode($manifest, $mode);
+        assert_same('', g2ml_stepsAfterCycle($answer['steps']), 'the mode ' . $mode . ' has a circle in its "after" lists');
+    }
+
+    // 044 runs twice in the upgrade mode: the second run comes after the first run and the procedures that need it.
+    $steps  = g2ml_stepsForMode($manifest, 'upgrade')['steps'];
+    $first  = -1;
+    $second = -1;
+
+    foreach ($steps as $index => $step)
+    {
+        if ($step['file'] === 'migrations/044_shared_g2my_codes.sql')
+        {
+            if ($step['run'] === 1)
+            {
+                $first = $index;
+            }
+            else
+            {
+                $second = $index;
+                assert_true(in_array('migrations/044_shared_g2my_codes.sql', $step['after'], true), 'the second run comes after the first');
+
+                foreach ($step['after'] as $before)
+                {
+                    foreach ($steps as $position => $other)
+                    {
+                        if ($other['file'] === $before && $other['run'] === 1)
+                        {
+                            assert_true($position < $index, 'the second run of 044 lists ' . $before . ', which must come earlier');
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    assert_true($first >= 0 && $second > $first, 'both runs of 044 are in the upgrade list, the first before the second');
+
+    // No other step may name the second run: an "after" list holds file names, and a second run's identity is not one.
+    foreach ($manifest['steps'] as $entry)
+    {
+        foreach ($entry['after'] as $before)
+        {
+            assert_false(str_contains($before, ':again-after-code'), $entry['file'] . ' names a second run');
+        }
+    }
+
+    $withSecondRunName = $manifest;
+    $withSecondRunName['steps'][0]['after'] = array('migration:044_shared_g2my_codes:again-after-code');
+    assert_contains('not in the list', implode(' | ', g2ml_stepsValidate($withSecondRunName, g2ml_stepsSqlRoot())));
+});
+
+test('steps order: a circle in the "after" lists is found, and a second run is not a circle', function ()
+{
+    $make = function (string $id, string $file, array $after): array
+    {
+        return array('stepID' => $id, 'file' => $file, 'after' => $after);
+    };
+
+    $loop = array(
+        $make('a', 'a.sql', array('c.sql')),
+        $make('b', 'b.sql', array('a.sql')),
+        $make('c', 'c.sql', array('b.sql')),
+    );
+    assert_contains('->', g2ml_stepsAfterCycle($loop));
+
+    $self = array($make('a', 'a.sql', array('a.sql')));
+    assert_contains('a -> a', g2ml_stepsAfterCycle($self));
+
+    // A second run that comes after its own first run and a procedure that came after that first run: no circle.
+    $fine = array(
+        $make('m', 'm.sql', array()),
+        $make('p', 'p.sql', array('m.sql')),
+        $make('m:again-after-code', 'm.sql', array('m.sql', 'p.sql')),
+    );
+    assert_same('', g2ml_stepsAfterCycle($fine));
+    assert_same('', g2ml_stepsAfterCycle(array()));
 });
 
 test('steps validate: probes are required where a step cannot simply run again, and "touches" must be plain names', function ()

@@ -3668,9 +3668,25 @@
                     "check": "index",
                     "table": "tblOrgShortDomains",
                     "index": "IDX_short_domain_status"
+                },
+                {
+                    "check": "noRow",
+                    "table": "tblOrgShortDomains",
+                    "where": {
+                        "isActive": 1,
+                        "verificationStatus": "pending"
+                    }
+                },
+                {
+                    "check": "noRow",
+                    "table": "tblOrgShortDomains",
+                    "where": {
+                        "isActive": 1,
+                        "verificationStatus": "failed"
+                    }
                 }
             ],
-            "probeBecause": "The column, index checks name things this file adds; when every one is there, the file has run.",
+            "probeBecause": "The column and index checks name things this file adds. Its last statement marks every active short domain verified and leaves nothing to look for, so the two noRow checks hold only when no active domain is still pending or failed: a run cut off before that statement does not look finished. After the file has run, a domain that is later active but pending or failed makes these checks stop holding, so for a database that has been in use the ledger record, not this probe, is the evidence that it ran.",
             "touches": [
                 "tblOrgShortDomains"
             ],
@@ -3859,12 +3875,13 @@
                     "column": "settingScopeRefKey"
                 },
                 {
-                    "check": "index",
+                    "check": "indexColumn",
                     "table": "tblSettings",
-                    "index": "UQ_setting_scope"
+                    "index": "UQ_setting_scope",
+                    "column": "settingScopeRefKey"
                 }
             ],
-            "probeBecause": "The column, index checks name things this file adds; when every one is there, the file has run.",
+            "probeBecause": "The column and index checks name things this file adds. The key keeps its NAME (UQ_setting_scope) before and after the file, so the index check looks inside it: the file has run only when the key covers the new settingScopeRefKey column.",
             "touches": [
                 "tblSettings"
             ],

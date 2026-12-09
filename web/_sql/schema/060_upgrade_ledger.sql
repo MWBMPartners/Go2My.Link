@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS `tblUpgradeRuns` (
         COMMENT 'running, finished, failed, stopped or taken_over (a stale lock another run took over)',
 
     `startedByUserUID`  BIGINT UNSIGNED     DEFAULT NULL
-        COMMENT 'The administrator who started the run; NULL for the installer, the command line, or after that account is erased. No foreign key, on purpose',
+        COMMENT 'The administrator who started the run; NULL for the installer or the command line. The account number is kept (as in other audit records) even if that account is later erased; it is a number, not a name. No foreign key, on purpose',
 
     `startedVia`        VARCHAR(20)         NOT NULL DEFAULT 'manual'
         COMMENT 'installer, wizard, token, command_line or manual',
@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS `tblUpgradeLedger` (
         COMMENT 'How many of the file statements had run. Lets a stopped step be resumed from there',
 
     `appliedByUserUID`  BIGINT UNSIGNED     DEFAULT NULL
-        COMMENT 'The administrator who ran the step; NULL for the installer, the command line, or after that account is erased. No foreign key, on purpose',
+        COMMENT 'The administrator who ran the step; NULL for the installer or the command line. The account number is kept (as in other audit records) even if that account is later erased; it is a number, not a name. No foreign key, on purpose',
 
     `appliedVia`        VARCHAR(20)         NOT NULL DEFAULT 'manual'
         COMMENT 'installer, wizard, token, command_line or manual',

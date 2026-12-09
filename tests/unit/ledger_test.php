@@ -81,6 +81,55 @@ test('ledger (W3): the sentence is cleaned before it is stored', function (): vo
     assert_same('', g2ml_ledgerCleanMessage("   \n  "));
 });
 
+test('ledger (W3): e-mail and IPv6 addresses are masked, and text after an unmatched quote is cut', function (): void
+{
+    assert_same('Mail to [email] failed', g2ml_ledgerCleanMessage('Mail to jo.smith+x@example.co.uk failed'));
+    assert_same('Cannot reach [address] now', g2ml_ledgerCleanMessage('Cannot reach 2001:db8::1 now'));
+    assert_same('Cannot reach [address] now', g2ml_ledgerCleanMessage('Cannot reach ::1 now'));
+    assert_same('Cannot reach [address] now', g2ml_ledgerCleanMessage('Cannot reach fe80::1ff:fe23:4567:890a now'));
+    assert_same('Cannot reach [address] now', g2ml_ledgerCleanMessage('Cannot reach ::ffff:10.0.0.1 now'));
+    assert_same('Cannot reach [address] now', g2ml_ledgerCleanMessage('Cannot reach 2001:0db8:85a3:0000:0000:8a2e:0370:7334 now'));
+    assert_same('Duplicate entry [removed]', g2ml_ledgerCleanMessage("Duplicate entry 'abc-secret"));
+    assert_same("Duplicate [removed]", g2ml_ledgerCleanMessage('Duplicate "abc-secret and more'));
+    assert_same("Value '[removed]' then [removed]", g2ml_ledgerCleanMessage("Value 'one' then 'two"));
+    assert_same('Name [removed]', g2ml_ledgerCleanMessage('Name `broken'));
+    assert_false(str_contains(g2ml_ledgerCleanMessage("Duplicate entry 'jo@example.com"), 'jo@'));
+    // Plain sentences with no quote or address are left alone.
+    assert_same('Step 3 of 5 finished at 10 seconds', g2ml_ledgerCleanMessage('Step 3 of 5 finished at 10 seconds'));
+});
+
+test('ledger (W3): the file header says the ledger needs its own autocommit connection, and the write functions have a guard', function (): void
+{
+    $library = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/setup/ledger.php');
+
+    assert_contains('OWN connection', $library);
+    assert_contains('autocommit', $library);
+
+    foreach (array('g2ml_ledgerRecordStart', 'g2ml_ledgerRecordProgress', 'g2ml_ledgerRecordFinish', 'g2ml_ledgerRecordMarked', 'g2ml_ledgerMarkInterrupted', 'g2ml_runLockAcquire', 'g2ml_runLockRenew', 'g2ml_runLockRelease') as $function)
+    {
+        $start = strpos($library, 'function ' . $function . '(');
+        assert_true($start !== false, $function);
+        $body = substr($library, (int) $start, 2500);
+        assert_contains('g2ml_ledgerGuard($db)', $body, $function . ' must start with the transaction guard');
+    }
+});
+
+test('ledger (W3): the account-number comments agree with what the code does', function (): void
+{
+    $schema = g2ml_w3u_read('schema/060_upgrade_ledger.sql');
+    $mig    = g2ml_w3u_read('migrations/060_upgrade_ledger.sql');
+
+    foreach (array($schema, $mig) as $text)
+    {
+        assert_false(str_contains($text, 'after that account is erased'), 'nothing clears these columns');
+        assert_same(2, substr_count($text, 'The account number is kept'));
+    }
+
+    $inventory = (string) file_get_contents(dirname(__DIR__, 2) . '/docs/privacy/data-inventory.md');
+    assert_contains('`tblUpgradeLedger`', $inventory);
+    assert_contains('`tblUpgradeRuns`', $inventory);
+});
+
 test('ledger (W3): the decision table', function (): void
 {
     $sum  = str_repeat('a', 64);

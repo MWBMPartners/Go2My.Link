@@ -556,6 +556,151 @@ test('lock (W3): a missing table is an error, not a crash', function () use (&$g
     assert_true(g2ml_runLockAcquire($empty)['acquired']);
 });
 
+test('ledger (W3): a run that lost the lock cannot write the ledger (start, progress, finish, interrupted)', function () use (&$g2mlW3): void
+{
+    $conA = g2ml_w3_connect($g2mlW3['a']);
+    $conB = g2ml_w3_connect($g2mlW3['a']);
+    mysqli_query($conA, 'DELETE FROM `tblUpgradeLedger`');
+    mysqli_query($conA, 'DELETE FROM `tblUpgradeRuns`');
+    $sum = str_repeat('7', 64);
+    $id  = g2ml_ledgerStepID('migration', '920_lockloss.sql');
+
+    // Run A takes the lock and starts the step.
+    $runA = g2ml_runLockAcquire($conA, array('via' => 'wizard'));
+    assert_true($runA['acquired']);
+    assert_true(g2ml_ledgerRecordStart($conA, $id, 'migration', '920_lockloss.sql', $sum, array(), $runA['runID'], $runA['token']));
+    assert_same((string) $runA['runID'], (string) g2ml_ledgerGet($conA, $id)['runID']);
+    assert_true(g2ml_ledgerRecordProgress($conA, $id, 2, $runA['runID'], $runA['token']));
+
+    // Run A pauses; run B takes the lock over and starts the same step again.
+    g2ml_w3_age($conA, $runA['runID'], 20);
+    $runB = g2ml_runLockAcquire($conB, array('via' => 'wizard'), true);
+    assert_same('taken-over', $runB['reason']);
+    assert_true(g2ml_ledgerRecordStart($conB, $id, 'migration', '920_lockloss.sql', $sum, array(), $runB['runID'], $runB['token']));
+    assert_true(g2ml_ledgerRecordProgress($conB, $id, 5, $runB['runID'], $runB['token']));
+
+    // Run A wakes up: every write it tries is refused and B's row is untouched.
+    assert_false(g2ml_ledgerRecordProgress($conA, $id, 99, $runA['runID'], $runA['token']), 'progress');
+    assert_false(g2ml_ledgerRecordFinish($conA, $id, 'done', 99, 'Late.', $runA['runID'], $runA['token']), 'finish');
+    assert_false(g2ml_ledgerMarkInterrupted($conA, $id, 'Late.', $runA['runID'], $runA['token']), 'interrupted');
+    assert_false(g2ml_ledgerRecordStart($conA, $id, 'migration', '920_lockloss.sql', str_repeat('8', 64), array(), $runA['runID'], $runA['token']), 'start');
+    $row = g2ml_ledgerGet($conB, $id);
+    assert_same('started', $row['stepStatus']);
+    assert_same('5', (string) $row['statementsDone']);
+    assert_same((string) $runB['runID'], (string) $row['runID']);
+    assert_same($sum, $row['fileChecksum']);
+    assert_same(null, $row['outcomeMessage']);
+
+    // A wrong token is refused too, and the real holder can still finish.
+    assert_false(g2ml_ledgerRecordFinish($conB, $id, 'done', 9, '', $runB['runID'], 'not-the-token'));
+    assert_true(g2ml_ledgerRecordFinish($conB, $id, 'done', 9, '', $runB['runID'], $runB['token']));
+    assert_same('done', g2ml_ledgerGet($conB, $id)['stepStatus']);
+
+    // Marking another dead run's step interrupted works for the current holder only.
+    $other = g2ml_ledgerStepID('migration', '921_other.sql');
+    assert_true(g2ml_ledgerRecordStart($conB, $other, 'migration', '921_other.sql', $sum, array('runID' => $runA['runID'])));
+    assert_false(g2ml_ledgerMarkInterrupted($conB, $other, 'x', $runA['runID'], $runA['token']));
+    assert_true(g2ml_ledgerMarkInterrupted($conB, $other, 'x', $runB['runID'], $runB['token']));
+
+    assert_true(g2ml_runLockRelease($conB, $runB['runID'], $runB['token']));
+    mysqli_query($conA, 'DELETE FROM `tblUpgradeLedger`');
+    mysqli_query($conA, 'DELETE FROM `tblUpgradeRuns`');
+});
+
+test('ledger (W3): a write inside an open transaction is refused, not silently lost', function () use (&$g2mlW3): void
+{
+    $con = g2ml_w3_connect($g2mlW3['a']);
+    mysqli_query($con, 'DELETE FROM `tblUpgradeLedger`');
+    mysqli_query($con, 'DELETE FROM `tblUpgradeRuns`');
+    $sum = str_repeat('6', 64);
+    $id  = g2ml_ledgerStepID('migration', '922_trx.sql');
+
+    assert_true(g2ml_ledgerRecordStart($con, $id, 'migration', '922_trx.sql', $sum), 'trx1');
+    assert_same('', g2ml_ledgerLastRefusal());
+
+    // Autocommit switched off.
+    mysqli_autocommit($con, false);
+    assert_false(g2ml_ledgerRecordFinish($con, $id, 'done', 1), 'trx2');
+    assert_true(str_contains(g2ml_ledgerLastRefusal(), 'transaction'));
+    assert_false(g2ml_ledgerRecordProgress($con, $id, 1), 'trx3');
+    assert_false(g2ml_ledgerMarkInterrupted($con, $id), 'trx4');
+    assert_false(g2ml_ledgerRecordMarked($con, 'seed:923_trx', 'seed', '923_trx.sql', $sum, 'baseline'), 'trx5');
+    assert_false(g2ml_runLockRenew($con, 1, 'x'), 'trx6');
+    assert_false(g2ml_runLockRelease($con, 1, 'x'), 'trx7');
+    $refused = g2ml_runLockAcquire($con);
+    assert_false($refused['acquired'], 'trx8');
+    assert_same('in-transaction', $refused['reason']);
+    mysqli_rollback($con);
+    mysqli_autocommit($con, true);
+
+    // An explicit transaction that has touched a table.
+    mysqli_begin_transaction($con);
+    mysqli_query($con, "UPDATE `tblUpgradeLedger` SET `statementsDone` = 1 WHERE `stepID` = '" . $id . "'");
+    assert_false(g2ml_ledgerRecordFinish($con, $id, 'done', 1), 'trx9');
+    assert_true(str_contains(g2ml_ledgerLastRefusal(), 'transaction'));
+    mysqli_rollback($con);
+
+    // A bare START TRANSACTION that has touched nothing yet is seen too.
+    mysqli_query($con, 'START TRANSACTION');
+    assert_false(g2ml_ledgerRecordFinish($con, $id, 'done', 1), 'bare start transaction');
+    mysqli_query($con, 'ROLLBACK');
+
+    // Outside any transaction it works again, and the earlier refusal changed nothing.
+    assert_same('started', g2ml_ledgerGet($con, $id)['stepStatus']);
+    assert_true(g2ml_ledgerRecordFinish($con, $id, 'done', 1), 'trx10');
+    assert_same('', g2ml_ledgerLastRefusal());
+    mysqli_query($con, 'DELETE FROM `tblUpgradeLedger`');
+});
+
+test('ledger (W3): a start refuses to reset a finished step that cannot run again, or one another live run is working on', function () use (&$g2mlW3): void
+{
+    $con = g2ml_w3_connect($g2mlW3['a']);
+    $two = g2ml_w3_connect($g2mlW3['a']);
+    mysqli_query($con, 'DELETE FROM `tblUpgradeLedger`');
+    mysqli_query($con, 'DELETE FROM `tblUpgradeRuns`');
+    $sum = str_repeat('5', 64);
+
+    // Done, baseline and adopted migrations are never started again.
+    foreach (array('done', 'baseline', 'adopted') as $index => $status)
+    {
+        $id = 'migration:93' . $index . '_x';
+
+        if ($status === 'done')
+        {
+            assert_true(g2ml_ledgerRecordStart($con, $id, 'migration', '93' . $index . '_x.sql', $sum));
+            assert_true(g2ml_ledgerRecordFinish($con, $id, 'done', 1));
+        }
+        else
+        {
+            assert_true(g2ml_ledgerRecordMarked($con, $id, 'migration', '93' . $index . '_x.sql', $sum, $status));
+        }
+
+        assert_false(g2ml_ledgerRecordStart($con, $id, 'migration', '93' . $index . '_x.sql', str_repeat('4', 64)), $status . ' migration');
+        assert_true(str_contains(g2ml_ledgerLastRefusal(), 're-runnable'));
+        assert_same($status, g2ml_ledgerGet($con, $id)['stepStatus']);
+        assert_same($sum, g2ml_ledgerGet($con, $id)['fileChecksum']);
+        // A re-runnable step (a seed) may be started again.
+        assert_true(g2ml_ledgerRecordStart($con, $id, 'seed', '93' . $index . '_x.sql', str_repeat('4', 64), array(), 0, '', true), $status . ' seed');
+        assert_same('started', g2ml_ledgerGet($con, $id)['stepStatus']);
+    }
+
+    // A step started by another run that is alive cannot be taken by a different run.
+    $live = g2ml_runLockAcquire($con, array('via' => 'wizard'));
+    $id   = 'migration:940_live';
+    assert_true(g2ml_ledgerRecordStart($con, $id, 'migration', '940_live.sql', $sum, array(), $live['runID'], $live['token']));
+    assert_false(g2ml_ledgerRecordStart($two, $id, 'migration', '940_live.sql', $sum, array('runID' => $live['runID'] + 100)));
+    assert_same((string) $live['runID'], (string) g2ml_ledgerGet($con, $id)['runID']);
+    // The same run may start it again (a retry within the run).
+    assert_true(g2ml_ledgerRecordStart($con, $id, 'migration', '940_live.sql', $sum, array(), $live['runID'], $live['token']));
+    // Once that run has gone quiet, another can take the step.
+    g2ml_w3_age($con, $live['runID'], 20);
+    assert_true(g2ml_ledgerRecordStart($two, $id, 'migration', '940_live.sql', $sum, array('runID' => $live['runID'] + 100)));
+    assert_same((string) ($live['runID'] + 100), (string) g2ml_ledgerGet($con, $id)['runID']);
+
+    mysqli_query($con, 'DELETE FROM `tblUpgradeLedger`');
+    mysqli_query($con, 'DELETE FROM `tblUpgradeRuns`');
+});
+
 test('migration 060 (W3): schema, migration and the library end in the same shape; running it twice changes nothing', function () use (&$g2mlW3): void
 {
     g2ml_w3_create($g2mlW3['schema']);

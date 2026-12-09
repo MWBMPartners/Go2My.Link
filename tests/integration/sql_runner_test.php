@@ -946,11 +946,89 @@ test('sql runner db: a stateful list that fails part-way says the only safe plac
     $answer = g2ml_sqlRunStatements($connection, $list);
 
     assert_true($answer['failed']);
-    assert_same(2, $answer['nextIndex']);
-    assert_false($answer['resumeIsSafe']);
+    assert_same(0, $answer['nextIndex'], 'A stateful list is only ever started again from the beginning');
+    assert_same(4, $answer['remaining']);
+    assert_true($answer['resumeIsSafe']);
     assert_same(0, $answer['lastSafeIndex'], 'The done results after lastSafeIndex are not durable');
-    mysqli_query($connection, 'ROLLBACK');
+    assert_same(2, $answer['results'][count($answer['results']) - 1]['index'], 'The failed statement is still named');
+    // The runner already ended the transaction: the insert is gone with no ROLLBACK from the test.
     assert_same('0', g2ml_w1_rows($connection, 'SELECT COUNT(*) FROM `tblW1Mid`')[0][0]);
+});
+
+/**
+ * Whether a connection is inside a transaction right now. A savepoint can be
+ * rolled back to only inside one (the InnoDB transaction list is cached by the
+ * server for a tenth of a second, so it is not used).
+ *
+ * @param  mysqli $connection The connection.
+ * @return bool
+ */
+function g2ml_w1_inTransaction(mysqli $connection): bool
+{
+    return g2ml_w1_inMode(MYSQLI_REPORT_OFF, function () use ($connection)
+    {
+        if (mysqli_query($connection, 'SAVEPOINT `g2ml_w1_probe`') === false)
+        {
+            return false;
+        }
+
+        $inside = (mysqli_query($connection, 'ROLLBACK TO SAVEPOINT `g2ml_w1_probe`') !== false);
+        mysqli_query($connection, 'ROLLBACK');
+
+        return $inside;
+    });
+}
+
+test('sql runner db: after a failed stateful run no transaction and no named lock is left on the connection', function ()
+{
+    global $g2mlW1;
+
+    $connection = g2ml_w1_connect($g2mlW1['small']);
+    $other      = g2ml_w1_connect($g2mlW1['small']);
+    g2ml_sqlRunStatements($connection, ['DROP TABLE IF EXISTS `tblW1Left`', 'CREATE TABLE `tblW1Left` (`a` INT NOT NULL) ENGINE=InnoDB']);
+
+    $list   = ['START TRANSACTION', 'INSERT INTO `tblW1Left` VALUES (1)', "SELECT GET_LOCK('g2ml_w1_left', 1)", 'INSERT INTO `tblW1NoSuchTableAtAll` VALUES (2)', 'COMMIT'];
+    $answer = g2ml_sqlRunStatements($connection, $list);
+
+    assert_true($answer['failed']);
+    assert_same(0, $answer['nextIndex']);
+    assert_false(g2ml_w1_inTransaction($connection), 'a transaction was left open');
+    assert_same('0', g2ml_w1_rows($other, 'SELECT COUNT(*) FROM `tblW1Left`')[0][0], 'the insert was not rolled back');
+    // The named lock is free again, so another connection can take it at once.
+    assert_same('1', g2ml_w1_rows($other, "SELECT GET_LOCK('g2ml_w1_left', 0)")[0][0], 'the named lock was left held');
+    mysqli_query($other, "DO RELEASE_LOCK('g2ml_w1_left')");
+
+    // A finished stateful run is not touched: the commit stays.
+    $good = g2ml_sqlRunStatements($connection, ['START TRANSACTION', 'INSERT INTO `tblW1Left` VALUES (7)', 'COMMIT']);
+    assert_true($good['finished']);
+    assert_same('1', g2ml_w1_rows($other, 'SELECT COUNT(*) FROM `tblW1Left`')[0][0]);
+});
+
+test('sql runner db: a stateful list is never started half-way', function ()
+{
+    global $g2mlW1;
+
+    $connection = g2ml_w1_connect($g2mlW1['small']);
+    g2ml_sqlRunStatements($connection, ['DROP TABLE IF EXISTS `tblW1Half`', 'CREATE TABLE `tblW1Half` (`a` INT NOT NULL) ENGINE=InnoDB']);
+    $list = ['START TRANSACTION', 'INSERT INTO `tblW1Half` VALUES (1)', 'INSERT INTO `tblW1Half` VALUES (2)', 'COMMIT'];
+
+    foreach ([1, 2, 3] as $start)
+    {
+        $answer = g2ml_sqlRunStatements($connection, $list, $start);
+        assert_true($answer['failed'], 'start ' . $start);
+        assert_false($answer['finished']);
+        assert_same(0, $answer['nextIndex']);
+        assert_same(1, count($answer['results']));
+        assert_contains('from the beginning', $answer['results'][0]['error']);
+        assert_same('0', g2ml_w1_rows($connection, 'SELECT COUNT(*) FROM `tblW1Half`')[0][0], 'nothing may have run from start ' . $start);
+    }
+
+    // From the start it runs; at the end (nothing left) it is simply finished.
+    $whole = g2ml_sqlRunStatements($connection, $list, 0);
+    assert_true($whole['finished']);
+    $after = g2ml_sqlRunStatements($connection, $list, 4);
+    assert_true($after['finished']);
+    assert_same('2', g2ml_w1_rows($connection, 'SELECT COUNT(*) FROM `tblW1Half`')[0][0]);
 });
 
 test('sql runner db: a stateless list is cut and resumed on a NEW connection', function ()
@@ -1046,8 +1124,17 @@ test('sql runner db: the file\'s plain session settings are set again on a NEW c
         $third = g2ml_w1_connect($g2mlW1['small']);
         $got   = g2ml_sqlRunStatements($third, $list, 3);
         assert_true($got['stateful']);
-        assert_same(1, $got['replayed'], 'Only the plain SET NAMES is replayed');
-        assert_true($got['finished']);
+        // A stateful list is never started half-way, so nothing is replayed and nothing runs.
+        assert_true($got['failed']);
+        assert_same(0, $got['replayed']);
+        assert_same(0, $got['nextIndex']);
+        // The replay itself (only plain settings, in order) is unit-tested with g2ml_sqlSessionReplay(); a stateless list resumed on a new connection replays its plain settings.
+        $plainList = ['SET NAMES utf8mb4', "SET sql_mode = ''", 'SELECT 1', 'SELECT 2'];
+        $fourth    = g2ml_w1_connect($g2mlW1['small']);
+        $resumed   = g2ml_sqlRunStatements($fourth, $plainList, 2);
+        assert_false($resumed['stateful'], $resumed['statefulReason']);
+        assert_same(2, $resumed['replayed'], 'Both plain settings are replayed');
+        assert_true($resumed['finished'], json_encode($resumed['results']));
     });
 });
 
@@ -1066,7 +1153,9 @@ test('sql runner db: an empty statement is a plain failure, and a USE inside an 
 
         assert_true($empty['failed']);
         assert_same('failed', $empty['results'][1]['outcome']);
-        assert_same(1, $empty['nextIndex']);
+        assert_same(1, $empty['results'][1]['index']);
+        // An empty statement makes the list stateful (the runner does not know what it is), so a failure sends the caller back to the start.
+        assert_same(0, $empty['nextIndex']);
         assert_true($empty['results'][1]['error'] !== '');
     }
 

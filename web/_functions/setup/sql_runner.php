@@ -72,9 +72,27 @@
  *      wizard runs each of them whole, in ONE request. The files are small.
  *      Schema, procedure and seed files are mostly stateless and can be cut.
  *      If a stateful run fails half way, nothing about the connection can be
- *      rebuilt: the answer's 'lastSafeIndex' is 0, and the caller must decide
- *      (the files are written so that a rerun is safe, or the wizard stops and
- *      says so). 'done' results after 'lastSafeIndex' are not durable.
+ *      rebuilt: the answer's 'nextIndex' and 'lastSafeIndex' are 0, the runner
+ *      ends any open transaction (ROLLBACK) and lets go of named locks on the
+ *      caller's connection, and the caller must decide (the files are written so
+ *      that a rerun is safe, or the wizard stops and says so). 'done' results
+ *      after 'lastSafeIndex' are not durable. A stateful list is also refused if
+ *      it is started at any position other than 0.
+ *
+ *      WHAT THE SORTING CAN AND CANNOT SEE. It reads the text of each statement
+ *      only. It CAN see: transactions, autocommit, @variables (also written
+ *      @`x`, @'x' and @"x"), prepared statements, lock functions (also written
+ *      in backticks), the connection's last-inserted and row counts
+ *      (LAST_INSERT_ID, ROW_COUNT, FOUND_ROWS, LASTVAL), temporary tables,
+ *      GLOBAL settings, a USE that will be run, and an executable comment a
+ *      different server version would read as another kind of statement. It
+ *      CANNOT see inside a stored function, procedure or trigger: one that sets
+ *      an @variable or opens a transaction when it runs is invisible, because
+ *      only its CREATE is read. Session settings that a file makes (SET ...)
+ *      stay on the caller's connection after the run; the plan engine (W4) must
+ *      set the session it wants on EVERY connection it opens, and must not rely
+ *      on a file to have done it. When in doubt a statement counts as stateful:
+ *      so does one whose check fails inside the pattern engine.
  *
  *   3. THE SAFETY SCAN (g2ml_sqlSafetyScan). A static look at a list of
  *      statements that reports the dangerous kinds: dropping, renaming or
@@ -734,6 +752,111 @@ function g2ml_sqlReadAsServer(string $sql, bool $readExecutable = true): string
 }
 
 /**
+ * Return the statement text with every quoted text emptied and every ordinary
+ * comment removed, but with names in backticks KEPT (g2ml_sqlMaskLiterals()
+ * empties them too, which hides the name of a procedure, a column or a quoted
+ * function such as `GET_LOCK`). Executable comments (and optimiser hints) keep
+ * their inside. Not upper-cased and white space is not collapsed. Used to read
+ * routine names, the columns an ON DUPLICATE KEY UPDATE sets, and to catch lock
+ * functions written in backticks.
+ *
+ * @param  string $sql One statement.
+ * @return string
+ */
+function g2ml_sqlMaskKeepNames(string $sql): string
+{
+    $length   = strlen($sql); // Bytes to read.
+    $position = 0;            // Where we are.
+    $masked   = '';           // The answer so far.
+
+    while ($position < $length) // One character or piece at a time.
+    {
+        $char = $sql[$position]; // The character here.
+
+        if ($char === "'" || $char === '"') // A quoted text: keep only the quotes.
+        {
+            $end = g2ml_sqlFindQuoteEnd($sql, $position, $length); // Where it ends.
+
+            if ($end === -1) // Never closed: the rest is text.
+            {
+                $end = $length;
+            }
+
+            $masked   = $masked . $char . $char; // Empty text.
+            $position = $end;                    // Skip it.
+            continue;
+        }
+
+        if ($char === '`') // A name: keep it whole.
+        {
+            $end = g2ml_sqlFindQuoteEnd($sql, $position, $length); // Where it ends.
+
+            if ($end === -1) // Never closed.
+            {
+                $end = $length;
+            }
+
+            $masked   = $masked . substr($sql, $position, $end - $position); // The name with its backticks.
+            $position = $end;                                                // Skip it.
+            continue;
+        }
+
+        if ($char === '#' || ($char === '-' && $position + 1 < $length && $sql[$position + 1] === '-')) // A comment to the end of the line.
+        {
+            $newline = strpos($sql, "\n", $position); // End of the line.
+
+            if ($newline === false) // Comment to the end.
+            {
+                break;
+            }
+
+            $position = $newline; // Keep the newline itself.
+            continue;
+        }
+
+        if ($char === '/' && $position + 1 < $length && $sql[$position + 1] === '*') // A block comment.
+        {
+            $close = strpos($sql, '*/', $position + 2); // Its end.
+
+            if ($close === false) // Never closed.
+            {
+                break;
+            }
+
+            $third = ''; // The character after "/*".
+
+            if ($position + 2 < $length) // There is one.
+            {
+                $third = $sql[$position + 2];
+            }
+
+            if ($third === '!' || $third === '+') // Executable: keep what is inside.
+            {
+                $inside = (string) preg_replace('/^\d*/', '', substr($sql, $position + 3, $close - $position - 3)); // Without version digits.
+                $masked = $masked . ' ' . g2ml_sqlMaskKeepNames($inside) . ' ';
+            }
+            elseif ($third === 'M' && $position + 3 < $length && $sql[$position + 3] === '!') // MariaDB's executable form.
+            {
+                $inside = (string) preg_replace('/^\d*/', '', substr($sql, $position + 4, $close - $position - 4)); // Without version digits.
+                $masked = $masked . ' ' . g2ml_sqlMaskKeepNames($inside) . ' ';
+            }
+            else // Ordinary comment: a space.
+            {
+                $masked = $masked . ' ';
+            }
+
+            $position = $close + 2; // After the comment.
+            continue;
+        }
+
+        $masked   = $masked . $char; // Ordinary character.
+        $position = $position + 1;   // Next one.
+    }
+
+    return $masked;
+}
+
+/**
  * Say what kind a statement is, from its first words, for example "CREATE
  * TABLE", "CREATE PROCEDURE", "INSERT", "SET". Only the kind is returned, never
  * any value from the statement, so it is safe to show. The statement is read as
@@ -741,13 +864,14 @@ function g2ml_sqlReadAsServer(string $sql, bool $readExecutable = true): string
  * executable comment, or a mysqldump-style CREATE split across executable
  * comments, is read by what is inside.
  *
- * @param  string $sql One statement.
+ * @param  string $sql            One statement.
+ * @param  bool   $readExecutable False reads it as a server that ignores executable comments it does not know (an old one, or MySQL for MariaDB's /*M! form).
  * @return string Upper-case words, or "" when there is nothing readable.
  */
-function g2ml_sqlStatementKind(string $sql): string
+function g2ml_sqlStatementKind(string $sql, bool $readExecutable = true): string
 {
     // Only the first part of the statement is needed to tell what it is.
-    $rest = ltrim(g2ml_sqlReadAsServer(substr(ltrim($sql), 0, 20000)));
+    $rest = ltrim(g2ml_sqlReadAsServer(substr(ltrim($sql), 0, 20000), $readExecutable));
     $rest = substr($rest, 0, 600);
 
     // "CREATE DEFINER=`x`@`y` PROCEDURE" and "CREATE OR REPLACE ..." and
@@ -944,10 +1068,16 @@ function g2ml_sqlPlainSessionSet(string $sql): bool
  * header), or "" when the statement is stateless. The sentence never repeats a
  * value from the statement.
  *
- * @param  string $sql One statement.
+ * When in doubt the answer is "stateful": a pattern check that fails inside the
+ * engine (for example it hits a limit on a huge statement) counts as stateful,
+ * and so does a statement the server could read two ways (an executable comment
+ * that only some servers run).
+ *
+ * @param  string $sql                 One statement.
+ * @param  bool   $skipDatabaseSwitch  True (the default) when the runner will skip USE; false when it will run it, which changes the connection's current database.
  * @return string
  */
-function g2ml_sqlStatefulReason(string $sql): string
+function g2ml_sqlStatefulReason(string $sql, bool $skipDatabaseSwitch = true): string
 {
     $kind = g2ml_sqlStatementKind($sql);
 
@@ -956,41 +1086,51 @@ function g2ml_sqlStatefulReason(string $sql): string
         return 'A statement of a kind the runner does not recognise.';
     }
 
+    // A server that ignores an executable comment it does not know reads the statement differently: if the kind changes, the statement is not predictable.
+    $otherKind = g2ml_sqlStatementKind($sql, false);
+
+    if ($otherKind !== '' && $otherKind !== $kind)
+    {
+        return 'A statement that a different server version would read as another kind (it uses an executable comment).';
+    }
+
     $masked = g2ml_sqlMaskLiterals($sql);
+    // The same text with the names in backticks kept, so a lock or session function written in backticks is still seen.
+    $kept   = strtoupper(str_replace('`', '', g2ml_sqlMaskKeepNames($sql)));
 
-    if (preg_match('/^(?:START\s+TRANSACTION\b|BEGIN\b|COMMIT\b|ROLLBACK\b|SAVEPOINT\b|RELEASE\s+SAVEPOINT\b|XA\b)/', $masked) === 1)
+    // Each check: the text it reads, the pattern and the sentence. Order matters only for which sentence is given first.
+    $checks = array(
+        array($masked, '/^(?:START\s+TRANSACTION\b|BEGIN\b|COMMIT\b|ROLLBACK\b|SAVEPOINT\b|RELEASE\s+SAVEPOINT\b|XA\b)/', 'A statement that starts or ends a transaction.'),
+        array($masked, '/\bAUTOCOMMIT\b/', 'A statement that uses autocommit.'),
+        // A user variable: @name, or @ followed by a quote (@`k`, @'k', @"k"). The quote cases are not counted when the @ follows a quoted name, which is an account name such as `a`@`b` or 'u'@'h'.
+        array($masked, '/(?<![@\w])@(?!@)[\w$.]/', 'A statement that uses a user variable (a name starting with @).'),
+        array($masked, '/(?<![@\w])(?<![\'"`])(?<![\'"`] )@(?!@)\s*[\'"`]/', 'A statement that uses a user variable (a name starting with @).'),
+        array($masked, '/\b(?:PREPARE|EXECUTE|DEALLOCATE)\b/', 'A statement that builds or runs a prepared statement.'),
+        array($masked, '/\b(?:LOCK|UNLOCK)\s+TABLES?\b|\bFLUSH\b/', 'A statement that takes or releases a lock, flushes, or waits.'),
+        array($kept, '/\bGET_LOCK\b|\bRELEASE_(?:ALL_)?LOCKS?\b|\bIS_(?:USED|FREE)_LOCK\b|\bSLEEP\s*\(/', 'A statement that takes or releases a lock, flushes, or waits.'),
+        array($kept, '/\b(?:LAST_INSERT_ID|ROW_COUNT|FOUND_ROWS|LASTVAL)\s*\(|\bPREVIOUS\s+VALUE\s+FOR\b/', 'A statement that reads a value kept by the connection (such as the last inserted number).'),
+        array($masked, '/\b(?:CREATE|DROP)\s+(?:OR\s+REPLACE\s+)?TEMPORARY\b/', 'A statement that makes or drops a temporary table.'),
+        array($masked, '/\bSET\s+(?:GLOBAL|PERSIST(?:_ONLY)?)\b|@@(?:GLOBAL|PERSIST(?:_ONLY)?)\./', 'A statement that changes a global setting.'),
+    );
+
+    foreach ($checks as $check)
     {
-        return 'A statement that starts or ends a transaction.';
+        $found = preg_match($check[1], $check[0]);
+
+        if ($found === false) // The engine could not run the pattern: when in doubt, stateful.
+        {
+            return 'A check on the statement failed inside the engine, so it is treated as stateful.';
+        }
+
+        if ($found === 1)
+        {
+            return $check[2];
+        }
     }
 
-    if (preg_match('/\bAUTOCOMMIT\b/', $masked) === 1)
+    if ($kind === 'USE' && $skipDatabaseSwitch === false) // USE changes the connection's current database, which a new connection would not have.
     {
-        return 'A statement that uses autocommit.';
-    }
-
-    if (preg_match('/(?<![@\w])@(?!@)[\w$.]/', $masked) === 1)
-    {
-        return 'A statement that uses a user variable (a name starting with @).';
-    }
-
-    if (preg_match('/\b(?:PREPARE|EXECUTE|DEALLOCATE)\b/', $masked) === 1)
-    {
-        return 'A statement that builds or runs a prepared statement.';
-    }
-
-    if (preg_match('/\b(?:LOCK|UNLOCK)\s+TABLES?\b|\bFLUSH\b|\bGET_LOCK\b|\bRELEASE_(?:ALL_)?LOCKS?\b|\bIS_(?:USED|FREE)_LOCK\b|\bSLEEP\s*\(/', $masked) === 1)
-    {
-        return 'A statement that takes or releases a lock, flushes, or waits.';
-    }
-
-    if (preg_match('/\b(?:CREATE|DROP)\s+(?:OR\s+REPLACE\s+)?TEMPORARY\b/', $masked) === 1)
-    {
-        return 'A statement that makes or drops a temporary table.';
-    }
-
-    if (preg_match('/\bSET\s+(?:GLOBAL|PERSIST(?:_ONLY)?)\b|@@(?:GLOBAL|PERSIST(?:_ONLY)?)\./', $masked) === 1)
-    {
-        return 'A statement that changes a global setting.';
+        return 'A USE statement that will be run, which changes the connection\'s current database.';
     }
 
     if ($kind === 'SET')
@@ -1025,15 +1165,16 @@ function g2ml_sqlStatefulReason(string $sql): string
  * the file header for the rule. The test is deliberately conservative: when in
  * doubt a list is stateful.
  *
- * @param  array<int, string> $statements The statements.
+ * @param  array<int, string> $statements         The statements.
+ * @param  bool               $skipDatabaseSwitch True (the default) when the runner skips USE; false makes a USE statement stateful.
  * @return array{stateful: bool, reason: string, index: int} The first statement
  *         that makes the list stateful and why ('' and -1 when stateless).
  */
-function g2ml_sqlClassify(array $statements): array
+function g2ml_sqlClassify(array $statements, bool $skipDatabaseSwitch = true): array
 {
     foreach (array_values($statements) as $index => $sql)
     {
-        $reason = g2ml_sqlStatefulReason($sql);
+        $reason = g2ml_sqlStatefulReason($sql, $skipDatabaseSwitch);
 
         if ($reason !== '')
         {
@@ -1078,13 +1219,14 @@ function g2ml_sqlSessionReplay(array $statements, int $upTo): array
  * g2ml_sqlClassify(): in a stateless list every position is safe; in a stateful
  * list only the start (0) and the end are. Runs nothing.
  *
- * @param  array<int, string> $statements The statements.
+ * @param  array<int, string> $statements         The statements.
+ * @param  bool               $skipDatabaseSwitch As for g2ml_sqlClassify().
  * @return array<int, bool> Keyed 0 to count($statements).
  */
-function g2ml_sqlSafePoints(array $statements): array
+function g2ml_sqlSafePoints(array $statements, bool $skipDatabaseSwitch = true): array
 {
     $count    = count($statements);
-    $stateful = g2ml_sqlClassify($statements)['stateful'];
+    $stateful = g2ml_sqlClassify($statements, $skipDatabaseSwitch)['stateful'];
     $safe     = array();
 
     for ($position = 0; $position <= $count; $position = $position + 1)
@@ -1105,12 +1247,14 @@ function g2ml_sqlSafePoints(array $statements): array
 /**
  * Run statements on a mysqli connection, one at a time, from a given position.
  *
- * Nothing is written to disk. The caller keeps the state: the answer's
- * 'nextIndex' is the number to pass as $startIndex next time, on the same or on
- * a NEW connection. After a failure 'nextIndex' is the failed statement itself,
- * so asking again retries it. Read the file header first: a STATELESS list can
- * be cut and resumed on a new connection; a STATEFUL list is never cut and runs
- * whole in this one call.
+ * Nothing is written to disk. The caller keeps the state. For a STATELESS list
+ * the answer's 'nextIndex' is the number to pass as $startIndex next time, on
+ * the same or on a NEW connection; after a failure it is the failed statement
+ * itself, so asking again retries it. A STATEFUL list is never cut and runs
+ * whole in this one call, and it is never resumed half-way: a $startIndex
+ * other than 0 (or the end) is refused with a plain failure, and after a
+ * stateful list fails 'nextIndex' is 0 (start it again from the beginning, on a
+ * connection that has been reset or is new). Read the file header first.
  *
  * The connection's own error-reporting mode is saved, switched to "no
  * exceptions, no warnings" for the run (a warning can carry text from the
@@ -1282,6 +1426,23 @@ function g2ml_sqlRunOne(mysqli $db, string $sql): int
 }
 
 /**
+ * After a STATEFUL run failed part-way, make the connection safe to leave: end
+ * any open transaction (ROLLBACK) and let go of any named locks the file took
+ * (DO RELEASE_ALL_LOCKS()). Errors from these are ignored (an old server may
+ * not have the lock function; there may be nothing to undo). Other state a file
+ * built (session settings, @variables, prepared statements, temporary tables)
+ * stays on the connection: the caller should close it or not reuse it.
+ *
+ * @param  mysqli $db The connection the run used.
+ * @return void
+ */
+function g2ml_sqlAbandonConnectionState(mysqli $db): void
+{
+    g2ml_sqlRunOne($db, 'ROLLBACK'); // End any open transaction.
+    g2ml_sqlRunOne($db, 'DO RELEASE_ALL_LOCKS()'); // Let go of named locks.
+}
+
+/**
  * The working part of g2ml_sqlRunStatements(), called with the reporting mode
  * already set. Do not call it directly.
  *
@@ -1333,8 +1494,33 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
         $index = 0;
     }
 
-    $classified = g2ml_sqlClassify($statements);
+    $classified = g2ml_sqlClassify($statements, $skipSwitch);
     $stateful   = $classified['stateful'];
+
+    // A stateful list is never resumed half-way: a new connection has none of the state the first part built up (transactions, variables, locks), so carrying on would run the rest against the wrong state.
+    if ($stateful === true && $index !== 0 && $index < $total)
+    {
+        return array(
+            'results'              => array(array(
+                'index'       => $index,
+                'outcome'     => 'failed',
+                'kind'        => '',
+                'error'       => 'This file needs one connection from its start to its end, so it cannot be started part-way. Run it again from the beginning.',
+                'errorNumber' => 0,
+            )),
+            'nextIndex'            => 0,
+            'total'                => $total,
+            'remaining'            => $total,
+            'finished'             => false,
+            'failed'               => true,
+            'replayed'             => 0,
+            'stateful'             => true,
+            'statefulReason'       => $classified['reason'],
+            'resumeIsSafe'         => true,
+            'lastSafeIndex'        => 0,
+            'stoppedAtUnsafePoint' => false,
+        );
+    }
 
     // A stateful list is never cut, so it must be short enough to run whole.
     if ($stateful === true && $total > $hardCap)
@@ -1347,7 +1533,7 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
                 'error'       => 'This file has ' . $total . ' statements, more than the ' . $hardCap . ' that can be run in one request, and it cannot be cut because it needs one connection from start to end.',
                 'errorNumber' => 0,
             )),
-            'nextIndex'            => $index,
+            'nextIndex'            => 0,
             'total'                => $total,
             'remaining'            => max(0, $total - $index),
             'finished'             => false,
@@ -1495,6 +1681,13 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
         }
 
         $index = $index + 1;
+    }
+
+    // A stateful run that failed leaves a connection that cannot be rebuilt: end any open transaction and let go of any named locks, and say the only safe place to start again is the beginning.
+    if ($stateful === true && $failed === true)
+    {
+        g2ml_sqlAbandonConnectionState($db);
+        $index = 0;
     }
 
     $remaining = $total - $index;

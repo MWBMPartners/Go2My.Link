@@ -99,6 +99,9 @@ test('#158: every query on the tables a test copy may change is known, so a new 
         '_functions/org.php tblSubscriptionTiers' => 1, // getOrganisation().
         '_functions/pricing.php tblFeatures' => 2, // The feature list, live and test copy.
         '_functions/pricing.php tblTierFeatures' => 1, // A plan's values (overlaid by the resolver).
+        // The upgrade engine's "wording" check asks whether a seed's row is in the
+        // database itself, so it reads the real table on purpose and never an overlay (#383, W4).
+        '_functions/setup/plan_engine.php tblTranslations' => 1, // The wording probe.
         '_functions/test_copy.php tblLinksPageTemplates' => 1, // A test copy's design list.
         // The staff page /staff/test-copy shows live's rows beside the test copy's,
         // so it reads live on purpose and overlays only where it shows the copy's.

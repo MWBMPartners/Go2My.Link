@@ -1,59 +1,74 @@
 # 🤝 HANDOFF — Go2My.Link
 
-**Updated:** 2026-12-01, at a pause point. Current state only; overwrite it. Older notes:
-[docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-up-to-2026-11-29.md).
+**Updated:** 2026-12-09, written in a hurry before a system reboot. Current state only; overwrite it.
+Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-up-to-2026-11-29.md).
 
 ## Goal
 
-Get the first version ready to install and launch, with the old data moved across. Put every
-question to the owner as a question, naming the records, what happens today and what each choice
-leaves. Search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-130) and #243 before
-asking anything. The owner's rules are in `.llm-rules/`; at most 3 helper agents at once.
-
-What done means: [docs/GOALS.md](../docs/GOALS.md). What must be in place:
-[docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md). Order of the work:
-[docs/PLAN.md](../docs/PLAN.md). Wizard and updater:
-[docs/plans/2026-12-01-install-upgrade-and-updater.md](../docs/plans/2026-12-01-install-upgrade-and-updater.md).
+First version ready to install and launch, old data moved across. Ask the owner in plain words;
+search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-135) and #243 before asking.
+Rules: `.llm-rules/`; at most 3 helper agents at once. Done means [docs/GOALS.md](../docs/GOALS.md);
+needs [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md); order [docs/PLAN.md](../docs/PLAN.md).
+Wizard and updater: [docs/plans/2026-12-01-install-upgrade-and-updater.md](../docs/plans/2026-12-01-install-upgrade-and-updater.md).
+Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.md](../docs/plans/2026-12-08-installer-live-import-from-old-database.md).
 
 ## Where the work is
 
-- **Working branch:** `feat/2026-09-21-linkspage-and-sweep`, worked on locally as `work/2026-11-27`
-  in `.claude/worktrees/main-line`. Push finished pieces there (D-005). One pull request to `alpha`
-  when everything is done (D-016; ask the owner first). Nothing has been merged to `alpha`.
-- **Last code commit:** `48492dc` (#379), pushed; this handoff is committed on top of it.
-- **Landed 2026-11-30 and 2026-12-01:** #357, #349, #351 (points 2–5), #364, #322, #337, #354,
-  #367, #366, #318, #368, #374, #371, #365, #158, #341, #375, #315, #372, #376, #377, #380, #382, #379.
+- **Branch:** `feat/2026-09-21-linkspage-and-sweep` (work here directly). Nothing is on `alpha`; one pull
+  request later, only when the owner says.
+- **Last reviewed-and-pushed code commit:** `28feab3` (#383 W1 SQL runner, W2 `steps.json`, W3 ledger and
+  run lock). Old-data import libraries and the access gate (D-134, D-135, #389) are pushed and tested;
+  no wizard screen uses them yet.
+- **The owner's overrides** (this feature, this branch only): commit with `G2ML_ALLOW_COMMIT=1`, push with
+  `G2ML_ALLOW_PUSH=1`. Never push `alpha`, `beta`, `release-candidate` or `main`.
 
-## Unfinished work (not committed; it exists only on this Mac)
+## IN FLIGHT AT THE REBOOT — the working tree held UNREVIEWED, UNTESTED, half-done edits
 
-Folders are under `.claude/worktrees/`. Their changes are staged there at most. Do not remove,
-reset or reuse these folders.
+They were committed as one "WIP" commit just so nothing is lost. **Do not trust them until re-tested.**
+Two helpers were working at the same time; the reboot stopped both. Check each against its brief:
 
-| Folder (branch) | What | State at the pause | To finish |
-|---|---|---|---|
-| `w351b` (`wt/351-leaked`) | #351 point 1: refuse leaked passwords (D-120); seed 125, row A83 | Finished and staged (29 files). Reviewed twice by Opus (nothing blocking). Fixes made after that (own connection code with a 3-second limit, hidden sensitive values, limits on password change and reset, breach-page guidance, test runner safety) passed the helper's full test run (1666 unit, 675 database) but are **not reviewed**. The real leaked-password service has never been contacted (row A83) | Opus review of those fixes (including which rate limit the breach guidance should name), merge (seed lists and counts will clash), run all tests, commit |
-| `w383a` (`wt/383-w1`) | #383 piece W1: new SQL reader and runner (`web/_functions/setup/sql_runner.php`; nothing uses it yet) | Built and staged; the builder's full test run passed. Not reviewed; no changelog entry | Opus review, merge. For W3/W4: apply the session settings of `schema/000_create_database.sql` on every new connection, and store the runner's `resumeAt` |
-| `w384u` (`wt/384-u1`) | #384 pieces U1 and U2: version and signature checks (`web/_functions/version.php`, `update_keys.php` with no key yet, `update_verify.php`) | Built and staged; unit tests passed. Not reviewed; no changelog entry. `G2ML_VERSION` is set to `1.0.0-rc.1` as a stand-in (the owner has not chosen it) | Opus review, merge. U3 must write manifests with `g2ml_updateCanonicalJson()`. Ask the owner about signing with both keys while moving to their own key |
+1. **Fix pass for the review findings on `28feab3`** (Sonnet builder; edits to `ledger.php`,
+   `sql_runner.php`, `steps.json`, `steps_manifest.php`, migration/schema 060, their tests, and
+   `docs/privacy/data-inventory.md`). The Opus reviews found, and this pass was to fix:
+   - **W3:** a run that lost the lock can still write the ledger (make writes conditional on holding the
+     lock, in the same statement); ledger/lock writes inside a step's open transaction vanish (needs a
+     separate autocommit connection, plus a guard); the "cleared on erasure" comment on
+     `appliedByUserUID` and `startedByUserUID` is untrue (say the number is kept; add inventory rows);
+     message-cleaning gaps; `RecordStart` can reset a finished row; `runLockAcquire` can hide an error as "held".
+   - **W1:** classifier misses quoted `@variables` and `LAST_INSERT_ID()`/`ROW_COUNT()` etc; a stateful list
+     can be resumed half-way; a failed stateful run leaves its transaction open (needs ROLLBACK); executable
+     comments (`/*!99999 … */`) and backticked lock functions mis-read; `USE` counts as stateless; header not honest.
+   - **W2:** probe for migration 019 true when the step stopped half-way (needs an `indexColumn` check);
+     probe for 013 cannot see its last UPDATE; migration 044 appears twice so `after` names are ambiguous.
+   After it: run unit suite, then ledger + sql_runner integration, then the full integration suite on MySQL 8.4
+   and MariaDB 11.4 (all must end 0 failed), then an Opus re-check of the fixes only.
+2. **#383 W4 plan engine** (Opus builder): `web/_functions/setup/plan_engine.php`,
+   `tests/unit/plan_engine_test.php`, `tests/integration/plan_engine_test.php` (new). Detects fresh /
+   adoptable / tracked / test-copy databases, adopts by probes, builds the plan per mode, runs steps in a
+   ~20 s budget under the run lock, never auto-runs data-move or action steps. Needs: its tests run, a fresh
+   install through the engine matching the command-line import, full integration 0 failed, then Opus review.
+   It depends on the ledger signatures (kept backward compatible).
 
-If a helper was cut off by the pause, read what is in its folder against its brief in the plan or
-issue before trusting it, and finish it with a new helper.
+Known small follow-ups to open as issues if not already: clearing/keeping user numbers on erasure (decide), W1
+scan gaps (`MODIFY`/`CHANGE`, `KILL`), `VALUES()` deprecation, `stepID` collation.
 
 ## Next, in order
 
-1. Finish the three folders above.
-2. Wizard and updater (#383, #384), in the plan's order: W2, W3, W4 (Opus for W2 and W4), then
-   W5–W10 and U3–U8. Owner answers: D-123 to D-129. The release signing key is kept by GitHub at
-   first, later by the owner (D-125), so key changing must work from the start.
-3. Small follow-ups: #356 erasure wording (needs the lawyer's view) · #373 · #370 · #378 (after
-   launch) · #381 and #324 (inside W7b) · #385.
-4. #321 spelling sweep (on its own, nothing else in flight).
-5. #336 convert all code to the owner's rules (last, on its own; leave out the old installer).
-6. Documentation sweep, then ask the owner and open the one pull request to `alpha`; read the first
-   GitHub run (the #341 jobs have never run; D-117).
-7. Rehearse the install with the owner's old-database export (D-010).
+1. Finish and verify the two in-flight items above; commit properly (replace the WIP state), push.
+2. W7a (wizard access, Opus), W7b (install mode on the engine), then W8 with L7 (the old-data stage; call
+   `g2ml_oldImportAllowed()` before every import step). Then W5, W6, W7c, W9, W10, U1–U8, docs (D1, L9).
+3. Codex (different-AI) review of all of this is **still owed**; only Opus reviews have been done.
+4. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
+   checks #384) are still there, unmerged, unreviewed. Do not remove or reset them. `w383a` (W1) is now superseded by `28feab3`.
+5. Open issues from this work: #391, #392, #393, #394, #395, #396.
 
-**Next free numbers:** seed 127, migration 060, checklist A85, decision D-131. (Seed 125 and row A83
-belong to `w351b`.)
+**Next free numbers:** decision D-136, migration 061.
+
+## Not tested anywhere
+
+The real Dreamhost host; the real 2026-12-08 data and timings; any wizard screen; the hidden password
+prompt; the full two-server matrix for the latest gate fixes on every pair. The dump on the owner's Desktop is
+real customer data: never print, copy or commit a row.
 
 ## Reviews owed
 

@@ -105,6 +105,13 @@
  *   first run until the new code is in place.
  *
  *   'after' names files that must run first when both are in the same run.
+ *   A file name in 'after' ALWAYS means the FIRST run of that file. A step
+ *   that runs a second time (rerunAfterCode) has a second run with its own
+ *   identity; no 'after' list can name it, because the list holds file names
+ *   and the second run is not a file. The second run's own 'after' list names
+ *   its first run and the procedures re-imported between (every one of them
+ *   comes earlier in the list), so the order can never loop. The tests check
+ *   that for every mode (g2ml_stepsAfterCycle()).
  *   A data-move file may also name an upgrade migration whose column it uses
  *   (for example data move 004 needs migration 044's sharedShortCode): on an
  *   existing database that migration must already be applied, which the plan
@@ -288,12 +295,22 @@ function g2ml_stepsNeedsReasonCategories(): array
  *   'table'     a table exists ('table');
  *   'column'    a column exists ('table', 'column');
  *   'index'     an index or key exists ('table', 'index');
+ *   'indexColumn' an index or key exists AND has this column in it
+ *               ('table', 'index', 'column'). For a step that keeps the
+ *               index's NAME but changes the columns it covers, where 'index'
+ *               would be true before the step ran as well as after it;
  *   'procedure' a stored procedure exists ('name');
  *   'setting'   a row in tblSettings has this settingID, in any scope ('key');
  *   'wording'   a row in tblTranslations has this locale and key ('locale', 'key');
  *   'rowValue'  a row exists in a table whose columns hold exactly these
  *               values ('table', and 'where': column => value, where a value
- *               is text, a whole number, or null for "is empty (NULL)").
+ *               is text, a whole number, or null for "is empty (NULL)");
+ *   'noRow'     the opposite of 'rowValue': it holds when NO row of the table
+ *               has exactly these values (same fields as 'rowValue'). For a step
+ *               whose last statement changes rows and leaves no object behind
+ *               that a probe could look for. It holds only while no such row
+ *               exists, so it can stop holding later for a reason that has
+ *               nothing to do with the step; the step's 'probeBecause' says so.
  *
  * @return array<string, array<int, string>>
  */
@@ -303,10 +320,12 @@ function g2ml_stepsProbeChecks(): array
         'table'     => array('table'),
         'column'    => array('table', 'column'),
         'index'     => array('table', 'index'),
+        'indexColumn' => array('table', 'index', 'column'),
         'procedure' => array('name'),
         'setting'   => array('key'),
         'wording'   => array('locale', 'key'),
         'rowValue'  => array('table', 'where'),
+        'noRow'     => array('table', 'where'),
     );
 }
 
@@ -326,6 +345,33 @@ function g2ml_stepsIsName($value): bool
     }
 
     return (preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,63}$/', $value) === 1); // The safe shape only.
+}
+
+/**
+ * The read-only question for an 'indexColumn' probe check: does this index of
+ * this table have this column in it? The plan engine (W4) runs the question
+ * with a prepared statement. Only plain names reach it.
+ *
+ * @param  array<string, mixed> $check A check with 'table', 'index' and 'column'.
+ * @return array{sql: string, types: string, values: array<int, string>}|null Null when the check is not sound.
+ */
+function g2ml_stepsIndexColumnQuery(array $check): ?array
+{
+    if (!isset($check['table'], $check['index'], $check['column'])) // All three are needed.
+    {
+        return null;
+    }
+
+    if (!g2ml_stepsIsName($check['table']) || !g2ml_stepsIsName($check['index']) || !g2ml_stepsIsName($check['column'])) // Plain names only.
+    {
+        return null;
+    }
+
+    return array(
+        'sql'    => 'SELECT COUNT(*) AS `found` FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? AND `INDEX_NAME` = ? AND `COLUMN_NAME` = ?',
+        'types'  => 'sss',
+        'values' => array((string) $check['table'], (string) $check['index'], (string) $check['column']),
+    );
 }
 
 /**
@@ -403,7 +449,7 @@ function g2ml_stepsProbeProblems($probe, string $label): array
             $errors[] = $where . ' has a "locale" that is not a language code such as en-GB.';
         }
 
-        if ($check['check'] === 'rowValue') // The column values.
+        if ($check['check'] === 'rowValue' || $check['check'] === 'noRow') // The column values.
         {
             $values = $check['where']; // Column => value.
 
@@ -1068,7 +1114,108 @@ function g2ml_stepsOrderProblems(array $manifest): array
         }
     }
 
+    foreach (g2ml_stepsModes() as $mode) // No mode's order may loop.
+    {
+        $answer = g2ml_stepsForMode($manifest, $mode);
+
+        if ($answer['ok'] === true)
+        {
+            $loop = g2ml_stepsAfterCycle($answer['steps']);
+
+            if ($loop !== '')
+            {
+                $errors[] = 'In the mode ' . $mode . ', the "after" lists go in a circle: ' . $loop . '.';
+            }
+        }
+    }
+
     return $errors;
+}
+
+/**
+ * Look for a circle in the "after" lists of one mode's steps. A file name in an
+ * "after" list means the FIRST run of that file (see the top of this file), so
+ * a second run never counts as the thing something else comes after. Every
+ * step also has an edge to what it comes after; a circle is a step that, by
+ * following those edges, comes back to itself.
+ *
+ * @param  array<int, array<string, mixed>> $steps The steps of one mode, from g2ml_stepsForMode().
+ * @return string The step identities in the circle, or '' when there is none.
+ */
+function g2ml_stepsAfterCycle(array $steps): string
+{
+    $firstRun = array(); // File => identity of its first run.
+
+    foreach ($steps as $step) // Find each file's first run.
+    {
+        if (!isset($firstRun[$step['file']])) // The first one seen is the first run.
+        {
+            $firstRun[$step['file']] = $step['stepID'];
+        }
+    }
+
+    $edges = array(); // Identity => identities it comes after.
+
+    foreach ($steps as $step)
+    {
+        $edges[$step['stepID']] = array();
+
+        foreach ($step['after'] as $before)
+        {
+            if (isset($firstRun[$before])) // Present in this mode.
+            {
+                $edges[$step['stepID']][] = $firstRun[$before];
+            }
+        }
+    }
+
+    $state = array(); // Identity => 1 while being followed, 2 when finished.
+
+    foreach (array_keys($edges) as $start) // Follow from each step, depth first.
+    {
+        if (isset($state[$start])) // Already followed from an earlier start.
+        {
+            continue;
+        }
+
+        $stack = array(array($start, 0)); // Pairs: identity, next edge to try.
+        $path  = array();                 // The identities being followed.
+
+        while (count($stack) > 0)
+        {
+            $top  = count($stack) - 1;
+            $node = $stack[$top][0];
+
+            if (!isset($state[$node])) // Just reached.
+            {
+                $state[$node] = 1;
+                $path[]       = $node;
+            }
+
+            if ($stack[$top][1] >= count($edges[$node])) // Every edge tried.
+            {
+                $state[$node] = 2;
+                array_pop($stack);
+                array_pop($path);
+                continue;
+            }
+
+            $next             = $edges[$node][$stack[$top][1]]; // The next one to follow.
+            $stack[$top][1]   = $stack[$top][1] + 1;
+
+            if (isset($state[$next]) && $state[$next] === 1) // Back to one being followed: a circle.
+            {
+                return implode(' -> ', $path) . ' -> ' . $next;
+            }
+
+            if (!isset($state[$next])) // Not seen yet.
+            {
+                $stack[] = array($next, 0);
+            }
+        }
+    }
+
+    return '';
 }
 
 // ============================================================================
@@ -1251,90 +1398,7 @@ function g2ml_stepsSecondRuns(array $steps): array
  */
 function g2ml_stepsMaskKeepNames(string $sql): string
 {
-    $length   = strlen($sql); // Bytes to read.
-    $position = 0;            // Where we are.
-    $masked   = '';           // The answer so far.
-
-    while ($position < $length) // One character or piece at a time.
-    {
-        $char = $sql[$position]; // The character here.
-
-        if ($char === "'" || $char === '"') // A quoted text: keep only the quotes.
-        {
-            $end = g2ml_sqlFindQuoteEnd($sql, $position, $length); // Where it ends.
-
-            if ($end === -1) // Never closed: the rest is text.
-            {
-                $end = $length;
-            }
-
-            $masked   = $masked . $char . $char; // Empty text.
-            $position = $end;                    // Skip it.
-            continue;
-        }
-
-        if ($char === '`') // A name: keep it whole.
-        {
-            $end = g2ml_sqlFindQuoteEnd($sql, $position, $length); // Where it ends.
-
-            if ($end === -1) // Never closed.
-            {
-                $end = $length;
-            }
-
-            $masked   = $masked . substr($sql, $position, $end - $position); // The name with its backticks.
-            $position = $end;                                                // Skip it.
-            continue;
-        }
-
-        if ($char === '#' || ($char === '-' && $position + 1 < $length && $sql[$position + 1] === '-')) // A comment to the end of the line.
-        {
-            $newline = strpos($sql, "\n", $position); // End of the line.
-
-            if ($newline === false) // Comment to the end.
-            {
-                break;
-            }
-
-            $position = $newline; // Keep the newline itself.
-            continue;
-        }
-
-        if ($char === '/' && $position + 1 < $length && $sql[$position + 1] === '*') // A block comment.
-        {
-            $close = strpos($sql, '*/', $position + 2); // Its end.
-
-            if ($close === false) // Never closed.
-            {
-                break;
-            }
-
-            $third = ''; // The character after "/*".
-
-            if ($position + 2 < $length) // There is one.
-            {
-                $third = $sql[$position + 2];
-            }
-
-            if ($third === '!' || $third === '+') // Executable: keep what is inside.
-            {
-                $inside = (string) preg_replace('/^\d*/', '', substr($sql, $position + 3, $close - $position - 3)); // Without version digits.
-                $masked = $masked . ' ' . g2ml_stepsMaskKeepNames($inside) . ' ';
-            }
-            else // Ordinary comment: a space.
-            {
-                $masked = $masked . ' ';
-            }
-
-            $position = $close + 2; // After the comment.
-            continue;
-        }
-
-        $masked   = $masked . $char; // Ordinary character.
-        $position = $position + 1;   // Next one.
-    }
-
-    return $masked;
+    return g2ml_sqlMaskKeepNames($sql); // The one copy lives in sql_runner.php (W1).
 }
 
 /**

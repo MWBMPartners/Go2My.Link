@@ -25,7 +25,7 @@
  *      steps as "baseline" (taken as already applied) or "adopted" (found
  *      already in place by a probe). The ledger NEVER stores statement text or
  *      data values: the only free text is one short sentence, which is cleaned
- *      first (quoted pieces and IPv4 addresses are masked).
+ *      first (quoted pieces, e-mail addresses and IP addresses are masked).
  *
  *   2. THE RUN LOCK (tblUpgradeRuns). Stops two administrators, or two
  *      browser tabs, running the steps at once. One row of tblUpgradeRuns per
@@ -60,6 +60,28 @@
  *      The wizard (a later piece) asks for a tick and a password before it
  *      calls the lock with takeOverStale = true; this file only provides the
  *      mechanism.
+ *
+ *      WHICH CONNECTION TO USE (IMPORTANT). The ledger and the lock MUST be
+ *      written on their OWN connection, one that is in autocommit mode (every
+ *      statement saved at once) and is NOT the connection a step's statements
+ *      run on. A step may open a transaction, and a ledger or lock write made
+ *      inside it would report success and then vanish on a rollback (or be held
+ *      back from the other connections until the commit). So every write
+ *      function here first checks that its connection is not inside a
+ *      transaction, and if it is, it does nothing and says so (false, or the
+ *      reason 'in-transaction' from the lock; g2ml_ledgerLastRefusal() gives the
+ *      sentence). The check sees autocommit being off, and any open transaction
+ *      (a savepoint can only be rolled back to inside one). It is a safety net:
+ *      using a separate connection is still the caller's job.
+ *
+ *      LOSING THE LOCK STOPS THE WRITES. The step writes (start, progress,
+ *      finish, mark interrupted) accept the run number and the lock token as
+ *      two optional last parameters. When they are given, the write is made
+ *      only if that run still holds the lock, decided inside the SAME SQL
+ *      statement, so a run that was taken over cannot change the ledger even in
+ *      the instant between a check and a write. Without them the write behaves
+ *      as before (the installer and the adoption of an existing database have
+ *      no run).
  *
  * Nothing here runs any SQL file: sql_runner.php (W1) does that. This file
  * only writes down what happened. It uses prepared statements throughout and
@@ -201,8 +223,9 @@ function g2ml_ledgerStepID(string $kind, string $fileName): string
 }
 
 /**
- * Make a sentence safe to store: no control characters, every quoted piece and
- * every IPv4 address masked, and no longer than 500 characters. The ledger is
+ * Make a sentence safe to store: no control characters, every quoted piece,
+ * e-mail address, IPv4 address and IPv6 address masked, everything after a
+ * quote mark that has no partner cut off, and no longer than 500 characters. The ledger is
  * meant to hold plain sentences from the runner (g2ml_sqlPlainError() already
  * gives such sentences); this is the second guard in case a caller passes
  * something with a value in it.
@@ -213,10 +236,17 @@ function g2ml_ledgerStepID(string $kind, string $fileName): string
 function g2ml_ledgerCleanMessage(string $message): string
 {
     $message = (string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $message); // One line.
-    $message = (string) preg_replace("/'[^']*'/", "'[removed]'", $message);    // Quoted values.
-    $message = (string) preg_replace('/"[^"]*"/', '"[removed]"', $message);    // Quoted values.
-    $message = (string) preg_replace('/`[^`]*`/', '`[removed]`', $message);    // Quoted names.
+    $message = (string) preg_replace('/[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*/', '[email]', $message); // E-mail addresses.
+    // IPv6 addresses (also the forms with an IPv4 address on the end). Done before IPv4 so the end of "::ffff:10.0.0.1" is not left behind.
+    $message = (string) preg_replace('/(?<![\w:.])(?=[0-9A-Fa-f:]*[0-9A-Fa-f])(?=[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:)(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:(?:\.\d{1,3}){3})?(?![\w:])/', '[address]', $message);
     $message = (string) preg_replace('/\b\d{1,3}(?:\.\d{1,3}){3}\b/', '[address]', $message); // IPv4 addresses.
+    // Matched quote pairs become markers first (the marker bytes cannot be in the text: control characters were removed above).
+    $message = (string) preg_replace("/'[^']*'/", "\x01S\x02", $message);  // Quoted values.
+    $message = (string) preg_replace('/"[^"]*"/', "\x01D\x02", $message);  // Quoted values.
+    $message = (string) preg_replace('/`[^`]*`/', "\x01B\x02", $message);  // Quoted names.
+    // A quote mark still left has no partner: what follows it may be a value, so cut it off.
+    $message = (string) preg_replace('/[\'"`].*$/s', '[removed]', $message);
+    $message = str_replace(array("\x01S\x02", "\x01D\x02", "\x01B\x02"), array("'[removed]'", '"[removed]"', '`[removed]`'), $message); // Markers back.
     $message = trim($message); // No stray spaces.
 
     if (function_exists('mb_substr'))
@@ -371,6 +401,88 @@ function g2ml_ledgerRun(mysqli $db, string $sql, string $types = '', array $valu
 }
 
 /**
+ * The reason the last write function refused to run (see
+ * g2ml_ledgerGuard()), or '' if the last one was not refused.
+ *
+ * @param  string|null $set A new reason to remember (only this file passes it); null to just read.
+ * @return string
+ */
+function g2ml_ledgerLastRefusal(?string $set = null): string
+{
+    static $reason = ''; // Remembered between calls.
+
+    if ($set !== null)
+    {
+        $reason = $set; // Remember the new one.
+    }
+
+    return $reason;
+}
+
+/**
+ * Whether this connection is inside a transaction. Two signs are read:
+ * autocommit switched off, and a savepoint test. A savepoint made while a
+ * transaction is open can be rolled back to; made in autocommit mode with no
+ * transaction it is gone as soon as its own statement ends, so rolling back to
+ * it fails. This sees a bare START TRANSACTION too. (The InnoDB transaction list
+ * is not used: the server refreshes it at most every tenth of a second, so it
+ * can be out of date.)
+ *
+ * @param  mysqli $db An open connection.
+ * @return bool
+ */
+function g2ml_ledgerInTransaction(mysqli $db): bool
+{
+    $auto = g2ml_ledgerRun($db, 'SELECT @@autocommit AS `auto`');
+
+    if ($auto['ok'] === true && count($auto['rows']) > 0 && (int) $auto['rows'][0]['auto'] === 0) // Autocommit is off: every write waits for a COMMIT.
+    {
+        return true;
+    }
+
+    $inside = false; // Not in a transaction, until the test says so.
+
+    try
+    {
+        // Plain statements, not prepared ones: a savepoint is not something the prepared protocol is made for.
+        if (mysqli_query($db, 'SAVEPOINT `g2ml_probe`') !== false)
+        {
+            if (mysqli_query($db, 'ROLLBACK TO SAVEPOINT `g2ml_probe`') !== false) // Only works if a transaction is open.
+            {
+                $inside = true;
+                mysqli_query($db, 'RELEASE SAVEPOINT `g2ml_probe`'); // Tidy up.
+            }
+        }
+    }
+    catch (mysqli_sql_exception $exception)
+    {
+        // The statement was refused: no transaction is open (the same answer as a false return).
+    }
+
+    return $inside;
+}
+
+/**
+ * The check every write function starts with: refuse when the connection is
+ * inside a transaction (a write made there could vanish on a rollback).
+ *
+ * @param  mysqli $db An open connection.
+ * @return bool       True if the write may go ahead.
+ */
+function g2ml_ledgerGuard(mysqli $db): bool
+{
+    if (g2ml_ledgerInTransaction($db))
+    {
+        g2ml_ledgerLastRefusal('The ledger and the run lock need their own connection in autocommit mode; this connection is inside a transaction, so nothing was written.');
+        return false;
+    }
+
+    g2ml_ledgerLastRefusal(''); // Not refused.
+
+    return true;
+}
+
+/**
  * Check a value is one of a list; if not, use a safe fallback.
  *
  * @param  string             $value    What was given.
@@ -501,64 +613,198 @@ function g2ml_ledgerTablesExist(mysqli $db): bool
 // ============================================================================
 
 /**
- * Record that a step is about to run: "started". Call it BEFORE running the
- * step's statements. If the step already has a row (a retry after a failure or
- * an interruption, or a seed run again) the row is reset to started.
+ * The SQL piece that says "this run still holds the lock", used inside the same
+ * statement as a ledger write. Private to this file.
  *
- * @param  mysqli               $db       An open connection.
- * @param  string               $stepID   See g2ml_ledgerStepID().
- * @param  string               $kind     One of g2ml_ledgerKinds().
- * @param  string               $fileName The file name.
- * @param  string               $checksum The file's checksum now.
- * @param  array<string, mixed> $context  See g2ml_ledgerContext().
- * @return bool                           True if it was recorded.
+ * @return string An EXISTS test with two ? places: the run number, the token hash.
  */
-function g2ml_ledgerRecordStart(mysqli $db, string $stepID, string $kind, string $fileName, string $checksum, array $context = array()): bool
+function g2ml_ledgerLockTest(): string
 {
-    $c    = g2ml_ledgerContext($context);
-    $kind = g2ml_ledgerPick($kind, g2ml_ledgerKinds(), 'migration');
-    $name = basename($fileName);
+    return 'EXISTS (SELECT 1 FROM `tblUpgradeRuns` AS `r` WHERE `r`.`runID` = ? AND `r`.`lockSlot` = 1 AND `r`.`lockTokenHash` = ?)';
+}
 
-    $answer = g2ml_ledgerRun(
-        $db,
-        'INSERT INTO `tblUpgradeLedger`'
-        . ' (`stepID`, `stepKind`, `fileName`, `fileChecksum`, `stepStatus`, `startedAt`, `finishedAt`, `durationMs`, `statementsDone`,'
-        . '  `appliedByUserUID`, `appliedVia`, `copyName`, `runID`, `codeVersion`, `codeCommit`, `outcomeMessage`, `recordedAt`)'
-        . ' VALUES (?, ?, ?, ?, \'started\', UTC_TIMESTAMP(), NULL, NULL, 0, ?, ?, ?, ?, ?, ?, NULL, UTC_TIMESTAMP())'
-        . ' ON DUPLICATE KEY UPDATE `stepKind` = VALUES(`stepKind`), `fileName` = VALUES(`fileName`), `fileChecksum` = VALUES(`fileChecksum`),'
-        . ' `stepStatus` = \'started\', `startedAt` = UTC_TIMESTAMP(), `finishedAt` = NULL, `durationMs` = NULL, `statementsDone` = 0,'
-        . ' `appliedByUserUID` = VALUES(`appliedByUserUID`), `appliedVia` = VALUES(`appliedVia`), `copyName` = VALUES(`copyName`),'
-        . ' `runID` = VALUES(`runID`), `codeVersion` = VALUES(`codeVersion`), `codeCommit` = VALUES(`codeCommit`),'
-        . ' `outcomeMessage` = NULL, `recordedAt` = UTC_TIMESTAMP()',
-        'ssssississ',
-        array($stepID, $kind, $name, $checksum, $c['userUID'], $c['via'], $c['copyName'], $c['runID'], $c['codeVersion'], $c['codeCommit'])
-    );
+/**
+ * Record that a step is about to run: "started". Call it BEFORE running the
+ * step's statements.
+ *
+ * A step that already has a row is reset to started only when that is safe:
+ *   - a failed or interrupted step: yes (a retry);
+ *   - a step that is started, by no run, by the same run, or by a run that is no
+ *     longer alive: yes;
+ *   - a step that is started by ANOTHER run that is still alive: no;
+ *   - a step that is done, baseline or adopted: only when $reRunnable is true
+ *     (a seed or procedure). A migration that ran is never started again.
+ *   - a step that is 'skipped': yes.
+ * A refusal gives false, and g2ml_ledgerLastRefusal() says why.
+ *
+ * With $lockRunID and $lockToken the row is written only if that run still
+ * holds the run lock, decided in the same statement (INSERT ... SELECT from the
+ * lock row), and the row is stamped with that run number. Without them it
+ * behaves as it always did.
+ *
+ * @param  mysqli               $db        An open connection (autocommit, not the step's connection).
+ * @param  string               $stepID    See g2ml_ledgerStepID().
+ * @param  string               $kind      One of g2ml_ledgerKinds().
+ * @param  string               $fileName  The file name.
+ * @param  string               $checksum  The file's checksum now.
+ * @param  array<string, mixed> $context   See g2ml_ledgerContext().
+ * @param  int                  $lockRunID The run that must hold the lock (0 for no lock check).
+ * @param  string               $lockToken Its token ('' for no lock check).
+ * @param  bool                 $reRunnable True when a finished row of this step may be started again.
+ * @return bool                            True if it was recorded.
+ */
+function g2ml_ledgerRecordStart(mysqli $db, string $stepID, string $kind, string $fileName, string $checksum, array $context = array(), int $lockRunID = 0, string $lockToken = '', bool $reRunnable = false): bool
+{
+    if (!g2ml_ledgerGuard($db))
+    {
+        return false; // Inside a transaction.
+    }
 
-    return $answer['ok'];
+    $c        = g2ml_ledgerContext($context);
+    $kind     = g2ml_ledgerPick($kind, g2ml_ledgerKinds(), 'migration');
+    $name     = basename($fileName);
+    $locked   = ($lockRunID > 0 && $lockToken !== '');
+    $runForRow = $c['runID'];
+
+    if ($locked)
+    {
+        $runForRow = $lockRunID; // The row belongs to the run that holds the lock.
+    }
+
+    $again = 0; // 1 when a finished row may be started again.
+
+    if ($reRunnable === true)
+    {
+        $again = 1;
+    }
+
+    // May an existing row be reset? Read from the row as it is BEFORE this statement changes it (the status and the run are assigned last for that reason).
+    $mayReset = '(`tblUpgradeLedger`.`stepStatus` IN (\'failed\', \'interrupted\', \'skipped\')'
+        . ' OR (`tblUpgradeLedger`.`stepStatus` IN (\'done\', \'baseline\', \'adopted\') AND ? = 1)'
+        . ' OR (`tblUpgradeLedger`.`stepStatus` = \'started\' AND (`tblUpgradeLedger`.`runID` IS NULL OR `tblUpgradeLedger`.`runID` <=> ?'
+        . '   OR NOT EXISTS (SELECT 1 FROM `tblUpgradeRuns` AS `old` WHERE `old`.`runID` = `tblUpgradeLedger`.`runID` AND `old`.`lockSlot` = 1'
+        . '   AND TIMESTAMPDIFF(SECOND, `old`.`heartbeatAt`, UTC_TIMESTAMP()) < ' . (int) G2ML_LEDGER_STALE_SECONDS . '))))';
+    $set = '';
+
+    foreach (array('stepKind', 'fileName', 'fileChecksum', 'startedAt', 'finishedAt', 'durationMs', 'statementsDone', 'appliedByUserUID', 'appliedVia', 'copyName', 'codeVersion', 'codeCommit', 'outcomeMessage', 'recordedAt', 'runID', 'stepStatus') as $column)
+    {
+        if ($set !== '')
+        {
+            $set = $set . ', ';
+        }
+
+        $set = $set . '`' . $column . '` = IF(' . $mayReset . ', VALUES(`' . $column . '`), `tblUpgradeLedger`.`' . $column . '`)';
+    }
+
+    $columns = '(`stepID`, `stepKind`, `fileName`, `fileChecksum`, `stepStatus`, `startedAt`, `finishedAt`, `durationMs`, `statementsDone`,'
+        . '  `appliedByUserUID`, `appliedVia`, `copyName`, `runID`, `codeVersion`, `codeCommit`, `outcomeMessage`, `recordedAt`)';
+    $fields  = '?, ?, ?, ?, \'started\', UTC_TIMESTAMP(), NULL, NULL, 0, ?, ?, ?, ?, ?, ?, NULL, UTC_TIMESTAMP()';
+    $types   = 'ssssississ';
+    $values  = array($stepID, $kind, $name, $checksum, $c['userUID'], $c['via'], $c['copyName'], $runForRow, $c['codeVersion'], $c['codeCommit']);
+
+    if ($locked)
+    {
+        // The row is only made if the lock row still matches; the SELECT gives no row (so nothing is written) when the lock has been lost.
+        $sql    = 'INSERT INTO `tblUpgradeLedger` ' . $columns . ' SELECT ' . $fields . ' FROM `tblUpgradeRuns` WHERE `runID` = ? AND `lockSlot` = 1 AND `lockTokenHash` = ? ON DUPLICATE KEY UPDATE ' . $set;
+        $types  = $types . 'is';
+        $values = array_merge($values, array($lockRunID, hash('sha256', $lockToken)));
+    }
+    else
+    {
+        $sql = 'INSERT INTO `tblUpgradeLedger` ' . $columns . ' VALUES (' . $fields . ') ON DUPLICATE KEY UPDATE ' . $set;
+    }
+
+    // The reset test appears once per column: its two ? places (the re-run flag, the run) are bound each time.
+    $columnsCount = 16;
+
+    for ($index = 0; $index < $columnsCount; $index = $index + 1)
+    {
+        $types  = $types . 'ii';
+        $values = array_merge($values, array($again, $runForRow));
+    }
+
+    $answer = g2ml_ledgerRun($db, $sql, $types, $values);
+
+    if ($answer['ok'] !== true)
+    {
+        g2ml_ledgerLastRefusal('The database refused the start of the step.');
+        return false;
+    }
+
+    if ($answer['affected'] > 0)
+    {
+        return true; // A new row, or a changed row.
+    }
+
+    // Nothing changed: either the reset was refused, the lock was lost, or the row already said exactly this. Look.
+    $check = 'SELECT `l`.`stepStatus` FROM `tblUpgradeLedger` AS `l` WHERE `l`.`stepID` = ? AND `l`.`stepStatus` = \'started\' AND `l`.`fileChecksum` = ? AND `l`.`runID` <=> ?';
+    $ctypes  = 'ssi';
+    $cvalues = array($stepID, $checksum, $runForRow);
+
+    if ($locked)
+    {
+        $check   = $check . ' AND ' . g2ml_ledgerLockTest();
+        $ctypes  = $ctypes . 'is';
+        $cvalues = array_merge($cvalues, array($lockRunID, hash('sha256', $lockToken)));
+    }
+
+    $look = g2ml_ledgerRun($db, $check, $ctypes, $cvalues);
+
+    if ($look['ok'] === true && count($look['rows']) > 0)
+    {
+        return true; // Already exactly this.
+    }
+
+    if ($locked)
+    {
+        g2ml_ledgerLastRefusal('The step was not recorded: the run no longer holds the lock, or the step is protected (finished, or started by another live run).');
+    }
+    else
+    {
+        g2ml_ledgerLastRefusal('The step was not recorded: it is finished and not re-runnable, or started by another live run.');
+    }
+
+    return false;
 }
 
 /**
  * Record how many of the step's statements have run so far (for resuming a
  * step the time limit cut short). Only a step that is still started changes.
  *
- * @param  mysqli $db             An open connection.
+ * With $lockRunID and $lockToken the change is made only if that run still holds
+ * the lock AND the row belongs to that run, decided in the same statement.
+ *
+ * @param  mysqli $db             An open connection (autocommit, not the step's connection).
  * @param  string $stepID         The step.
  * @param  int    $statementsDone How many statements have run.
+ * @param  int    $lockRunID      The run that must hold the lock (0 for no lock check).
+ * @param  string $lockToken      Its token ('' for no lock check).
  * @return bool                   True if the row was changed.
  */
-function g2ml_ledgerRecordProgress(mysqli $db, string $stepID, int $statementsDone): bool
+function g2ml_ledgerRecordProgress(mysqli $db, string $stepID, int $statementsDone, int $lockRunID = 0, string $lockToken = ''): bool
 {
+    if (!g2ml_ledgerGuard($db))
+    {
+        return false; // Inside a transaction.
+    }
+
     if ($statementsDone < 0)
     {
         $statementsDone = 0;
     }
 
-    $answer = g2ml_ledgerRun(
-        $db,
-        'UPDATE `tblUpgradeLedger` SET `statementsDone` = ?, `recordedAt` = UTC_TIMESTAMP() WHERE `stepID` = ? AND `stepStatus` = \'started\'',
-        'is',
-        array($statementsDone, $stepID)
-    );
+    $sql    = 'UPDATE `tblUpgradeLedger` SET `statementsDone` = ?, `recordedAt` = UTC_TIMESTAMP() WHERE `stepID` = ? AND `stepStatus` = \'started\'';
+    $types  = 'is';
+    $values = array($statementsDone, $stepID);
+
+    if ($lockRunID > 0 && $lockToken !== '')
+    {
+        $sql    = $sql . ' AND `runID` = ? AND ' . g2ml_ledgerLockTest();
+        $types  = $types . 'iis';
+        $values = array_merge($values, array($lockRunID, $lockRunID, hash('sha256', $lockToken)));
+    }
+
+    $answer = g2ml_ledgerRun($db, $sql, $types, $values);
 
     return ($answer['ok'] === true && $answer['affected'] === 1);
 }
@@ -567,15 +813,25 @@ function g2ml_ledgerRecordProgress(mysqli $db, string $stepID, int $statementsDo
  * Record how a step ended: "done" or "failed". The step must be started (or
  * interrupted); a row already done is never changed.
  *
- * @param  mysqli $db             An open connection.
+ * With $lockRunID and $lockToken the change is made only if that run still holds
+ * the lock AND the row belongs to that run, decided in the same statement.
+ *
+ * @param  mysqli $db             An open connection (autocommit, not the step's connection).
  * @param  string $stepID         The step.
  * @param  string $status         'done' or 'failed'.
  * @param  int    $statementsDone How many statements ran.
  * @param  string $message        A plain sentence (cleaned before it is stored); '' for none.
+ * @param  int    $lockRunID      The run that must hold the lock (0 for no lock check).
+ * @param  string $lockToken      Its token ('' for no lock check).
  * @return bool                   True if the row was changed.
  */
-function g2ml_ledgerRecordFinish(mysqli $db, string $stepID, string $status, int $statementsDone, string $message = ''): bool
+function g2ml_ledgerRecordFinish(mysqli $db, string $stepID, string $status, int $statementsDone, string $message = '', int $lockRunID = 0, string $lockToken = ''): bool
 {
+    if (!g2ml_ledgerGuard($db))
+    {
+        return false; // Inside a transaction.
+    }
+
     $status = g2ml_ledgerPick($status, array('done', 'failed'), 'failed'); // Anything else counts as failed.
     $clean  = g2ml_ledgerCleanMessage($message);
     $stored = null; // Stays NULL when there is nothing to say.
@@ -590,15 +846,21 @@ function g2ml_ledgerRecordFinish(mysqli $db, string $stepID, string $status, int
         $statementsDone = 0;
     }
 
-    $answer = g2ml_ledgerRun(
-        $db,
-        'UPDATE `tblUpgradeLedger` SET `stepStatus` = ?, `finishedAt` = UTC_TIMESTAMP(), `statementsDone` = ?, `outcomeMessage` = ?,'
+    $sql = 'UPDATE `tblUpgradeLedger` SET `stepStatus` = ?, `finishedAt` = UTC_TIMESTAMP(), `statementsDone` = ?, `outcomeMessage` = ?,'
         . ' `durationMs` = CASE WHEN `startedAt` IS NULL THEN NULL ELSE LEAST(TIMESTAMPDIFF(MICROSECOND, `startedAt`, UTC_TIMESTAMP()) DIV 1000, 4294967295) END,'
         . ' `recordedAt` = UTC_TIMESTAMP()'
-        . ' WHERE `stepID` = ? AND `stepStatus` IN (\'started\', \'interrupted\')',
-        'siss',
-        array($status, $statementsDone, $stored, $stepID)
-    );
+        . ' WHERE `stepID` = ? AND `stepStatus` IN (\'started\', \'interrupted\')';
+    $types  = 'siss';
+    $values = array($status, $statementsDone, $stored, $stepID);
+
+    if ($lockRunID > 0 && $lockToken !== '')
+    {
+        $sql    = $sql . ' AND `runID` = ? AND ' . g2ml_ledgerLockTest();
+        $types  = $types . 'iis';
+        $values = array_merge($values, array($lockRunID, $lockRunID, hash('sha256', $lockToken)));
+    }
+
+    $answer = g2ml_ledgerRun($db, $sql, $types, $values);
 
     return ($answer['ok'] === true && $answer['affected'] === 1);
 }
@@ -621,6 +883,11 @@ function g2ml_ledgerRecordFinish(mysqli $db, string $stepID, string $status, int
  */
 function g2ml_ledgerRecordMarked(mysqli $db, string $stepID, string $kind, string $fileName, string $checksum, string $status, array $context = array(), string $message = ''): bool
 {
+    if (!g2ml_ledgerGuard($db))
+    {
+        return false; // Inside a transaction.
+    }
+
     $c      = g2ml_ledgerContext($context);
     $kind   = g2ml_ledgerPick($kind, g2ml_ledgerKinds(), 'migration');
     $status = g2ml_ledgerPick($status, array('baseline', 'adopted', 'skipped'), 'baseline');
@@ -761,13 +1028,24 @@ function g2ml_ledgerFindInterrupted(mysqli $db, int $staleSeconds = G2ML_LEDGER_
  * it is still 'started', so two callers cannot both claim it and a step that
  * finished meanwhile is left alone.
  *
- * @param  mysqli $db     An open connection.
- * @param  string $stepID The step.
- * @param  string $message A plain sentence; '' for none.
- * @return bool           True if this call changed it.
+ * With $lockRunID and $lockToken it is done only if that run holds the lock
+ * (decided in the same statement). The step may belong to a different, dead
+ * run: the caller is the new lock holder cleaning up after it.
+ *
+ * @param  mysqli $db        An open connection (autocommit, not the step's connection).
+ * @param  string $stepID    The step.
+ * @param  string $message   A plain sentence; '' for none.
+ * @param  int    $lockRunID The run that must hold the lock (0 for no lock check).
+ * @param  string $lockToken Its token ('' for no lock check).
+ * @return bool              True if this call changed it.
  */
-function g2ml_ledgerMarkInterrupted(mysqli $db, string $stepID, string $message = ''): bool
+function g2ml_ledgerMarkInterrupted(mysqli $db, string $stepID, string $message = '', int $lockRunID = 0, string $lockToken = ''): bool
 {
+    if (!g2ml_ledgerGuard($db))
+    {
+        return false; // Inside a transaction.
+    }
+
     $clean  = g2ml_ledgerCleanMessage($message);
     $stored = null;
 
@@ -776,13 +1054,19 @@ function g2ml_ledgerMarkInterrupted(mysqli $db, string $stepID, string $message 
         $stored = $clean;
     }
 
-    $answer = g2ml_ledgerRun(
-        $db,
-        'UPDATE `tblUpgradeLedger` SET `stepStatus` = \'interrupted\', `outcomeMessage` = ?, `recordedAt` = UTC_TIMESTAMP()'
-        . ' WHERE `stepID` = ? AND `stepStatus` = \'started\'',
-        'ss',
-        array($stored, $stepID)
-    );
+    $sql = 'UPDATE `tblUpgradeLedger` SET `stepStatus` = \'interrupted\', `outcomeMessage` = ?, `recordedAt` = UTC_TIMESTAMP()'
+        . ' WHERE `stepID` = ? AND `stepStatus` = \'started\'';
+    $types  = 'ss';
+    $values = array($stored, $stepID);
+
+    if ($lockRunID > 0 && $lockToken !== '')
+    {
+        $sql    = $sql . ' AND ' . g2ml_ledgerLockTest();
+        $types  = $types . 'is';
+        $values = array_merge($values, array($lockRunID, hash('sha256', $lockToken)));
+    }
+
+    $answer = g2ml_ledgerRun($db, $sql, $types, $values);
 
     return ($answer['ok'] === true && $answer['affected'] === 1);
 }
@@ -805,6 +1089,21 @@ function g2ml_ledgerMarkInterrupted(mysqli $db, string $stepID, string $message 
  */
 function g2ml_runLockHolder(mysqli $db, int $staleSeconds = G2ML_LEDGER_STALE_SECONDS): ?array
 {
+    $lookup = g2ml_runLockHolderLookup($db, $staleSeconds);
+
+    return $lookup['holder'];
+}
+
+/**
+ * Like g2ml_runLockHolder(), but says whether the question could be asked at
+ * all, so "nobody holds it" and "the database refused" are not mixed up.
+ *
+ * @param  mysqli $db           An open connection.
+ * @param  int    $staleSeconds The silence after which the holder is stale.
+ * @return array{ok: bool, holder: array<string, mixed>|null}
+ */
+function g2ml_runLockHolderLookup(mysqli $db, int $staleSeconds = G2ML_LEDGER_STALE_SECONDS): array
+{
     $answer = g2ml_ledgerRun(
         $db,
         'SELECT `runID`, `runStatus`, `startedByUserUID`, `startedVia`, `copyName`, `startedAt`, `heartbeatAt`,'
@@ -812,9 +1111,14 @@ function g2ml_runLockHolder(mysqli $db, int $staleSeconds = G2ML_LEDGER_STALE_SE
         . ' FROM `tblUpgradeRuns` WHERE `lockSlot` = 1 LIMIT 1'
     );
 
-    if ($answer['ok'] !== true || count($answer['rows']) === 0)
+    if ($answer['ok'] !== true) // The database refused the question.
     {
-        return null;
+        return array('ok' => false, 'holder' => null);
+    }
+
+    if (count($answer['rows']) === 0) // Nobody holds it.
+    {
+        return array('ok' => true, 'holder' => null);
     }
 
     $row    = $answer['rows'][0];
@@ -825,7 +1129,7 @@ function g2ml_runLockHolder(mysqli $db, int $staleSeconds = G2ML_LEDGER_STALE_SE
         $silent = 0; // A clock step must not look like the future.
     }
 
-    return array(
+    return array('ok' => true, 'holder' => array(
         'runID'                 => (int) $row['runID'],
         'runStatus'             => (string) $row['runStatus'],
         'startedByUserUID'      => $row['startedByUserUID'],
@@ -835,7 +1139,7 @@ function g2ml_runLockHolder(mysqli $db, int $staleSeconds = G2ML_LEDGER_STALE_SE
         'heartbeatAt'           => (string) $row['heartbeatAt'],
         'secondsSinceHeartbeat' => $silent,
         'stale'                 => ($silent >= $staleSeconds),
-    );
+    ));
 }
 
 /**
@@ -888,7 +1192,10 @@ function g2ml_runLockInsert(mysqli $db, string $tokenHash, array $c, string $fro
  *                  nothing was changed. 'holder' describes it. Call again with
  *                  takeOverStale = true, after asking a person.
  *   'error'        the database refused (for example the tables are missing;
- *                  call g2ml_ledgerEnsureTables() first).
+ *                  call g2ml_ledgerEnsureTables() first), or the retries for a
+ *                  busy database used up about 30 seconds in all.
+ *   'in-transaction' the connection is inside a transaction (see the file
+ *                  header); nothing was done. Use the ledger's own connection.
  *
  * @param  mysqli               $db            An open connection.
  * @param  array<string, mixed> $context       See g2ml_ledgerContext() (userUID, via, copyName are used).
@@ -906,9 +1213,23 @@ function g2ml_runLockAcquire(mysqli $db, array $context = array(), bool $takeOve
     $result    = array('acquired' => false, 'reason' => 'error', 'runID' => 0, 'token' => '', 'holder' => null, 'takenOverRunID' => 0);
     $takenOver = 0;
 
+    if (!g2ml_ledgerGuard($db))
+    {
+        $result['reason'] = 'in-transaction'; // Nothing was done.
+        return $result;
+    }
+
+    $startedAt = microtime(true); // For the overall time cap.
+
     // A few tries: the lock can be released or taken between our steps.
     for ($attempt = 0; $attempt < 8; $attempt = $attempt + 1)
     {
+        if ((microtime(true) - $startedAt) > 30.0) // One call never goes on for much more than 30 seconds, however long each refused statement waited.
+        {
+            $result['reason'] = 'error';
+            return $result;
+        }
+
         $insert = g2ml_runLockInsert($db, $tokenHash, $c, $fromVersion, $toVersion);
 
         if ($insert['ok'] === true) // The unique key chose us.
@@ -943,7 +1264,15 @@ function g2ml_runLockAcquire(mysqli $db, array $context = array(), bool $takeOve
             return $result;
         }
 
-        $holder = g2ml_runLockHolder($db, $staleSeconds); // Who holds it.
+        $lookup = g2ml_runLockHolderLookup($db, $staleSeconds); // Who holds it.
+
+        if ($lookup['ok'] !== true) // The question itself failed: that is not "released".
+        {
+            $result['reason'] = 'error';
+            return $result;
+        }
+
+        $holder = $lookup['holder'];
 
         if ($holder === null)
         {
@@ -983,8 +1312,16 @@ function g2ml_runLockAcquire(mysqli $db, array $context = array(), bool $takeOve
     }
 
     // Lost every round to other callers: someone else holds it now.
+    $lookup = g2ml_runLockHolderLookup($db, $staleSeconds);
+
+    if ($lookup['ok'] !== true)
+    {
+        $result['reason'] = 'error';
+        return $result;
+    }
+
     $result['reason'] = 'held';
-    $result['holder'] = g2ml_runLockHolder($db, $staleSeconds);
+    $result['holder'] = $lookup['holder'];
 
     return $result;
 }
@@ -1002,6 +1339,11 @@ function g2ml_runLockAcquire(mysqli $db, array $context = array(), bool $takeOve
  */
 function g2ml_runLockRenew(mysqli $db, int $runID, string $token): bool
 {
+    if (!g2ml_ledgerGuard($db))
+    {
+        return false; // Inside a transaction.
+    }
+
     $answer = g2ml_ledgerRun(
         $db,
         'UPDATE `tblUpgradeRuns` SET `heartbeatAt` = UTC_TIMESTAMP(), `heartbeatCount` = `heartbeatCount` + 1'
@@ -1025,6 +1367,11 @@ function g2ml_runLockRenew(mysqli $db, int $runID, string $token): bool
  */
 function g2ml_runLockRelease(mysqli $db, int $runID, string $token, string $status = 'finished', string $message = ''): bool
 {
+    if (!g2ml_ledgerGuard($db))
+    {
+        return false; // Inside a transaction.
+    }
+
     $status = g2ml_ledgerPick($status, array('finished', 'failed', 'stopped'), 'finished');
     $clean  = g2ml_ledgerCleanMessage($message);
     $stored = null;

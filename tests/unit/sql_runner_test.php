@@ -788,6 +788,132 @@ test('sql classify: each kind of state makes the whole list stateful, with a pla
     }
 });
 
+test('sql classify: quoted user variables and connection-scoped functions make a list stateful, account names do not', function ()
+{
+    $stateful = array(
+        'SELECT @`k`',
+        "SELECT @'k'",
+        'SELECT @"k"',
+        'SET @`k` = 1',
+        "SET @'k' = 1",
+        'UPDATE `t` SET `a` = @`k` WHERE `b` = 1',
+        "SELECT 1 INTO @'k'",
+        'SELECT LAST_INSERT_ID()',
+        'INSERT INTO `t` VALUES (LAST_INSERT_ID() )',
+        'SELECT ROW_COUNT()',
+        'SELECT FOUND_ROWS()',
+        'SELECT LASTVAL(`s`)',
+        'SELECT PREVIOUS VALUE FOR `s`',
+        'SELECT `LAST_INSERT_ID`()',
+    );
+
+    foreach ($stateful as $sql)
+    {
+        $answer = g2ml_sqlClassify(array('CREATE TABLE `t` (`a` INT)', $sql));
+        assert_same(true, $answer['stateful'], '"' . $sql . '" should make a list stateful');
+        assert_same(1, $answer['index'], $sql);
+    }
+
+    // An account name (a quoted name, then @, then a quoted host) is not a user variable.
+    $stateless = array(
+        "CREATE DEFINER=`a`@`b` VIEW `v` AS SELECT 1",
+        "CREATE DEFINER='u'@'h' VIEW `v` AS SELECT 1",
+        'CREATE DEFINER="u"@"h" VIEW `v` AS SELECT 1',
+        "CREATE DEFINER = `a` @ `b` VIEW `v` AS SELECT 1",
+        "CREATE DEFINER=root@localhost VIEW `v` AS SELECT 1",
+        "SELECT 'a@b.com'",
+        'SELECT `last_insert_id_col` FROM `t`',
+    );
+
+    foreach ($stateless as $sql)
+    {
+        $answer = g2ml_sqlClassify(array($sql));
+        assert_same(false, $answer['stateful'], '"' . $sql . '" should not make a list stateful: ' . $answer['reason']);
+    }
+});
+
+test('sql classify: lock and sleep functions written in backticks are caught', function ()
+{
+    foreach (array("SELECT `GET_LOCK`('a', 1)", "SELECT `get_lock`('a', 1)", "DO `RELEASE_LOCK`('a')", 'DO `SLEEP`(1)', 'SELECT `RELEASE_ALL_LOCKS`()', "SELECT `IS_FREE_LOCK`('a')") as $sql)
+    {
+        assert_same(true, g2ml_sqlClassify(array($sql))['stateful'], $sql);
+    }
+});
+
+test('sql classify: an executable comment a different server would read another way is stateful', function ()
+{
+    foreach (array('/*!99999 SELECT */ CALL `p`()', '/*!99999 SELECT */ HANDLER `t` OPEN', '/*M! SELECT */ CALL `p`()', '/*M!100000 SELECT */ HANDLER `t` OPEN', '/*!99999 SELECT */ DO GET_LOCK(1)') as $sql)
+    {
+        $answer = g2ml_sqlClassify(array($sql));
+        assert_same(true, $answer['stateful'], $sql);
+    }
+
+    // A statement that is wholly an executable comment (a mysqldump line) stays as before.
+    assert_same(false, g2ml_sqlClassify(array('/*!40101 SET NAMES utf8mb4 */'))['stateful']);
+    assert_same(false, g2ml_sqlClassify(array('/*!40000 ALTER TABLE `t` DISABLE KEYS */'))['stateful']);
+    // The kind with and without executable comments.
+    assert_same('SELECT', g2ml_sqlStatementKind('/*!99999 SELECT */ CALL `p`()'));
+    assert_same('CALL', g2ml_sqlStatementKind('/*!99999 SELECT */ CALL `p`()', false));
+});
+
+test('sql classify: USE is stateful only when the runner will run it, and a failed pattern means stateful', function ()
+{
+    assert_same(false, g2ml_sqlClassify(array('USE `x`'))['stateful']);
+    assert_same(false, g2ml_sqlClassify(array('USE `x`'), true)['stateful']);
+    assert_same(true, g2ml_sqlClassify(array('USE `x`'), false)['stateful']);
+    assert_same(true, g2ml_sqlSafePoints(array('SELECT 1', 'USE `x`', 'SELECT 2'), false)[1] === false);
+    assert_same(true, g2ml_sqlSafePoints(array('SELECT 1', 'USE `x`', 'SELECT 2'))[1]);
+
+    $oldLimit = ini_get('pcre.backtrack_limit');
+    $oldJit   = ini_get('pcre.jit');
+
+    try
+    {
+        ini_set('pcre.jit', '0');
+
+        // Small limits: some stop the kind finder first, some the pattern checks, some none. A statement that holds a real lock call must be stateful at every one.
+        foreach (range(1, 12) as $limit)
+        {
+            ini_set('pcre.backtrack_limit', (string) $limit);
+            $answer    = g2ml_sqlClassify(array('SELECT ' . str_repeat('`a`, ', 800) . 'GET_LOCK(1, 1) FROM `t`'));
+            assert_same(true, $answer['stateful'], 'limit ' . $limit . ': when the pattern engine gives up the statement must count as stateful');
+        }
+    }
+    finally
+    {
+        ini_set('pcre.backtrack_limit', (string) $oldLimit);
+        ini_set('pcre.jit', (string) $oldJit);
+    }
+
+    // Which sentence is given depends on where the engine gave up, so only "stateful" is checked (above).
+});
+
+test('sql classify: the header says what the sorting cannot see', function ()
+{
+    $library = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/setup/sql_runner.php');
+
+    assert_contains('CANNOT see inside a stored function', $library);
+    assert_contains('on EVERY connection it opens', $library);
+});
+
+test('sql classify: re-scanning every repository .sql file keeps the class the files had before the new patterns', function ()
+{
+    // The files that are stateless today. A new pattern must not turn a real schema, procedure or seed file stateful by accident.
+    $stateless = 0;
+
+    foreach (g2mlSqlTest_allFiles() as $file)
+    {
+        $read = g2ml_sqlReadFile($file);
+
+        if (g2ml_sqlClassify($read['statements'])['stateful'] === false)
+        {
+            $stateless = $stateless + 1;
+        }
+    }
+
+    assert_same(127, $stateless);
+});
+
 test('sql classify: autocommit off then commit then more statements is stateful and never cut', function ()
 {
     $list = array('CREATE TABLE `t` (`a` INT)', 'SET autocommit = 0', 'INSERT INTO `t` VALUES (1)', 'COMMIT', 'INSERT INTO `t` VALUES (2)');
