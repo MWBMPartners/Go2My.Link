@@ -118,3 +118,12 @@ signing key (D-125, when #384 is built) · GitHub settings in `docs/CI_CHECKS.md
 `PRE_LAUNCH_CHECKLIST.md` rows A1 to A84 · whether to delete this session's leftovers (temporary
 folder about 1.6 GB, and finished worktrees under `.claude/worktrees/`, about 31 MB each; nothing has
 been deleted).
+
+## Disk cleanup done 2026-12-09
+
+Removed only rebuildable test leftovers: 53 orphaned MySQL/MariaDB test-data Docker volumes (made from
+2026-11-28 on, attached to no container) and the unused Docker build cache (about 6 GB). Kept: the
+owner's `g2ml-local-*` containers, three older orphan volumes, `meedyadl-review-*` and other projects'
+volumes, the central Cache and Staging folders (12 GB and 53 GB, not this project's to clear), and all
+`.claude/worktrees/` (2.1 GB, holds unfinished work). Candidates still waiting for the owner's decision:
+those Cache/Staging folders and the other volumes.

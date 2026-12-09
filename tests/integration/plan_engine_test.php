@@ -775,6 +775,40 @@ test('plan engine db: after a fresh install the record shows every install step 
     assert_same('', $plan['currentPhase']);
 });
 
+test('plan engine db: the probe checks answer correctly on a real database, including indexColumn and noRow', function (): void
+{
+    global $g2mlW4;
+
+    $fresh = g2ml_w4_connect($g2mlW4['fresh']);
+
+    assert_true(g2ml_planProbeCheck($fresh, array('check' => 'table', 'table' => 'tblSettings')));
+    assert_false(g2ml_planProbeCheck($fresh, array('check' => 'table', 'table' => 'tblNoSuchTable')));
+    assert_true(g2ml_planProbeCheck($fresh, array('check' => 'column', 'table' => 'tblSettings', 'column' => 'settingScopeRefKey')));
+    assert_true(g2ml_planProbeCheck($fresh, array('check' => 'indexColumn', 'table' => 'tblSettings', 'index' => 'UQ_setting_scope', 'column' => 'settingScopeRefKey')));
+    assert_false(g2ml_planProbeCheck($fresh, array('check' => 'indexColumn', 'table' => 'tblSettings', 'index' => 'UQ_setting_scope', 'column' => 'settingValue')));
+    assert_true(g2ml_planProbeCheck($fresh, array('check' => 'procedure', 'name' => 'sp_lookupShortURL')));
+    assert_true(g2ml_planProbeCheck($fresh, array('check' => 'rowValue', 'table' => 'tblSubscriptionTiers', 'where' => array('tierID' => 'free'))));
+    assert_false(g2ml_planProbeCheck($fresh, array('check' => 'rowValue', 'table' => 'tblSubscriptionTiers', 'where' => array('tierID' => 'FREE'))), 'text is compared byte for byte');
+    assert_false(g2ml_planProbeCheck($fresh, array('check' => 'noRow', 'table' => 'tblSubscriptionTiers', 'where' => array('tierID' => 'free'))));
+    assert_true(g2ml_planProbeCheck($fresh, array('check' => 'noRow', 'table' => 'tblSubscriptionTiers', 'where' => array('tierID' => 'no-such-tier'))));
+    assert_false(g2ml_planProbeCheck($fresh, array('check' => 'noRow', 'table' => 'tblNoSuchTable', 'where' => array('id' => 1))), 'a missing table means the step has not run');
+    assert_same(null, g2ml_planProbeCheck($fresh, array('check' => 'table', 'table' => 'tbl`Settings')), 'never a name of another shape');
+    assert_same(null, g2ml_planProbeCheck($fresh, array('check' => 'noSuchCheck')));
+
+    // Every probe in the real list holds on a fresh install.
+    $notHolding = array();
+
+    foreach (g2ml_w4_manifest()['steps'] as $entry)
+    {
+        if ($entry['probe'] !== null && g2ml_planProbe($fresh, $entry['probe']) !== 'applied')
+        {
+            $notHolding[] = $entry['file'];
+        }
+    }
+
+    assert_same(array(), $notHolding, 'these probes do not hold on a fresh install');
+});
+
 test('plan engine db: running the engine again changes nothing, in both reporting modes', function (): void
 {
     global $g2mlW4;
@@ -829,9 +863,9 @@ test('plan engine db: stopping after a few steps, and cutting files part way, th
     assert_true($first['runID'] > 0);
     assert_same(64, strlen($first['runToken']));
 
-    // Carry on, a NEW connection for every call, cutting every file after 40 statements.
+    // Carry on, a NEW connection for every call, cutting every file that can be cut after 5 statements.
     $carry = array('runID' => $first['runID'], 'runToken' => $first['runToken']);
-    $run   = g2ml_w4_runAll($g2mlW4['resume'], 'fresh', $carry + array('maxStatements' => 40), true);
+    $run   = g2ml_w4_runAll($g2mlW4['resume'], 'fresh', $carry + array('maxStatements' => 5), true, 2000);
 
     assert_same('finished', $run['last']['status'], $run['last']['message']);
     assert_true($run['cuts'] > 3, 'files were cut and carried on only ' . $run['cuts'] . ' times');
@@ -897,12 +931,13 @@ test('plan engine db: an older database with no record is adopted by the checks,
         assert_same('not-applied', $byID[$stepID]['probeResult'], $stepID);
     }
 
-    foreach (array('migration:009_cuercode_qr_integration', 'migration:044_shared_g2my_codes', 'migration:044_shared_g2my_codes:again-after-code', 'seed:103_masked_log_address_words', 'seed:116_signin_length', 'migration:060_upgrade_ledger') as $stepID)
+    foreach (array('migration:009_cuercode_qr_integration', 'migration:044_shared_g2my_codes', 'migration:044_shared_g2my_codes:again-after-code', 'seed:103_masked_log_address_words', 'seed:116_signin_length') as $stepID)
     {
         assert_same('adopt', $byID[$stepID]['action'], $stepID . ': ' . $byID[$stepID]['reason']);
     }
 
     assert_same('run', $byID['procedure:sp_lookupShortURL']['action'], 'a procedure has no check and is re-imported');
+    assert_same('run', $byID['migration:060_upgrade_ledger']['action'], 'the record\'s own tables were dropped, so 060 makes them again');
     $blocking = array();
 
     foreach ($plan['summary']['needsPerson'] as $entry)
@@ -1196,33 +1231,42 @@ test('plan engine db: steps that were cut off are run again when safe, recorded 
     assert_true($running['ok'], 'the process list can be read on the test server');
     assert_true(isset($running['steps']['migration:111_w4_unsafe']), 'the marked statement is seen');
 
+    // The plan: 110 (safe to run twice) runs again from its top, 112 (its check holds) is recorded as done, 111 waits.
     $waiting = g2ml_w4_items(g2ml_planBuild($connection, $root, 'upgrade', $options));
     assert_same('wait', $waiting['migration:111_w4_unsafe']['action'], $waiting['migration:111_w4_unsafe']['reason']);
+    assert_same('run', $waiting['migration:110_w4_safe']['action'], $waiting['migration:110_w4_safe']['reason']);
+    assert_same(0, $waiting['migration:110_w4_safe']['startIndex']);
+    assert_same('record-done', $waiting['migration:112_w4_complete']['action'], $waiting['migration:112_w4_complete']['reason']);
 
+    // The run does 110 and 112, and stops at 111 without touching it.
     $stopped = g2ml_planRun($connection, $root, 'upgrade', $options);
     assert_same('waiting', $stopped['status'], $stopped['message']);
-    assert_same('started', g2ml_w4_ledger($connection)['migration:111_w4_unsafe'], 'a step the server may still be running is left alone');
+    assert_true($stopped['lockReleased']);
+
+    $record = g2ml_w4_ledger($connection);
+    assert_same('done', $record['migration:110_w4_safe']);
+    assert_same('done', $record['migration:112_w4_complete']);
+    assert_same('started', $record['migration:111_w4_unsafe'], 'a step the server may still be running is left alone');
+    assert_same('1', g2ml_w4_rows($connection, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblW4Safe'")[0][0]);
+    assert_same('1', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` = 30')[0][0], '112 was not run a second time');
 
     mysqli_reap_async_query($busy);
     mysqli_close($busy);
 
-    // Once it has stopped: 110 runs again, 112 is recorded as done, and 111 needs a person.
+    // Once the server has stopped, 111 (not safe to run twice, its check does not hold) needs a person.
     $byID = g2ml_w4_items(g2ml_planBuild($connection, $root, 'upgrade', $options));
-    assert_same('run', $byID['migration:110_w4_safe']['action'], $byID['migration:110_w4_safe']['reason']);
-    assert_same(0, $byID['migration:110_w4_safe']['startIndex']);
     assert_same('needs-person', $byID['migration:111_w4_unsafe']['action'], $byID['migration:111_w4_unsafe']['reason']);
-    assert_same('record-done', $byID['migration:112_w4_complete']['action'], $byID['migration:112_w4_complete']['reason']);
+    assert_true($byID['migration:111_w4_unsafe']['blocking']);
 
     $first = g2ml_planRun($connection, $root, 'upgrade', $options);
     assert_same('needs-person', $first['status'], $first['message']);
     assert_true($first['lockReleased']);
-
-    $record = g2ml_w4_ledger($connection);
-    assert_same('done', $record['migration:110_w4_safe']);
-    assert_same('interrupted', $record['migration:111_w4_unsafe'], 'the step a person must check is marked as cut off');
-    assert_same('done', $record['migration:112_w4_complete']);
+    assert_same('interrupted', g2ml_w4_ledger($connection)['migration:111_w4_unsafe'], 'the step a person must check is marked as cut off');
     assert_same('0', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` = 20')[0][0], '111 was never run blindly');
-    assert_same('1', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` = 30')[0][0], '112 was not run a second time');
+
+    // A decision for a step that does not need one changes nothing.
+    $ignored = g2ml_w4_items(g2ml_planBuild($connection, $root, 'upgrade', $options + array('personDecisions' => array('migration:110_w4_safe' => 'run-again'))));
+    assert_same('skip', $ignored['migration:110_w4_safe']['action']);
 
     // A person checks and asks for 111 to run again.
     $second = g2ml_planRun($connection, $root, 'upgrade', $options + array('personDecisions' => array('migration:111_w4_unsafe' => 'run-again')));
