@@ -313,11 +313,21 @@ owner (see "Who owns the old links").
 owner has read the verification's lists: each accepts one kind of question as
 it is (see "The verification's three results").
 
+`--accept-request-data` is for before the move. The old history rows carry a
+column of "all the original data sent as part of the request" (`logReqData`),
+which is copied exactly like everything else (D-018). The check counts how
+many old rows hold a password-like word in it (`pass`, `pwd`, `secret`, `token`
+or `key`, in any capitals; the words also match harmless text such as
+`keep-alive`, `monkey`, `keyboard`, `compass` or `bypass`, so the count can be higher than the number of real secrets). It
+shows only that number, never a value. When the number is above 0 the check
+stops until the owner has read it and given this option. If the owner would
+rather not bring those values across, that is a new decision.
+
 #### 🔢 What it runs, in order
 
 | Step | File | What it does |
 | --- | --- | --- |
-| Check | `web/_sql/dry_run.sql` | Changes nothing. **Stops with an error** naming the problem when the old tables are not the shape the move needs: a missing table or column, the wrong kind of value, an empty or repeated key, an old value longer than its new column (counting the "[Migrated from MWlink]" put in front of notes; nothing is ever cut short), or an unread old column that looks as if it switches rows off or says whether they are confirmed. Also lists the old columns no script reads, and counts what the move will leave behind. The move never starts when this stops. |
+| Check | `web/_sql/dry_run.sql` | Changes nothing. **Stops with an error** naming the problem when the old tables are not the shape the move needs: a missing table or column, the wrong kind of value, an empty or repeated key, an old value longer than its new column (counting the "[Migrated from MWlink]" put in front of notes; nothing is ever cut short), or an unread old column that looks as if it switches rows off or says whether they are confirmed, or old request data holding password-like words that the owner has not accepted with `--accept-request-data` (only a count is shown). Also lists the old columns no script reads, and counts what the move will leave behind. The move never starts when this stops. |
 | D1 | `web/_sql/migrations/000_prepare_old_data_move.sql` | Creates the two record tables `tblLegacyImportMap` (what has been brought across, and what it became) and `tblLegacyImportSkipped` (what has not, and why). |
 | D2 | `web/_sql/migrations/001_migrate_organisations.sql` | Organisations, and each one's own short web address (trusted as `verified`, #160). |
 | D3 | `web/_sql/migrations/002_migrate_users.sql` | Accounts. Every password must be reset (the old ones were plain text). Never merged into an account that already exists. |
@@ -538,7 +548,16 @@ an old row with no action, no IP address or no date gets a stand-in
 listed in `logData.legacyReplaced` (the old date, when there was one, in
 `logData.legacyActivityStart`), so the original can always be told apart. The
 old secret keys (`custAPIKey`) are kept in `logData`, exactly as they were.
-Each row is linked (`userUID`) to the account its old username belongs to,
+The four old history columns that earlier versions did not read (found in the
+2026-12-08 export) are copied too, into `logData` under their own names, as the
+old text: `toolVerBuildTime` and `requestLastUpdate` (times, `YYYY-MM-DD
+HH:MM:SS`, a zero time as `0000-00-00 00:00:00`), `logReqIPHex` (the old IP
+address in hex form) and `logReqData` (the original request data, which may
+hold sign-in details or keys; see `--accept-request-data`; for an erased person's rows it arrives as `[erased]`, D-038). An empty (NULL) old
+value is stored as a JSON null, like the other copied values; empty text stays
+empty text. A history copied by an older version of step 007 does not have
+them, and the verification then says those rows differ (such a history can
+only exist in a test database). Each row is linked (`userUID`) to the account its old username belongs to,
 when that account came across.
 
 **Changes made on purpose after the move, which the verification allows —
@@ -549,7 +568,7 @@ say the same):
 | Who | On which rows | Exactly what |
 | --- | --- | --- |
 | The age clean-up (`web/_functions/cron.php`), only if a period is set | Rows dated older than `retention.activity_log_anonymise_days` (0, the default, = never: D-065) | IP address set to `0.0.0.0`; browser details (`requestUserAgent`) emptied |
-| Erasing a moved person (owner decision **D-038**, built in #247: `g2ml_eraseMovedHistory()` and `g2ml_eraseActivityLog()` in `web/_functions/data_rights.php`) | That person's rows: those whose old username belongs to an account the move brought that is now erased (`isActive = 0`). Erasure removes `userUID` from most rows, so the old username, through the import record, is how the row is traced | `logData.logUser` and `logData.custAPIKey` set to exactly the text `[erased]` when they were not empty (an empty one stays empty); IP address `0.0.0.0`; browser details emptied. On rows that are **not clicks** (`logAction` other than `redirect`), also the referring page, request path and destination emptied; a click keeps them |
+| Erasing a moved person (owner decision **D-038**, built in #247: `g2ml_eraseMovedHistory()` and `g2ml_eraseActivityLog()` in `web/_functions/data_rights.php`) | That person's rows: those whose old username belongs to an account the move brought that is now erased (`isActive = 0`). Erasure removes `userUID` from most rows, so the old username, through the import record, is how the row is traced | `logData.logUser`, `logData.custAPIKey`, `logData.logReqIPHex` (the old IP address in hex form) and `logData.logReqData` (the original request data, which probably repeats the key, username and browser details) set to exactly the text `[erased]` when they were not empty (an empty one stays empty); IP address `0.0.0.0`; browser details emptied. On rows that are **not clicks** (`logAction` other than `redirect`), also the referring page, request path and destination emptied; a click keeps them |
 | The same erasure, its search for the person's email address | **Any** row | The address replaced with `[erased]` inside `logData`, the request path and the referring page. Accepted when the new value contains `[erased]`, the old value held the old email address of an erased moved account (plain, or with `@` written `%40`), and the two are identical once that address and `[erased]` are taken out, ignoring capitals. #247's exact word-boundary rules cannot be repeated in SQL, so this is the closest check; a value mentioning two erased people, or an address the person changed to after the move, shows as a difference |
 
 **When the age clean-up is switched off.** Its master switch is
@@ -598,7 +617,7 @@ invented data) follows, are:
 
 1. **The tables and columns.** The seven tables read (`tblCustomerOrg`,
    `tblCustomers`, `tblCategories`, `tblShortURLs`, `tblSettingsDictionary`,
-   `tblSettings`, `tblActivityLog`) and the 77 columns listed in
+   `tblSettings`, `tblActivityLog`) and the 81 columns listed in
    `dry_run.sql` section 2 exist with those names.
 2. **The kinds of value.** Link and activity numbers (`urlUID`, `logUID`) are
    whole numbers; dates are dates (the activity date a date and time without

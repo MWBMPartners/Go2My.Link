@@ -528,7 +528,8 @@ function g2ml_erase247_build(mysqli $db, array &$world): array
     // Old history moved from the previous system (#317, D-038).
     $logs['moved'] = g2ml_erase247_log($db, [
         'userUID' => $person, 'logAction' => 'old_action',
-        'logData' => json_encode(['legacy_logUID' => 77, 'logUser' => $marker . 'p', 'custAPIKey' => 'OLDKEY123', 'toolID' => '4']),
+        'logData' => json_encode(['legacy_logUID' => 77, 'logUser' => $marker . 'p', 'custAPIKey' => 'OLDKEY123', 'toolID' => '4',
+            'logReqIPHex' => 'C6336407', 'logReqData' => 'user=' . $marker . 'p&key=OLDKEY123']),
     ]);
 
     // A click on somebody's link carrying their address as a parameter
@@ -987,6 +988,8 @@ test('erasure (#247): the activity log keeps no trace of the person, keeps recor
         $movedData = g2ml_erase247_data($moved);
         assert_same('[erased]', $movedData['logUser'], 'Moved history: the old username goes (D-038)');
         assert_same('[erased]', $movedData['custAPIKey'], 'Moved history: the old key goes (D-038)');
+        assert_same('[erased]', $movedData['logReqIPHex'], 'Moved history: the old IP address in hex form goes (D-038)');
+        assert_same('[erased]', $movedData['logReqData'], 'Moved history: the old request data, which repeats the key and username, goes (D-038)');
         assert_same('4', $movedData['toolID'], 'Moved history: the rest is copied as it was (D-018)');
         g2ml_erase247_assert_no_connection($moved, 'Moved history row');
 

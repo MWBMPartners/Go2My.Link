@@ -144,6 +144,10 @@ CREATE TABLE `tblActivityLog` (
     `toolDevStatus`       VARCHAR(20)  DEFAULT NULL,
     `logLicenseID`        INT          DEFAULT NULL,
     `activityStart`       DATETIME     DEFAULT NULL,
+    `toolVerBuildTime`    DATETIME     DEFAULT NULL,
+    `logReqIPHex`         VARCHAR(50)  DEFAULT NULL,
+    `logReqData`          LONGTEXT,
+    `requestLastUpdate`   DATETIME     DEFAULT NULL,
     PRIMARY KEY (`logUID`)
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
@@ -281,6 +285,33 @@ VALUES
     (4, 'api', 'error', NULL, NULL, 'go2my.link', '/api', 'POST', NULL, 'fixture-client', '198.51.100.8', 404, 'NotFound', 'Fehler "ü" \\ backslash, comma, | bar', 'fx_acme_admin', '', 'mwlink-api', '0.9', 'beta', NULL, '2024-05-07 00:00:00'),
     -- a long browser string (473 characters, which fits the new 500)
     (5, 'redirect', 'success', 'fx-acme1', 'https://acme.example.test/1', 'acme.example.test', '/fx-acme1', 'GET', NULL, REPEAT('UA-fixture-', 43) , '198.51.100.9', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '2024-05-08 00:00:00');
+
+-- The four history columns the 2026-12-08 export has (toolVerBuildTime,
+-- logReqIPHex, logReqData, requestLastUpdate). All values invented. Row 1:
+-- every one filled in. Row 2: all empty (NULL). Row 3: a zero last-update
+-- time. Row 4: an empty hex text and request data with awkward characters.
+-- Row 5: empty text in both text columns (stays empty, not NULL).
+-- None of the request data holds a password-like word, so the ordinary check
+-- does not stop; the tests add one on purpose.
+UPDATE `tblActivityLog`
+SET `toolVerBuildTime` = '2023-05-06 07:08:09',
+    `logReqIPHex`      = 'C6336407',
+    `logReqData`       = 'Accept: text/html\nAccept-Language: en-GB',
+    `requestLastUpdate` = '2024-05-06 07:08:10'
+WHERE `logUID` = 1;
+UPDATE `tblActivityLog`
+SET `requestLastUpdate` = '0000-00-00 00:00:00'
+WHERE `logUID` = 3;
+UPDATE `tblActivityLog`
+SET `toolVerBuildTime` = '2023-05-06 07:08:09',
+    `logReqIPHex`      = '',
+    `logReqData`       = 'Line "one"\nLine two \\ backslash, ü, € | bar',
+    `requestLastUpdate` = '2024-05-07 00:00:01'
+WHERE `logUID` = 4;
+UPDATE `tblActivityLog`
+SET `logReqIPHex` = '',
+    `logReqData`  = ''
+WHERE `logUID` = 5;
 
 CREATE TABLE `tblFixtureDigits` (`d` TINYINT UNSIGNED NOT NULL) ENGINE=MyISAM;
 INSERT INTO `tblFixtureDigits` (`d`) VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9);

@@ -46,6 +46,13 @@
  *                        accepts as harmless; the check then does not stop
  *                        for them (dry_run.sql section 2; accounts arrive
  *                        switched on whatever they say, D-034).
+ *   --accept-request-data  the owner has read the check's count of old history
+ *                        rows whose request data (logReqData, copied exactly
+ *                        into the new history's extra data, D-018) holds a
+ *                        password-like word (dry_run.sql section 5), and
+ *                        accepts that they are copied. Without it the check
+ *                        stops when the count is above 0. The check only
+ *                        ever shows the COUNT, never the values.
  *   --accept-link-decisions  the owner has read the verification's link lists
  *                        (old links that do not work here, links with no
  *                        owner; sections 2 and 3) and accepts them as they
@@ -321,9 +328,13 @@ function g2ml_move_valid_column_list(string $list): bool
  *                                confirmation flags and that a person has
  *                                looked at and accepts (TABLE.COLUMN, comma
  *                                separated; see dry_run.sql section 2).
+ * @param  bool   $acceptRequestData  The owner has read the count of old
+ *                                history rows whose request data holds
+ *                                password-like words and accepts that they
+ *                                are copied (dry_run.sql section 5).
  * @return array{ok: bool, error: string, resultSets: array<int, array<int, array<string, mixed>>>, file: string}
  */
-function g2ml_move_check(mysqli $db, string $sqlDir, string $oldDatabase, string $acceptColumns = ''): array
+function g2ml_move_check(mysqli $db, string $sqlDir, string $oldDatabase, string $acceptColumns = '', bool $acceptRequestData = false): array
 {
     if (!g2ml_move_valid_column_list($acceptColumns))
     {
@@ -341,6 +352,15 @@ function g2ml_move_check(mysqli $db, string $sqlDir, string $oldDatabase, string
     mysqli_stmt_execute($statement);
     mysqli_stmt_close($statement);
 
+    $acceptRequestDataValue = 0;
+
+    if ($acceptRequestData)
+    {
+        $acceptRequestDataValue = 1;
+    }
+
+    mysqli_query($db, 'SET @g2ml_dry_accept_request_data = ' . $acceptRequestDataValue);
+
     return g2ml_move_run_file($db, $sqlDir, 'dry_run.sql', $oldDatabase);
 }
 
@@ -354,12 +374,13 @@ function g2ml_move_check(mysqli $db, string $sqlDir, string $oldDatabase, string
  * @param  string|null   $linksOwner   Username for links with no organisation.
  * @param  callable|null $progress     Called with each file's result, if given.
  * @param  string        $acceptColumns  As for g2ml_move_check().
+ * @param  bool          $acceptRequestData  As for g2ml_move_check().
  * @return array{ok: bool, error: string, results: array<int, array<string, mixed>>, batches: int}
  */
-function g2ml_move_move(mysqli $db, string $sqlDir, string $oldDatabase, ?string $linksOwner, ?callable $progress = null, string $acceptColumns = ''): array
+function g2ml_move_move(mysqli $db, string $sqlDir, string $oldDatabase, ?string $linksOwner, ?callable $progress = null, string $acceptColumns = '', bool $acceptRequestData = false): array
 {
     $results = [];
-    $check   = g2ml_move_check($db, $sqlDir, $oldDatabase, $acceptColumns);
+    $check   = g2ml_move_check($db, $sqlDir, $oldDatabase, $acceptColumns, $acceptRequestData);
     $results[] = $check;
 
     if ($progress !== null)
@@ -684,7 +705,7 @@ function g2ml_move_print_result(array $result): void
  */
 function g2ml_move_parse_options(array $arguments): array
 {
-    $known   = ['old-db', 'new-db', 'step', 'links-owner', 'accept-link-decisions', 'accept-history-decisions', 'accept-columns', 'write-sql', 'creds', 'help'];
+    $known   = ['old-db', 'new-db', 'step', 'links-owner', 'accept-link-decisions', 'accept-history-decisions', 'accept-columns', 'accept-request-data', 'write-sql', 'creds', 'help'];
     $options = [];
 
     foreach ($arguments as $argument)
@@ -738,7 +759,7 @@ function g2ml_move_main(array $arguments): int
         echo 'Usage: php web/_sql/move_old_data.php --old-db=OLD_NAME [--new-db=NEW_NAME]' . PHP_EOL
             . '       [--step=check|move|verify|all] [--links-owner=Salem874]' . PHP_EOL
             . '       [--accept-link-decisions] [--accept-history-decisions]' . PHP_EOL
-            . '       [--accept-columns=TABLE.COLUMN,...]' . PHP_EOL
+            . '       [--accept-columns=TABLE.COLUMN,...] [--accept-request-data]' . PHP_EOL
             . '       [--write-sql=FOLDER] [--creds=PATH]' . PHP_EOL
             . 'See the top of this file and docs/MIGRATION_PLAN.md.' . PHP_EOL;
 
@@ -926,7 +947,7 @@ function g2ml_move_main(array $arguments): int
 
     if ($step === 'check')
     {
-        $check = g2ml_move_check($db, $sqlDir, $oldDatabase, $acceptColumns);
+        $check = g2ml_move_check($db, $sqlDir, $oldDatabase, $acceptColumns, isset($options['accept-request-data']));
         g2ml_move_print_result($check);
 
         if (!$check['ok'])
@@ -937,7 +958,7 @@ function g2ml_move_main(array $arguments): int
 
     if ($step === 'move' || $step === 'all')
     {
-        $moved = g2ml_move_move($db, $sqlDir, $oldDatabase, $linksOwner, 'g2ml_move_print_result', $acceptColumns);
+        $moved = g2ml_move_move($db, $sqlDir, $oldDatabase, $linksOwner, 'g2ml_move_print_result', $acceptColumns, isset($options['accept-request-data']));
 
         if (!$moved['ok'])
         {

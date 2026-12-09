@@ -104,12 +104,12 @@ function g2mlOldFitTest_check(?callable $change = null, array $accepted = []): a
     return g2ml_oldSourceFitCheck($catalogue, $list['columns'], $accepted);
 }
 
-test('L4: the list is read from dry_run.sql at run time, 77 columns in 7 tables', function (): void
+test('L4: the list is read from dry_run.sql at run time, 81 columns in 7 tables', function (): void
 {
     $list = g2ml_oldSourceFitReadList();
 
     assert_true($list['ok']);
-    assert_same(77, count($list['columns']));
+    assert_same(81, count($list['columns']));
 
     $tables = [];
 
@@ -194,7 +194,7 @@ test('L4: the real list never holds a password, salt, hash or secret-looking col
     assert_true(g2ml_oldSourceFitIsForbidden('tblQRCodes', 'anything'));
 });
 
-test('L4: the 2026-12-08 shape fits, with the allow-list of 77 columns and none of the left-behind ones', function (): void
+test('L4: the 2026-12-08 shape fits, with the allow-list of 81 columns and none of the left-behind ones', function (): void
 {
     $result = g2mlOldFitTest_check();
 
@@ -210,7 +210,7 @@ test('L4: the 2026-12-08 shape fits, with the allow-list of 77 columns and none 
         $count = $count + count($columns);
     }
 
-    assert_same(77, $count);
+    assert_same(81, $count);
     assert_same(7, count($result['allow_list']));
 
     $allowed = [];
@@ -223,12 +223,19 @@ test('L4: the 2026-12-08 shape fits, with the allow-list of 77 columns and none 
         }
     }
 
-    foreach (['tblCustomers.custUserPassHash', 'tblCustomers.custUserSalt', 'tblCustomers.custPassword', 'tblActivityLog.logReqData', 'tblShortURLs.urlReferer', 'tblCategories.custNotes'] as $left)
+    foreach (['tblCustomers.custUserPassHash', 'tblCustomers.custUserSalt', 'tblCustomers.custPassword', 'tblShortURLs.urlReferer', 'tblCategories.custNotes'] as $left)
     {
         assert_false(in_array($left, $allowed, true), $left . ' is not on the allow-list');
     }
 
     assert_true(in_array('tblActivityLog.errorCode', $allowed, true));
+
+    // L2: the four history columns the move now copies (D-018) are on the list.
+    foreach (['toolVerBuildTime', 'logReqIPHex', 'logReqData', 'requestLastUpdate'] as $copied)
+    {
+        assert_true(in_array('tblActivityLog.' . $copied, $allowed, true), 'tblActivityLog.' . $copied . ' is on the allow-list');
+    }
+
     assert_true(in_array('tblCustomerOrg.custOrgHandle', $allowed, true));
 });
 
@@ -243,7 +250,7 @@ test('L4: the extra columns and tables are listed as left behind, in plain words
         $ignored[] = $entry['table'] . '.' . $entry['column'];
     }
 
-    foreach (['tblActivityLog.toolVerBuildTime', 'tblActivityLog.logReqIPHex', 'tblActivityLog.logReqData', 'tblActivityLog.requestLastUpdate', 'tblCustomers.custUserSalt', 'tblCustomers.custUserPassHash', 'tblShortURLs.urlReferer', 'tblCategories.custNotes'] as $name)
+    foreach (['tblCustomers.custUserSalt', 'tblCustomers.custUserPassHash', 'tblShortURLs.urlReferer', 'tblCategories.custNotes'] as $name)
     {
         assert_true(in_array($name, $ignored, true), $name . ' is listed as ignored');
     }

@@ -209,13 +209,54 @@ test('#317 D-018: the history copy keeps old keys, IP addresses and browser deta
     assert_contains("'custAPIKey',          CASE WHEN " . $erased . " AND IFNULL(`old`.`custAPIKey`, '') <> '' THEN '[erased]' ELSE CAST(`old`.`custAPIKey` AS CHAR) END", $copy, 'The old key is copied as it is');
     assert_contains('CASE WHEN ' . $erased . ' THEN NULL ELSE `old`.`logReqUserAgent` END', $copy, 'The browser details are copied as they are');
     assert_contains("CASE WHEN " . $erased . " THEN '0.0.0.0' ELSE IFNULL(`old`.`logReqIP`, '0.0.0.0') END", $copy, 'Only an empty IP address gets a stand-in');
-    assert_same(8, substr_count($copy, $erased), 'The erased form is used only for an erased account (the eight values it changes)');
+    assert_same(10, substr_count($copy, $erased), 'The erased form is used only for an erased account (the ten values it changes)');
     assert_false(str_contains($copy, "`custAPIKey` = ''"), 'An empty key is not turned into nothing');
     // The one SHA2 looks up the account for userUID; it hashes no copied value.
     $lookup = '`mu`.`legacyKey` = SHA2(CONVERT(`old`.`logUser` USING utf8mb4), 256)';
     assert_contains($lookup, $copy, 'userUID is found from the old username');
     assert_false(preg_match('/SHA2\(|MD5\(|SUBSTRING\(|LEFT\(/', str_replace($lookup, '', $copy)) === 1, 'Nothing copied is hashed or cut short');
     assert_contains('LIMIT 10000', $copy);
+});
+
+test('#317 L2 D-018: the four old history columns are copied exactly into logData, and checked, and the password-like count shows only a number', function (): void
+{
+    $copy    = g2ml_ldm_unit_statements(g2ml_ldm_unit_read('web/_sql/migrations/007_migrate_activity_log.sql'));
+    $dryRun  = g2ml_ldm_unit_read('web/_sql/dry_run.sql');
+    $verify  = g2ml_ldm_unit_read('web/_sql/verify_old_data_move.sql');
+    $program = g2ml_ldm_unit_read('web/_sql/move_old_data.php');
+
+    // 007 writes each value as the old text, under the old column's name.
+    assert_contains("'toolVerBuildTime',    CAST(`old`.`toolVerBuildTime` AS CHAR)", $copy);
+    assert_contains("ELSE CAST(`old`.`logReqData` AS CHAR) END", $copy, 'The request data is copied as it is except for an erased account');
+    assert_contains("'requestLastUpdate',   CAST(`old`.`requestLastUpdate` AS CHAR)", $copy);
+    assert_contains("ELSE CAST(`old`.`logReqIPHex` AS CHAR) END", $copy, 'The hex IP address is copied as it is except for an erased account');
+    assert_false(preg_match('/logReqData`[^,]*(SHA2|MD5|SUBSTRING|LEFT|REPLACE)\(/', $copy) === 1, 'The request data is neither hashed nor cut');
+
+    // The check lists the four columns (all four copies of the list) and counts, never shows, the password-like rows.
+    foreach (['toolVerBuildTime', 'logReqIPHex', 'logReqData', 'requestLastUpdate'] as $column)
+    {
+        assert_same(4, substr_count($dryRun, "SELECT 'tblActivityLog', '" . $column . "'"), $column . ' is in every copy of the column list');
+        assert_contains('`' . $column . '`', $verify, 'The verification compares ' . $column);
+    }
+
+    assert_contains("REGEXP 'pass|pwd|secret|token|key'", $dryRun);
+    assert_contains('@g2ml_dry_accept_request_data', $dryRun);
+    assert_false(str_contains($dryRun, 'SELECT `logReqData`'), 'The check never selects a request-data value');
+    preg_match('/SELECT \'5\. Old request data with password-like words\'.*?;/s', $dryRun, $shown);
+    assert_true(isset($shown[0]), 'The password-like count has its own result');
+    assert_false(str_contains($shown[0], 'logReqData'), 'That result names no request data');
+
+    // The option is known and is passed to the check.
+    $parsed = g2ml_move_parse_options(['--old-db=old_copy', '--accept-request-data']);
+    assert_same('', $parsed['error']);
+    assert_true(isset($parsed['options']['accept-request-data']));
+    assert_contains('@g2ml_dry_accept_request_data = ', $program);
+
+    // No password, salt or hash column is ever read by the move.
+    foreach (['custUserSalt', 'custUserPassHash', 'custPassword'] as $secret)
+    {
+        assert_false(str_contains($copy, $secret), '007 never reads ' . $secret);
+    }
 });
 
 test('#317: the lists dry_run.sql keeps more than once are identical', function (): void
@@ -263,7 +304,7 @@ test('#317: the test copy of the old tables has exactly the columns dry_run.sql 
         $checked[] = $pair[1] . '.' . $pair[2];
     }
 
-    assert_same(77, count($checked));
+    assert_same(81, count($checked));
 
     // The fixture's CREATE TABLE statements.
     preg_match_all('/CREATE TABLE `(\w+)` \((.*?)\n\) ENGINE/s', $fixture, $tables, PREG_SET_ORDER);
@@ -419,7 +460,7 @@ test('#317 L1: every column dry_run.sql checks is in the shape fixture, of a kin
     $tables = g2ml_ldm_unit_tables(g2ml_ldm_unit_read('tests/fixtures/legacy_mwlink_2026_12_08_shape.sql'));
     $checks = g2ml_ldm_unit_checked_columns($dryRun);
 
-    assert_same(77, count($checks), 'dry_run.sql checks 77 columns');
+    assert_same(81, count($checks), 'dry_run.sql checks 81 columns');
 
     $integers = ['tinyint', 'smallint', 'mediumint', 'int', 'bigint'];
     $binaries = ['binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'bit', 'geometry', 'point', 'linestring', 'polygon'];

@@ -41,6 +41,9 @@
 --      --accept-columns. Accounts arrive switched on and confirmed whatever
 --      it says (owner decision D-034); links are switched on too, so a link
 --      column must be read first (see section 2).
+--   6. some old history rows' request data (logReqData, copied exactly,
+--      D-018) holds a password-like word and nobody has accepted that with
+--      --accept-request-data (only the COUNT is shown, never a value).
 -- IT ALSO LISTS, WITHOUT STOPPING: the old columns no script reads (the real
 -- export may hold, for example, a column saying who made each link), and the
 -- rows the move will leave behind and list (the reasons are in
@@ -230,6 +233,10 @@ FROM (
         UNION ALL SELECT 'tblActivityLog', 'toolDevStatus', 'text'
         UNION ALL SELECT 'tblActivityLog', 'logLicenseID', 'text'
         UNION ALL SELECT 'tblActivityLog', 'activityStart', 'exact-date'
+        UNION ALL SELECT 'tblActivityLog', 'toolVerBuildTime', 'exact-date'
+        UNION ALL SELECT 'tblActivityLog', 'logReqIPHex', 'text'
+        UNION ALL SELECT 'tblActivityLog', 'logReqData', 'text'
+        UNION ALL SELECT 'tblActivityLog', 'requestLastUpdate', 'exact-date'
 -- END LIST: old columns
 ) `e`
 LEFT JOIN information_schema.COLUMNS `c`
@@ -330,6 +337,10 @@ WHERE `c`.`TABLE_SCHEMA` = 'mwtools_mwlink'
         UNION ALL SELECT 'tblActivityLog', 'toolDevStatus', 'text'
         UNION ALL SELECT 'tblActivityLog', 'logLicenseID', 'text'
         UNION ALL SELECT 'tblActivityLog', 'activityStart', 'exact-date'
+        UNION ALL SELECT 'tblActivityLog', 'toolVerBuildTime', 'exact-date'
+        UNION ALL SELECT 'tblActivityLog', 'logReqIPHex', 'text'
+        UNION ALL SELECT 'tblActivityLog', 'logReqData', 'text'
+        UNION ALL SELECT 'tblActivityLog', 'requestLastUpdate', 'exact-date'
 -- END LIST: old columns
         ) `e`
         WHERE `e`.`oldTable` = `c`.`TABLE_NAME`
@@ -450,6 +461,10 @@ WHERE `c`.`TABLE_SCHEMA` = 'mwtools_mwlink'
         UNION ALL SELECT 'tblActivityLog', 'toolDevStatus', 'text'
         UNION ALL SELECT 'tblActivityLog', 'logLicenseID', 'text'
         UNION ALL SELECT 'tblActivityLog', 'activityStart', 'exact-date'
+        UNION ALL SELECT 'tblActivityLog', 'toolVerBuildTime', 'exact-date'
+        UNION ALL SELECT 'tblActivityLog', 'logReqIPHex', 'text'
+        UNION ALL SELECT 'tblActivityLog', 'logReqData', 'text'
+        UNION ALL SELECT 'tblActivityLog', 'requestLastUpdate', 'exact-date'
 -- END LIST: old columns
         ) `e`
         WHERE `e`.`oldTable` = `c`.`TABLE_NAME`
@@ -551,6 +566,10 @@ SET @g2ml_dry_problems = (
         UNION ALL SELECT 'tblActivityLog', 'toolDevStatus', 'text'
         UNION ALL SELECT 'tblActivityLog', 'logLicenseID', 'text'
         UNION ALL SELECT 'tblActivityLog', 'activityStart', 'exact-date'
+        UNION ALL SELECT 'tblActivityLog', 'toolVerBuildTime', 'exact-date'
+        UNION ALL SELECT 'tblActivityLog', 'logReqIPHex', 'text'
+        UNION ALL SELECT 'tblActivityLog', 'logReqData', 'text'
+        UNION ALL SELECT 'tblActivityLog', 'requestLastUpdate', 'exact-date'
 -- END LIST: old columns
     ) `e`
     LEFT JOIN information_schema.COLUMNS `c`
@@ -958,7 +977,7 @@ EXECUTE g2ml_dry_statement;
 DEALLOCATE PREPARE g2ml_dry_statement;
 
 -- ============================================================================
--- 5. What the move will leave behind or change (listed, not stopped)
+-- 5. What the move will leave behind or change (listed; only the last check here, on request data, can stop)
 -- ============================================================================
 -- These are counts of the cases the move handles by leaving the row behind
 -- and listing it (docs/MIGRATION_PLAN.md has every reason), or by bringing
@@ -1076,6 +1095,46 @@ FROM `mwtools_mwlink`.`tblActivityLog`
 GROUP BY `logAction`, `logStatus`
 ORDER BY COUNT(*) DESC
 LIMIT 50;
+
+-- The old request data (tblActivityLog.logReqData, "all the original data
+-- sent as part of the request") is copied EXACTLY into the new history's
+-- extra data (owner decision D-018, migration 007). It may hold sign-in
+-- details or keys that were sent with a request. This shows only HOW MANY old
+-- rows hold a password-like word (pass, pwd, secret, token or key, in any
+-- capitals, anywhere in the text); it never shows a value. The words also
+-- match harmless text such as 'keep-alive', 'monkey', 'keyboard', 'compass'
+-- or 'bypass', so the count can be
+-- higher than the number of real secrets. When the count is above 0 the
+-- check STOPS until the owner has read this and accepts it: with the
+-- program's --accept-request-data or, by hand, by putting
+--   SET @g2ml_dry_accept_request_data = 1;
+-- in front of this file in the same run. If the owner would rather not bring
+-- those values across, that is a new decision (D-018 says copy everything).
+SET @g2ml_dry_request_data_rows = (
+    SELECT COUNT(*)
+    FROM `mwtools_mwlink`.`tblActivityLog`
+    WHERE `logReqData` IS NOT NULL
+      AND LOWER(CONVERT(`logReqData` USING utf8mb4)) REGEXP 'pass|pwd|secret|token|key'
+);
+
+SELECT '5. Old request data with password-like words' AS `section`,
+       @g2ml_dry_request_data_rows AS `oldRowsWithPasswordLikeWords`,
+       CASE
+           WHEN @g2ml_dry_request_data_rows = 0
+           THEN 'ok: none found'
+           WHEN IFNULL(@g2ml_dry_accept_request_data, 0) = 1
+           THEN 'accepted'
+           ELSE 'PROBLEM: copied exactly (D-018) into the history; read the note above this check, then accept it'
+       END AS `status`;
+
+SET @g2ml_dry_sql = IF(
+    @g2ml_dry_request_data_rows = 0 OR IFNULL(@g2ml_dry_accept_request_data, 0) = 1,
+    'DO 0',
+    'SELECT 1 FROM `STOP: old request data holds password-like words and has not been accepted (see above)`'
+);
+PREPARE g2ml_dry_statement FROM @g2ml_dry_sql;
+EXECUTE g2ml_dry_statement;
+DEALLOCATE PREPARE g2ml_dry_statement;
 
 -- ============================================================================
 -- 6. The new database is ready

@@ -35,6 +35,27 @@
 --   logUID, errorCode, errorType, errorDebug, logUser, custAPIKey, toolID,
 --   toolVersion, toolDevStatus, logLicenseID → logData, as text exactly as
 --   the old database shows it (logUID as a number, under legacy_logUID)
+--   toolVerBuildTime, logReqIPHex, logReqData, requestLastUpdate → logData
+--   under the same names, as text exactly as the old database shows it (the
+--   two times in the UTC form 'YYYY-MM-DD HH:MM:SS', a zero time as
+--   '0000-00-00 00:00:00'). The 2026-12-08 export has these four old columns
+--   that earlier versions of this file did not read; D-018 (copy complete and
+--   unchanged) applies to them too, and so does D-038 (erasure removes a
+--   person's identifiers from their old rows). An old empty value (NULL) is stored as a
+--   JSON null, like every other value above; an old empty text '' stays ''.
+--   logReqData ("all the original data sent as part of the request") may hold
+--   sign-in details or keys; the check before moving (dry_run.sql, section 5)
+--   shows how many old rows hold a password-like word, and the owner accepts
+--   that before anything is moved. logReqIPHex is the old IP address in
+--   another form, and logReqData probably repeats the old key, username and
+--   browser details, so on a row of an erased account (D-038) both arrive as
+--   '[erased]' (when not empty), the whole value replaced. Other people's
+--   rows keep logReqData exactly. Like the old key, neither is looked at by
+--   the optional age clean-up, which never looks inside logData.
+--   A history copied by an earlier version of this file (before these four
+--   columns were added) does not have them; the verification then says the
+--   rows differ. Such a history can only exist in a test database; start it
+--   again as the third safety check below describes.
 -- The columns the new site works out for itself (browser name, country and
 -- so on) are left empty, and so is orgHandle: the old history does not say
 -- which organisation each row belongs to, so the old history does not yet
@@ -189,7 +210,8 @@ INSERT INTO `tblActivityLog` (
 -- A row of an account that has already been ERASED here (a later run, after
 -- an updated export) arrives in the erased form straight away, exactly as
 -- erasure leaves that person's other rows (owner decision D-038, #247):
--- '[erased]' over a non-empty old username and key, IP '0.0.0.0', no browser
+-- '[erased]' over a non-empty old username, key, IP address in hex form
+-- (logReqIPHex) and request data (logReqData), IP '0.0.0.0', no browser
 -- details, no userUID, and, except on a click ('redirect'), no referring
 -- page, request path or destination. `ue` below is that account.
 SELECT
@@ -214,6 +236,10 @@ SELECT
         'toolVersion',         CAST(`old`.`toolVersion` AS CHAR),
         'toolDevStatus',       CAST(`old`.`toolDevStatus` AS CHAR),
         'logLicenseID',        CAST(`old`.`logLicenseID` AS CHAR),
+        'toolVerBuildTime',    CAST(`old`.`toolVerBuildTime` AS CHAR),
+        'logReqIPHex',         CASE WHEN (`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0) AND IFNULL(`old`.`logReqIPHex`, '') <> '' THEN '[erased]' ELSE CAST(`old`.`logReqIPHex` AS CHAR) END,
+        'logReqData',          CASE WHEN (`ue`.`userUID` IS NOT NULL AND `ue`.`isActive` = 0) AND IFNULL(`old`.`logReqData`, '') <> '' THEN '[erased]' ELSE CAST(`old`.`logReqData` AS CHAR) END,
+        'requestLastUpdate',   CAST(`old`.`requestLastUpdate` AS CHAR),
         'legacyReplaced',      NULLIF(CONCAT_WS(',',
                                    CASE WHEN `old`.`logAction` IS NULL THEN 'logAction' ELSE NULL END,
                                    CASE WHEN `old`.`logReqIP` IS NULL THEN 'logReqIP' ELSE NULL END,

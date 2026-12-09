@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📜 The old history's four extra columns now come across (#383, L2 of the live-import plan, D-018)
+
+- ✨ The old activity history of the 2026-12-08 export has four columns the move did not read:
+  `toolVerBuildTime`, `logReqIPHex`, `logReqData` and `requestLastUpdate`. D-018 says the history
+  is copied complete and unchanged, so step 007 now copies them into the new row's `logData` under
+  the same names, as the old text. The verification compares them too. For an erased account's new
+  rows, and when a person is erased later, the hex IP address (`logReqIPHex`) and the request data
+  (`logReqData`, which probably repeats the old key, username and browser details) are replaced
+  whole with `[erased]` like the IP address itself (D-038 applied). Other people's rows keep
+  `logReqData` exactly.
+- 🔒 The check before moving counts, and never shows, old rows whose request data holds a
+  password-like word (`pass`, `pwd`, `secret`, `token`, `key`), and stops until the owner accepts
+  that with the new option `--accept-request-data`.
+
 ### 🏢 An organisation answer is used only for its own organisation (#379, D-113 to D-116, D-119)
 
 - 🐛 A person asking for their account to be erased, while the only member of an organisation, is

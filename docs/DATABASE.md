@@ -32,7 +32,7 @@ The existing old MWlink database (today called `mwtools_mwlink`; MyISAM, utf8mb4
 | Table | Records | Migrated? |
 | --- | --- | --- |
 | `tblShortURLs` | 480 | ✅ Yes — core short URL records |
-| `tblActivityLog` | about 621,000 (2026-12-08 export) | ✅ Yes — all of it, copied exactly (owner decision D-018), in batches of 10,000 |
+| `tblActivityLog` | about 621,000 (2026-12-08 export) | ✅ Yes — all of it, copied exactly (owner decision D-018), in batches of 10,000. The four columns `toolVerBuildTime`, `logReqIPHex`, `logReqData` and `requestLastUpdate` go into the new row's `logData` under the same names, as the old text |
 | `tblQRCodes` | 55 | ❌ **NO** — QR codes handled by separate first-party service |
 | `tblSettingsDictionary` | 23 | ✅ Yes — expanded with new settings |
 | `tblCustomerOrg` | 5 | ✅ Yes — mapped to tblOrganisations |

@@ -747,6 +747,23 @@ test('#383 L5 the history is not copied when its number column is not unique on 
 test('#383 L5 when the old history has no "changed" column, the changed-rows pass ends with a plain note and the copy finishes', function () use (&$g2mlOcp): void
 {
     g2ml_ocp_exec('ALTER TABLE `' . $g2mlOcp['old'] . '`.`tblActivityLog` DROP COLUMN `requestLastUpdate`');
+
+    // L2 of the live-import plan put requestLastUpdate on the list the move reads, so the old-database check
+    // (L4) now refuses an old database without it before any copying starts. This test is about the copier
+    // alone, so it takes that one column off its own list, for this test and the ones after it (the old
+    // table no longer has the column).
+    $reduced = [];
+
+    foreach ($g2mlOcp['allow']['tblActivityLog'] as $column)
+    {
+        if ((string) $column['column'] !== 'requestLastUpdate')
+        {
+            $reduced[] = $column;
+        }
+    }
+
+    $g2mlOcp['allow']['tblActivityLog'] = $reduced;
+    g2ml_ocp_exec('ALTER TABLE `' . $g2mlOcp['tempA'] . '`.`tblActivityLog` DROP COLUMN `requestLastUpdate`');
     g2ml_ocp_add_history(160001, 160002);
 
     $ready = g2ml_oldCopyBringNewer(g2ml_ocp_new(), $g2mlOcp['tempA'], $g2mlOcp['allow']);

@@ -229,6 +229,11 @@ project folder and upload it nowhere (D-010).
     `--accept-columns=TABLE.COLUMN` (more than one: separate with commas) to the
     command, and note the names for step 28.
 
+    If it stops on "old request data holds password-like words", the old
+    history's request data (`logReqData`) has rows with such a word in it. Only
+    a number is shown, never a value. The data is copied exactly (D-018); when
+    the owner accepts that, add `--accept-request-data` to the command.
+
     **Check:** the last table, "5. Overall", reads `PASS`, `PASS (accepted)` or
     `NEEDS YOUR DECISION` (step 37 explains each). Read every list. If the check
     before moving stops, nothing was moved: it names the problem. Report it

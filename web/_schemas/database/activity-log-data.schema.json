@@ -41,6 +41,22 @@
             "enum": ["register", "contact", "password_reset"],
             "description": "Which public form a 'rate_limited' event was refused on (#212)"
         },
+        "toolVerBuildTime": {
+            "type": ["string", "null"],
+            "description": "Moved old history only (#317, D-018): the old row's toolVerBuildTime, copied as its text 'YYYY-MM-DD HH:MM:SS' (a zero time as '0000-00-00 00:00:00'); null when the old value was empty"
+        },
+        "logReqIPHex": {
+            "type": ["string", "null"],
+            "description": "Moved old history only (#317, D-018): the old row's IP address in hex form, copied as it was; '[erased]' once the person is erased; null when the old value was empty"
+        },
+        "logReqData": {
+            "type": ["string", "null"],
+            "description": "Moved old history only (#317, D-018): the old row's logReqData (all the original data sent as part of the request), copied exactly as text; null when the old value was empty. May hold sign-in details or keys"
+        },
+        "requestLastUpdate": {
+            "type": ["string", "null"],
+            "description": "Moved old history only (#317, D-018): the old row's requestLastUpdate, copied as its text 'YYYY-MM-DD HH:MM:SS' (a zero time as '0000-00-00 00:00:00'); null when the old value was empty"
+        },
         "hasSubject": {
             "type": "boolean",
             "description": "Whether a contact_form submission included a subject line (#212; the subject text and the sender's email address are no longer stored here)"

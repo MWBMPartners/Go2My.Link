@@ -2690,8 +2690,9 @@ function g2ml_erasurePageHistory(mysqli $db, int $userUID, array $currentPages):
 /**
  * The person's identifiers in old history moved from the previous system
  * (#317, migration 007): logData.logUser (their old username) and
- * logData.custAPIKey (their old key) on rows the move linked to them through
- * userUID. Replaced with G2ML_ERASED_PLACEHOLDER (owner decision D-038); the
+ * logData.custAPIKey (their old key) and logData.logReqIPHex (their old IP
+ * address in hex form) and logData.logReqData (the original request data, which
+ * probably repeats their key, username and browser details) on rows the move linked to them through userUID. Replaced with G2ML_ERASED_PLACEHOLDER (owner decision D-038); the
  * IP address and browser details go with the rest of their rows in
  * g2ml_eraseActivityLog(). A moved row that was not linked to an account
  * cannot be found, so it keeps its old values.
@@ -2729,7 +2730,7 @@ function g2ml_eraseMovedHistory(mysqli $db, int $userUID): void
 
         $rowChanged = false;
 
-        foreach (['logUser', 'custAPIKey'] as $key)
+        foreach (['logUser', 'custAPIKey', 'logReqIPHex', 'logReqData'] as $key)
         {
             if (isset($logData[$key]) && $logData[$key] !== '')
             {

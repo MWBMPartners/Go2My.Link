@@ -391,7 +391,7 @@ test('#317 the check before moving passes on the fixture and lists the old colum
     assert_same(['tblCustomers.custPassword', 'tblCustomers.custUID', 'tblSettings.settingsUID'], $names);
 
     $shape = g2ml_move_find($check['resultSets'], '2. Old shape');
-    assert_same(77, count($shape), 'Every column the move reads is checked');
+    assert_same(81, count($shape), 'Every column the move reads is checked');
 
     foreach ($shape as $row)
     {
@@ -697,6 +697,214 @@ test('#317 activity history: every row, with old keys, IP addresses and browser 
     assert_same('0', g2ml_ldm_value("SELECT COUNT(*) FROM `tblActivityLog` `a` INNER JOIN `tblActivityLog` `b` ON `b`.`logUID` > `a`.`logUID`
                                      WHERE CAST(JSON_UNQUOTE(JSON_EXTRACT(`b`.`logData`, '$.legacy_logUID')) AS UNSIGNED) < CAST(JSON_UNQUOTE(JSON_EXTRACT(`a`.`logData`, '$.legacy_logUID')) AS UNSIGNED)
                                        AND CAST(JSON_UNQUOTE(JSON_EXTRACT(`a`.`logData`, '$.legacy_logUID')) AS UNSIGNED) <= 5"), 'Copied in the old order');
+});
+
+test('#317 L2 history: the four old columns toolVerBuildTime, logReqIPHex, logReqData and requestLastUpdate arrive exactly in logData, empty ones stay empty, and running again adds nothing', function () use (&$g2mlLdm): void
+{
+    g2ml_ldm_use_new();
+
+    $read = function (): array
+    {
+        $rows = [];
+
+        foreach (g2ml_ldm_rows("SELECT `logData` FROM `tblActivityLog` WHERE CAST(JSON_UNQUOTE(JSON_EXTRACT(`logData`, '$.legacy_logUID')) AS UNSIGNED) IN (1, 2, 3, 4, 5, 11050)") as $row)
+        {
+            $data = json_decode((string) $row['logData'], true);
+            $rows[(string) $data['legacy_logUID']] = $data;
+        }
+
+        return $rows;
+    };
+
+    $rows = $read();
+
+    // Row 1: all four filled in. Each is the old text, nothing else.
+    assert_same('2023-05-06 07:08:09', $rows['1']['toolVerBuildTime']);
+    assert_same('C6336407', $rows['1']['logReqIPHex']);
+    assert_same("Accept: text/html\nAccept-Language: en-GB", $rows['1']['logReqData']);
+    assert_same('2024-05-06 07:08:10', $rows['1']['requestLastUpdate']);
+
+    // Row 2: all four are NULL in the old row. Each key is there and is a JSON null (like every other copied value).
+    foreach (['toolVerBuildTime', 'logReqIPHex', 'logReqData', 'requestLastUpdate'] as $key)
+    {
+        assert_true(array_key_exists($key, $rows['2']), $key . ' is in logData of an old row that had nothing');
+        assert_same(null, $rows['2'][$key], $key . ' stays empty (NULL), it is not turned into text');
+        assert_same(null, $rows['11050'][$key], $key . ' stays empty on the made-up clicks');
+    }
+
+    // Row 3: a zero time is kept as the old text; an empty time stays empty.
+    assert_same('0000-00-00 00:00:00', $rows['3']['requestLastUpdate']);
+    assert_same(null, $rows['3']['toolVerBuildTime']);
+
+    // Row 4: awkward characters are not changed; an empty text is not NULL.
+    assert_same('', $rows['4']['logReqIPHex']);
+    assert_same("Line \"one\"\nLine two \\ backslash, ü, € | bar", $rows['4']['logReqData']);
+    assert_same('2024-05-07 00:00:01', $rows['4']['requestLastUpdate']);
+
+    // Row 5: empty text stays empty text.
+    assert_same('', $rows['5']['logReqIPHex']);
+    assert_same('', $rows['5']['logReqData']);
+
+    // The strings are stored as JSON text values, never as numbers or nested data.
+    assert_same('STRING', strtoupper((string) g2ml_ldm_value("SELECT JSON_TYPE(JSON_EXTRACT(`logData`, '$.logReqIPHex')) FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 1")));
+
+    // The verification compares all four and passes.
+    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+    assert_true($verify['ok'], $verify['error']);
+    $activity = g2ml_move_find($verify['resultSets'], '4. Activity history');
+    assert_same('0', (string) $activity[0]['different']);
+
+    // Running the move again: no row is added and no value changes.
+    $before = g2ml_ldm_rows("SELECT `logUID`, `logData` FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL ORDER BY `logUID`");
+    $moved  = g2ml_move_move(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], 'Salem874');
+    assert_true($moved['ok'], $moved['error']);
+    assert_same($before, g2ml_ldm_rows("SELECT `logUID`, `logData` FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL ORDER BY `logUID`"), 'Nothing is added or changed on a second run');
+});
+
+test('#317 L2 the verification names each of the four copied values when one has changed', function () use (&$g2mlLdm): void
+{
+    g2ml_ldm_use_new();
+    $saved = (string) g2ml_ldm_value("SELECT CAST(`logData` AS CHAR) FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 1");
+
+    // Put the row's logData back exactly as it was (the text goes in as data, so it works on MySQL and MariaDB).
+    $restore = function () use ($saved): void
+    {
+        $statement = mysqli_prepare(g2ml_ldm_db(), "UPDATE `tblActivityLog` SET `logData` = ? WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 1");
+        mysqli_stmt_bind_param($statement, 's', $saved);
+        mysqli_stmt_execute($statement);
+        mysqli_stmt_close($statement);
+    };
+
+    try
+    {
+        foreach (['toolVerBuildTime', 'logReqIPHex', 'logReqData', 'requestLastUpdate'] as $key)
+        {
+            g2ml_ldm_exec("UPDATE `tblActivityLog` SET `logData` = JSON_SET(`logData`, '$." . $key . "', 'changed') WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 1");
+            $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+            assert_false($verify['ok'], 'A changed ' . $key . ' makes the verification fail');
+            $listed = g2ml_move_find($verify['resultSets'], '4. History rows that differ');
+            assert_same('1', (string) $listed[0]['oldNumber']);
+            assert_same('DIFFERENT', $listed[0][$key], $key . ' is the column named as different');
+            $restore();
+        }
+
+        // A value that is missing altogether (a history copied before these columns were added) is a difference too.
+        g2ml_ldm_exec("UPDATE `tblActivityLog` SET `logData` = JSON_REMOVE(`logData`, '$.logReqData') WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 1");
+        $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+        assert_false($verify['ok'], 'A missing logReqData makes the verification fail');
+    }
+    finally
+    {
+        $restore();
+    }
+
+    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+    assert_true($verify['ok'], 'Put back as it was: ' . $verify['error']);
+});
+
+test('#317 L2 the check counts old request data holding password-like words, shows only the number, and stops until the owner accepts it', function () use (&$g2mlLdm): void
+{
+    $secretText = 'invented-secret-value-93711';
+
+    g2ml_ldm_use_new();
+    $none = g2ml_move_check(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old']);
+    assert_true($none['ok'], $none['error']);
+    $line = g2ml_move_find($none['resultSets'], '5. Old request data with password-like words');
+    assert_same('0', (string) $line[0]['oldRowsWithPasswordLikeWords'], 'The fixture has none');
+    assert_same('ok: none found', $line[0]['status']);
+
+    assert_true(mysqli_select_db(g2ml_ldm_db(), $g2mlLdm['old']));
+    $statement = mysqli_prepare(g2ml_ldm_db(), 'UPDATE `tblActivityLog` SET `logReqData` = ? WHERE `logUID` = ?');
+    $text = 'x=1&PassWord=' . $secretText;
+    $uid  = 4;
+    mysqli_stmt_bind_param($statement, 'si', $text, $uid);
+    mysqli_stmt_execute($statement);
+    $text = 'api_KEY: ' . $secretText;
+    $uid  = 5;
+    mysqli_stmt_execute($statement);
+    $text = 'Authorization: Bearer ' . $secretText . ' (a TOKEN)';
+    $uid  = 2;
+    mysqli_stmt_execute($statement);
+    mysqli_stmt_close($statement);
+
+    try
+    {
+        g2ml_ldm_use_new();
+        $stopped = g2ml_move_check(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old']);
+        assert_false($stopped['ok'], 'The check stops until it is accepted');
+        assert_contains('STOP: old request data holds password-like words', $stopped['error']);
+        $line = g2ml_move_find($stopped['resultSets'], '5. Old request data with password-like words');
+        assert_same('3', (string) $line[0]['oldRowsWithPasswordLikeWords'], 'Capitals do not matter, and each row is counted once');
+        assert_contains('PROBLEM', (string) $line[0]['status']);
+        assert_false(str_contains(json_encode($stopped), $secretText), 'No value of the request data is shown anywhere in the check');
+
+        $accepted = g2ml_move_check(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], '', true);
+        assert_true($accepted['ok'], $accepted['error']);
+        $line = g2ml_move_find($accepted['resultSets'], '5. Old request data with password-like words');
+        assert_same('3', (string) $line[0]['oldRowsWithPasswordLikeWords']);
+        assert_same('accepted', $line[0]['status']);
+        assert_false(str_contains(json_encode($accepted), $secretText), 'Nor when it is accepted');
+
+        // The move itself refuses to start without the tick, and changes nothing.
+        $before = g2ml_ldm_counts();
+        $refused = g2ml_move_move(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], 'Salem874');
+        assert_false($refused['ok']);
+        assert_contains('STOP: old request data holds password-like words', $refused['error']);
+        assert_same($before, g2ml_ldm_counts(), 'The refused move changed nothing');
+    }
+    finally
+    {
+        assert_true(mysqli_select_db(g2ml_ldm_db(), $g2mlLdm['old']));
+        g2ml_ldm_exec("UPDATE `tblActivityLog` SET `logReqData` = 'Line \"one\"\nLine two \\\\ backslash, ü, € | bar' WHERE `logUID` = 4");
+        g2ml_ldm_exec("UPDATE `tblActivityLog` SET `logReqData` = '' WHERE `logUID` = 5");
+        g2ml_ldm_exec('UPDATE `tblActivityLog` SET `logReqData` = NULL WHERE `logUID` = 2');
+        g2ml_ldm_use_new();
+    }
+
+    $again = g2ml_move_check(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old']);
+    assert_true($again['ok'], 'Put back as it was: ' . $again['error']);
+});
+
+test('#317 L2 a later run copies the hex IP address and request data of an erased account already erased, and the verification accepts it', function () use (&$g2mlLdm): void
+{
+    g2ml_ldm_use_new();
+    g2ml_ldm_exec("UPDATE `tblUsers` SET `isActive` = 0 WHERE `username` = 'fx_acme_admin'");
+
+    try
+    {
+        assert_true(mysqli_select_db(g2ml_ldm_db(), $g2mlLdm['old']));
+        g2ml_ldm_exec("INSERT INTO `tblActivityLog` (`logUID`, `logAction`, `logStatus`, `logReqIP`, `logUser`, `custAPIKey`, `activityStart`, `toolVerBuildTime`, `logReqIPHex`, `logReqData`, `requestLastUpdate`)
+                       VALUES (30001, 'api', 'success', '198.51.100.98', 'fx_acme_admin', 'fx-secret', '2024-08-02 00:00:00', '2023-05-06 07:08:09', 'C6336462', 'page=2', '2024-08-02 00:00:05'),
+                              (30002, 'api', 'success', '198.51.100.97', 'nobody_erased', 'fx-secret', '2024-08-02 00:00:01', NULL, 'C6336461', 'page=3', NULL)");
+        g2ml_ldm_use_new();
+        $moved = g2ml_move_move(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], 'Salem874');
+        assert_true($moved['ok'], $moved['error']);
+
+        $erased = json_decode((string) g2ml_ldm_value("SELECT CAST(`logData` AS CHAR) FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 30001"), true);
+        assert_same('[erased]', $erased['logReqIPHex'], 'The hex IP address of an erased account is erased like the IP address');
+        assert_same('[erased]', $erased['logReqData'], 'and so is the request data, which repeats identifiers (D-038)');
+        assert_same('2023-05-06 07:08:09', $erased['toolVerBuildTime']);
+        assert_same('2024-08-02 00:00:05', $erased['requestLastUpdate']);
+
+        $other = json_decode((string) g2ml_ldm_value("SELECT CAST(`logData` AS CHAR) FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 30002"), true);
+        assert_same('C6336461', $other['logReqIPHex'], 'An account that is not erased keeps it');
+        assert_same(null, $other['toolVerBuildTime']);
+        assert_same('page=3', $other['logReqData'], 'Another account\'s request data is copied exactly');
+
+        $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+        assert_true($verify['ok'], $verify['error']);
+        assert_same('0', (string) g2ml_move_find($verify['resultSets'], '4. Activity history')[0]['different']);
+    }
+    finally
+    {
+        g2ml_ldm_use_new();
+        g2ml_ldm_exec("DELETE FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IN (30001, 30002)");
+        g2ml_ldm_exec("DELETE FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblActivityLog' AND `legacyKey` IN ('30001', '30002')");
+        g2ml_ldm_exec("UPDATE `tblUsers` SET `isActive` = 1 WHERE `username` = 'fx_acme_admin'");
+        assert_true(mysqli_select_db(g2ml_ldm_db(), $g2mlLdm['old']));
+        g2ml_ldm_exec('DELETE FROM `tblActivityLog` WHERE `logUID` IN (30001, 30002)');
+        g2ml_ldm_use_new();
+    }
 });
 
 test('#317 the verification notices a copied value that has changed', function () use (&$g2mlLdm): void
