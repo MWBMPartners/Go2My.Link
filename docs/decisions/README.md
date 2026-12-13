@@ -158,3 +158,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-135](D-135-import-gate-first-install-and-password-window.md) | 2026-12-09 | What "first install" means for the import gate, and how long a typed password lasts | In force |
 | [D-136](D-136-codex-review-only-before-a-new-version.md) | 2026-12-13 | The Codex review is done when a new version is ready to upload and put in place | In force |
 | [D-137](D-137-wizard-lockout-never-keeps-the-owner-out.md) | 2026-12-13 | Wrong guesses by a stranger never keep the owner out of the setup wizard | In force |
+| [D-138](D-138-old-default-organisation-joins-the-new-one.md) | 2026-12-13 | The old system's [default] organisation joins the new [default] organisation | In force |
