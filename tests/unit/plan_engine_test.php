@@ -249,6 +249,29 @@ test('plan engine (W4): a step that was cut off is decided by the server, then t
     assert_same('run', $items['migration:306_marked']['action']);
 });
 
+test('plan engine (W4): a cut-off step that is safe to run twice runs again from its top even when its check holds (it may have stopped part way)', function (): void
+{
+    $dead = g2ml_w4u_row('started', '', 3, 4); // Started by run 3, which is not alive.
+
+    $plan = g2ml_w4u_decide(array(
+        g2ml_w4u_step('307_safe_check_holds', array('ledgerRow' => $dead, 'stillRunning' => 'not-running', 'probeResult' => 'applied')),
+        g2ml_w4u_step('308_safe_marked_check_holds', array('ledgerRow' => g2ml_w4u_row('interrupted', '', 3, 2), 'stillRunning' => 'not-running', 'probeResult' => 'applied')),
+        g2ml_w4u_step('309_unsafe_check_holds', array('ledgerRow' => $dead, 'stillRunning' => 'not-running', 'rerunnable' => false, 'probeResult' => 'applied')),
+    ), array('mode' => 'upgrade', 'ownRunID' => 9));
+
+    $items = $plan['items'];
+
+    // A probe checks only some of a step's changes, so "the check holds" does not prove the step ran to its end.
+    assert_same('run', $items['migration:307_safe_check_holds']['action'], $items['migration:307_safe_check_holds']['reason']);
+    assert_same(0, $items['migration:307_safe_check_holds']['startIndex'], 'it starts again from its first statement');
+    assert_true($items['migration:307_safe_check_holds']['recovery']);
+    assert_same('run', $items['migration:308_safe_marked_check_holds']['action'], $items['migration:308_safe_marked_check_holds']['reason']);
+    assert_same(0, $items['migration:308_safe_marked_check_holds']['startIndex']);
+
+    // A step that is NOT safe to run twice keeps the old answer: its check holding is the best evidence there is.
+    assert_same('record-done', $items['migration:309_unsafe_check_holds']['action']);
+});
+
 test('plan engine (W4): a run is started only when it will write something, including putting right a cut-off step that needs a person', function (): void
 {
     $dead = g2ml_w4u_row('started', '', 3, 1); // Started by run 3, which is not alive.

@@ -1890,21 +1890,48 @@ What it does, in plain words:
 - **Runs the steps in short bursts.** Each request takes the run lock, then runs steps for up to 20 seconds
   (a setting, never more than 300), renewing the lock at every step, and stops cleanly when the time is used.
   The wizard then calls it again. A long file that can be stopped part way is carried on from where it
-  stopped; a file that must run in one go is never cut. Every statement the engine sends starts with a short
-  comment naming the step, so a later request can see in the server's list of running statements whether a
-  step is still running.
+  stopped; a file that must run in one go is never cut.
+- **Sets the database session itself.** At the start of every request, and again before every step, the
+  engine gives its connection the settings the SQL files are written for, the same ones
+  `web/_sql/schema/000_create_database.sql` sets: utf8mb4 text, the UTC time zone (`+00:00`),
+  `foreign_key_checks = 1` and the strict SQL mode. It never relies on a file to have set them, and if the
+  server refuses them, it runs nothing.
 - **Stops when a step fails**, records it as failed with a plain sentence (never the statement or any value
   from it), and gives the lock back. Run again after fixing the cause, it carries on from the statement that
   failed when that is safe, otherwise from the top of the file when the step is safe to run twice, otherwise
   it asks a person.
-- **A step cut off part way** (the request died) is found from the record. While the server still runs one
-  of its statements, the engine waits. Otherwise: if its check shows its changes in place it is recorded as
-  done; if it is safe to run twice it runs again from its top; if not, a person decides "done" or "run again"
-  after looking in phpMyAdmin. If the server's list cannot be read, it never guesses: a person decides.
+- **A step cut off part way** (the request died) is found from the record. If the server may still be working
+  on it (see below), the engine waits and starts nothing. Otherwise: a step that is safe to run twice runs
+  again from its top, even when its check shows its changes in place, because a check looks at only some of a
+  step's changes and cannot prove the step reached its end. A step that is not safe to run twice is recorded
+  as done when its check shows its changes in place; if not, a person decides "done" or "run again" after
+  looking in phpMyAdmin.
+- **How it tells that the server may still be running a step, and exactly what that promises.** Each request
+  holds a "step lock" on its database connection (a MySQL and MariaDB user-level lock, `GET_LOCK`) from before
+  its first step until it ends. The server keeps that lock for as long as the connection lives, and a
+  connection whose PHP request was stopped lives on until the server has finished the statement it was
+  running. So while another connection holds the step lock, the engine treats any step recorded as started as
+  "maybe still running": it waits, and a run asked for meanwhile starts nothing. This also works while a step
+  is inside a stored procedure (13 migrations call one), where the server's list of running statements shows
+  only the statement inside the procedure. As a second check, every statement the engine sends starts with a
+  short comment naming the step, and a statement with that comment in the server's list also counts as running.
+  What this promises: a step the engine started is never started again while the server is still working on
+  it for an earlier request. What it does not promise:
+  - It does not cover a step somebody runs by hand (for example in phpMyAdmin): that holds no step lock and
+    has no comment. Do not run a step by hand while the wizard is in use.
+  - The live site's own queries never take the step lock, so however busy the site is (it uses the same
+    database user), they never make the engine wait. The engine waits only as long as the server is still
+    working for an earlier engine request. If a statement of a step hangs for good, the wait lasts until a
+    person ends it: after an hour, look in phpMyAdmin (the Processes tab) and stop the statement there.
+  - The engine must be given an ordinary connection, not a "persistent" one (`p:` in front of the host name),
+    because a persistent connection outlives the request and would keep the step lock if a request died.
+  - If the lock or the server's list cannot be read, it never guesses: a person decides.
 - **Never runs the old-data move or the launch actions** (for example `052`). They appear in the plan as
   "needs a person", with the reason. The old-data import has its own stage and its own access check (D-134).
 - **Running it again changes nothing.** A finished install records every upgrade step it already contains as
-  baseline, so the next upgrade runs only the new ones.
+  baseline, so the next upgrade runs only the new ones. Once an install has finished, asking for a new
+  installation on that database is refused (only an install the engine started and has not finished can be
+  carried on), so an upgrade step added later is always run by the upgrade and never written off as baseline.
 
 Not yet checked: the real Dreamhost host and its time limits. Its tests run on MySQL 8.4 and MariaDB 11.4
 (see `tests/README.md`).

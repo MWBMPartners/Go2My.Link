@@ -42,7 +42,12 @@
  *     plain sentence, and carries on from the failed statement when retried;
  *   - steps that were cut off: run again when safe, recorded as done when the
  *     check shows them complete, left for a person otherwise, and waited for
- *     while the server still runs them; a stale "resume" is never trusted.
+ *     while the server still runs them; a stale "resume" is never trusted;
+ *   - review fixes: a finished install is never installed again (S1); the
+ *     engine sets the session the files are written for (S2); a step inside a
+ *     stored procedure is seen as running through the step lock, while the
+ *     site's own busy queries are not (S3, with a second PHP process from
+ *     tests/fixtures/plan_engine_step_child.php).
  *
  * Helper names start g2ml_w4_ so they cannot clash with other test files.
  *
@@ -73,6 +78,9 @@ $g2mlW4       = array(
     'lock'   => 'g2ml_w4_lk_' . $g2mlW4Suffix, // Two runs at once.
     'fail'   => 'g2ml_w4_fl_' . $g2mlW4Suffix, // A failing step, and cut-off steps.
     'cut'    => 'g2ml_w4_ct_' . $g2mlW4Suffix, // A stale resume.
+    'again'  => 'g2ml_w4_ag_' . $g2mlW4Suffix, // A finished install asked to install again (S1).
+    'sess'   => 'g2ml_w4_ss_' . $g2mlW4Suffix, // The session the engine sets (S2).
+    'call'   => 'g2ml_w4_cl_' . $g2mlW4Suffix, // A step that calls a slow procedure (S3).
     'root'   => dirname(__DIR__, 2),
     'sql'    => dirname(__DIR__, 2) . '/web/_sql',
     'tmp'    => sys_get_temp_dir() . '/g2ml_w4_' . $g2mlW4Suffix,
@@ -177,7 +185,7 @@ function g2ml_w4_removeFolder(string $folder): void
 // Whatever happens, the throwaway databases and folders go when the run ends.
 register_shutdown_function(function () use (&$g2mlW4)
 {
-    foreach (array('fresh', 'runner', 'resume', 'adopt', 'copy', 'lock', 'fail', 'cut') as $key)
+    foreach (array('fresh', 'runner', 'resume', 'adopt', 'copy', 'lock', 'fail', 'cut', 'again', 'sess', 'call') as $key)
     {
         g2ml_w4_drop($g2mlW4[$key]);
     }
@@ -837,7 +845,16 @@ test('plan engine db: running the engine again changes nothing, in both reportin
                 $printed = ob_get_clean();
 
                 assert_same('', $printed);
-                assert_same('nothing-to-do', $answer['status'], $engineMode . ': ' . $answer['message']);
+
+                if ($engineMode === 'fresh') // A finished install is never installed again (S1): refused, and nothing written.
+                {
+                    assert_same('refused', $answer['status'], $engineMode . ': ' . $answer['message']);
+                }
+                else
+                {
+                    assert_same('nothing-to-do', $answer['status'], $engineMode . ': ' . $answer['message']);
+                }
+
                 assert_same(array(), $answer['stepsRun']);
                 assert_same($mode, (new mysqli_driver())->report_mode, 'the engine put the caller\'s mode back');
             }
@@ -1079,8 +1096,13 @@ test('plan engine db: two runs on two connections: the second is refused by the 
     assert_contains('taken over', $taken['answers'][0]['message'] . ' ' . $taken['last']['message']);
     assert_same('taken_over', g2ml_w4_rows($first, 'SELECT `runStatus` FROM `tblUpgradeRuns` WHERE `runID` = ' . (int) $a['runID'])[0][0]);
 
-    // The first run comes back with its old secret: it no longer holds the lock, and there is nothing left to do.
-    $back = g2ml_planRun($first, $g2mlW4['root'], 'fresh', array('runID' => $a['runID'], 'runToken' => $a['runToken']));
+    // The first run comes back with its old secret. Asking to install again is refused now the install has finished (S1).
+    $refused = g2ml_planRun($first, $g2mlW4['root'], 'fresh', array('runID' => $a['runID'], 'runToken' => $a['runToken']));
+    assert_same('refused', $refused['status'], $refused['message']);
+    assert_same(array(), $refused['stepsRun']);
+
+    // As an upgrade: it no longer holds the lock, and there is nothing left to do.
+    $back = g2ml_planRun($first, $g2mlW4['root'], 'upgrade', array('runID' => $a['runID'], 'runToken' => $a['runToken']));
     assert_same('finished', $back['status'], $back['message']);
     assert_contains('no longer held the lock', $back['message']);
     assert_same(array(), $back['stepsRun']);
@@ -1328,4 +1350,256 @@ test('plan engine db: a resume is trusted only while the run has not renewed sin
     assert_same(0, $third['stepsRun'][0]['nextIndex'] - 10, 'and finished');
     assert_same('10', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` > 100')[0][0]);
     assert_same('done', g2ml_w4_ledger($connection)['seed:001_w4_rows']);
+});
+
+test('plan engine db: a finished install is never "installed" again, so an upgrade step added later is run, never written off as baseline (S1)', function (): void
+{
+    global $g2mlW4;
+
+    $schema = g2ml_w4_smallSchema();
+    $first  = array('file' => 'migrations/130_w4_first.sql', 'sql' => "CREATE TABLE IF NOT EXISTS `tblW4First` (`id` INT NOT NULL PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;\n", 'entry' => array('probe' => array(array('check' => 'table', 'table' => 'tblW4First')), 'probeBecause' => ''));
+    $later  = array('file' => 'migrations/131_w4_later.sql', 'sql' => "CREATE TABLE IF NOT EXISTS `tblW4Later` (`id` INT NOT NULL PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;\n", 'entry' => array('probe' => array(array('check' => 'table', 'table' => 'tblW4Later')), 'probeBecause' => ''));
+
+    // Release one: installed and finished, so 130 is recorded as baseline.
+    $oneRoot = $g2mlW4['tmp'] . '/again1';
+    $one     = g2ml_w4_writeManifest($oneRoot, array($schema, $first));
+
+    g2ml_w4_create($g2mlW4['again']);
+    $connection = g2ml_w4_connect($g2mlW4['again']);
+    $install    = g2ml_planRun($connection, $oneRoot, 'fresh', array('manifest' => $one, 'sqlRoot' => $oneRoot));
+    assert_same('finished', $install['status'], $install['message']);
+    assert_same('baseline', g2ml_w4_ledger($connection)['migration:130_w4_first']);
+
+    // Release two adds 131. Asking for a NEW installation on the finished database is refused, by the plan and by the run.
+    $twoRoot = $g2mlW4['tmp'] . '/again2';
+    $two     = g2ml_w4_writeManifest($twoRoot, array($schema, $first, $later));
+    $options = array('manifest' => $two, 'sqlRoot' => $twoRoot);
+
+    $plan = g2ml_planBuild($connection, $twoRoot, 'fresh', $options);
+    assert_same('refused', $plan['status'], 'a finished install cannot be installed again: ' . $plan['message']);
+
+    $again = g2ml_planRun($connection, $twoRoot, 'fresh', $options);
+    assert_same('refused', $again['status'], $again['message']);
+    assert_false(isset(g2ml_w4_ledger($connection)['migration:131_w4_later']), 'the new upgrade step was written off as baseline without running');
+
+    // The upgrade runs it.
+    $upgrade = g2ml_planRun($connection, $twoRoot, 'upgrade', $options);
+    assert_same('finished', $upgrade['status'], $upgrade['message']);
+    assert_same('done', g2ml_w4_ledger($connection)['migration:131_w4_later']);
+    assert_same('1', g2ml_w4_rows($connection, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblW4Later'")[0][0]);
+});
+
+test('plan engine db: every connection the engine uses gets the session the SQL files are written for (S2)', function (): void
+{
+    global $g2mlW4;
+
+    $root     = $g2mlW4['tmp'] . '/session';
+    $manifest = g2ml_w4_writeManifest($root, array(
+        g2ml_w4_smallSchema(),
+        array('file' => 'procedures/sp_w4_mode.sql', 'sql' => "DELIMITER //\nDROP PROCEDURE IF EXISTS `sp_w4_mode`//\nCREATE PROCEDURE `sp_w4_mode`()\nBEGIN\n    SELECT 1 AS `one`;\nEND//\nDELIMITER ;\n", 'entry' => array('kind' => 'procedure', 'when' => 'both', 'sharedSafe' => false, 'allows' => array('replace_routine'), 'allowsBecause' => 'replace_routine: a test procedure.')),
+        array('file' => 'seeds/001_w4_zone.sql', 'sql' => "INSERT IGNORE INTO `tblW4Probe` (`id`, `label`) VALUES (1, @@session.time_zone);\nINSERT IGNORE INTO `tblW4Probe` (`id`, `label`) VALUES (2, @@session.character_set_client);\n", 'entry' => array('kind' => 'seed', 'when' => 'fresh', 'probe' => array(array('check' => 'rowValue', 'table' => 'tblW4Probe', 'where' => array('id' => 2))), 'probeBecause' => '')),
+    ));
+    $options  = array('manifest' => $manifest, 'sqlRoot' => $root, 'maxSteps' => 1);
+    $expected = array('ERROR_FOR_DIVISION_BY_ZERO', 'NO_ENGINE_SUBSTITUTION', 'NO_ZERO_DATE', 'NO_ZERO_IN_DATE', 'STRICT_TRANS_TABLES'); // As web/_sql/schema/000_create_database.sql sets it.
+
+    g2ml_w4_create($g2mlW4['sess']);
+
+    // A connection with a session nothing in the files expects.
+    $odd = function () use ($g2mlW4): mysqli
+    {
+        $connection = g2ml_w4_connect($g2mlW4['sess']);
+        mysqli_set_charset($connection, 'latin1');
+        mysqli_query($connection, "SET SESSION sql_mode = '', SESSION time_zone = '+05:00', SESSION foreign_key_checks = 0");
+
+        return $connection;
+    };
+
+    // Making a plan sets the session too.
+    $connection = $odd();
+    $plan       = g2ml_planBuild($connection, $root, 'fresh', $options);
+    assert_same('ready', $plan['status'], $plan['message']);
+    $session    = g2ml_w4_rows($connection, 'SELECT @@session.time_zone, @@session.sql_mode, @@session.character_set_client, @@session.foreign_key_checks')[0];
+    $modes      = explode(',', $session[1]);
+    sort($modes);
+    assert_same('+00:00', $session[0], 'the plan set the time zone');
+    assert_same($expected, $modes, 'the plan set the SQL mode');
+    assert_same('utf8mb4', $session[2], 'the plan set the character set');
+    assert_same('1', $session[3], 'the plan set foreign_key_checks');
+    mysqli_close($connection);
+
+    // One step per request, each on a NEW connection with the odd session.
+    $answer = array();
+    $carry  = array();
+
+    for ($call = 1; $call <= 10; $call = $call + 1)
+    {
+        $connection = $odd();
+        $answer     = g2ml_planRun($connection, $root, 'fresh', $carry + $options);
+        mysqli_close($connection);
+
+        if ($answer['status'] !== 'paused')
+        {
+            break;
+        }
+
+        $carry = array('runID' => $answer['runID'], 'runToken' => $answer['runToken']);
+    }
+
+    assert_same('finished', $answer['status'], $answer['message']);
+
+    $check  = g2ml_w4_connect($g2mlW4['sess']);
+    $labels = g2ml_w4_rows($check, 'SELECT `label` FROM `tblW4Probe` WHERE `id` IN (1, 2) ORDER BY `id`');
+    assert_same('+00:00', $labels[0][0], 'the seed ran with the time zone the files expect');
+    assert_same('utf8mb4', $labels[1][0], 'the seed ran with the character set the files expect');
+
+    $routine = g2ml_w4_rows($check, "SELECT `SQL_MODE` FROM `information_schema`.`ROUTINES` WHERE `ROUTINE_SCHEMA` = DATABASE() AND `ROUTINE_NAME` = 'sp_w4_mode'");
+    assert_same(1, count($routine), 'the procedure was made');
+    $modes = explode(',', $routine[0][0]);
+    sort($modes);
+    assert_same($expected, $modes, 'the procedure keeps the SQL mode the files expect');
+});
+
+/**
+ * The release used by the slow-procedure tests: the small table, then (in the
+ * second release) a migration that calls a slow stored procedure, as 13 real
+ * migrations call their helper procedures.
+ *
+ * @param  bool $withCall Include the migration that calls the procedure.
+ * @return array{root: string, manifest: array<string, mixed>}
+ */
+function g2ml_w4_callRelease(bool $withCall): array
+{
+    global $g2mlW4;
+
+    $files = array(
+        g2ml_w4_smallSchema(),
+        array('file' => 'migrations/139_w4_base.sql', 'sql' => "CREATE TABLE IF NOT EXISTS `tblW4Base` (`id` INT NOT NULL PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;\n", 'entry' => array('probe' => array(array('check' => 'table', 'table' => 'tblW4Base')), 'probeBecause' => '')),
+    ); // A finished install records 139 as baseline, which is how the record shows the install has ended.
+    $root  = $g2mlW4['tmp'] . '/call0';
+
+    if ($withCall === true)
+    {
+        $files[] = array('file' => 'migrations/140_w4_calls.sql', 'sql' => "CALL `sp_w4_slow`();\n", 'entry' => array('rerunnable' => false, 'probe' => array(array('check' => 'rowValue', 'table' => 'tblW4Probe', 'where' => array('id' => 50))), 'probeBecause' => ''));
+        $root    = $g2mlW4['tmp'] . '/call1';
+    }
+
+    return array('root' => $root, 'manifest' => g2ml_w4_writeManifest($root, $files));
+}
+
+test('plan engine db: while a step that CALLs a procedure runs, the server is seen as busy, though the process list shows only the statement inside the procedure (S3)', function (): void
+{
+    global $g2mlW4, $socket, $host, $port, $user, $password;
+
+    $zero = g2ml_w4_callRelease(false);
+    $one  = g2ml_w4_callRelease(true);
+
+    g2ml_w4_create($g2mlW4['call']);
+    $connection = g2ml_w4_connect($g2mlW4['call']);
+    $install    = g2ml_planRun($connection, $zero['root'], 'fresh', array('manifest' => $zero['manifest'], 'sqlRoot' => $zero['root']));
+    assert_same('finished', $install['status'], $install['message']);
+    assert_true(mysqli_query($connection, "CREATE PROCEDURE `sp_w4_slow`() BEGIN DO SLEEP(3); INSERT INTO `tblW4Probe` (`id`, `label`) VALUES (50, 'fifty'); END") === true, 'the slow procedure was made');
+
+    // Another PHP process runs the upgrade, which spends three seconds inside the CALL.
+    $settings = array('socket' => (string) $socket, 'host' => (string) $host, 'port' => (int) $port, 'database' => $g2mlW4['call'], 'user' => (string) $user, 'password' => (string) $password, 'root' => $one['root'], 'manifest' => $one['manifest']);
+    $process  = proc_open(array(PHP_BINARY, dirname(__DIR__) . '/fixtures/plan_engine_step_child.php'), array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes, null, array('G2ML_W4_CHILD' => json_encode($settings)) + getenv());
+    assert_true(is_resource($process), 'the second process started');
+
+    $sawInner = false; // The process list showed the statement inside the procedure.
+    $sawBusy  = false; // The engine saw that a step is still running.
+    $until    = microtime(true) + 8.0;
+
+    while (microtime(true) < $until && $sawBusy === false)
+    {
+        foreach (g2ml_w4_rows($connection, 'SHOW FULL PROCESSLIST') as $row)
+        {
+            if (isset($row[7]) && is_string($row[7]) && stripos($row[7], 'SLEEP(3)') !== false)
+            {
+                $sawInner = true;
+            }
+        }
+
+        if ($sawInner === true)
+        {
+            $running = g2ml_planRunningSteps($connection);
+            assert_true($running['ok'], 'the engine could tell');
+            $sawBusy = (isset($running['busy']) && $running['busy'] === true);
+            break;
+        }
+
+        usleep(100000);
+    }
+
+    $printed = trim((string) stream_get_contents($pipes[1])); // Waits for the second process to finish.
+    $errors  = trim((string) stream_get_contents($pipes[2]));
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+
+    assert_true($sawInner, 'the slow statement inside the procedure was seen running (the second process said: ' . $printed . ' ' . $errors . ')');
+    assert_true($sawBusy, 'while the CALL ran, the engine did not see that a step was still running');
+    assert_same('finished', $printed, $errors);
+
+    // Once that request has ended, nothing is held any more.
+    $after = g2ml_planRunningSteps($connection);
+    assert_true($after['ok']);
+    assert_false($after['busy'], 'the engine still thinks a step is running after the request ended');
+});
+
+test('plan engine db: a cut-off step is waited for while another connection of the engine still works, and never started twice (S3)', function (): void
+{
+    global $g2mlW4;
+
+    $one        = g2ml_w4_callRelease(true);
+    $connection = g2ml_w4_connect($g2mlW4['call']);
+    $options    = array('manifest' => $one['manifest'], 'sqlRoot' => $one['root']);
+
+    mysqli_query($connection, 'DELETE FROM `tblW4Probe` WHERE `id` = 50');
+    mysqli_query($connection, "DELETE FROM `tblUpgradeLedger` WHERE `stepID` = 'migration:140_w4_calls'");
+
+    // A request that died part way through 140: its run has given the lock back, as a stopped run does.
+    $lock = g2ml_runLockAcquire($connection, array('via' => 'wizard'));
+    assert_true($lock['acquired'], 'the test took the lock');
+    assert_true(g2ml_ledgerRecordStart($connection, 'migration:140_w4_calls', 'migration', 'migrations/140_w4_calls.sql', g2ml_ledgerChecksumFile($one['root'] . '/migrations/140_w4_calls.sql'), array('runID' => $lock['runID'], 'via' => 'wizard'), $lock['runID'], $lock['token']));
+    assert_true(g2ml_runLockRelease($connection, $lock['runID'], $lock['token'], 'stopped'));
+
+    // The server is still running its CALL on the dead request's connection, which still holds the engine's step lock.
+    $busy = g2ml_w4_connect($g2mlW4['call']);
+    assert_true(g2ml_planStepLockTake($busy), 'the step lock was taken as the engine takes it');
+    mysqli_query($busy, '/* ' . G2ML_PLAN_MARKER . ' step=migration:140_w4_calls run=' . (int) $lock['runID'] . " */\nCALL `sp_w4_slow`()", MYSQLI_ASYNC);
+    usleep(500000);
+
+    $plan = g2ml_w4_items(g2ml_planBuild($connection, $one['root'], 'upgrade', $options));
+    assert_same('wait', $plan['migration:140_w4_calls']['action'], $plan['migration:140_w4_calls']['reason']);
+
+    $run = g2ml_planRun($connection, $one['root'], 'upgrade', $options);
+    assert_same('waiting', $run['status'], $run['message']);
+    assert_same('started', g2ml_w4_ledger($connection)['migration:140_w4_calls'], 'the step is left alone');
+
+    mysqli_reap_async_query($busy);
+    mysqli_close($busy);
+
+    assert_same('1', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` = 50')[0][0], 'the procedure ran once, not twice');
+
+    // Once that connection has gone, 140 (not safe to run twice, its check holds) is recorded as done without running again.
+    $done = g2ml_planRun($connection, $one['root'], 'upgrade', $options);
+    assert_same('finished', $done['status'], $done['message']);
+    assert_same('done', g2ml_w4_ledger($connection)['migration:140_w4_calls']);
+    assert_same('1', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` = 50')[0][0]);
+});
+
+test('plan engine db: an ordinary busy query of the site, on the same database user, does not hold the engine up (S3)', function (): void
+{
+    global $g2mlW4;
+
+    $connection = g2ml_w4_connect($g2mlW4['call']);
+    $site       = g2ml_w4_connect($g2mlW4['call']);
+    mysqli_query($site, 'SELECT SLEEP(2)', MYSQLI_ASYNC); // A slow page of the live site.
+    usleep(300000);
+
+    $running = g2ml_planRunningSteps($connection);
+    assert_true($running['ok']);
+    assert_false($running['busy'], 'a query that is not the engine\'s is not taken for a running step');
+
+    mysqli_reap_async_query($site);
+    mysqli_close($site);
 });

@@ -1,6 +1,6 @@
 # 🤝 HANDOFF — Go2My.Link
 
-**Updated:** 2026-12-13 (the section about the reboot still applies until the review lands). Current state only; overwrite it.
+**Updated:** 2026-12-13. Current state only; overwrite it.
 Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-up-to-2026-11-29.md).
 
 ## Goal
@@ -22,42 +22,16 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 - **The owner's overrides** (this feature, this branch only): commit with `G2ML_ALLOW_COMMIT=1`, push with
   `G2ML_ALLOW_PUSH=1`. Never push `alpha`, `beta`, `release-candidate` or `main`.
 
-## IN FLIGHT AT THE REBOOT — the working tree held UNREVIEWED, UNTESTED, half-done edits
+## In flight
 
-They were committed as one "WIP" commit just so nothing is lost. **Do not trust them until re-tested.**
-Two helpers were working at the same time; the reboot stopped both. Check each against its brief:
-
-1. **Fix pass for the review findings on `28feab3`: FINISHED by the builder, not yet re-checked by Opus.**
-   All W1, W2 and W3 findings are fixed, with tests (it did not commit; the edits are in `93cacb8`/`4ff51bb`).
-   Tests it ran: unit 1984 pass, 1 fail (the "#158 query readers" test, because W4's new
-   `plan_engine.php` query on `tblTranslations` is not registered there); `ledger_test` 16/16 and
-   `sql_runner_test` 22/22 on MySQL 8.4 and MariaDB 11.4 (PHP 8.4); full database suite on 8.4 had 2 fails
-   on MySQL and 1 on MariaDB (W4's "steps that were cut off are run again" test, expected 'run' got 'skip';
-   plus a one-off "installer: finishing writes the credentials files" on MySQL that passed alone).
-   NOT RUN: PHP 8.5/8.6 database suites, `scripts/test-two-server.sh`, 8.6 unit run.
-   Differences to know: 013's probe uses a new `noRow` check instead of being made rerunnable (its final
-   UPDATE is NOT a no-op the second time); `RecordStart` refuses done/baseline/adopted rows unless
-   `$reRunnable` is true; message cleaning cuts text after any apostrophe.
-   **W4 must add** to `g2ml_planProbeCheck`: `indexColumn` (use `g2ml_stepsIndexColumnQuery()`, holds when
-   count above 0) and `noRow` (reuse `g2ml_planRowValueQuery()`, holds when count is 0).
-   Next: Opus re-check of these fixes only, then commit properly.
-2. **#383 W4 plan engine: BUILT and tested, NOT reviewed.** `web/_functions/setup/plan_engine.php` plus unit
-   and integration tests, docs in `docs/DEPLOYMENT.md` ("The plan engine") and CHANGELOG. It already handles the
-   `indexColumn` and `noRow` probe checks. Tests run by its builder: unit 1986 pass (PHP 8.4, 8.5, 8.6); lint
-   0 problems; plan-engine database tests 11/11 on MySQL 8.4 and MariaDB 11.4; full database suite on PHP 8.4
-   798 pass, 0 fail on both engines. NOT RUN: database suites on PHP 8.5/8.6, `scripts/test-two-server.sh`.
-   Because the review-fix pass (item 1) and W4 were built together, the 798/0 run also covers item 1's code,
-   which clears item 1's earlier two database failures (on PHP 8.4 only).
-   Next: Opus review of W4 and of the item 1 fixes together, then Codex.
-   Side finding: `tests/integration/signin_length_test.php` lines 875 and 881 print an
-   "Undefined array key error" warning but pass; open an issue.
-
-Known small follow-ups to open as issues if not already: clearing/keeping user numbers on erasure (decide), W1
-scan gaps (`MODIFY`/`CHANGE`, `KILL`), `VALUES()` deprecation, `stepID` collation.
+- The Opus review of `28feab3..40503f2` found four faults in the plan engine (comment on #383). They are
+  fixed and committed; full run passed (1987 unit, 803 database, PHP 8.4 to 8.6, MySQL 8.4 and
+  MariaDB 11.4). **An Opus re-check of those fixes only is running.**
+- Smaller findings: #397, #398, #399.
 
 ## Next, in order
 
-1. Finish and verify the two in-flight items above; commit properly (replace the WIP state), push.
+1. Finish the re-check of the four fixes.
 2. W7a (wizard access, Opus), W7b (install mode on the engine), then W8 with L7 (the old-data stage; call
    `g2ml_oldImportAllowed()` before every import step). Then W5, W6, W7c, W9, W10, U1–U8, docs (D1, L9).
 3. Codex (different-AI) review of all of this is **still owed**; only Opus reviews have been done.
@@ -75,7 +49,7 @@ real customer data: never print, copy or commit a row.
 
 ## Reviews owed
 
-- **Opus review of `28feab3..40503f2`** (review fixes and the plan engine): running on 2026-12-13.
+- **Opus re-check** of the plan-engine fixes: running.
 - **Codex:** only when a new version is ready to upload and put in place (D-136). It then covers
   everything from `cff6d78`. Do not resume the old session.
 - Commit messages say where a change is not yet reviewed.

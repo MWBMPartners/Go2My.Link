@@ -24,6 +24,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fresh install matching the command-line import row for row, a second run changing nothing, stop and
   carry on over new connections, adoption of an older database, a test copy, two runs at once, a failing
   step, cut-off steps and a stale resume.
+- 🐛 Review fixes, each found on MySQL 8.4 and MariaDB 11.4 and each with a test that failed first:
+  - A finished install can no longer be "installed" again. Before, asking for a fresh install on a database
+    the engine had installed wrote every upgrade step added since as baseline, so it never ran. Now only an
+    empty database, or an install the engine started and has not finished, takes a fresh install, and the
+    baseline is written only while no upgrade step is recorded yet.
+  - The engine now sets the database session itself (utf8mb4 text, the UTC time zone, foreign key checks on
+    and the strict SQL mode, as `000_create_database.sql` does) on every connection it is given, when making
+    a plan, when running, and again before every step. Before, steps ran with whatever the connection had, so
+    stored procedures could keep the wrong SQL mode and times could be written in the wrong time zone.
+  - A step that calls a stored procedure is no longer at risk of being started twice. While a procedure runs,
+    the server's list of running statements shows only the statement inside it, not the marked CALL, so a
+    cut-off step looked finished. Each request now holds a server "step lock" for as long as it works, which
+    the server keeps until it has finished the last statement of a request that died; while another
+    connection holds it, a cut-off step is waited for. The live site's own queries never take it, so they
+    never hold the engine up. `docs/DEPLOYMENT.md` says exactly what this promises and what it does not.
+  - A cut-off step that is safe to run twice now always runs again from its top. Before, it was recorded as
+    done when its check held, though a check looks at only some of a step's changes and the step may have
+    stopped part way. "Record as done" is kept only for steps that are not safe to run twice.
 
 ### 📒 The upgrade ledger and the run lock (#383, W3 of the install and upgrade plan, D-121, D-125 to D-130, D-133)
 

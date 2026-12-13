@@ -51,7 +51,10 @@
  *                stored procedures, then seeds. When every one of them has
  *                run, every upgrade step that exists now is recorded as
  *                "baseline" (already contained in what was installed), so a
- *                later upgrade never runs it.
+ *                later upgrade never runs it. Once that baseline is written
+ *                the install has finished, and a new installation on that
+ *                database is refused, so a step added later is never
+ *                written off as baseline without running.
  *   'upgrade'    an existing database: migrations, then procedures, then
  *                seeds, only those the record does not show as applied.
  *   'test-copy'  the same list as 'upgrade', but a test copy shares the live
@@ -83,21 +86,34 @@
  * WHAT THE WIZARD MUST DO ITSELF (not done here): set PHP's own time limit and
  * ignore_user_abort, switch maintenance mode on before a step marked
  * needsMaintenance (and pass 'maintenanceConfirmed'), check who the person is
- * (D-134, D-135), ask for a tick before taking over a stale run, and keep the
- * run's secret between requests.
+ * (D-134, D-135), ask for a tick before taking over a stale run, keep the
+ * run's secret between requests, and give the engine an ordinary (not a
+ * persistent "p:") database connection.
+ *
+ * THE SESSION. At the start of every call, and before every step, the engine
+ * gives its connection the settings the SQL files are written for, the ones
+ * web/_sql/schema/000_create_database.sql sets (g2ml_planSetSession()).
  *
  * WHEN A STEP WAS CUT OFF. A web request can be stopped part way through a step
  * (PHP's time limit, or the browser closing). The record then still says
  * "started". The engine:
- *   - first asks the database server whether it is still running a statement
- *     of that step. Every statement the engine runs starts with a comment
- *     naming the step ("g2ml-upgrade step=..."), which the server's process
- *     list shows. If it is still running, the engine waits. If the process
- *     list cannot be read, the engine does not guess: a person must check.
- *   - then asks the step's probe. If the step's changes are all there, it is
- *     recorded as done.
- *   - otherwise a step that is safe to run twice is run again from its start;
- *     any other step is left for a person, with a plain sentence saying so.
+ *   - first asks the database server whether it may still be working on it.
+ *     Every call to g2ml_planRun() holds a server "step lock" (GET_LOCK) on
+ *     its connection while it works; the server keeps it until that
+ *     connection ends, which for a request that was stopped is only once its
+ *     last statement has finished. If another connection holds it, the engine
+ *     waits. This works inside a stored procedure, where the process list
+ *     shows only the statement inside it. As a second check, every statement
+ *     the engine runs starts with a comment naming the step ("g2ml-upgrade
+ *     step=..."), and one seen in the process list also counts as running.
+ *     If either cannot be read, the engine does not guess: a person must
+ *     check. See g2ml_planRunningSteps() for what this does not cover.
+ *   - a step that is safe to run twice is then run again from its start, even
+ *     when its probe holds: a probe looks at only some of a step's changes, so
+ *     it cannot prove the step got to its last statement.
+ *   - a step that is NOT safe to run twice is recorded as done when its probe
+ *     shows its changes are all there; otherwise it is left for a person, with
+ *     a plain sentence saying so.
  *
  * Nothing here reads $_POST, $_GET or $_SESSION, prints anything or writes a
  * file. Every answer is an array. Every sentence in it is plain English and
@@ -593,7 +609,7 @@ function g2ml_planRecovery(array $step, string $status): array
         // The server may still be running its last statement after PHP stopped.
         if ($step['stillRunning'] === 'running')
         {
-            return g2ml_planDecision('wait', 'The database server is still running a statement of ' . $label . '. Wait a few minutes and try again; do not start it twice.', true);
+            return g2ml_planDecision('wait', 'The database server may still be running ' . $label . ' for an earlier request. Wait a few minutes and try again; do not start it twice. If it goes on for more than an hour, check in phpMyAdmin (the Processes tab) what is running for this database.', true);
         }
 
         // Without the process list there is no way to tell: never guess.
@@ -602,16 +618,18 @@ function g2ml_planRecovery(array $step, string $status): array
             return g2ml_planDecision('needs-person', $label . ' was cut off, and the database server\'s list of running statements could not be read to see whether it is still working on it. Check in phpMyAdmin (the Processes tab) that nothing is running for this database, then choose "done" if its changes are all there or "run again".', true);
         }
 
-        // Its changes are all there: record it as done.
-        if ($probeResult === 'applied')
-        {
-            return g2ml_planDecision('record-done', $label . ' was cut off, but its check shows its changes are all in place.', false, 0, true);
-        }
-
-        // Safe to run twice: run it again from its start.
+        // Safe to run twice: run it again from its start. This comes BEFORE the
+        // check, because a check looks at only some of a step's changes, so a
+        // check that holds does not prove the step got to its last statement.
         if ($rerunnable === true)
         {
             return g2ml_planDecision('run', $label . ' was cut off part way. It is safe to run twice, so it runs again from its start.', false, 0, true);
+        }
+
+        // Not safe to run twice, and its check shows its changes are there: record it as done (the best evidence there is).
+        if ($probeResult === 'applied')
+        {
+            return g2ml_planDecision('record-done', $label . ' was cut off, but its check shows its changes are all in place.', false, 0, true);
         }
 
         return g2ml_planDecision('needs-person', $label . ' was cut off part way and is not safe to run twice. Check in phpMyAdmin which of its changes are there, then choose "done" or "run again".', true);
@@ -1190,6 +1208,133 @@ function g2ml_planQuietly(callable $body)
 }
 
 /**
+ * The session settings every SQL file is written for. They are the ones
+ * web/_sql/schema/000_create_database.sql sets, in the same order, so a step
+ * run by the engine behaves as it does in the command-line import. The
+ * character set comes first and is set with mysqli_set_charset() (the same as
+ * SET NAMES utf8mb4, and PHP's side of the connection then knows it too).
+ *
+ * @return array<int, string> The statements, in order.
+ */
+function g2ml_planSessionStatements(): array
+{
+    return array(
+        'SET CHARACTER SET utf8mb4',
+        "SET time_zone = '+00:00'",
+        'SET foreign_key_checks = 1',
+        "SET sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'",
+    );
+}
+
+/**
+ * Give a connection the session the SQL files are written for (see
+ * g2ml_planSessionStatements()). The engine does this at the start of every
+ * call, on whatever connection it is given, and again before every step,
+ * because a step's own SET statements stay on the connection after it (see
+ * the header of sql_runner.php). It must never rely on a file to have done it.
+ *
+ * @param  mysqli $db An open connection.
+ * @return bool       False if any setting was refused: then nothing may run.
+ */
+function g2ml_planSetSession(mysqli $db): bool
+{
+    try
+    {
+        // https://www.php.net/manual/en/mysqli.set-charset.php
+        if (mysqli_set_charset($db, 'utf8mb4') !== true) // SET NAMES utf8mb4, known to PHP as well.
+        {
+            return false;
+        }
+
+        foreach (g2ml_planSessionStatements() as $statement) // Each setting, in the order 000 sets them.
+        {
+            if (mysqli_query($db, $statement) !== true) // Refused.
+            {
+                return false;
+            }
+        }
+    }
+    catch (mysqli_sql_exception $exception)
+    {
+        return false; // Refused with an exception (the quiet mode should prevent it; this is the safety net).
+    }
+
+    return true;
+}
+
+/**
+ * The name of the engine's STEP LOCK for the database the connection is on.
+ * The lock is a server "user-level lock" (GET_LOCK), which belongs to one
+ * connection and lasts until that connection lets it go or ENDS. The server
+ * ends a connection whose PHP request was cut off only once it has finished
+ * the statement it was running, so while the lock is held by another
+ * connection, a step may still be running there. The name is made from the
+ * database's name, because lock names are shared by the whole server, and
+ * kept short (MySQL allows 64 characters).
+ * https://dev.mysql.com/doc/refman/8.4/en/locking-functions.html
+ * https://mariadb.com/kb/en/get_lock/
+ *
+ * @param  mysqli $db An open connection.
+ * @return string     The name, or '' when no database is selected.
+ */
+function g2ml_planStepLockName(mysqli $db): string
+{
+    $here = g2ml_ledgerRun($db, 'SELECT DATABASE() AS `here`'); // The database the connection is on.
+
+    if ($here['ok'] !== true || count($here['rows']) === 0 || $here['rows'][0]['here'] === null) // No database.
+    {
+        return '';
+    }
+
+    return 'g2ml-step-' . substr(hash('sha256', (string) $here['rows'][0]['here']), 0, 40); // 50 characters.
+}
+
+/**
+ * Take the step lock on this connection without waiting. The engine holds it
+ * for the whole of a call to g2ml_planRun(), so that a step it starts is seen
+ * as possibly running for as long as the server is still working for that
+ * request, even inside a stored procedure (where the server's process list
+ * shows only the statement inside the procedure, not the marked CALL).
+ *
+ * @param  mysqli $db An open connection.
+ * @return bool       True when this connection now holds it.
+ */
+function g2ml_planStepLockTake(mysqli $db): bool
+{
+    $name = g2ml_planStepLockName($db); // Which lock.
+
+    if ($name === '') // No database: nothing can be locked.
+    {
+        return false;
+    }
+
+    $got = g2ml_ledgerRun($db, 'SELECT GET_LOCK(?, 0) AS `got`', 's', array($name)); // 0: do not wait.
+
+    if ($got['ok'] !== true || count($got['rows']) === 0) // Could not ask.
+    {
+        return false;
+    }
+
+    return ((int) $got['rows'][0]['got'] === 1); // 1 means taken; 0 means another connection holds it.
+}
+
+/**
+ * Let the step lock go on this connection. Safe to call when it is not held.
+ *
+ * @param  mysqli $db An open connection.
+ * @return void
+ */
+function g2ml_planStepLockRelease(mysqli $db): void
+{
+    $name = g2ml_planStepLockName($db); // Which lock.
+
+    if ($name !== '') // A database is selected.
+    {
+        g2ml_ledgerRun($db, 'SELECT RELEASE_LOCK(?) AS `released`', 's', array($name)); // NULL or 0 when it was not held: nothing to do.
+    }
+}
+
+/**
  * Ask one probe check. Every name was checked when the list was read; it is
  * checked again here, because a name is put into the statement in backticks
  * and nothing that is not a plain name may get there.
@@ -1445,27 +1590,66 @@ function g2ml_planProbe(mysqli $db, $probe): string
 }
 
 /**
- * Which steps the database server is still running a statement of, found from
- * the marker comment at the start of each statement the engine sends (see the
- * file header). Only statements on THIS database and on OTHER connections are
- * looked at. A database user without the PROCESS right sees only its own
- * connections; the site and the wizard use the same user, so that is enough.
+ * Whether the database server may still be running a step, asked in two ways:
+ *
+ *   1. THE STEP LOCK (the main answer). Every call to g2ml_planRun() holds the
+ *      step lock (g2ml_planStepLockTake()) on its connection from before its
+ *      first step until it returns. If ANOTHER connection holds it, an engine
+ *      request is still working on this database, or was cut off and the
+ *      server has not finished its last statement yet: 'busy' is true, and any
+ *      step recorded as started is treated as maybe still running. This works
+ *      inside a stored procedure too, where the process list shows only the
+ *      statement inside the procedure and not the marked CALL. The live
+ *      site's own queries never take this lock, so they never make the engine
+ *      wait, however busy the site is.
+ *   2. THE MARKER COMMENT (a second check). Statements on this database, on
+ *      other connections, whose text starts with the engine's marker comment
+ *      name their step (see the file header). A database user without the
+ *      PROCESS right sees only its own connections; the site and the wizard
+ *      use the same user, so that is enough.
+ *
+ * If either question cannot be asked, 'ok' is false and the engine does not
+ * guess: a person must check (fail closed).
  *
  * @param  mysqli $db An open connection.
- * @return array{ok: bool, steps: array<string, bool>} 'ok' false means the list could not be read.
+ * @return array{ok: bool, busy: bool, steps: array<string, bool>} 'ok' false means it could not be told.
  */
 function g2ml_planRunningSteps(mysqli $db): array
 {
-    $who = g2ml_ledgerRun($db, 'SELECT CONNECTION_ID() AS `me`, DATABASE() AS `here`'); // This connection and database.
+    $unknown = array('ok' => false, 'busy' => false, 'steps' => array()); // The answer when it cannot be told.
+    $who     = g2ml_ledgerRun($db, 'SELECT CONNECTION_ID() AS `me`, DATABASE() AS `here`'); // This connection and database.
 
     if ($who['ok'] !== true || count($who['rows']) === 0)
     {
-        return array('ok' => false, 'steps' => array());
+        return $unknown;
     }
 
     $me   = (int) $who['rows'][0]['me'];      // This connection's number.
     $here = (string) $who['rows'][0]['here']; // This database's name.
-    $list = false;                            // The process list.
+    $name = g2ml_planStepLockName($db);       // The step lock's name.
+
+    if ($name === '') // No database selected: nothing can be told.
+    {
+        return $unknown;
+    }
+
+    // 1. Who holds the step lock: NULL when nobody, otherwise the connection's number.
+    $holder = g2ml_ledgerRun($db, 'SELECT IS_USED_LOCK(?) AS `holder`', 's', array($name));
+
+    if ($holder['ok'] !== true || count($holder['rows']) === 0) // Could not be asked.
+    {
+        return $unknown;
+    }
+
+    $busy = false; // Nobody else holds it, so far.
+
+    if ($holder['rows'][0]['holder'] !== null && (int) $holder['rows'][0]['holder'] !== $me) // Another connection holds it.
+    {
+        $busy = true;
+    }
+
+    // 2. The marker comments in the process list.
+    $list = false; // The process list.
 
     try
     {
@@ -1479,7 +1663,7 @@ function g2ml_planRunningSteps(mysqli $db): array
 
     if (!($list instanceof mysqli_result)) // Could not be read.
     {
-        return array('ok' => false, 'steps' => array());
+        return $unknown;
     }
 
     $texts = array(); // Statement texts of other connections on this database.
@@ -1503,7 +1687,7 @@ function g2ml_planRunningSteps(mysqli $db): array
 
     mysqli_free_result($list); // Done with it.
 
-    return array('ok' => true, 'steps' => g2ml_planMarkedSteps($texts));
+    return array('ok' => true, 'busy' => $busy, 'steps' => g2ml_planMarkedSteps($texts));
 }
 
 /**
@@ -1806,7 +1990,9 @@ function g2ml_planPrepare(mysqli $db, string $root, string $mode, array $opts): 
         return $answer;
     }
 
-    if ($mode === 'fresh' && !($detect['state'] === 'fresh' || ($detect['state'] === 'tracked' && $detect['schemaRows'] > 0)))
+    // A new installation only into an empty database, or to finish one the engine started here and has not finished.
+    // Once it has finished (its baseline is written), it is never "installed" again: that would write every upgrade step added since as baseline without running it.
+    if ($mode === 'fresh' && !($detect['state'] === 'fresh' || ($detect['state'] === 'tracked' && $detect['installing'] === true)))
     {
         $answer['status']  = 'refused';
         $answer['message'] = 'This database already holds the site, so a new installation would treat its missing upgrades as done. Use the upgrade instead.';
@@ -1956,11 +2142,11 @@ function g2ml_planCompute(mysqli $db, array $prep, array $opts, array $lockFacts
                 $running = g2ml_planRunningSteps($db);
             }
 
-            if ($running['ok'] !== true)
+            if ($running['ok'] !== true) // Could not be told: never guess.
             {
                 $step['stillRunning'] = 'unknown';
             }
-            elseif (isset($running['steps'][$stepID]))
+            elseif ($running['busy'] === true || isset($running['steps'][$stepID])) // Another engine connection is still working here, or its statement is seen.
             {
                 $step['stillRunning'] = 'running';
             }
@@ -1991,7 +2177,7 @@ function g2ml_planCompute(mysqli $db, array $prep, array $opts, array $lockFacts
     // A finished fresh install still has to record the upgrades it already contains.
     $baselinePending = false;
 
-    if ($mode === 'fresh' && $summary['pending'] === 0)
+    if ($mode === 'fresh' && $summary['pending'] === 0 && g2ml_planStillInstalling($rows) === true) // Only while the install has not finished: the record holds no upgrade step yet.
     {
         $baselinePending = (count(g2ml_planBaselineSteps($prep, $rows)) > 0);
     }
@@ -2004,6 +2190,28 @@ function g2ml_planCompute(mysqli $db, array $prep, array $opts, array $lockFacts
         'baselinePending' => $baselinePending,
         'ledgerRows'      => $rows,
     );
+}
+
+/**
+ * Whether a fresh install is still going on, judged from the record as it is
+ * now: no migration is recorded yet. The baseline that ends an install is
+ * written only then, so it is written once and never again, even if the mode
+ * check before it were ever got wrong.
+ *
+ * @param  array<string, array<string, mixed>> $rows The record, by step.
+ * @return bool
+ */
+function g2ml_planStillInstalling(array $rows): bool
+{
+    foreach ($rows as $row) // Each recorded step.
+    {
+        if (isset($row['stepKind']) && (string) $row['stepKind'] === 'migration') // An upgrade step is recorded: the install has finished, or this is not an install.
+        {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /**
@@ -2070,8 +2278,9 @@ function g2ml_planBuild(mysqli $db, string $root, string $mode, array $options =
 
     return g2ml_planQuietly(function () use ($db, $root, $mode, $opts): array
     {
-        $prep   = g2ml_planPrepare($db, $root, $mode, $opts); // Mode, list and state.
-        $answer = array(
+        $sessionSet = g2ml_planSetSession($db); // The session the SQL files are written for, before anything is read.
+        $prep       = g2ml_planPrepare($db, $root, $mode, $opts); // Mode, list and state.
+        $answer     = array(
             'ok'           => false,
             'status'       => $prep['status'],
             'message'      => $prep['message'],
@@ -2084,6 +2293,13 @@ function g2ml_planBuild(mysqli $db, string $root, string $mode, array $options =
             'summary'      => array(),
             'lockHolder'   => null,
         ); // So far.
+
+        if ($sessionSet !== true) // The checks could not be trusted: say so instead of making a plan.
+        {
+            $answer['status']  = 'error';
+            $answer['message'] = g2ml_planSessionSentence();
+            return $answer;
+        }
 
         if ($prep['ok'] !== true) // Refused or not readable.
         {
@@ -2481,6 +2697,11 @@ function g2ml_planResumeFacts(mysqli $db, array $prep, ?array $resume, int $ownR
  */
 function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, float $startedAt): array
 {
+    if (g2ml_planSetSession($db) !== true) // The session the SQL files are written for: without it, nothing runs.
+    {
+        return g2ml_planRunAnswer('error', g2ml_planSessionSentence());
+    }
+
     $prep = g2ml_planPrepare($db, $root, $mode, $opts); // Mode, list and state.
 
     if ($prep['ok'] !== true) // Refused or not readable: nothing is written.
@@ -2593,6 +2814,20 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         }
     }
 
+    // The step lock: held for the whole call, so that while the server still works for this request (even inside a stored procedure, and even after PHP was stopped), any other request sees it as busy (see g2ml_planRunningSteps()).
+    if (g2ml_planStepLockTake($db) !== true)
+    {
+        $message = 'The database server is still working on a step for an earlier request (or the check for that could not be made), so nothing was started. Wait a few minutes and try again; if it goes on for more than an hour, check in phpMyAdmin (the Processes tab) what is running for this database.';
+        g2ml_runLockRelease($db, $runID, $token, 'stopped', $message); // Nothing was done under the run lock: give it back.
+
+        $answer                 = g2ml_planRunAnswer('waiting', $message);
+        $answer['mode']         = $mode;
+        $answer['modeNote']     = $prep['modeNote'];
+        $answer['lockReleased'] = true;
+
+        return $answer;
+    }
+
     $context['runID'] = $runID; // Every record names the run.
 
     // 4. The plan under the lock.
@@ -2691,6 +2926,12 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         if (g2ml_planShouldStartStep(microtime(true) - $startedAt, $opts['budgetSeconds'], $stepsStarted, $opts['maxSteps']) === false) // Out of time or steps.
         {
             $stop = array('status' => 'paused', 'message' => 'Stopped to stay within the time allowed for one request. Continue to carry on.');
+            break;
+        }
+
+        if (g2ml_planSetSession($db) !== true) // A step's own SET statements stay on the connection: start each step from the session the files are written for.
+        {
+            $stop = array('status' => 'error', 'message' => g2ml_planSessionSentence());
             break;
         }
 
@@ -2802,10 +3043,22 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         $answer['runToken'] = '';
     }
 
+    g2ml_planStepLockRelease($db); // This call is over: no step of it is running any more.
+
     $answer['plan']           = g2ml_planPublic($prep, $after, null);
     $answer['elapsedSeconds'] = round(microtime(true) - $startedAt, 3);
 
     return $answer;
+}
+
+/**
+ * The sentence when the connection's session could not be set.
+ *
+ * @return string
+ */
+function g2ml_planSessionSentence(): string
+{
+    return 'The database connection could not be given the settings the database steps are written for (utf8mb4 text, the UTC time zone and the strict SQL mode), so nothing was checked or run. Check that the database server is working, then try again.';
 }
 
 /**
