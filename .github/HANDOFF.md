@@ -6,7 +6,7 @@ Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-
 ## Goal
 
 First version ready to install and launch, old data moved across. Ask the owner in plain words;
-search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-136) and #243 before asking.
+search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-137) and #243 before asking.
 Rules: `.llm-rules/`; at most 3 helper agents at once. Done means [docs/GOALS.md](../docs/GOALS.md);
 needs [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md); order [docs/PLAN.md](../docs/PLAN.md).
 Wizard and updater: [docs/plans/2026-12-01-install-upgrade-and-updater.md](../docs/plans/2026-12-01-install-upgrade-and-updater.md).
@@ -26,8 +26,8 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 - Plan engine (#383 W4) and the earlier review fixes: reviewed by Opus, re-checked clean at `9ad2271`.
   Smaller findings: #397, #398, #399.
-- W7a, wizard access (#383): built and committed, full run passed (2012 unit, 812 database). **Opus review
-  running.** Its open points are in comments on #383.
+- W7a, wizard access (#383): built and committed, full run passed (2012 unit, 812 database). Opus review found a lockout
+  fault (D-137); **fix in progress.** Its open points are in comments on #383.
 
 ## Next, in order
 
@@ -38,7 +38,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them. `w383a` (W1) is now superseded by `28feab3`.
 5. Open issues from this work: #391 to #398.
 
-**Next free numbers:** decision D-137, migration 061.
+**Next free numbers:** decision D-138, migration 061.
 
 ## Not tested anywhere
 

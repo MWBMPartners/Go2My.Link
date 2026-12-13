@@ -157,3 +157,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-134](D-134-old-data-import-first-install-or-global-admin.md) | 2026-12-09 | The old-data import runs only on a first install, or for a global administrator who has typed their password again | In force |
 | [D-135](D-135-import-gate-first-install-and-password-window.md) | 2026-12-09 | What "first install" means for the import gate, and how long a typed password lasts | In force |
 | [D-136](D-136-codex-review-only-before-a-new-version.md) | 2026-12-13 | The Codex review is done when a new version is ready to upload and put in place | In force |
+| [D-137](D-137-wizard-lockout-never-keeps-the-owner-out.md) | 2026-12-13 | Wrong guesses by a stranger never keep the owner out of the setup wizard | In force |
