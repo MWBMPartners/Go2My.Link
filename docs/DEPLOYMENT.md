@@ -948,7 +948,7 @@ Never uploaded and never removed, in every copy:
 | --- | --- |
 | `_auth_keys/`, `.auth/`, `auth_creds.php` | Credentials |
 | `.installed`, `.install_token` | Install lock and token |
-| `.setup_attempts`, `.setup_recovery_token` (inside `_auth_keys/`), `_sessions/` | The setup wizard's count of wrong guesses, its one-time recovery code, and sessions (#383) |
+| `.setup_attempts`, `.setup_attempts.lock`, `.setup_recovery_token` (inside `_auth_keys/`), `_sessions/` | The setup wizard's count of wrong guesses, its one-time recovery code, and sessions (#383) |
 | `_uploads/`, `_backups/`, `_logs/` | User files, backups and logs |
 | `private_html/`, `.dh-diag`, `.htpasswd` | Belong to the host |
 | Everything inside `.well-known/` except `security.txt` | Belongs to the host (certificate checks live there). `security.txt` is ours: the upload replaces it (#339) |
@@ -1962,15 +1962,24 @@ broken. The state of the site decides the way in; nobody chooses it:
 
 Wrong guesses are counted in `_auth_keys/.setup_attempts` (no addresses are stored, only a keyed hash of each,
 and entries are forgotten after an hour). Five wrong passwords from one connection stop it for 15 minutes; ten
-wrong codes likewise. **Twenty wrong passwords in an hour from anywhere lock the wizard's sign-in** until
-somebody uses a recovery code; the lock does not end by itself. If that file is damaged, the sign-in is locked
-the same way, because nobody can tell how many guesses it held. If the file cannot be written at all, the wizard
-does not open and the server's error log says so.
+wrong codes likewise. For IPv6 addresses "one connection" means the whole /64 network block, not one address.
+**Twenty wrong passwords in an hour from anywhere lock the wizard's sign-in** until
+somebody uses a recovery code; the lock does not end by itself. So that a stranger cannot keep the owner out
+(D-137): the recovery code unlocks the sign-in **and lets that person into the wizard** (on a test copy it only
+unlocks), and a new lock does not put out anybody already signed in. If that file is damaged, the sign-in is
+locked the same way, because nobody can tell how many guesses it held.
+
+Each change is written to a temporary file which then replaces `.setup_attempts`, so a full disk leaves the old
+record as it was. `.setup_attempts.lock` is an empty file beside it that makes requests take turns. If a guess
+cannot be counted it is not checked. If there is no record yet and one cannot be written, the wizard does not
+open. Both need PHP to be able to create and rename files in `_auth_keys/`.
 
 Everything is refused over plain HTTP, and a refused request gets no cookie. The wizard's session has its own
 cookie (`g2ml_setup`, only for `/setup/`), is kept in `_sessions/setup/` where the host allows it, ends 30
 minutes after the last action and 8 hours after it began, and ends at once when the site changes under it (for
-example the install finishes, or the signed-in account is suspended). Every form carries its own CSRF code.
+example the install finishes, or the signed-in account is suspended). Session files not used for 30 minutes are
+deleted on the next visit to the wizard (only where they are in `_sessions/setup/`; otherwise the host's own
+clearing applies). Every form carries its own CSRF code.
 Nothing here writes to the database. The upload never touches any of these files (`_auth_keys/` and
 `_sessions/` are excluded).
 

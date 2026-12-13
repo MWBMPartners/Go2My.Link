@@ -42,6 +42,7 @@ web/.g2ml-channel
 **/_auth_keys/.installed
 # The setup wizard's count of wrong guesses and its one-time recovery code (#383 W7a).
 **/_auth_keys/.setup_attempts
+**/_auth_keys/.setup_attempts.*
 **/_auth_keys/.setup_recovery_token*
 **/.auth/.install_token
 **/.auth/.installed

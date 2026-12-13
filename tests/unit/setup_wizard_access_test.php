@@ -256,7 +256,36 @@ test('W7a session: damaged, future-dated or out-of-place sessions are refused', 
     // The site changed under the session: the install finished, the database came back, or it broke.
     assert_same('mode_changed', g2ml_wizardSessionCheck(array('mode' => 'install', 'user_uid' => 0, 'granted_at' => $now, 'last_at' => $now), $now, 'recovery'));
     assert_same('mode_changed', g2ml_wizardSessionCheck(array('mode' => 'recovery', 'user_uid' => 0, 'granted_at' => $now, 'last_at' => $now), $now, 'signin'));
-    assert_same('mode_changed', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now, 'last_at' => $now), $now, 'unlock'), 'a locked sign-in puts signed-in people out too');
+    // D-137: a new lock stops new sign-ins only; somebody already signed in stays in.
+    assert_same('', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now, 'last_at' => $now), $now, 'unlock'));
+});
+
+test('W7a session: a recovery code typed while locked gives a session that outlasts the lock and any new one (D-137)', function (): void
+{
+    $now     = 1800000000;
+    $session = array('mode' => 'unlocked', 'user_uid' => 0, 'granted_at' => $now, 'last_at' => $now);
+
+    assert_same('', g2ml_wizardSessionCheck($session, $now, 'signin'), 'the lock has been lifted');
+    assert_same('', g2ml_wizardSessionCheck($session, $now, 'unlock'), 'a stranger has locked it again');
+    assert_same('mode_changed', g2ml_wizardSessionCheck($session, $now, 'recovery'));
+    assert_same('mode_changed', g2ml_wizardSessionCheck($session, $now, 'install'));
+    assert_same('mode_changed', g2ml_wizardSessionCheck($session, $now, 'refused'));
+    assert_same('expired', g2ml_wizardSessionCheck($session, $now + 1801, 'signin'), 'the same time limits');
+});
+
+test('W7a limits: IPv6 addresses are counted by their /64 block, IPv4-mapped ones as IPv4 (D-137)', function (): void
+{
+    $key = str_repeat('e', 64);
+
+    assert_same(g2ml_wizardAddressKey($key, '2001:db8:1:2::1'), g2ml_wizardAddressKey($key, '2001:DB8:1:2:ffff:ffff:ffff:ffff'), 'one /64 block');
+    assert_same(g2ml_wizardAddressKey($key, '2001:db8:1:2::1'), g2ml_wizardAddressKey($key, '2001:0db8:0001:0002:0000:0000:0000:0009'), 'written out in full');
+    assert_not_same(g2ml_wizardAddressKey($key, '2001:db8:1:2::1'), g2ml_wizardAddressKey($key, '2001:db8:1:3::1'), 'the next block');
+    assert_same(g2ml_wizardAddressKey($key, '203.0.113.5'), g2ml_wizardAddressKey($key, '::ffff:203.0.113.5'));
+    assert_same(g2ml_wizardAddressKey($key, '203.0.113.5'), g2ml_wizardAddressKey($key, '::ffff:cb00:7105'));
+    assert_not_same(g2ml_wizardAddressKey($key, '::ffff:203.0.113.5'), g2ml_wizardAddressKey($key, '::ffff:203.0.113.6'), 'mapped addresses are not one block');
+    assert_not_same(g2ml_wizardAddressKey($key, '203.0.113.5'), g2ml_wizardAddressKey($key, '203.0.113.6'));
+    assert_same(g2ml_wizardAddressKey($key, 'fe80::1%eth0'), g2ml_wizardAddressKey($key, 'fe80::2'), 'a zone name is not part of the block');
+    assert_not_same(g2ml_wizardAddressKey($key, 'nonsense'), g2ml_wizardAddressKey($key, 'other'), 'an odd value is kept as it is');
 });
 
 test('W7a session: a form from another site is refused by its Origin header', function (): void
@@ -397,6 +426,218 @@ test('W7a limits: the file counts a guess before it is checked, and a damaged fi
     finally
     {
         g2ml_swh_remove($folder);
+    }
+});
+
+/**
+ * Write a small PHP script that loads the rules and runs some code, for a test
+ * that needs a second process.
+ *
+ * @param  string $folder
+ * @param  string $code    PHP statements; $argv holds the arguments.
+ * @return string  The script's path.
+ */
+function g2ml_swa_script(string $folder, string $code): string
+{
+    $rules  = dirname(__DIR__, 2) . '/web/_functions/setup/wizard_access.php';
+    $script = $folder . '/child.php';
+    file_put_contents($script, "<?php\nrequire " . var_export($rules, true) . ";\n" . $code . "\n");
+
+    return $script;
+}
+
+test('W7a limits: a write that fails leaves the record as it was, never broken', function (): void
+{
+    if (!g2ml_swh_available())
+    {
+        echo "  SKIPPED LOUDLY: shell_exec() is not available, so a full disk was not imitated\n";
+        return;
+    }
+
+    $folder = g2ml_swa_folder();
+    $file   = $folder . '/records/.setup_attempts';
+    mkdir($folder . '/records', 0700);
+
+    try
+    {
+        $record = g2ml_wizardAttemptsUpdate($file, null, time());
+        $before = (string) file_get_contents($file);
+        $script = g2ml_swa_script($folder, 'echo "verdict=" . g2ml_wizardAttemptsReserve($argv[1], str_repeat("a", 32), "code", time());');
+
+        // "ulimit -f 0" lets the process make no file bigger than nothing, so every write fails, as on a full disk.
+        $command = "trap '' XFSZ; ulimit -f 0; exec " . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' ' . escapeshellarg($file);
+        $output  = (string) shell_exec('sh -c ' . escapeshellarg($command) . ' 2>/dev/null');
+
+        assert_contains('verdict=error', $output, 'nothing is checked when the guess cannot be counted');
+        clearstatcache();
+        assert_same($before, (string) file_get_contents($file), 'the record is exactly as it was');
+        assert_same(array(), glob($folder . '/records/.setup_attempts.tmp-*'), 'no part-written file is left');
+        assert_same(0, g2ml_wizardAttemptsUpdate($file, null, time())['lockdown'], 'and so nothing is locked');
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+test('W7a limits: a change replaces the file whole; only reading never rewrites it', function (): void
+{
+    $folder = g2ml_swa_folder();
+    $file   = $folder . '/.setup_attempts';
+    $now    = time();
+
+    try
+    {
+        $old = array('key' => str_repeat('a', 64), 'failures' => array(array('t' => $now - 5000, 'a' => 'x', 'k' => 'code')), 'lockdown' => 0);
+        file_put_contents($file, json_encode($old));
+        clearstatcache();
+        $inode = fileinode($file);
+
+        $read = g2ml_wizardAttemptsUpdate($file, null, $now);
+        assert_same(0, count($read['failures']), 'the old entry is not counted');
+        clearstatcache();
+        assert_same($inode, fileinode($file), 'reading does not replace the file');
+        assert_same(json_encode($old), (string) file_get_contents($file), 'or change it');
+
+        $held = fopen($file, 'r');
+        assert_same('ok', g2ml_wizardAttemptsReserve($file, 'y', 'code', $now));
+        clearstatcache();
+        assert_not_same($inode, fileinode($file), 'a new file is renamed over the old one');
+        assert_same(json_encode($old), stream_get_contents($held), 'somebody reading meanwhile still sees a whole record');
+        fclose($held);
+        assert_same(0600, fileperms($file) & 0777, 'the new file is private too');
+        assert_same(array(), glob($folder . '/.setup_attempts.tmp-*'));
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+test('W7a limits: forty guesses sent at the same moment get exactly five checks, even as the file is first made', function (): void
+{
+    if (!function_exists('proc_open'))
+    {
+        echo "  SKIPPED LOUDLY: proc_open() is not available, so requests were not run side by side\n";
+        return;
+    }
+
+    $folder = g2ml_swa_folder();
+    $file   = $folder . '/.setup_attempts';
+
+    try
+    {
+        $script = g2ml_swa_script($folder, 'while (microtime(true) < (float) $argv[2]) { usleep(200); }' . "\n"
+            . '$record = g2ml_wizardAttemptsUpdate($argv[1], null, time());' . "\n"
+            . 'if ($record === null) { echo "unreadable"; exit; }' . "\n"
+            . 'if ($record["lockdown"] !== 0) { echo "locked"; exit; }' . "\n"
+            . 'echo g2ml_wizardAttemptsReserve($argv[1], str_repeat("a", 32), "password", time());');
+
+        for ($round = 0; $round < 3; $round++)
+        {
+            if (file_exists($file))
+            {
+                unlink($file);
+            }
+
+            $start     = sprintf('%.6F', microtime(true) + 1.5);
+            $processes = array();
+            $outputs   = array();
+
+            for ($index = 0; $index < 40; $index++)
+            {
+                $pipes       = array();
+                $processes[] = proc_open(array(PHP_BINARY, $script, $file, $start), array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+                $outputs[]   = $pipes;
+            }
+
+            $counts = array();
+
+            foreach ($processes as $index => $process)
+            {
+                $answer = (string) stream_get_contents($outputs[$index][1]);
+                fclose($outputs[$index][1]);
+                fclose($outputs[$index][2]);
+                proc_close($process);
+
+                if (!isset($counts[$answer]))
+                {
+                    $counts[$answer] = 0;
+                }
+
+                $counts[$answer] = $counts[$answer] + 1;
+            }
+
+            ksort($counts);
+            assert_same(array('address' => 35, 'ok' => 5), $counts, 'round ' . (string) $round);
+        }
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+// ============================================================================
+// Old session files
+// ============================================================================
+
+test('W7a session: session files older than the idle time are deleted, and nothing else is', function (): void
+{
+    $folder = g2ml_swa_folder();
+    $now    = time();
+
+    try
+    {
+        foreach (array('sess_old' => 1801, 'sess_mine' => 5000, 'sess_fresh' => 1700, 'keep.txt' => 5000, 'target' => 5000) as $name => $age)
+        {
+            file_put_contents($folder . '/' . $name, 'x');
+            touch($folder . '/' . $name, $now - $age);
+        }
+
+        symlink($folder . '/target', $folder . '/sess_link');
+
+        g2ml_wizardSessionSweep($folder, $now, 'mine');
+        clearstatcache();
+
+        assert_false(file_exists($folder . '/sess_old'));
+        assert_true(file_exists($folder . '/sess_mine'), 'this request\'s own file is left, so its end is reported');
+        assert_true(file_exists($folder . '/sess_fresh'));
+        assert_true(file_exists($folder . '/keep.txt'));
+        assert_true(file_exists($folder . '/target'));
+        assert_true(is_link($folder . '/sess_link'), 'a link is left alone');
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+test('W7a page: a visit removes session files that have run out', function (): void
+{
+    if (!g2ml_swh_available())
+    {
+        echo "  SKIPPED LOUDLY: shell_exec() is not available, so the page was not run\n";
+        return;
+    }
+
+    $copy = g2ml_swh_make();
+
+    try
+    {
+        $first    = g2ml_swh_request($copy);
+        $sessions = $copy['root'] . '/_sessions/setup';
+        $stale    = $sessions . '/sess_' . $first['session'];
+        assert_true(is_file($stale), 'the session file is in the copy\'s own folder');
+        touch($stale, time() - 7200);
+
+        g2ml_swh_request($copy);
+        clearstatcache();
+        assert_false(file_exists($stale));
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
     }
 });
 

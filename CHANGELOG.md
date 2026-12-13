@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once cannot get more tries: five wrong passwords or ten wrong codes stop one connection for 15 minutes, and
   twenty wrong passwords in an hour from anywhere lock the sign-in until a recovery code is used. The file keeps
   no addresses, only a keyed hash of each, for an hour.
+- 🔒 A stranger cannot keep the owner out (D-137): a recovery code typed while the sign-in is locked unlocks it
+  and lets that person in (on a test copy it only unlocks), a new lock does not end sessions already signed in,
+  and IPv6 addresses are counted by their /64 network block. The count file is replaced whole on each change, so
+  a full disk cannot leave it broken. The wizard's session files that have run out are deleted on the next visit.
 - 🔒 Its own session cookie (only for `/setup/`, HTTPS only, hidden from scripts, never sent from another site),
   a new session number whenever access is granted, its own CSRF code on every form, a check that a form came
   from this site, 30 minutes after the last action and 8 hours at most, and the session ends at once when the

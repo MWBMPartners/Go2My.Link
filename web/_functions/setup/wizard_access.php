@@ -55,13 +55,18 @@
  *   - 20 wrong passwords in an hour from anywhere LOCK the wizard's sign-in
  *     until somebody types a recovery code (which only a person with the
  *     server's files can read). The lock does not end by itself.
- * The file holds no address: each address is kept as a keyed hash, and every
- * entry is forgotten after an hour.
+ * So that a stranger can never keep the owner out (D-137): the recovery code
+ * typed while locked also lets the person in (not on a test copy), a new lock
+ * does not end sessions already signed in, and IPv6 addresses are counted by
+ * their /64 block. The file holds no address: each address (or block) is kept
+ * as a keyed hash, and every entry is forgotten after an hour. The file is
+ * replaced whole on each change, so a full disk cannot leave it half written.
  *
  * THE WIZARD'S OWN SESSION. A cookie of its own ("g2ml_setup", only for
  * /setup/, HTTPS only, not readable by scripts, never sent from another
  * site), stored in the copy's own web/_sessions/setup folder where it can be.
- * A session lasts 30 minutes from the last action and 8 hours at most. Every
+ * A session lasts 30 minutes from the last action and 8 hours at most, and
+ * session files that have run out are deleted on the next visit. Every
  * form carries the session's own CSRF code (a secret that proves the form
  * came from this page), and the session's number is replaced whenever access
  * is granted, so a number planted before sign-in is worthless afterwards.
@@ -298,7 +303,8 @@ function g2ml_wizardIsTestCopy(string $channel, string $hostname): bool
  * @param  array<string, mixed> $facts
  * @return array{mode: string, reason: string}
  *         mode: 'install', 'signin', 'unlock' (the sign-in is locked: only a
- *         recovery code lifts it), 'recovery' or 'refused'.
+ *         recovery code lifts it, and on a live copy lets the person in),
+ *         'recovery' or 'refused'.
  */
 function g2ml_wizardAccessMode(array $facts): array
 {
@@ -469,7 +475,7 @@ function g2ml_wizardSignInDecide(array $account, bool $passwordNeeded = true): s
  */
 function g2ml_wizardSessionModes(): array
 {
-    return array('install', 'signin', 'recovery'); // 'unlock' is never a session: it only lifts the lock.
+    return array('install', 'signin', 'recovery', 'unlocked'); // 'unlocked': a recovery code typed while the sign-in was locked (D-137).
 }
 
 /**
@@ -527,7 +533,21 @@ function g2ml_wizardSessionCheck(mixed $session, int $now, string $accessMode): 
         return 'too_long'; // Ended.
     }
 
-    if ($session['mode'] !== $accessMode) // The site changed: for example the install finished, or the database came back.
+    $fits = ($session['mode'] === $accessMode); // Came in the way the site offers now.
+
+    // A new lock stops new sign-ins only: it must not put out somebody already in (D-137).
+    if ($session['mode'] === 'signin' && $accessMode === 'unlock') // Signed in before the lock.
+    {
+        $fits = true; // Stays in.
+    }
+
+    // Came in with a recovery code while locked: the site works, locked again or not.
+    if ($session['mode'] === 'unlocked' && ($accessMode === 'signin' || $accessMode === 'unlock')) // A working site.
+    {
+        $fits = true; // Stays in.
+    }
+
+    if ($fits !== true) // The site changed: for example the install finished, or the database came back.
     {
         return 'mode_changed'; // Ended; the person comes in the new way.
     }
@@ -580,6 +600,53 @@ function g2ml_wizardAttemptsShape(mixed $decoded): ?array
 }
 
 /**
+ * PURE. What wrong guesses are counted against (D-137). An IPv4 address counts
+ * as itself. An IPv6 address counts as its /64 block (its first 64 bits),
+ * because one connection is normally given that whole block and could use a new
+ * address for every guess. An IPv4 address written the IPv6 way
+ * (::ffff:1.2.3.4) counts as the IPv4 address. Anything else is kept as given.
+ *
+ * @param  string $address  The address.
+ * @return string
+ */
+function g2ml_wizardAddressNetwork(string $address): string
+{
+    $given = strtolower(trim($address)); // As sent.
+    $text  = $given;                     // The part that is the address.
+    $zone  = strpos($text, '%');         // A network card's name may follow a % sign.
+
+    if ($zone !== false) // There is one.
+    {
+        $text = substr($text, 0, $zone); // Left off.
+    }
+
+    if (filter_var($text, FILTER_VALIDATE_IP) === false) // Not an address.
+    {
+        return $given; // Kept as given.
+    }
+
+    // https://www.php.net/manual/en/function.inet-pton.php
+    $packed = inet_pton($text); // Its bytes: 4 for IPv4, 16 for IPv6.
+
+    if (!is_string($packed)) // Could not be read.
+    {
+        return $given; // Kept as given.
+    }
+
+    if (strlen($packed) !== 16) // IPv4.
+    {
+        return (string) inet_ntop($packed); // Itself.
+    }
+
+    if (substr($packed, 0, 12) === str_repeat("\0", 10) . "\xff\xff") // IPv4 written the IPv6 way.
+    {
+        return (string) inet_ntop(substr($packed, 12)); // The IPv4 address.
+    }
+
+    return (string) inet_ntop(substr($packed, 0, 8) . str_repeat("\0", 8)) . '/64'; // The block.
+}
+
+/**
  * PURE. The address as it is kept: a keyed hash, so the file holds no address.
  *
  * @param  string $key      The record's secret.
@@ -589,7 +656,7 @@ function g2ml_wizardAttemptsShape(mixed $decoded): ?array
 function g2ml_wizardAddressKey(string $key, string $address): string
 {
     // https://www.php.net/manual/en/function.hash-hmac.php
-    return substr(hash_hmac('sha256', strtolower(trim($address)), $key), 0, 32); // Short enough, never reversible.
+    return substr(hash_hmac('sha256', g2ml_wizardAddressNetwork($address), $key), 0, 32); // Short enough, never reversible.
 }
 
 /**
@@ -780,12 +847,19 @@ function g2ml_wizardWriteNewFile(string $path, string $contents): bool
         return false; // Not written.
     }
 
-    $written = fwrite($handle, $contents); // Write it.
-    $flushed = fflush($handle);            // Make sure it reaches the disk.
-    fclose($handle);                        // Done with it.
-    @chmod($path, 0600);                    // Private, even where umask is ignored.
+    $written = @fwrite($handle, $contents); // Write it (a full disk is handled below, not shown).
+    $flushed = fflush($handle);             // Hand it to the system.
 
-    if ($written !== strlen($contents) || $flushed !== true) // Not all of it.
+    // https://www.php.net/manual/en/function.fsync.php
+    if ($flushed === true && function_exists('fsync')) // The host allows it.
+    {
+        $flushed = @fsync($handle); // Some disks only say they are full here.
+    }
+
+    $closed = fclose($handle); // Done with it.
+    @chmod($path, 0600);       // Private, even where umask is ignored.
+
+    if ($written !== strlen($contents) || $flushed !== true || $closed !== true) // Not all of it.
     {
         @unlink($path); // A half-written code is worthless.
         return false;   // Not written.
@@ -1010,9 +1084,42 @@ function g2ml_wizardRecoveryUse(string $tokenFile, mixed $typed, int $now): bool
 }
 
 /**
- * Read and change the record of wrong guesses under an exclusive file lock.
- * A missing file starts empty. A damaged file LOCKS the sign-in (fail closed:
- * nobody can tell how many guesses it held).
+ * Put new contents in a file's place in one step: write a temporary file beside
+ * it, then rename that over it. Anybody reading sees the whole old file or the
+ * whole new one. If the writing fails (a full disk), the old file is untouched.
+ * https://www.php.net/manual/en/function.rename.php
+ *
+ * @param  string $file
+ * @param  string $contents
+ * @return bool  True when the file now holds the new contents.
+ */
+function g2ml_wizardReplaceFile(string $file, string $contents): bool
+{
+    $temporary = $file . '.tmp-' . bin2hex(random_bytes(8)); // A name only this request knows.
+
+    if (g2ml_wizardWriteNewFile($temporary, $contents) !== true) // Not written whole (nothing is left behind).
+    {
+        return false; // The old file stays.
+    }
+
+    if (@rename($temporary, $file) !== true) // Could not be put in place.
+    {
+        @unlink($temporary); // Not left lying about.
+        return false;        // The old file stays.
+    }
+
+    return true; // Replaced.
+}
+
+/**
+ * Read and change the record of wrong guesses. A missing file starts empty. A
+ * damaged file LOCKS the sign-in (fail closed: nobody can tell how many guesses
+ * it held).
+ *
+ * Changes are made one request at a time, under an exclusive lock on a second,
+ * empty file (<file>.lock). The lock cannot be on the record itself, because
+ * each change replaces the record with a new file. Only reading needs no lock
+ * and writes nothing, unless the record is missing or damaged.
  *
  * @param  string        $file    web/_auth_keys/.setup_attempts
  * @param  callable|null $change  Given the record, gives the record to save;
@@ -1023,26 +1130,37 @@ function g2ml_wizardRecoveryUse(string $tokenFile, mixed $typed, int $now): bool
  */
 function g2ml_wizardAttemptsUpdate(string $file, ?callable $change, int $now): ?array
 {
-    $folder = dirname($file); // Its folder.
+    $folder   = dirname($file);   // Its folder.
+    $lockFile = $file . '.lock';  // What one request at a time holds.
 
-    if (is_link($file) || !is_dir($folder) || is_link($folder)) // A planted link, or no folder.
+    if (is_link($file) || is_link($lockFile) || !is_dir($folder) || is_link($folder)) // A planted link, or no folder.
     {
         return null; // Not used.
     }
 
-    if (!file_exists($file)) // First use.
+    clearstatcache(true, $file); // Another request may just have replaced it.
+
+    if ($change === null && is_file($file)) // Only reading: no lock is needed, because the file is always whole.
     {
-        $empty = json_encode(g2ml_wizardAttemptsEmpty(bin2hex(random_bytes(32)))); // A new record with its own secret.
+        $contents = @file_get_contents($file); // All of it.
 
-        if (!is_string($empty)) // Could not be written out.
+        if (is_string($contents)) // Read.
         {
-            return null; // Not used.
-        }
+            $record = g2ml_wizardAttemptsShape(json_decode($contents, true)); // Checked.
 
-        g2ml_wizardWriteNewFile($file, $empty); // Made (a second request making it at the same moment is fine).
+            if ($record !== null) // Good.
+            {
+                return g2ml_wizardAttemptsPrune($record, $now); // Old entries left out; nothing written.
+            }
+        }
     }
 
-    $handle = @fopen($file, 'r+'); // Open it to read and write.
+    if (!file_exists($lockFile)) // First use.
+    {
+        g2ml_wizardWriteNewFile($lockFile, ''); // Made (a second request making it at the same moment is fine).
+    }
+
+    $handle = @fopen($lockFile, 'r+'); // Open it.
 
     if ($handle === false) // Not usable.
     {
@@ -1056,19 +1174,61 @@ function g2ml_wizardAttemptsUpdate(string $file, ?callable $change, int $now): ?
         return null;     // Refuses.
     }
 
-    $contents = stream_get_contents($handle); // All of it.
-    $record   = null;                         // Not read yet.
+    $record = g2ml_wizardAttemptsUpdateLocked($file, $change, $now); // The work.
 
-    if (is_string($contents)) // Read.
+    flock($handle, LOCK_UN); // Let the next request in.
+    fclose($handle);         // Done.
+
+    return $record; // The record now, or null.
+}
+
+/**
+ * The work of g2ml_wizardAttemptsUpdate(), for the one request holding the lock.
+ *
+ * @param  string        $file
+ * @param  callable|null $change
+ * @param  int           $now
+ * @return array<string, mixed>|null
+ */
+function g2ml_wizardAttemptsUpdateLocked(string $file, ?callable $change, int $now): ?array
+{
+    clearstatcache(true, $file); // It may have changed while this request waited.
+
+    if (is_link($file)) // A planted link.
     {
-        $record = g2ml_wizardAttemptsShape(json_decode($contents, true)); // Checked.
+        return null; // Never followed.
     }
 
-    if ($record === null) // Damaged: nobody can tell what it held.
+    $save = false; // Whether the file must be written.
+
+    if (!file_exists($file)) // First use.
     {
-        $record = g2ml_wizardAttemptsEmpty(bin2hex(random_bytes(32))); // Start again...
-        $record['lockdown'] = $now; // ...locked until a recovery code is typed.
-        g2ml_serverLog('[Go2My.Link] WARNING: the setup wizard\'s record of wrong guesses was damaged; its sign-in is locked until a recovery code is used.'); // Said in the server's log.
+        $record = g2ml_wizardAttemptsEmpty(bin2hex(random_bytes(32))); // A new record with its own secret.
+        $save   = true; // Kept, so the next request uses the same secret.
+    }
+    else
+    {
+        if (!is_file($file)) // A folder or something else in its place.
+        {
+            return null; // Refuses.
+        }
+
+        $contents = @file_get_contents($file); // All of it.
+
+        if (!is_string($contents)) // Could not be read.
+        {
+            return null; // Refuses.
+        }
+
+        $record = g2ml_wizardAttemptsShape(json_decode($contents, true)); // Checked.
+
+        if ($record === null) // Damaged: nobody can tell what it held.
+        {
+            $record = g2ml_wizardAttemptsEmpty(bin2hex(random_bytes(32))); // Start again...
+            $record['lockdown'] = $now; // ...locked until a recovery code is typed.
+            $save = true; // Kept.
+            g2ml_serverLog('[Go2My.Link] WARNING: the setup wizard\'s record of wrong guesses was damaged; its sign-in is locked until a recovery code is used.'); // Said in the server's log.
+        }
     }
 
     $record = g2ml_wizardAttemptsPrune($record, $now); // Old entries forgotten.
@@ -1077,26 +1237,21 @@ function g2ml_wizardAttemptsUpdate(string $file, ?callable $change, int $now): ?
     {
         $changed = $change($record); // Make it.
 
-        if (is_array($changed)) // A record came back.
+        if (is_array($changed) && $changed !== $record) // Something is different.
         {
             $record = $changed; // Use it.
+            $save   = true;     // And keep it.
         }
     }
 
-    $encoded = json_encode($record); // Written out.
-    $saved   = false;                // Not yet.
-
-    if (is_string($encoded) && rewind($handle) === true && ftruncate($handle, 0) === true) // Emptied.
+    if ($save === true) // Something to write.
     {
-        $saved = (fwrite($handle, $encoded) === strlen($encoded) && fflush($handle) === true); // Written whole.
-    }
+        $encoded = json_encode($record); // Written out.
 
-    flock($handle, LOCK_UN); // Let the next request in.
-    fclose($handle);         // Done.
-
-    if ($saved !== true) // A change that was not saved cannot be trusted.
-    {
-        return null; // Refuses.
+        if (!is_string($encoded) || g2ml_wizardReplaceFile($file, $encoded) !== true) // Not saved.
+        {
+            return null; // A change that was not saved cannot be trusted: refuses.
+        }
     }
 
     return $record; // The record now.
@@ -1513,6 +1668,54 @@ function g2ml_wizardAccountFacts(mysqli $db, string $login, #[\SensitiveParamete
 // ============================================================================
 
 /**
+ * Delete the wizard's session files that have not been used for longer than a
+ * session lasts. Every visitor gets one, and many hosts never clear a folder of
+ * the site's own, so they would pile up for ever. The asking browser's own file
+ * is left, so that its request can say the session has ended.
+ *
+ * @param  string $folder  web/_sessions/setup
+ * @param  int    $now
+ * @param  string $keepId  The asking browser's session number ('' for none).
+ * @return void
+ */
+function g2ml_wizardSessionSweep(string $folder, int $now, string $keepId = ''): void
+{
+    if (!is_dir($folder) || is_link($folder)) // No folder of our own.
+    {
+        return; // Nothing to do.
+    }
+
+    $entries = @scandir($folder); // What is in it.
+
+    if (!is_array($entries)) // Could not be listed.
+    {
+        return; // Left for another time.
+    }
+
+    foreach ($entries as $entry) // Each one.
+    {
+        if (preg_match('/^sess_[A-Za-z0-9,-]+$/', $entry) !== 1 || $entry === 'sess_' . $keepId) // Not a session file, or the asker's own.
+        {
+            continue; // Left.
+        }
+
+        $path = $folder . DIRECTORY_SEPARATOR . $entry; // Where it is.
+
+        if (is_link($path) || !is_file($path)) // Not a plain file.
+        {
+            continue; // Left.
+        }
+
+        $used = @filemtime($path); // When it was last written.
+
+        if (is_int($used) && ($now - $used) > G2ML_WIZARD_IDLE_SECONDS) // Run out.
+        {
+            @unlink($path); // Gone (another request may have removed it first).
+        }
+    }
+}
+
+/**
  * Start the wizard's own session: its own cookie, only for /setup/, HTTPS
  * only, hidden from scripts, never sent from another site, and stored in the
  * copy's own folder where the host allows it.
@@ -1543,6 +1746,15 @@ function g2ml_wizardSessionStart(string $sessionFolder, bool $secure): bool
         if (is_dir($sessionFolder) && !is_link($sessionFolder) && is_writable($sessionFolder)) // A private folder that works.
         {
             ini_set('session.save_path', $sessionFolder); // Kept there, away from other accounts on the server.
+
+            $ownId = ''; // This browser's session number.
+
+            if (isset($_COOKIE[G2ML_WIZARD_COOKIE]) && is_string($_COOKIE[G2ML_WIZARD_COOKIE])) // Sent.
+            {
+                $ownId = $_COOKIE[G2ML_WIZARD_COOKIE]; // Read it.
+            }
+
+            g2ml_wizardSessionSweep($sessionFolder, time(), $ownId); // PHP may never clear this folder itself.
         }
     }
 
@@ -1637,7 +1849,7 @@ function g2ml_wizardOriginOk(array $server): bool
  * a number planted before (session fixation) is worthless, and the CSRF code
  * is replaced too.
  *
- * @param  string $mode      'install', 'signin' or 'recovery'.
+ * @param  string $mode      'install', 'signin', 'recovery' or 'unlocked'.
  * @param  int    $userUID   The account (signin only; 0 otherwise).
  * @param  string $username  The account's name, for the page.
  * @param  int    $now

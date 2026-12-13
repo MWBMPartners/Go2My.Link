@@ -20,7 +20,8 @@
  *   - a new site: the install code (from web/_auth_keys/.install_token);
  *   - a working site: the wizard's own sign-in for a global administrator;
  *   - a site nobody can sign in to: a one-time recovery code;
- *   - a sign-in locked by too many wrong passwords: a recovery code unlocks it.
+ *   - a sign-in locked by too many wrong passwords: a recovery code unlocks it
+ *     and lets the person in (on a test copy it only unlocks; D-137, D-029).
  *
  * Once in, the person sees which way they came in and a sign-out button. The
  * install, upgrade and recovery screens themselves are pieces W7b and W7c of
@@ -608,10 +609,21 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
                 $g2mlSetupStatus = 503; // Not available.
                 $g2mlSetupError  = g2ml_wizardText('setup.recovery_failed', 'The recovery code could not be written to the server. The server\'s error log may say why.'); // Said.
             }
-            elseif ($g2mlSetupMode === 'unlock') // It only unlocks the sign-in.
+            elseif ($g2mlSetupMode === 'unlock' && $g2mlSetupTestCopy === true) // A test copy: only a sign-in lets anybody in (D-029).
             {
                 g2ml_wizardLog('a recovery code unlocked the sign-in'); // Logged.
                 g2ml_setupDone(g2ml_wizardText('setup.unlocked', 'The wizard\'s sign-in is unlocked. You can sign in now.')); // Said.
+            }
+            elseif ($g2mlSetupMode === 'unlock') // Unlocked, and in: otherwise a stranger could lock it again first (D-137).
+            {
+                if (g2ml_wizardGrant('unlocked', 0, '', $g2mlSetupNow) === true) // In.
+                {
+                    g2ml_wizardLog('a recovery code unlocked the sign-in and was let in'); // Logged.
+                    g2ml_setupDone(g2ml_wizardText('setup.unlocked_in', 'The recovery code was right. The wizard\'s sign-in is unlocked.')); // Said.
+                }
+
+                $g2mlSetupStatus = 503; // The session could not be renewed.
+                $g2mlSetupError  = g2ml_wizardText('setup.grant_failed', 'The code was right, but the wizard could not start your session. Please try again.'); // Said.
             }
             elseif (g2ml_wizardGrant('recovery', 0, '', $g2mlSetupNow) === true) // In, to repair the site.
             {
@@ -671,6 +683,11 @@ if ($g2mlSetupGrant !== null) // In.
         $g2mlSetupTitle = g2ml_wizardText('setup.in_title', 'You are in the setup wizard'); // The heading.
         $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_install', 'You proved you control this server with the install code, so you can install the site. You will be let out after 30 minutes without an action.')) . '</p>'; // How.
     }
+    elseif ($g2mlSetupGrant['mode'] === 'unlocked') // A recovery code while the sign-in was locked.
+    {
+        $g2mlSetupTitle = g2ml_wizardText('setup.in_title', 'You are in the setup wizard'); // The heading.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_unlocked', 'You came in with a recovery code while the sign-in was locked. You will be let out after 30 minutes without an action.')) . '</p>'; // How.
+    }
     else // Recovery.
     {
         $g2mlSetupTitle = g2ml_wizardText('setup.in_title', 'You are in the setup wizard'); // The heading.
@@ -720,6 +737,11 @@ else // 'recovery' or 'unlock'.
     {
         $g2mlSetupTitle = g2ml_wizardText('setup.unlock_title', 'The setup wizard\'s sign-in is locked'); // The heading.
         $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.unlock_intro', 'There have been too many wrong passwords, so nobody can sign in to the setup wizard until somebody who controls the server types a recovery code.')) . '</p>'; // Why.
+
+        if ($g2mlSetupTestCopy === false) // On a live copy the code also lets the person in (D-137).
+        {
+            $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.unlock_lets_in', 'The code unlocks the sign-in and lets you into the wizard.')) . '</p>'; // What it does.
+        }
     }
     else
     {

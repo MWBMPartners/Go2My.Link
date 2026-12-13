@@ -22,7 +22,8 @@
  * (suspended, locked, erased, two-step sign-in, forced password change and an
  * expired grant do not); the sign-in by user name or e-mail address; the page's
  * sign-in, its limits, the lock after twenty wrong passwords and unlocking it
- * with a recovery code; a signed-in person put out when their account stops
+ * with a recovery code (which also lets the person in, except on a test
+ * copy), and a new lock leaving signed-in people in; a signed-in person put out when their account stops
  * qualifying; a test copy allowing only the sign-in; a broken accounts table
  * offering recovery; and that EVERY refusal leaves every table as it was
  * (compared by checksum). The connection is checked to be set up (UTF-8, UTC)
@@ -475,19 +476,32 @@ test('W7a wizard (page and database): the sign-in, its limits, the lock and unlo
         $lockedSignIn = g2ml_swh_submit($copy, '', ['action' => 'sign_in', 'login' => 'swa_admin', 'password' => $g2mlSwa['secret']], ['REMOTE_ADDR' => '192.0.2.51']);
         assert_same(400, $lockedSignIn['status'], 'the right password does nothing while locked');
 
-        $putOut = g2ml_swh_request($copy, 'GET', [], $signedIn['session'], ['REMOTE_ADDR' => '203.0.113.23']);
-        assert_contains('Your setup session has ended', $putOut['body'], 'the lock puts signed-in people out too');
+        // D-137: the lock stops new sign-ins, but somebody already signed in stays in.
+        $stillIn = g2ml_swh_request($copy, 'GET', [], $signedIn['session'], ['REMOTE_ADDR' => '203.0.113.23']);
+        assert_contains('Signed in as swa_admin', $stillIn['body']);
 
         $made = g2ml_swh_submit($copy, '', ['action' => 'recovery_make'], ['REMOTE_ADDR' => '192.0.2.52']);
         assert_same(303, $made['status']);
         $code = g2ml_wizardRecoveryParse((string) file_get_contents($copy['auth'] . '/.setup_recovery_token'))['code'];
 
+        // D-137: the recovery code unlocks AND lets the person in.
         $unlocked = g2ml_swh_submit($copy, $made['session'], ['action' => 'recovery_use', 'code' => $code], ['REMOTE_ADDR' => '192.0.2.52']);
         assert_same(303, $unlocked['status']);
+        assert_not_same($made['session'], $unlocked['session'], 'a new session number on coming in');
+        assert_same(0, g2ml_wizardAttemptsUpdate($copy['auth'] . '/.setup_attempts', null, time())['lockdown']);
         $afterUnlock = g2ml_swh_request($copy, 'GET', [], $unlocked['session'], ['REMOTE_ADDR' => '192.0.2.52']);
-        assert_contains('sign-in is unlocked', $afterUnlock['body']);
-        assert_contains('<h1>Sign in to the setup wizard</h1>', $afterUnlock['body'], 'unlocking grants nothing else: the person still signs in');
-        assert_false(strpos($afterUnlock['body'], 'You are in') !== false);
+        assert_contains('You are in the setup wizard', $afterUnlock['body']);
+        assert_contains('sign-in was locked', $afterUnlock['body']);
+
+        // The same stranger locks it again at once: the owner stays in.
+        for ($index = 0; $index < 20; $index++)
+        {
+            g2ml_swh_submit($copy, '', ['action' => 'sign_in', 'login' => 'swa_admin', 'password' => 'again-' . (string) $index], ['REMOTE_ADDR' => '198.51.100.' . (string) ($index + 101)]);
+        }
+
+        assert_true(g2ml_wizardAttemptsUpdate($copy['auth'] . '/.setup_attempts', null, time())['lockdown'] > 0);
+        $relocked = g2ml_swh_request($copy, 'GET', [], $unlocked['session'], ['REMOTE_ADDR' => '192.0.2.52']);
+        assert_contains('You are in the setup wizard', $relocked['body']);
 
         assert_same($before, g2ml_swa_i_snapshot(), 'no refusal and no unlock changed a row');
     }
@@ -529,6 +543,20 @@ test('W7a wizard (page and database): a test copy offers only the sign-in; an in
 
         $in = g2ml_swh_submit($alpha, $page['session'], ['action' => 'sign_in', 'login' => 'swa_admin', 'password' => $g2mlSwa['secret']]);
         assert_same(303, $in['status']);
+
+        // A locked test copy: a recovery code lifts the lock and lets nobody in (D-029).
+        $locked                = g2ml_wizardAttemptsUpdate($alpha['auth'] . '/.setup_attempts', null, time());
+        $locked['lockdown']    = time();
+        file_put_contents($alpha['auth'] . '/.setup_attempts', json_encode($locked));
+        $made = g2ml_swh_submit($alpha, '', ['action' => 'recovery_make']);
+        assert_same(303, $made['status']);
+        $code     = g2ml_wizardRecoveryParse((string) file_get_contents($alpha['auth'] . '/.setup_recovery_token'))['code'];
+        $unlocked = g2ml_swh_submit($alpha, $made['session'], ['action' => 'recovery_use', 'code' => $code]);
+        assert_same(303, $unlocked['status']);
+        $after = g2ml_swh_request($alpha, 'GET', [], $unlocked['session']);
+        assert_contains('sign-in is unlocked', $after['body']);
+        assert_contains('<h1>Sign in to the setup wizard</h1>', $after['body']);
+        assert_false(strpos($after['body'], 'You are in') !== false);
 
         // No usable administrator on a test copy: refused outright (no recovery there).
         g2ml_swa_i_set($g2mlSwa['ids']['swa_admin'], '`isSuspended` = 1');

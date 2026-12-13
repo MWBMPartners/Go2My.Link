@@ -27,7 +27,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 - Plan engine (#383 W4) and the earlier review fixes: reviewed by Opus, re-checked clean at `9ad2271`.
   Smaller findings: #397, #398, #399.
 - W7a, wizard access (#383): built and committed, full run passed (2012 unit, 812 database). Opus review found a lockout
-  fault (D-137); **fix in progress.** Its open points are in comments on #383.
+  fault (D-137); **fixed, Opus re-check running.** Its open points are in comments on #383.
 
 ## Next, in order
 
