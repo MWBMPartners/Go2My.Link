@@ -366,6 +366,102 @@ test('#317 set-up: the installer fills a new database, the fixture fills an old 
 });
 
 // ============================================================================
+// 2b. The old history's long values (#402): with the new columns at their old
+//     sizes, both checks stop before anything is copied; migration 061 widens
+//     them and then everything fits
+// ============================================================================
+
+/**
+ * A second connection, used as the "old server" for the early length check
+ * (it reads inside its own read-only transaction).
+ *
+ * @return mysqli
+ */
+function g2ml_ldm_old_link(): mysqli
+{
+    // The shared settings.
+    global $g2mlLdm;
+
+    // A fresh connection with no database selected.
+    $connection = g2ml_test_connect($g2mlLdm['socket'], $g2mlLdm['host'], $g2mlLdm['port'], '', $g2mlLdm['user'], $g2mlLdm['password']);
+
+    // It must open.
+    if ($connection === null)
+    {
+        // Stop loudly.
+        throw new RuntimeException('Could not open a connection for the old side');
+    }
+
+    // Text as the move sends it.
+    mysqli_set_charset($connection, 'utf8mb4');
+
+    return $connection;
+}
+
+test('#402 with the history columns at their old sizes, the early length check and the check before moving both stop, naming the two old columns; migration 061 makes them fit', function () use (&$g2mlLdm): void
+{
+    g2ml_ldm_use_new();
+    // The sizes a database made before #402 has.
+    g2ml_ldm_exec('ALTER TABLE `tblActivityLog` MODIFY `shortCode` VARCHAR(50) DEFAULT NULL, MODIFY `requestMethod` VARCHAR(10) DEFAULT NULL');
+
+    // The early check, made before the copy: old values measured on the old side, sizes read on the new side.
+    $old   = g2ml_ldm_old_link();
+    $early = g2ml_oldSourceFitLengthsRun($old, $g2mlLdm['old'], g2ml_ldm_db());
+    assert_true($early['ok'], $early['message']);
+    assert_false($early['check']['ok'], 'The early check stops');
+    $tooLong = [];
+
+    // Each value that does not fit, as names and numbers only.
+    foreach ($early['check']['too_long'] as $long)
+    {
+        $tooLong[] = $long['old'] . ' ' . $long['longest'] . '>' . $long['limit'];
+    }
+
+    sort($tooLong);
+    assert_same(['tblActivityLog.logInitiatingMethod 16>10', 'tblActivityLog.logRequestShortCode 157>50'], $tooLong);
+    assert_contains('migration 061', implode(' ', $early['check']['sentences']), 'The sentence says what to do');
+
+    // The check before moving stops too, on the same two columns.
+    $check = g2ml_move_check(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old']);
+    assert_false($check['ok']);
+    assert_contains('value too long', $check['error']);
+    $problems = [];
+
+    foreach (g2ml_move_find($check['resultSets'], '4. Lengths') as $row)
+    {
+        if ($row['status'] !== 'ok' && $row['status'] !== 'ok (no values)')
+        {
+            $problems[] = $row['oldColumn'];
+        }
+    }
+
+    sort($problems);
+    assert_same(['logInitiatingMethod', 'logRequestShortCode'], $problems);
+
+    // Migration 061 widens them (run as the wizard runs it: without its USE line).
+    $migration = (string) file_get_contents($g2mlLdm['sqlDir'] . '/migrations/061_activity_log_old_lengths.sql');
+
+    foreach (g2ml_test_splitSql($migration) as $statement)
+    {
+        if (preg_match('/^USE\b/i', $statement) === 1)
+        {
+            continue;
+        }
+
+        g2ml_ldm_exec($statement);
+    }
+
+    assert_same('255', g2ml_ldm_value("SELECT `CHARACTER_MAXIMUM_LENGTH` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblActivityLog' AND `COLUMN_NAME` = 'shortCode'"));
+    assert_same('255', g2ml_ldm_value("SELECT `CHARACTER_MAXIMUM_LENGTH` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblActivityLog' AND `COLUMN_NAME` = 'requestMethod'"));
+    assert_same('1', g2ml_ldm_value("SELECT COUNT(*) FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblActivityLog' AND `INDEX_NAME` = 'IDX_log_shortcode_created' AND `COLUMN_NAME` = 'shortCode'"), 'The index on the short code is kept');
+
+    $after = g2ml_oldSourceFitLengthsRun($old, $g2mlLdm['old'], g2ml_ldm_db());
+    assert_true($after['ok'], $after['message']);
+    assert_true($after['check']['ok'], implode(' ', $after['check']['sentences']));
+    mysqli_close($old);
+});
+
+// ============================================================================
 // 3. The check, the move and the verification
 // ============================================================================
 
@@ -397,6 +493,7 @@ test('#317 the check before moving passes on the fixture and lists the old colum
     $expect = g2ml_move_find($check['resultSets'], '5. Expect');
     $byCheck = array_column($expect, 'found', 'check');
     assert_same('1', (string) $byCheck['Old organisations whose handle the new site already uses'], 'The check foresees the handle clash');
+    assert_same('1', (string) $byCheck['Old [default] organisation (joins the new [default], with its accounts, categories and links)'], 'and that the old [default] joins the new one, not a clash (#403)');
     assert_same('1', (string) $byCheck['Old links whose number the new site already uses (they get a new number)'], 'and the number clash');
     assert_same('2', (string) $byCheck['Old accounts whose username or email the new site already uses'], 'and the two account clashes');
 });
@@ -458,6 +555,39 @@ test('#317 the verification lists every old row left behind, says NEEDS YOUR DEC
     assert_same(1, count($leftOff), 'One link is left off g2my.link');
     assert_same('fx-gamma', $leftOff[0]['organisation']);
     assert_same('[default]', $leftOff[0]['heldByOrganisation']);
+
+    // #403: the old [default] counts as brought across, and is listed with what came with it.
+    $counts = [];
+
+    foreach (g2ml_move_find($verify['resultSets'], '1. Counts') as $row)
+    {
+        $counts[$row['what']] = $row['oldRows'] . '/' . $row['broughtAcross'] . '/' . $row['leftBehind'];
+    }
+
+    assert_same('6/5/1', $counts['Organisations'], 'Six old organisations: five brought (the old [default] joined), one left behind');
+    assert_same('3/2/1', $counts['Organisation short web addresses'], 'The old [default]\'s address is brought; fx-gamma\'s is taken');
+    $joined = g2ml_move_find($verify['resultSets'], '3f. Old organisation joined to the new [default]');
+    assert_same(1, count($joined), 'The joined organisation is listed');
+    assert_same('[default]', $joined[0]['oldHandle']);
+    assert_same('[default]', $joined[0]['joinedTo']);
+    assert_same('1', (string) $joined[0]['accountsBrought']);
+    assert_same('1', (string) $joined[0]['categoriesBrought']);
+    assert_same('1', (string) $joined[0]['linksBrought']);
+    assert_same('now an address of [default]', $joined[0]['shortWebAddress']);
+
+    // The new [default]'s own details are not reported as "changed from the old row".
+    $differ = g2ml_move_find($verify['resultSets'], '3a. Other rows that now differ');
+
+    // An empty section comes back as null.
+    if ($differ === null)
+    {
+        $differ = [];
+    }
+
+    foreach ($differ as $row)
+    {
+        assert_false($row['what'] === 'Organisation' && $row['oldKey'] === '[default]', 'The joined organisation is not compared');
+    }
 });
 
 // ============================================================================
@@ -475,6 +605,22 @@ test('#317 organisations: a clash is listed, not merged; short domains come acro
     assert_same('verified', g2ml_ldm_value("SELECT `verificationStatus` FROM `tblOrgShortDomains` WHERE `shortDomain` = 'acme.example.test' AND `orgHandle` = 'fx-acme'"));
     assert_same('domain-taken', g2ml_ldm_reason('tblCustomerOrg:shortURLDomain', 'fx-gamma'));
     assert_same('[default]', g2ml_ldm_value("SELECT `orgHandle` FROM `tblOrgShortDomains` WHERE `shortDomain` = 'g2my.link'"), 'g2my.link still belongs to [default]');
+
+    // #403, D-138: the old [default] joins the new one, which is not changed.
+    assert_same(null, g2ml_ldm_reason('tblCustomerOrg', '[default]'), 'The old [default] is not left behind');
+    assert_same('[default]', g2ml_ldm_value("SELECT `newKey` FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblCustomerOrg' AND `legacyKey` = '[default]'"), 'It is recorded as joined to the new [default]');
+    assert_same('1', g2ml_ldm_value("SELECT COUNT(*) FROM `tblOrganisations` WHERE `orgHandle` = '[default]'"), 'There is still one [default]');
+    $default = g2ml_ldm_rows("SELECT `orgName`, `orgURL`, `orgFallbackURL`, `orgNotes` FROM `tblOrganisations` WHERE `orgHandle` = '[default]'")[0];
+    assert_true($default['orgName'] !== 'Old Default (fixture)', 'The new [default] keeps its own name');
+    assert_true($default['orgFallbackURL'] !== 'https://old-default.example.test/missing', 'and its own fallback address');
+    assert_false(str_contains((string) $default['orgNotes'], 'Old default note'), 'and its own notes');
+    $address = g2ml_ldm_rows("SELECT `orgHandle`, `isDefault`, `isActive`, `verificationStatus` FROM `tblOrgShortDomains` WHERE `shortDomain` = 'old-default.example.test'");
+    assert_same(1, count($address), 'The old [default]\'s short web address came across');
+    assert_same('[default]', $address[0]['orgHandle'], 'as an address of the new [default]');
+    assert_same('0', (string) $address[0]['isDefault'], 'an extra one: g2my.link stays its main address');
+    assert_same('1', (string) $address[0]['isActive']);
+    assert_same('verified', $address[0]['verificationStatus']);
+    assert_same('1', g2ml_ldm_value("SELECT `isDefault` FROM `tblOrgShortDomains` WHERE `shortDomain` = 'g2my.link'"));
 });
 
 test('#317 accounts: the installer\'s administrator is never merged with an old account', function () use (&$g2mlLdm): void
@@ -508,7 +654,7 @@ test('#317 accounts: passwords must be reset, roles and account types are right'
                             INNER JOIN `tblLegacyImportMap` `m` ON `m`.`legacyTable` = 'tblCustomers' AND `m`.`newKey` = CAST(`u`.`userUID` AS CHAR)
                             LEFT JOIN `tblUserAccountTypes` `a` ON `a`.`userUID` = `u`.`userUID`
                             ORDER BY `u`.`username`");
-    assert_same(7, count($moved), 'Seven old accounts came across, each with one account type');
+    assert_same(8, count($moved), 'Eight old accounts came across, each with one account type');
 
     $byName = [];
 
@@ -528,7 +674,11 @@ test('#317 accounts: passwords must be reset, roles and account types are right'
     assert_same('[default]', $byName['fx_solo']['orgHandle'], 'An account with no organisation goes into [default]');
     $names = array_keys($byName);
     sort($names, SORT_STRING);
-    assert_same(['FX_ZED', 'fx_acme_admin', 'fx_acme_staff', 'fx_beta_only', 'fx_gamma_one', 'fx_gamma_two', 'fx_solo'], $names);
+    assert_same(['FX_ZED', 'fx_acme_admin', 'fx_acme_staff', 'fx_beta_only', 'fx_def_admin', 'fx_gamma_one', 'fx_gamma_two', 'fx_solo'], $names);
+    // #403: the old [default]'s administrator joins the new [default] as an ordinary account.
+    assert_same('[default]', $byName['fx_def_admin']['orgHandle']);
+    assert_same('User', $byName['fx_def_admin']['role'], 'Never an administrator of the new [default]');
+    assert_same('user', $byName['fx_def_admin']['accountTypeID']);
 });
 
 test('#317 links: owners, codes, and nothing overwritten', function () use (&$g2mlLdm): void
@@ -543,7 +693,7 @@ test('#317 links: owners, codes, and nothing overwritten', function () use (&$g2
         $links[(string) $row['urlUID']] = $row;
     }
 
-    assert_same(10, count($links) - 1, 'Ten old links came across (plus the one made in the new site)');
+    assert_same(11, count($links) - 1, 'Eleven old links came across (plus the one made in the new site)');
 
     // Owners (the rule in migration 004).
     assert_same('Salem874', $links['101']['owner'], 'A link with no organisation goes to the named account');
@@ -551,6 +701,12 @@ test('#317 links: owners, codes, and nothing overwritten', function () use (&$g2
     assert_same('fx_beta_only', $links['104']['owner'], 'or to its only old account');
     assert_same(null, $links['105']['owner'], 'Two old accounts and no administrator: no owner');
     assert_same(null, $links['113']['owner'], 'No old accounts: no owner');
+    // #403, D-138, D-028: a link of the old [default] joins the new [default] and goes to the named account.
+    assert_same('[default]', $links['99']['orgHandle']);
+    assert_same('Salem874', $links['99']['owner'], 'A link of the old [default] goes to the named account, not its old administrator');
+    assert_same('fx-def1', $links['99']['sharedShortCode'], 'and it is on g2my.link');
+    assert_same('fx-cat-def', $links['99']['categoryID'], 'with its category');
+    assert_same('[default]', g2ml_ldm_value("SELECT `orgHandle` FROM `tblCategories` WHERE `categoryID` = 'fx-cat-def'"), 'which came into the new [default] too');
 
     // g2my.link codes (D-003, the rule of migration 044).
     assert_same('fx-home', $links['101']['sharedShortCode']);
@@ -624,6 +780,14 @@ test('#317 a moved link redirects: g2my.link, an alias, and an organisation\'s o
 
     $kept = g2ml_ldm_lookup('g2my.link', 'fx-precode');
     assert_same('https://new.example.test/keep', $kept['destination'], 'The new site\'s own link still goes where it did');
+
+    // #403: a link of the old [default] works on g2my.link and on the old service's own address.
+    $joined = g2ml_ldm_lookup('g2my.link', 'fx-def1');
+    assert_same('success', $joined['status']);
+    assert_same('https://example.test/default-one', $joined['destination']);
+    $oldAddress = g2ml_ldm_lookup('old-default.example.test', 'fx-def1');
+    assert_same('success', $oldAddress['status'], 'The old service\'s address answers for the new [default]');
+    assert_same('[default]', $oldAddress['orgHandle']);
 });
 
 test('#317 settings: the new ones always win', function () use (&$g2mlLdm): void
@@ -683,6 +847,8 @@ test('#317 activity history: every row, with old keys, IP addresses and browser 
     assert_same('2001:db8::1', $rows['3']['row']['ipAddress'], 'An IPv6 address is copied as it was');
 
     assert_same('', $rows['4']['data']['custAPIKey'], 'An empty old key stays an empty key');
+    assert_same(str_repeat('fx-long-code-', 12) . 'x', $rows['4']['row']['shortCode'], 'A 157-character old "short code" arrives whole (#402)');
+    assert_same('FIXTURE-METHOD16', $rows['4']['row']['requestMethod'], 'and a 16-character method (#402)');
     assert_same('404', $rows['4']['data']['errorCode']);
     assert_same('Fehler "ü" \\ backslash, comma, | bar', $rows['4']['data']['errorDebug'], 'Awkward characters arrive unchanged');
 

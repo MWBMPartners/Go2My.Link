@@ -39,7 +39,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them. `w383a` (W1) is now superseded by `28feab3`.
 5. Open issues from this work: #391 to #398.
 
-**Next free numbers:** decision D-139, migration 061.
+**Next free numbers:** decision D-139, migration 062.
 
 ## Not tested anywhere
 

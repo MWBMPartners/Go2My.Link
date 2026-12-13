@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🗄️ The old data move now runs on the real export (#402, #403)
+
+- 🐛 The old history (`tblActivityLog`) holds short codes up to 157 characters and request methods up to 16,
+  longer than the new columns (50 and 10), so the move stopped. The new `shortCode` and `requestMethod`
+  columns of `tblActivityLog` now hold 255 characters, so old history is copied exactly (D-018). New
+  migration `061_activity_log_old_lengths.sql` (with its undo, which refuses while a longer value is stored)
+  widens an existing database. New rows are still cut to 50 and 10 as before.
+- ✨ The command-line copy checks, before the long copy starts, that every old value fits its new column,
+  and names any that do not (names and lengths only, never a value).
+- ✨ The plan engine has a new read-only probe, `columnLength`, used by migration 061.
+- 🐛 The old `[default]` organisation is no longer left behind as "handle already taken". It joins the new
+  `[default]` with its accounts, categories and links (D-138); its administrator comes across as an
+  ordinary user, its links go to `--links-owner` (D-028), and its short web address becomes an extra
+  address of `[default]`. The dry run and verification count it correctly, and verification section 3f
+  shows what it brought.
+
 ### 🏗️ A first installation in the setup wizard; the old installer is gone (#383, W7b of the install and upgrade plan)
 
 - ✨ `admin.go2my.link/setup/` now installs a new site: it checks the server, takes the database details and

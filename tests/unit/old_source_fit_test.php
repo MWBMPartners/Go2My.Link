@@ -478,7 +478,10 @@ test('L4: the statements that read the old catalogue pass the read-only guard', 
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/setup/old_source_fit.php');
 
     preg_match_all("/'(SELECT `[^']*)'(\s*\.\s*'[^']*')*/", $source, $matches, PREG_SET_ORDER);
-    assert_same(3, count($matches), 'Three catalogue statements');
+    // Three read the old catalogue; the fourth (#402) reads the NEW database's
+    // column limits. It never goes through the old doorway, but it is held to
+    // the same rules here anyway: read-only, backticked, no database name.
+    assert_same(4, count($matches), 'Four catalogue statements');
 
     foreach ($matches as $match)
     {
@@ -499,4 +502,98 @@ test('L4: the file never copies the list, never builds SQL from names and uses n
     assert_false(str_contains($source, "'custOrgHandle'"), 'No column of the list is written into the PHP');
     assert_false(str_contains($source, "'urlLong'"), 'No column of the list is written into the PHP');
     assert_false(str_contains($source, '<?='), 'No short echo');
+});
+
+// ---------------------------------------------------------------------------
+// #402: the early length check. An old value longer than its new column used
+// to stop the move only after the long copy; now it is caught first.
+// ---------------------------------------------------------------------------
+
+test('#402: the length list is read from dry_run.sql, with the text put in front of notes', function (): void
+{
+    // Read the real list.
+    $list = g2ml_oldSourceFitReadLengthList(null);
+
+    // It reads cleanly.
+    assert_true($list['ok'], 'The list reads: ' . $list['problem']);
+    // Every measured column is there.
+    assert_same(44, count($list['entries']), 'Forty-four old columns are measured');
+
+    // Find the history columns that #402 is about, and the prefixed notes.
+    $byOld = [];
+
+    // Index the entries by old name.
+    foreach ($list['entries'] as $entry)
+    {
+        // Old table and column, joined.
+        $byOld[$entry['old_table'] . '.' . $entry['old_column']] = $entry;
+    }
+
+    // The two history columns from the real export.
+    assert_same('tblActivityLog.shortCode', $byOld['tblActivityLog.logRequestShortCode']['new_table'] . '.' . $byOld['tblActivityLog.logRequestShortCode']['new_column']);
+    assert_same('tblActivityLog.requestMethod', $byOld['tblActivityLog.logInitiatingMethod']['new_table'] . '.' . $byOld['tblActivityLog.logInitiatingMethod']['new_column']);
+
+    // The text put in front matches what dry_run.sql measures with.
+    $sql = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_sql/dry_run.sql');
+
+    // Each prefixed column.
+    foreach ($list['entries'] as $entry)
+    {
+        // Only those with text in front.
+        if ($entry['prefix'] === '')
+        {
+            continue;
+        }
+
+        // The same words are in the measuring statement.
+        assert_contains("CONCAT('" . $entry['prefix'] . "', CONVERT(IFNULL(`" . $entry['old_column'] . '`', $sql, 'Prefix for ' . $entry['old_column']);
+    }
+});
+
+test('#402: the length check names every value too long, counts TEXT in bytes and adds the text in front', function (): void
+{
+    // Three old columns: a VARCHAR, a TEXT with a prefix, and one whose new column is gone.
+    $entries = [
+        ['old_table' => 'tblActivityLog', 'old_column' => 'logRequestShortCode', 'new_table' => 'tblActivityLog', 'new_column' => 'shortCode', 'prefix' => ''],
+        ['old_table' => 'tblShortURLs', 'old_column' => 'urlNotes', 'new_table' => 'tblShortURLs', 'new_column' => 'notes', 'prefix' => '[Migrated from MWlink] '],
+        ['old_table' => 'tblCategories', 'old_column' => 'categoryName', 'new_table' => 'tblCategories', 'new_column' => 'categoryName', 'prefix' => ''],
+    ];
+
+    // The new sizes: VARCHAR(50), TEXT (65535 bytes).
+    $limits = [
+        'tblActivityLog.shortCode' => ['data_type' => 'varchar', 'chars' => 50, 'bytes' => 200],
+        'tblShortURLs.notes' => ['data_type' => 'text', 'chars' => 65535, 'bytes' => 65535],
+        'tblCategories.categoryName' => ['data_type' => 'varchar', 'chars' => 100, 'bytes' => 400],
+    ];
+
+    // All fit: 50 characters (200 bytes, which is not what counts), and notes 65512 bytes plus 23.
+    $fits = g2ml_oldSourceFitLengthCheck($entries, [
+        'tblActivityLog.logRequestShortCode' => ['chars' => 50, 'bytes' => 200],
+        'tblShortURLs.urlNotes' => ['chars' => 10, 'bytes' => 65512],
+    ], $limits);
+    assert_true($fits['ok'], 'Everything fits');
+    assert_same([], $fits['too_long']);
+    assert_same('Every old value fits its new column.', $fits['sentences'][0]);
+
+    // Too long: 157 characters, and notes one byte over once the prefix is added.
+    $long = g2ml_oldSourceFitLengthCheck($entries, [
+        'tblActivityLog.logRequestShortCode' => ['chars' => 157, 'bytes' => 157],
+        'tblShortURLs.urlNotes' => ['chars' => 10, 'bytes' => 65513],
+    ], $limits);
+    assert_false($long['ok'], 'Too long stops the move');
+    assert_same(2, count($long['too_long']));
+    assert_same(['old' => 'tblActivityLog.logRequestShortCode', 'new' => 'tblActivityLog.shortCode', 'longest' => 157, 'limit' => 50], $long['too_long'][0]);
+    assert_same(65536, $long['too_long'][1]['longest'], 'The text in front is counted, in bytes');
+    assert_contains('migration 061', implode(' ', $long['sentences']));
+
+    // A new column that is not there stops the move too.
+    $gone = $limits;
+    unset($gone['tblCategories.categoryName']);
+    $missing = g2ml_oldSourceFitLengthCheck($entries, [], $gone);
+    assert_false($missing['ok']);
+    assert_same(['tblCategories.categoryName'], $missing['missing']);
+
+    // No values at all (an empty old table): nothing to compare, so it passes.
+    $empty = g2ml_oldSourceFitLengthCheck($entries, ['tblActivityLog.logRequestShortCode' => ['chars' => null, 'bytes' => null]], $limits);
+    assert_true($empty['ok'], 'No values, nothing too long');
 });

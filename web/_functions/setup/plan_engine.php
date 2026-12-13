@@ -1405,6 +1405,19 @@ function g2ml_planProbeCheck(mysqli $db, array $check): ?bool
             $values = $built['values'];
             break;
 
+        case 'columnLength':
+            $built = g2ml_stepsColumnLengthQuery($check); // The list's own question: is the column at least this wide? (#402)
+
+            if ($built === null) // Not a sound check.
+            {
+                return null;
+            }
+
+            $sql    = $built['sql'];    // The question.
+            $types  = $built['types'];  // Its value types.
+            $values = $built['values']; // Its values.
+            break;
+
         case 'procedure':
             $sql    = 'SELECT COUNT(*) AS `found` FROM `information_schema`.`ROUTINES` WHERE `ROUTINE_SCHEMA` = DATABASE() AND `ROUTINE_NAME` = ? AND `ROUTINE_TYPE` = \'PROCEDURE\'';
             $types  = 's';

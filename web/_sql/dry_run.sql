@@ -991,16 +991,23 @@ FROM (
     SELECT 'Old organisations whose handle the new site already uses',
            (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
             WHERE EXISTS (SELECT 1 FROM `tblOrganisations` `n`
-                          WHERE `n`.`orgHandle` = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci))
+                          WHERE `n`.`orgHandle` = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+              -- the old [default] joins the new one instead (#403, D-138)
+              AND IFNULL(CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci, '') <> '[default]')
+    UNION ALL
+    SELECT 'Old [default] organisation (joins the new [default], with its accounts, categories and links)',
+           (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
+            WHERE CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci = '[default]')
     UNION ALL
     SELECT 'Old organisations with no name (the handle is used)',
            (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblCustomerOrg`
             WHERE `custOrgName` IS NULL OR TRIM(`custOrgName`) = '')
     UNION ALL
-    SELECT 'Old short web addresses already used in the new site',
+    SELECT 'Old short web addresses already used in the new site by another organisation',
            (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
             WHERE EXISTS (SELECT 1 FROM `tblOrgShortDomains` `d`
-                          WHERE `d`.`shortDomain` = CONVERT(`o`.`custOrgShortURLDomain` USING utf8mb4) COLLATE utf8mb4_unicode_ci))
+                          WHERE `d`.`shortDomain` = CONVERT(`o`.`custOrgShortURLDomain` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                            AND `d`.`orgHandle` <> CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci))
     UNION ALL
     SELECT 'Old accounts',
            (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblCustomers`)

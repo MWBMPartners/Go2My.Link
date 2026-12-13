@@ -551,7 +551,11 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
     // limit count. Several of these come straight from the request (the host
     // name, address, referring page, browser name and the short code).
     // Sizes: tblActivityLog in web/_sql/schema/030_analytics.sql. TEXT columns
-    // are measured in bytes, the others in characters.
+    // are measured in bytes, the others in characters. The short code and the
+    // method columns are wider (255) only so the old MWlink history fits
+    // exactly (#402, D-018); a new row keeps the old limits of 50 and 10,
+    // because a real code is at most 50 characters and the daily click counts
+    // (tblDailyClickCounts.shortCode) hold 50.
     $action         = (string) g2ml_fitCharacters($action, 100);
     $status         = g2ml_fitCharacters($status, 50);
     $orgHandle      = g2ml_fitCharacters($orgHandle, 50);

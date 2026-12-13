@@ -126,11 +126,11 @@ CREATE TABLE `tblActivityLog` (
     `logUID`              INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `logAction`           VARCHAR(100) DEFAULT NULL,
     `logStatus`           VARCHAR(50)  DEFAULT NULL,
-    `logRequestShortCode` VARCHAR(50)  DEFAULT NULL,
+    `logRequestShortCode` VARCHAR(255) DEFAULT NULL,
     `logDestinationURL`   TEXT,
     `logRequestDomain`    VARCHAR(255) DEFAULT NULL,
     `logInitiatingURL`    VARCHAR(500) DEFAULT NULL,
-    `logInitiatingMethod` VARCHAR(10)  DEFAULT NULL,
+    `logInitiatingMethod` VARCHAR(255) DEFAULT NULL,
     `logReqRefURL`        VARCHAR(500) DEFAULT NULL,
     `logReqUserAgent`     VARCHAR(500) DEFAULT NULL,
     `logReqIP`            VARCHAR(45)  DEFAULT NULL,
@@ -173,7 +173,12 @@ VALUES
     -- the test makes an organisation with this handle in the new site first: handle-taken
     ('fx-taken',  'Taken Example (fixture)', NULL, NULL, NULL, NULL, NULL, NULL, '2023-01-04 00:00:00', NULL),
     -- empty name: the handle is used
-    ('fx-noname', '',                        NULL, NULL, NULL, NULL, NULL, NULL, '2023-01-05 00:00:00', NULL);
+    ('fx-noname', '',                        NULL, NULL, NULL, NULL, NULL, NULL, '2023-01-05 00:00:00', NULL),
+    -- the old service's own default organisation, as in the real export (#403,
+    -- D-138): it JOINS the new site's [default], whose own name, addresses and
+    -- notes stay as they are; its short web address is added to [default] as
+    -- an extra address; its administrator comes across as an ordinary User
+    ('[default]', 'Old Default (fixture)',   'https://old-default.example.test', 'old-default.example.test', 'https://old-default.example.test/missing', 'old-default.example.test', 'fx_def_admin', 'Old default note', '2023-01-01 00:00:00', NULL);
 
 -- -----------------------------------------------------------------------------
 -- Accounts (custPassword holds made-up text: the move must never read it)
@@ -200,7 +205,10 @@ VALUES
     (NULL,       '',              'fixture-not-a-password', 'blank@example.test',      NULL,   NULL,      NULL, '2023-01-10 00:00:00', NULL),
     -- two usernames that differ only in capitals: FX_ZED sorts first, fx_zed is duplicate-in-old
     (NULL,       'FX_ZED',        'fixture-not-a-password', 'zed-upper@example.test',  NULL,   NULL,      NULL, '2023-01-11 00:00:00', NULL),
-    (NULL,       'fx_zed',        'fixture-not-a-password', 'zed-lower@example.test',  NULL,   NULL,      NULL, '2023-01-11 00:00:00', NULL);
+    (NULL,       'fx_zed',        'fixture-not-a-password', 'zed-lower@example.test',  NULL,   NULL,      NULL, '2023-01-11 00:00:00', NULL),
+    -- the administrator of the old [default] organisation: comes into the new
+    -- [default] as an ordinary User, never as its Admin (#403)
+    ('[default]', 'fx_def_admin', 'fixture-not-a-password', 'def-admin@example.test',  'Gil',  'Fixture', NULL, '2023-01-12 00:00:00', NULL);
 
 -- -----------------------------------------------------------------------------
 -- Categories
@@ -211,7 +219,9 @@ VALUES
     ('fx-cat-news',   'fx-acme',  'News', 'Acme news links', NULL, '2023-01-02 00:00:00', NULL),
     ('fx-cat-misc',   NULL,       'Misc', NULL,              NULL, '2023-01-02 00:00:00', NULL),
     ('fx-cat-taken',  'fx-taken', 'Gone', NULL,              NULL, '2023-01-02 00:00:00', NULL),
-    ('fx-cat-noname', 'fx-beta',  '',     NULL,              NULL, '2023-01-02 00:00:00', NULL);
+    ('fx-cat-noname', 'fx-beta',  '',     NULL,              NULL, '2023-01-02 00:00:00', NULL),
+    -- a category of the old [default] organisation: comes into the new [default] (#403)
+    ('fx-cat-def',    '[default]', 'Default things', NULL,       NULL, '2023-01-02 00:00:00', NULL);
 
 -- -----------------------------------------------------------------------------
 -- Short links
@@ -248,7 +258,11 @@ VALUES
     -- organisation with no accounts: no owner
     (113, 'fx-noname', 'fx-noname1',  'https://noname.example.test/1', NULL,      NULL,            NULL,          NULL,  NULL,    NULL,     NULL, NULL, 1,    0,    NULL, NULL, NULL, '2023-03-13 00:00:00', NULL),
     -- UTM values and flags carried across
-    (114, 'fx-acme',   'fx-acme2',    'https://acme.example.test/2',   NULL,      'Acme two',      NULL,          'fxsrc', 'fxmed', 'fxcamp', 'fxterm', 'fxcont', 0, 1, '2023-04-01 00:00:00', '2099-12-31 23:59:59', NULL, '2023-03-14 00:00:00', NULL);
+    (114, 'fx-acme',   'fx-acme2',    'https://acme.example.test/2',   NULL,      'Acme two',      NULL,          'fxsrc', 'fxmed', 'fxcamp', 'fxterm', 'fxcont', 0, 1, '2023-04-01 00:00:00', '2099-12-31 23:59:59', NULL, '2023-03-14 00:00:00', NULL),
+    -- a link of the old [default] organisation, as every old link in the real
+    -- export names one: comes into the new [default], on g2my.link, owned by
+    -- the account named with --links-owner (#403, D-138, D-028)
+    (99,  '[default]', 'fx-def1',     'https://example.test/default-one', NULL,   NULL,            'fx-cat-def',  NULL,  NULL,    NULL,     NULL, NULL, 1,    0,    NULL, NULL, NULL, '2023-03-15 00:00:00', NULL);
 
 -- -----------------------------------------------------------------------------
 -- Settings
@@ -312,6 +326,17 @@ UPDATE `tblActivityLog`
 SET `logReqIPHex` = '',
     `logReqData`  = ''
 WHERE `logUID` = 5;
+
+-- Two old values longer than the new columns were before #402, as in the real
+-- export: a "short code" of 157 characters (the old service sometimes logged
+-- a whole address there) and a "method" of 16. Both must arrive exactly
+-- (D-018), and the checks before moving must see them before anything is
+-- copied when the new columns are too short. Row 4 is an API call, so neither
+-- touches a link.
+UPDATE `tblActivityLog`
+SET `logRequestShortCode` = CONCAT(REPEAT('fx-long-code-', 12), 'x'),
+    `logInitiatingMethod` = 'FIXTURE-METHOD16'
+WHERE `logUID` = 4;
 
 CREATE TABLE `tblFixtureDigits` (`d` TINYINT UNSIGNED NOT NULL) ENGINE=MyISAM;
 INSERT INTO `tblFixtureDigits` (`d`) VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9);

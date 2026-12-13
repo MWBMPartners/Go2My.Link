@@ -78,7 +78,9 @@
  *   temporary database on the NEW server (--temp-db), read through a
  *   read-only, encrypted connection, and then the move and the check run on
  *   that copy. Nothing is written to a file. Two more options:
- *     --copy-from-old      connect to the old server, check it fits, and copy.
+ *     --copy-from-old      connect to the old server, check it fits (the
+ *                          tables and columns, then that every old value fits
+ *                          its new column, #402), and copy.
  *     --finish             empty the temporary database afterwards (it connects
  *                          to the old server again, read-only, because the
  *                          copier needs the list of columns it made the copy with).
@@ -1785,6 +1787,45 @@ function g2ml_move_old_work(mysqli $old, string $oldDatabase, string $sqlDir, ar
     }
 
     $exitCode = 0;
+
+    // Before the long copy: does every old value fit its new column? (#402)
+    // The dry run checks this too, but only after the copy, which takes
+    // minutes on the real export.
+    if ($copying)
+    {
+        // Reads only, on both sides.
+        $lengths = g2ml_oldSourceFitLengthsRun($old, $oldDatabase, $new);
+
+        // The check could not be made at all.
+        if ($lengths['ok'] !== true)
+        {
+            // Say why, and copy nothing.
+            fwrite(STDERR, $lengths['message'] . ' Nothing was copied.' . PHP_EOL);
+            mysqli_close($new);
+            return 1;
+        }
+
+        // Each sentence: names and numbers only, never a value.
+        foreach ($lengths['check']['sentences'] as $sentence)
+        {
+            // To the error stream when it is a problem, otherwise to the normal output.
+            if ($lengths['check']['ok'] === true)
+            {
+                echo $sentence . PHP_EOL;
+            }
+            else
+            {
+                fwrite(STDERR, $sentence . PHP_EOL);
+            }
+        }
+
+        // A value would not fit: stop before copying anything.
+        if ($lengths['check']['ok'] !== true)
+        {
+            mysqli_close($new);
+            return 1;
+        }
+    }
 
     if ($copying)
     {

@@ -20,7 +20,11 @@
 -- ROLE. The account named as its organisation's administrator
 -- (custAdminUsername) becomes Admin of that organisation; every other account
 -- is a User. Nobody becomes a GlobalAdmin. Accounts without an organisation
--- go into the default one ('[default]').
+-- go into the default one ('[default]'). The old service's own '[default]'
+-- organisation joins the new '[default]' (step 001, #403, D-138): its
+-- accounts come into '[default]' too, all as User, because an Admin of the
+-- new '[default]' would be an administrator of the service's own
+-- organisation.
 --
 -- WHAT DOES NOT COME ACROSS, AND IS LISTED INSTEAD (tblLegacyImportSkipped).
 -- Nothing is ever merged into an account that already exists: before #317 an
@@ -250,6 +254,8 @@ SELECT
         WHEN `org`.`custAdminUsername` IS NOT NULL
              AND CONVERT(`org`.`custAdminUsername` USING utf8mb4) COLLATE utf8mb4_bin
                  = CONVERT(`old`.`custUsername` USING utf8mb4) COLLATE utf8mb4_bin
+             -- never an administrator of the new '[default]' (#403)
+             AND CONVERT(`org`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci <> '[default]'
         THEN 'Admin'
         ELSE 'User'
     END,

@@ -56,8 +56,11 @@ CREATE TABLE IF NOT EXISTS `tblActivityLog` (
     `userUID`               BIGINT UNSIGNED     DEFAULT NULL
         COMMENT 'User UID (if authenticated)',
 
-    `shortCode`             VARCHAR(50)         DEFAULT NULL
-        COMMENT 'Short code involved (if applicable)',
+    -- 255, not 50 (#402): the old MWlink history holds values up to 157
+    -- characters here, and owner decision D-018 says copy it exactly. New rows
+    -- still hold at most 50 (activity_logger.php cuts them), as a real code does.
+    `shortCode`             VARCHAR(255)        DEFAULT NULL
+        COMMENT 'Short code involved (if applicable); 255 to hold the old history exactly (#402)',
 
     `destinationURL`        TEXT                DEFAULT NULL
         COMMENT 'Destination URL (for redirect actions)',
@@ -69,8 +72,10 @@ CREATE TABLE IF NOT EXISTS `tblActivityLog` (
     `requestPath`           VARCHAR(500)        DEFAULT NULL
         COMMENT 'Request path/URI',
 
-    `requestMethod`         VARCHAR(10)         DEFAULT NULL
-        COMMENT 'HTTP method (GET, POST, etc.)',
+    -- 255, not 10 (#402): the old history holds values up to 16 characters
+    -- here (D-018: copied exactly). New rows still hold at most 10.
+    `requestMethod`         VARCHAR(255)        DEFAULT NULL
+        COMMENT 'HTTP method (GET, POST, etc.); 255 to hold the old history exactly (#402)',
 
     `requestReferer`        VARCHAR(500)        DEFAULT NULL
         COMMENT 'HTTP Referer header value',

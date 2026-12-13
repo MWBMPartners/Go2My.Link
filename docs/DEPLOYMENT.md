@@ -1863,6 +1863,16 @@ with the upload. It uses `CREATE TABLE IF NOT EXISTS`, so running it again chang
 already have the tables (`web/_sql/schema/060_upgrade_ledger.sql`). The library
 `web/_functions/setup/ledger.php` also creates them itself when they are missing.
 
+#### 📏 Migration `061` — room for the old history's longer values (needed on an EXISTING database before the old data move)
+
+`web/_sql/migrations/061_activity_log_old_lengths.sql` widens two columns of `tblActivityLog`, `shortCode`
+(50 to 255 characters) and `requestMethod` (10 to 255), because the old service's history holds values up to
+157 and 16 characters and the move copies it exactly (D-018, #402). Nothing is cut and no index changes; new
+rows are still cut to 50 and 10 by `web/_functions/activity_logger.php`. Widening a column rewrites the table,
+so on a large history it takes a while. It checks the sizes first, so running it again changes nothing. Fresh
+installs already have the wider columns (`web/_sql/schema/030_analytics.sql`). Its undo
+(`web/_sql/migrations_undo/061_activity_log_old_lengths.sql`) refuses while any longer value is stored.
+
 #### ⚙️ The plan engine — how the coming wizard will run the SQL steps (#383, W4)
 
 `web/_functions/setup/plan_engine.php` is the part of the new install and upgrade wizard that decides which

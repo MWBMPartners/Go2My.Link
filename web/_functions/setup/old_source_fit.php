@@ -908,3 +908,524 @@ function g2ml_oldSourceFitRun(mysqli $link, string $database, array $acceptedCol
 
     return ['ok' => true, 'message' => '', 'check' => g2ml_oldSourceFitCheck($read['catalogue'], $list['columns'], $acceptedColumns)];
 }
+
+// ============================================================================
+// 5. Do the old values fit the new columns? (#402)
+// ============================================================================
+//
+// Section 4 of web/_sql/dry_run.sql measures the longest old value of every
+// text column the move copies into a column with a size limit, and stops when
+// one is too long. But the dry run only runs after the copy, which takes
+// minutes on the real export. This does the same measuring on the OLD server,
+// through the read-only doorway, before anything is copied, and compares it
+// with the sizes in the NEW database. The list of columns is read at run time
+// from the block between "-- BEGIN LIST: lengths" and "-- END LIST: lengths"
+// in dry_run.sql, so there is still one source of truth.
+
+/**
+ * The text some steps put in front of an old value before it is stored, by
+ * old column. dry_run.sql measures these columns with the text in front
+ * (its variables ending "_prefixed"); a unit test checks that the two agree.
+ */
+const G2ML_OLD_FIT_LENGTH_PREFIXES = [
+    'tblCustomerOrg.custOrgNotes' => '[Migrated from MWlink] ',
+    'tblCustomers.custNotes'      => '[Migrated from MWlink] Password force-reset required. ',
+    'tblShortURLs.urlNotes'       => '[Migrated from MWlink] ',
+];
+
+/**
+ * Read the list of old columns whose values must fit a new column, from
+ * dry_run.sql, at run time. Each entry names the old table and column, the
+ * new table and column, and the text put in front of the value ('' for none).
+ *
+ * The list is refused (ok = false) when: the file or the block cannot be read;
+ * a name is not a plain name; or a column measured with text in front has no
+ * known text in G2ML_OLD_FIT_LENGTH_PREFIXES.
+ *
+ * @param  string|null $path  For tests: another file to read. Default: dry_run.sql.
+ * @return array{ok: bool, problem: string, entries: array<int, array{old_table: string, old_column: string, new_table: string, new_column: string, prefix: string}>}
+ */
+function g2ml_oldSourceFitReadLengthList(?string $path = null): array
+{
+    // The default file is dry_run.sql beside the move.
+    if ($path === null)
+    {
+        // The web folder, then the list file in it.
+        $path = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, G2ML_OLD_FIT_LIST_FILE);
+    }
+
+    // The answer when anything is wrong.
+    $failure = ['ok' => false, 'problem' => '', 'entries' => []];
+
+    // Read the whole file (a missing file gives false, not a warning).
+    $sql = @file_get_contents($path);
+
+    // The file could not be read.
+    if (!is_string($sql))
+    {
+        // Say so plainly.
+        $failure['problem'] = 'The file that lists the old columns to measure could not be read.';
+
+        return $failure;
+    }
+
+    // The first block between the two markers (dry_run.sql keeps two identical copies).
+    if (preg_match('/-- BEGIN LIST: lengths\R(.*?)\R-- END LIST: lengths/s', $sql, $block) !== 1)
+    {
+        // The block is not there.
+        $failure['problem'] = 'The list of old columns to measure was not found in the check file.';
+
+        return $failure;
+    }
+
+    // Each line: 'oldTable', 'oldColumn', 'newTable', 'newColumn', @variable (the first line also has AS names).
+    $pattern = '/\'([^\']*)\'(?:\s+AS\s+`oldTable`)?\s*,\s*\'([^\']*)\'(?:\s+AS\s+`oldColumn`)?\s*,\s*\'([^\']*)\'(?:\s+AS\s+`newTable`)?\s*,\s*\'([^\']*)\'(?:\s+AS\s+`newColumn`)?\s*,\s*@(g2ml_dry_len_[a-z0-9_]+)/';
+    // Find every line.
+    $found = preg_match_all($pattern, $block[1], $matches, PREG_SET_ORDER);
+
+    // Nothing found.
+    if ($found === false || $found === 0)
+    {
+        // An empty list would let anything through, so it is refused.
+        $failure['problem'] = 'The list of old columns to measure is empty.';
+
+        return $failure;
+    }
+
+    // The entries found so far.
+    $entries = [];
+
+    // Each line of the list.
+    foreach ($matches as $match)
+    {
+        // Every name must be a plain name before it is used in SQL.
+        if (!g2ml_oldSourceFitValidName($match[1]) || !g2ml_oldSourceFitValidName($match[2]) || !g2ml_oldSourceFitValidName($match[3]) || !g2ml_oldSourceFitValidName($match[4]))
+        {
+            // Refuse the whole list.
+            $failure['problem'] = 'The list of old columns to measure holds a name that is not a plain name.';
+
+            return $failure;
+        }
+
+        // No text in front, unless the dry run measures it with some.
+        $prefix = '';
+        // The old column's full name, as the prefix list keys it.
+        $key = $match[1] . '.' . $match[2];
+
+        // The dry run measures this one with text in front.
+        if (str_ends_with($match[5], '_prefixed'))
+        {
+            // The text must be known here too.
+            if (!isset(G2ML_OLD_FIT_LENGTH_PREFIXES[$key]))
+            {
+                // Refuse rather than measure it wrongly.
+                $failure['problem'] = 'The list of old columns to measure has a column measured with text in front that this check does not know.';
+
+                return $failure;
+            }
+
+            // The text put in front of it.
+            $prefix = G2ML_OLD_FIT_LENGTH_PREFIXES[$key];
+        }
+
+        // Keep the entry.
+        $entries[] = [
+            'old_table'  => $match[1],
+            'old_column' => $match[2],
+            'new_table'  => $match[3],
+            'new_column' => $match[4],
+            'prefix'     => $prefix,
+        ];
+    }
+
+    // The whole list was sound.
+    return ['ok' => true, 'problem' => '', 'entries' => $entries];
+}
+
+/**
+ * Compare the longest old values with the new columns' sizes. Changes
+ * nothing. A new TEXT column is measured in bytes, any other in characters,
+ * exactly as dry_run.sql does.
+ *
+ * @param  array<int, array{old_table: string, old_column: string, new_table: string, new_column: string, prefix: string}> $entries  From g2ml_oldSourceFitReadLengthList().
+ * @param  array<string, array{chars: int|null, bytes: int|null}> $measured  By 'oldTable.oldColumn': the longest old value (null when the table has no rows or the column holds no value).
+ * @param  array<string, array{data_type: string, chars: int|null, bytes: int|null}> $limits  By 'newTable.newColumn': the new column's type and sizes.
+ * @return array{ok: bool, too_long: array<int, array{old: string, new: string, longest: int, limit: int}>, missing: array<int, string>, sentences: array<int, string>}
+ */
+function g2ml_oldSourceFitLengthCheck(array $entries, array $measured, array $limits): array
+{
+    // What is found.
+    $result = ['ok' => false, 'too_long' => [], 'missing' => [], 'sentences' => []];
+
+    // Each old column that must fit.
+    foreach ($entries as $entry)
+    {
+        // The two full names.
+        $oldName = $entry['old_table'] . '.' . $entry['old_column'];
+        $newName = $entry['new_table'] . '.' . $entry['new_column'];
+
+        // The new column is not there at all.
+        if (!isset($limits[$newName]))
+        {
+            // Listed; it stops the move.
+            $result['missing'][] = $newName;
+
+            continue;
+        }
+
+        // Nothing was measured: the old table has no rows, or the column holds no value.
+        if (!isset($measured[$oldName]))
+        {
+            continue;
+        }
+
+        // A TEXT column is measured in bytes; any other text column in characters.
+        $isText = str_ends_with(strtolower($limits[$newName]['data_type']), 'text');
+        // The measure that applies.
+        $unit = 'chars';
+
+        // TEXT columns count bytes.
+        if ($isText)
+        {
+            // Bytes, as the database counts them.
+            $unit = 'bytes';
+        }
+
+        // The longest old value in that measure.
+        $longest = $measured[$oldName][$unit];
+
+        // No value at all.
+        if ($longest === null)
+        {
+            continue;
+        }
+
+        // Text put in front of the value counts too (it is added to an empty value as well).
+        if ($entry['prefix'] !== '')
+        {
+            // The text's own length, in the same measure.
+            $extra = strlen($entry['prefix']);
+
+            // Characters, not bytes, for a non-TEXT column.
+            if (!$isText)
+            {
+                // The characters of the text in front.
+                $extra = mb_strlen($entry['prefix'], 'UTF-8');
+            }
+
+            // Add it.
+            $longest = $longest + $extra;
+        }
+
+        // The new column's size in the same measure.
+        $limit = $limits[$newName][$unit];
+
+        // A size the database did not give is not compared.
+        if ($limit === null)
+        {
+            continue;
+        }
+
+        // Too long: listed, and it stops the move.
+        if ($longest > $limit)
+        {
+            // Keep the names and the two numbers, never a value.
+            $result['too_long'][] = ['old' => $oldName, 'new' => $newName, 'longest' => $longest, 'limit' => $limit];
+        }
+    }
+
+    // Plain sentences, names and numbers only.
+    foreach ($result['missing'] as $missing)
+    {
+        // The new database is not ready for the move.
+        $result['sentences'][] = 'The new database has no column ' . $missing . ', which the move fills. Bring the new database up to date first.';
+    }
+
+    // Each value that would not fit.
+    foreach ($result['too_long'] as $long)
+    {
+        // Say which column, how long and how much room there is.
+        $result['sentences'][] = 'The old column ' . $long['old'] . ' holds a value ' . $long['longest'] . ' long, but ' . $long['new'] . ' in the new database holds at most ' . $long['limit'] . '. Bring the new database up to date (migration 061 widens the history columns), then run this again.';
+    }
+
+    // It passes only when nothing is missing and nothing is too long.
+    $result['ok'] = (count($result['missing']) === 0 && count($result['too_long']) === 0);
+
+    // The closing sentence.
+    if ($result['ok'])
+    {
+        // All good.
+        $result['sentences'][] = 'Every old value fits its new column.';
+    }
+    else
+    {
+        // Nothing is copied.
+        $result['sentences'][] = 'Some old values do not fit the new database, so nothing was copied.';
+    }
+
+    return $result;
+}
+
+/**
+ * Measure the longest old value of every listed column, on the OLD server,
+ * inside a read-only transaction, one statement per old table. Only names
+ * that passed the plain-name rule reach the statement, each in backticks. No
+ * value is ever read: only lengths.
+ *
+ * @param  mysqli                                                       $link      An open connection from g2ml_oldSourceOpen().
+ * @param  string                                                       $database  The old database's name.
+ * @param  array<int, array{old_table: string, old_column: string}>    $entries   From g2ml_oldSourceFitReadLengthList().
+ * @return array{ok: bool, message: string, measured: array<string, array{chars: int|null, bytes: int|null}>}
+ */
+function g2ml_oldSourceFitMeasureLengths(mysqli $link, string $database, array $entries): array
+{
+    // The answer when anything is wrong.
+    $failure = ['ok' => false, 'message' => '', 'measured' => []];
+
+    // The database name goes into the statement, so it must be a plain name.
+    if (!g2ml_oldSourceCheckDatabaseName($database))
+    {
+        // Say so plainly.
+        $failure['message'] = 'The old database name is not a plain name.';
+
+        return $failure;
+    }
+
+    // The columns to measure, by old table, each once.
+    $byTable = [];
+
+    // Each entry of the list.
+    foreach ($entries as $entry)
+    {
+        // Checked again here: nothing else may reach the statement.
+        if (!g2ml_oldSourceFitValidName($entry['old_table']) || !g2ml_oldSourceFitValidName($entry['old_column']))
+        {
+            // Refuse.
+            $failure['message'] = 'A column to measure has a name that is not a plain name.';
+
+            return $failure;
+        }
+
+        // Never a password column or a table that is never copied.
+        if (g2ml_oldSourceFitIsForbidden($entry['old_table'], $entry['old_column']))
+        {
+            // Refuse.
+            $failure['message'] = 'A column to measure is one that is never read.';
+
+            return $failure;
+        }
+
+        // Group by table, once per column.
+        $byTable[$entry['old_table']][$entry['old_column']] = true;
+    }
+
+    // Measure inside the read-only doorway.
+    $outcome = g2ml_oldSourceReadOnly($link, function (mysqli $readLink) use ($database, $byTable): array
+    {
+        // The lengths found so far.
+        $measured = [];
+
+        // One statement per old table.
+        foreach ($byTable as $table => $columns)
+        {
+            // The parts of the statement, and which column each answer belongs to.
+            $parts  = [];
+            $names  = [];
+            $number = 0;
+
+            // Two measures per column: characters and bytes, both as utf8mb4 (as dry_run.sql does).
+            foreach (array_keys($columns) as $column)
+            {
+                // The longest in characters.
+                $parts[] = 'MAX(CHAR_LENGTH(CONVERT(`' . $column . '` USING utf8mb4))) AS `c' . $number . '`';
+                // The longest in bytes.
+                $parts[] = 'MAX(LENGTH(CONVERT(`' . $column . '` USING utf8mb4))) AS `b' . $number . '`';
+                // Remember which column this number is.
+                $names[$number] = $column;
+                // The next number.
+                $number = $number + 1;
+            }
+
+            // Read the lengths.
+            $read = g2ml_oldSourceQuery($readLink, 'SELECT ' . implode(', ', $parts) . ' FROM `' . $database . '`.`' . $table . '`');
+
+            // A statement that failed stops the measuring.
+            if ($read['ok'] !== true)
+            {
+                return $read;
+            }
+
+            // The one answer row.
+            $row = [];
+
+            // A MAX() always gives one row.
+            if (count($read['rows']) > 0)
+            {
+                // Take it.
+                $row = $read['rows'][0];
+            }
+
+            // Each column's two measures.
+            foreach ($names as $index => $column)
+            {
+                // Empty unless a number came back.
+                $chars = null;
+                $bytes = null;
+
+                // The characters, when there is a value.
+                if (isset($row['c' . $index]) && is_numeric($row['c' . $index]))
+                {
+                    // As a whole number.
+                    $chars = (int) $row['c' . $index];
+                }
+
+                // The bytes, when there is a value.
+                if (isset($row['b' . $index]) && is_numeric($row['b' . $index]))
+                {
+                    // As a whole number.
+                    $bytes = (int) $row['b' . $index];
+                }
+
+                // Only a column with a value is recorded.
+                if ($chars !== null || $bytes !== null)
+                {
+                    // Keyed as the list keys it.
+                    $measured[$table . '.' . $column] = ['chars' => $chars, 'bytes' => $bytes];
+                }
+            }
+        }
+
+        // Every table was measured.
+        return ['ok' => true, 'measured' => $measured];
+    });
+
+    // The read-only reading could not start.
+    if (!is_array($outcome))
+    {
+        // Say so plainly.
+        $failure['message'] = 'The old server would not start a read-only reading, so nothing was measured.';
+
+        return $failure;
+    }
+
+    // A statement failed.
+    if ($outcome['ok'] !== true)
+    {
+        // The library's own plain sentence.
+        $failure['message'] = (string) $outcome['message'];
+
+        return $failure;
+    }
+
+    return ['ok' => true, 'message' => '', 'measured' => $outcome['measured']];
+}
+
+/**
+ * Read the sizes of the new database's columns (the database the connection
+ * has selected), from its catalogue. Reads only.
+ *
+ * @param  mysqli $new  An open connection to the NEW database.
+ * @return array{ok: bool, message: string, limits: array<string, array{data_type: string, chars: int|null, bytes: int|null}>}
+ */
+function g2ml_oldSourceFitNewLimits(mysqli $new): array
+{
+    // The answer when anything is wrong.
+    $failure = ['ok' => false, 'message' => 'The sizes of the new database\'s columns could not be read.', 'limits' => []];
+
+    // A fixed statement: no value goes into it.
+    $result = mysqli_query($new, 'SELECT `TABLE_NAME` AS `tableName`, `COLUMN_NAME` AS `columnName`, `DATA_TYPE` AS `dataType`, '
+        . '`CHARACTER_MAXIMUM_LENGTH` AS `chars`, `CHARACTER_OCTET_LENGTH` AS `bytes` '
+        . 'FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE()');
+
+    // The statement failed.
+    if (!($result instanceof mysqli_result))
+    {
+        return $failure;
+    }
+
+    // The sizes found.
+    $limits = [];
+
+    // Each column of the new database.
+    while (true)
+    {
+        // The next row.
+        $row = mysqli_fetch_assoc($result);
+
+        // No more rows.
+        if (!is_array($row))
+        {
+            break;
+        }
+
+        // Empty unless the database gave a size.
+        $chars = null;
+        $bytes = null;
+
+        // The size in characters.
+        if ($row['chars'] !== null)
+        {
+            // As a whole number.
+            $chars = (int) $row['chars'];
+        }
+
+        // The size in bytes.
+        if ($row['bytes'] !== null)
+        {
+            // As a whole number.
+            $bytes = (int) $row['bytes'];
+        }
+
+        // Keyed as the list keys it.
+        $limits[(string) $row['tableName'] . '.' . (string) $row['columnName']] = ['data_type' => (string) $row['dataType'], 'chars' => $chars, 'bytes' => $bytes];
+    }
+
+    // Release the result.
+    mysqli_free_result($result);
+
+    return ['ok' => true, 'message' => '', 'limits' => $limits];
+}
+
+/**
+ * The whole length check in one call: read the list, measure the old values on
+ * the old server, read the new sizes and compare. Changes nothing on either
+ * side. Run it after g2ml_oldSourceFitRun() passes and before anything is
+ * copied (#402).
+ *
+ * @param  mysqli      $old          An open connection to the OLD server.
+ * @param  string      $oldDatabase  The old database's name.
+ * @param  mysqli      $new          An open connection to the NEW database (selected).
+ * @param  string|null $listPath     For tests: another list file.
+ * @return array{ok: bool, message: string, check: array<string, mixed>}
+ */
+function g2ml_oldSourceFitLengthsRun(mysqli $old, string $oldDatabase, mysqli $new, ?string $listPath = null): array
+{
+    // The list from dry_run.sql.
+    $list = g2ml_oldSourceFitReadLengthList($listPath);
+
+    // The list could not be read.
+    if ($list['ok'] !== true)
+    {
+        return ['ok' => false, 'message' => $list['problem'], 'check' => []];
+    }
+
+    // The longest old values.
+    $measured = g2ml_oldSourceFitMeasureLengths($old, $oldDatabase, $list['entries']);
+
+    // They could not be measured.
+    if ($measured['ok'] !== true)
+    {
+        return ['ok' => false, 'message' => $measured['message'], 'check' => []];
+    }
+
+    // The new sizes.
+    $limits = g2ml_oldSourceFitNewLimits($new);
+
+    // They could not be read.
+    if ($limits['ok'] !== true)
+    {
+        return ['ok' => false, 'message' => $limits['message'], 'check' => []];
+    }
+
+    return ['ok' => true, 'message' => '', 'check' => g2ml_oldSourceFitLengthCheck($list['entries'], $measured['measured'], $limits['limits'])];
+}

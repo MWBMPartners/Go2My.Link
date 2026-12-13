@@ -299,6 +299,11 @@ function g2ml_stepsNeedsReasonCategories(): array
  *               ('table', 'index', 'column'). For a step that keeps the
  *               index's NAME but changes the columns it covers, where 'index'
  *               would be true before the step ran as well as after it;
+ *   'columnLength' a text column exists and holds at least this many
+ *               characters ('table', 'column', 'length': a whole number from 1
+ *               to 65535). For a step that only widens a column, where
+ *               'column' would be true before the step ran as well as after
+ *               it (#402);
  *   'procedure' a stored procedure exists ('name');
  *   'setting'   a row in tblSettings has this settingID, in any scope ('key');
  *   'wording'   a row in tblTranslations has this locale and key ('locale', 'key');
@@ -321,6 +326,7 @@ function g2ml_stepsProbeChecks(): array
         'column'    => array('table', 'column'),
         'index'     => array('table', 'index'),
         'indexColumn' => array('table', 'index', 'column'),
+        'columnLength' => array('table', 'column', 'length'),
         'procedure' => array('name'),
         'setting'   => array('key'),
         'wording'   => array('locale', 'key'),
@@ -371,6 +377,39 @@ function g2ml_stepsIndexColumnQuery(array $check): ?array
         'sql'    => 'SELECT COUNT(*) AS `found` FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? AND `INDEX_NAME` = ? AND `COLUMN_NAME` = ?',
         'types'  => 'sss',
         'values' => array((string) $check['table'], (string) $check['index'], (string) $check['column']),
+    );
+}
+
+/**
+ * The read-only question for a 'columnLength' probe check: does this column of
+ * this table hold at least this many characters? The plan engine (W4) runs the
+ * question with a prepared statement. Only plain names and a whole number from
+ * 1 to 65535 reach it (#402).
+ *
+ * @param  array<string, mixed> $check A check with 'table', 'column' and 'length'.
+ * @return array{sql: string, types: string, values: array<int, string|int>}|null Null when the check is not sound.
+ */
+function g2ml_stepsColumnLengthQuery(array $check): ?array
+{
+    if (!isset($check['table'], $check['column'], $check['length'])) // All three are needed.
+    {
+        return null;
+    }
+
+    if (!g2ml_stepsIsName($check['table']) || !g2ml_stepsIsName($check['column'])) // Plain names only.
+    {
+        return null;
+    }
+
+    if (!is_int($check['length']) || $check['length'] < 1 || $check['length'] > 65535) // A sensible whole number only.
+    {
+        return null;
+    }
+
+    return array(
+        'sql'    => 'SELECT COUNT(*) AS `found` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? AND `COLUMN_NAME` = ? AND `CHARACTER_MAXIMUM_LENGTH` >= ?',
+        'types'  => 'ssi',
+        'values' => array((string) $check['table'], (string) $check['column'], $check['length']),
     );
 }
 
@@ -447,6 +486,11 @@ function g2ml_stepsProbeProblems($probe, string $label): array
         if (array_key_exists('locale', $check) && (!is_string($check['locale']) || preg_match('/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/', $check['locale']) !== 1)) // A locale such as en-GB.
         {
             $errors[] = $where . ' has a "locale" that is not a language code such as en-GB.';
+        }
+
+        if (array_key_exists('length', $check) && (!is_int($check['length']) || $check['length'] < 1 || $check['length'] > 65535)) // A column size.
+        {
+            $errors[] = $where . ' has a "length" that is not a whole number from 1 to 65535.';
         }
 
         if ($check['check'] === 'rowValue' || $check['check'] === 'noRow') // The column values.

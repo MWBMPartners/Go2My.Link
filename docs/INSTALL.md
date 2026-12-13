@@ -233,6 +233,20 @@ project folder and upload it nowhere (D-010).
     a number is shown, never a value. The data is copied exactly (D-018); when
     the owner accepts that, add `--accept-request-data` to the command.
 
+    If it stops because an old value is too long for its new column, the new
+    database is older than the move expects. The old history holds short codes
+    up to 157 characters and request methods up to 16 (#402); a database built
+    from today's files keeps them, and an older one needs migration
+    `061_activity_log_old_lengths.sql` first. Only the names and the two
+    lengths are shown, never a value.
+
+    The old organisation called `[default]` is not left behind: it joins the new
+    `[default]`, with its accounts, categories and links (D-138, #403). Its
+    administrator comes across as an ordinary user, because running `[default]`
+    means running the whole site. Its own short web address becomes an extra
+    address of `[default]`, so its old links keep working there. Verification
+    section "3f" shows what it brought.
+
     **Check:** the last table, "5. Overall", reads `PASS`, `PASS (accepted)` or
     `NEEDS YOUR DECISION` (step 37 explains each). Read every list. If the check
     before moving stops, nothing was moved: it names the problem. Report it
@@ -445,7 +459,8 @@ the old short links may pause for a few seconds (not measured).
 
 30. **`03_001_migrate_organisations.sql`**.
     **Check** (the same shape is used below): `oldRows` equals `brought` plus
-    `leftBehind`.
+    `leftBehind`. The old `[default]` organisation counts as `brought`: it joins
+    the new `[default]` rather than becoming a new organisation (D-138).
 
     ```sql
     SELECT (SELECT COUNT(*) FROM `OLD_NAME`.`tblCustomerOrg`) AS `oldRows`,
@@ -635,6 +650,11 @@ the `--new-db` database. If the answer is "no", it changes nothing and stops wit
 read-only `--step=check` and `--step=verify` stay open to anyone with database access. This check is a
 second line of defence: anyone who can run the program already holds the database credentials, and it
 does not replace the wizard's own sign-in.
+
+Before the copy starts, the program also measures the longest old value in each
+column the move fills and compares it with the new column's size, reading only.
+If one would not fit, it names the columns and the two lengths and copies
+nothing (#402), so you find out in seconds rather than after the long copy.
 
 The old password is never put on the command line. The program stops with
 exit code 3 and tells you which old column needs `--accept-columns=TABLE.COLUMN`

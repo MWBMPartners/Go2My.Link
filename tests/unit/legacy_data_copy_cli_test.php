@@ -378,3 +378,17 @@ test('#383 L8 (privacy): the program documents the new-server encryption and the
     assert_contains('only "none" needs --old-private-network', $program, 'The header states the old-side rule correctly');
     assert_false(str_contains($program, 'two lower settings need'), 'The wrong old sentence is gone');
 });
+
+test('#402: the copy checks old value lengths against the new database before it copies', function (): void
+{
+    // The program's own text.
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_sql/move_old_data.php');
+
+    // The length check is called.
+    $lengthAt = strpos($source, 'g2ml_oldSourceFitLengthsRun(');
+    assert_true($lengthAt !== false, 'The length check is run');
+
+    // And it comes before the copy starts.
+    $copyAt = strpos($source, 'g2ml_move_copy_all($old', (int) $lengthAt);
+    assert_true($copyAt !== false, 'The copy comes after the length check');
+});

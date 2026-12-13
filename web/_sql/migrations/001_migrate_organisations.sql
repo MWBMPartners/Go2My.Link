@@ -18,14 +18,31 @@
 -- and gets "[Migrated from MWlink]" in front of its notes. An empty old name
 -- becomes the handle (the verification script lists those).
 --
+-- THE OLD [default] ORGANISATION JOINS THE NEW ONE (#403, owner decision
+-- D-138). The old service has its own organisation with the handle
+-- '[default]', and so does every new site. They are the same thing, so the
+-- old one is not left behind as handle-taken: it is recorded as brought
+-- across into the new '[default]' (tblLegacyImportMap, newKey '[default]'),
+-- and the later steps bring its accounts, categories and links into the new
+-- '[default]'. The new '[default]' itself is NOT changed: its name, addresses,
+-- plan and notes stay as they are. The old one's short web address is added
+-- to it as an extra address (not its main one, which stays g2my.link), so the
+-- old service's address keeps belonging to the service and no customer can
+-- claim it. Its links are owned as D-028 says (step 004), and its old
+-- administrator comes across as an ordinary account, never as an
+-- administrator of '[default]' (step 002), because the new '[default]' is the
+-- service's own organisation.
+--
 -- WHAT DOES NOT, AND IS LISTED INSTEAD (tblLegacyImportSkipped):
 --   handle-taken   an organisation made in the new site already has this
---                  handle (ignoring capitals). Nothing is merged into it and
---                  nothing of it is changed. Its old members and links stay
---                  behind too (reason org-not-moved in their steps).
+--                  handle (ignoring capitals), other than '[default]'.
+--                  Nothing is merged into it and nothing of it is changed.
+--                  Its old members and links stay behind too (reason
+--                  org-not-moved in their steps).
 --   domain-taken   the organisation came across, but its short web address is
---                  already used here by another organisation. That row is not
---                  touched.
+--                  already used here by ANOTHER organisation. That row is not
+--                  touched. (An address its own organisation already has is
+--                  simply recorded as brought across.)
 --
 -- SHORT WEB ADDRESSES ARE TRUSTED (#91, #160). They are already live on the
 -- old service, so they come across as verificationStatus = 'verified': the
@@ -100,11 +117,15 @@ WHERE NOT EXISTS (
   AND EXISTS (
           SELECT 1 FROM `tblOrganisations` `n`
           WHERE `n`.`orgHandle` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
-      );
+      )
+  -- the old [default] joins the new one instead (see the header, #403)
+  AND IFNULL(CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci, '') <> '[default]';
 
 -- =========================================================================
 -- Step 2: bring the others across
 -- =========================================================================
+-- The old [default] is not inserted: the new '[default]' is already there
+-- and is left as it is. The record below maps the old one to it.
 INSERT INTO `tblOrganisations` (
     `orgHandle`,
     `orgName`,
@@ -147,9 +168,11 @@ WHERE NOT EXISTS (
           SELECT 1 FROM `tblLegacyImportSkipped` `s`
           WHERE `s`.`legacyTable` = 'tblCustomerOrg'
             AND `s`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
-      );
+      )
+  AND IFNULL(CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci, '') <> '[default]';
 
--- Record what was brought across (the same rows as step 2).
+-- Record what was brought across (the same rows as step 2), and the old
+-- [default] as joined to the new one (its newKey is '[default]').
 INSERT INTO `tblLegacyImportMap` (`legacyTable`, `legacyKey`, `newKey`)
 SELECT 'tblCustomerOrg',
        CONVERT(`old`.`custOrgHandle` USING utf8mb4),
@@ -172,14 +195,18 @@ WHERE NOT EXISTS (
 -- Step 3: each organisation's own short web address
 -- =========================================================================
 -- Only for organisations that came across (now or on an earlier run), whose
--- address has not been brought across before.
+-- address has not been brought across before. Taken means held by ANOTHER
+-- organisation: an address the organisation already has here (possible only
+-- for the old [default], which joins an organisation that exists) is just
+-- recorded as brought across below.
 INSERT INTO `tblLegacyImportSkipped` (`legacyTable`, `legacyKey`, `reason`, `detail`)
 SELECT 'tblCustomerOrg:shortURLDomain',
        CONVERT(`old`.`custOrgHandle` USING utf8mb4),
        'domain-taken',
        CONCAT('The organisation came across, but its short web address is already used here by ',
               (SELECT MIN(`d`.`orgHandle`) FROM `tblOrgShortDomains` `d`
-               WHERE `d`.`shortDomain` = CONVERT(`old`.`custOrgShortURLDomain` USING utf8mb4) COLLATE utf8mb4_unicode_ci))
+               WHERE `d`.`shortDomain` = CONVERT(`old`.`custOrgShortURLDomain` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                 AND `d`.`orgHandle` <> CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci))
 FROM `mwtools_mwlink`.`tblCustomerOrg` `old`
 WHERE `old`.`custOrgShortURLDomain` IS NOT NULL
   AND TRIM(`old`.`custOrgShortURLDomain`) <> ''
@@ -196,8 +223,12 @@ WHERE `old`.`custOrgShortURLDomain` IS NOT NULL
   AND EXISTS (
           SELECT 1 FROM `tblOrgShortDomains` `d`
           WHERE `d`.`shortDomain` = CONVERT(`old`.`custOrgShortURLDomain` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            AND `d`.`orgHandle` <> CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
       );
 
+-- The address becomes the organisation's main one (isDefault = 1), unless
+-- the organisation already has a main one: then it is an extra address. Only
+-- the old [default] can have one already (the new '[default]' has g2my.link).
 INSERT INTO `tblOrgShortDomains` (
     `orgHandle`,
     `shortDomain`,
@@ -210,7 +241,15 @@ INSERT INTO `tblOrgShortDomains` (
 SELECT
     `old`.`custOrgHandle`,
     `old`.`custOrgShortURLDomain`,
-    1,
+    CASE
+        WHEN EXISTS (
+                 SELECT 1 FROM `tblOrgShortDomains` `dd`
+                 WHERE `dd`.`orgHandle` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                   AND `dd`.`isDefault` = 1
+             )
+        THEN 0                                -- an extra address of an organisation that already has a main one
+        ELSE 1                                -- the organisation's main address
+    END,
     1,
     'verified',                               -- grandfathered: already live on the old service
     NOW(),
@@ -232,6 +271,11 @@ WHERE `old`.`custOrgShortURLDomain` IS NOT NULL
           SELECT 1 FROM `tblLegacyImportSkipped` `s`
           WHERE `s`.`legacyTable` = 'tblCustomerOrg:shortURLDomain'
             AND `s`.`legacyKey` = CONVERT(`old`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+      )
+  -- not when its own organisation already has this address
+  AND NOT EXISTS (
+          SELECT 1 FROM `tblOrgShortDomains` `d`
+          WHERE `d`.`shortDomain` = CONVERT(`old`.`custOrgShortURLDomain` USING utf8mb4) COLLATE utf8mb4_unicode_ci
       );
 
 INSERT INTO `tblLegacyImportMap` (`legacyTable`, `legacyKey`, `newKey`)

@@ -22,8 +22,10 @@
 --      it (read from the old database; the record tables hold no plain names).
 --   3. Things the owner needs to look at, though nothing is missing:
 --      links that now differ from the old row, links with no owner, links
---      left off g2my.link because another link holds the code, and names
---      that were empty and were filled in.
+--      left off g2my.link because another link holds the code, names
+--      that were empty and were filled in, and (3f) the old [default]
+--      organisation, which joined the new '[default]' (#403, D-138) and
+--      counts as brought across in section 1.
 --   4. The activity history: every copied row compared with its old row,
 --      value by value (owner decision D-018: all of it, copied exactly). The
 --      deliberate clean-ups after the move are allowed for, only on the rows
@@ -56,7 +58,8 @@
 --
 -- WHAT IT COMPARES AFTER AN UPDATED EXPORT (section 3a). For links: code,
 -- destination and alias. For organisations: name, web address, domain and
--- fallback address. For short web addresses: the address. For accounts:
+-- fallback address (not for the old [default], which joined the new one and
+-- whose details were never copied). For short web addresses: the address. For accounts:
 -- email, first and last name, organisation. For categories: name,
 -- description and fallback address. For settings: the value. It does NOT
 -- compare notes, dates, UTM values, yes/no flags, titles, categories of
@@ -314,7 +317,9 @@ ORDER BY `o`.`urlUID`;
 -- 3a. The same for the other kinds of row brought across (see the header
 -- for exactly what is compared). A difference can be an edit made in the new
 -- site (an account changing its email, an erasure) or a change in an updated
--- export; the move never copies it over, so a person decides.
+-- export; the move never copies it over, so a person decides. The old
+-- [default] organisation is not compared: it joined the new '[default]',
+-- whose own details were never meant to change (#403; section 3f lists it).
 SELECT '3a. Other rows that now differ from the old row' AS `section`, `d`.`what`, `d`.`oldKey`, `d`.`field`, `d`.`oldValue`, `d`.`newValue`
 FROM (
     SELECT 'Organisation' AS `what`, CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin AS `oldKey`, CONVERT('name' USING utf8mb4) COLLATE utf8mb4_bin AS `field`,
@@ -322,25 +327,25 @@ FROM (
            CONVERT(`n`.`orgName` USING utf8mb4) COLLATE utf8mb4_bin AS `newValue`
     FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
     INNER JOIN `tblLegacyImportMap` `m` ON `m`.`legacyTable` = 'tblCustomerOrg' AND `m`.`legacyKey` = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
-    INNER JOIN `tblOrganisations` `n` ON `n`.`orgHandle` = `m`.`newKey`
+    INNER JOIN `tblOrganisations` `n` ON `n`.`orgHandle` = `m`.`newKey` AND `m`.`newKey` <> '[default]'
     WHERE NOT (CONVERT(CASE WHEN `o`.`custOrgName` IS NULL OR TRIM(`o`.`custOrgName`) = '' THEN `o`.`custOrgHandle` ELSE `o`.`custOrgName` END USING utf8mb4) COLLATE utf8mb4_bin <=> `n`.`orgName` COLLATE utf8mb4_bin)
     UNION ALL
     SELECT 'Organisation', CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin, CONVERT('web address' USING utf8mb4) COLLATE utf8mb4_bin, CONVERT(`o`.`custOrgURL` USING utf8mb4) COLLATE utf8mb4_bin, CONVERT(`n`.`orgURL` USING utf8mb4) COLLATE utf8mb4_bin
     FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
     INNER JOIN `tblLegacyImportMap` `m` ON `m`.`legacyTable` = 'tblCustomerOrg' AND `m`.`legacyKey` = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
-    INNER JOIN `tblOrganisations` `n` ON `n`.`orgHandle` = `m`.`newKey`
+    INNER JOIN `tblOrganisations` `n` ON `n`.`orgHandle` = `m`.`newKey` AND `m`.`newKey` <> '[default]'
     WHERE NOT (CONVERT(`o`.`custOrgURL` USING utf8mb4) COLLATE utf8mb4_bin <=> `n`.`orgURL` COLLATE utf8mb4_bin)
     UNION ALL
     SELECT 'Organisation', CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin, CONVERT('domain' USING utf8mb4) COLLATE utf8mb4_bin, CONVERT(`o`.`custOrgDomain` USING utf8mb4) COLLATE utf8mb4_bin, CONVERT(`n`.`orgDomain` USING utf8mb4) COLLATE utf8mb4_bin
     FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
     INNER JOIN `tblLegacyImportMap` `m` ON `m`.`legacyTable` = 'tblCustomerOrg' AND `m`.`legacyKey` = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
-    INNER JOIN `tblOrganisations` `n` ON `n`.`orgHandle` = `m`.`newKey`
+    INNER JOIN `tblOrganisations` `n` ON `n`.`orgHandle` = `m`.`newKey` AND `m`.`newKey` <> '[default]'
     WHERE NOT (CONVERT(`o`.`custOrgDomain` USING utf8mb4) COLLATE utf8mb4_bin <=> `n`.`orgDomain` COLLATE utf8mb4_bin)
     UNION ALL
     SELECT 'Organisation', CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin, CONVERT('fallback address' USING utf8mb4) COLLATE utf8mb4_bin, CONVERT(`o`.`custOrgFallbackURL` USING utf8mb4) COLLATE utf8mb4_bin, CONVERT(`n`.`orgFallbackURL` USING utf8mb4) COLLATE utf8mb4_bin
     FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
     INNER JOIN `tblLegacyImportMap` `m` ON `m`.`legacyTable` = 'tblCustomerOrg' AND `m`.`legacyKey` = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
-    INNER JOIN `tblOrganisations` `n` ON `n`.`orgHandle` = `m`.`newKey`
+    INNER JOIN `tblOrganisations` `n` ON `n`.`orgHandle` = `m`.`newKey` AND `m`.`newKey` <> '[default]'
     WHERE NOT (CONVERT(`o`.`custOrgFallbackURL` USING utf8mb4) COLLATE utf8mb4_bin <=> `n`.`orgFallbackURL` COLLATE utf8mb4_bin)
     UNION ALL
     SELECT 'Short web address', CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin, CONVERT('address' USING utf8mb4) COLLATE utf8mb4_bin, CONVERT(`o`.`custOrgShortURLDomain` USING utf8mb4) COLLATE utf8mb4_bin,
@@ -480,7 +485,7 @@ FROM (
     INNER JOIN `tblLegacyImportMap` `m`
             ON `m`.`legacyTable` = 'tblCustomerOrg'
            AND `m`.`legacyKey` = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
-    INNER JOIN `tblOrganisations` `n` ON `n`.`orgHandle` = `m`.`newKey`
+    INNER JOIN `tblOrganisations` `n` ON `n`.`orgHandle` = `m`.`newKey` AND `m`.`newKey` <> '[default]'
     WHERE `o`.`custOrgName` IS NULL OR TRIM(`o`.`custOrgName`) = ''
     UNION ALL
     SELECT 'Category (name is now the ID)',
@@ -493,6 +498,44 @@ FROM (
     INNER JOIN `tblCategories` `n` ON CAST(`n`.`categoryUID` AS CHAR) = `m`.`newKey`
     WHERE `o`.`categoryName` IS NULL OR TRIM(`o`.`categoryName`) = ''
 ) `f`;
+
+-- 3f. The old [default] organisation, which joined the new '[default]'
+-- instead of being made again (#403, owner decision D-138). It counts as
+-- brought across in section 1. Listed here with what came with it into the
+-- new '[default]': its accounts (all as ordinary accounts), categories and
+-- links (owned as D-028 says), and whether its short web address is now an
+-- address of '[default]'.
+SELECT '3f. Old organisation joined to the new [default]' AS `section`,
+       `o`.`custOrgHandle` AS `oldHandle`,
+       `m`.`newKey` AS `joinedTo`,
+       (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblCustomers` `c`
+        INNER JOIN `tblLegacyImportMap` `mc`
+                ON `mc`.`legacyTable` = 'tblCustomers'
+               AND `mc`.`legacyKey` = SHA2(CONVERT(IFNULL(`c`.`custUsername`, '') USING utf8mb4), 256)
+        WHERE CONVERT(`c`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `m`.`newKey`) AS `accountsBrought`,
+       (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblCategories` `c`
+        INNER JOIN `tblLegacyImportMap` `mc`
+                ON `mc`.`legacyTable` = 'tblCategories'
+               AND `mc`.`legacyKey` = CONVERT(IFNULL(`c`.`categoryID`, '') USING utf8mb4) COLLATE utf8mb4_bin
+        WHERE CONVERT(`c`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `m`.`newKey`) AS `categoriesBrought`,
+       (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblShortURLs` `l`
+        INNER JOIN `tblLegacyImportMap` `ml`
+                ON `ml`.`legacyTable` = 'tblShortURLs'
+               AND `ml`.`legacyKey` = CONVERT(`l`.`urlUID` USING utf8mb4) COLLATE utf8mb4_bin
+        WHERE CONVERT(`l`.`urlOrgID` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `m`.`newKey`) AS `linksBrought`,
+       CASE
+           WHEN `o`.`custOrgShortURLDomain` IS NULL OR TRIM(`o`.`custOrgShortURLDomain`) = '' THEN 'none'
+           WHEN EXISTS (SELECT 1 FROM `tblLegacyImportMap` `md`
+                        WHERE `md`.`legacyTable` = 'tblCustomerOrg:shortURLDomain'
+                          AND `md`.`legacyKey` = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin)
+           THEN 'now an address of [default]'
+           ELSE 'left behind (section 2)'
+       END AS `shortWebAddress`
+FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
+INNER JOIN `tblLegacyImportMap` `m`
+        ON `m`.`legacyTable` = 'tblCustomerOrg'
+       AND `m`.`legacyKey` = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_bin
+WHERE `m`.`newKey` = '[default]';
 
 -- ============================================================================
 -- 4. The activity history: every row, copied exactly (D-018)

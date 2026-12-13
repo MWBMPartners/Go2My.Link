@@ -392,7 +392,7 @@ it, by the verification:
 | Reason | Meaning |
 | --- | --- |
 | `handle-taken` | An organisation made in the new site already has this handle (ignoring capitals). Its old members and links stay behind too (`org-not-moved`). |
-| `domain-taken` | The organisation came across, but its short web address is already used here (for example `g2my.link` itself). |
+| `domain-taken` | The organisation came across, but its short web address is already used here by another organisation (for example `g2my.link` itself). |
 | `org-not-moved` | The row's organisation did not come across. (Organisation handles are matched ignoring capitals, as the old database did, so an account, category, link or setting naming `Acme` belongs to the organisation `acme`; it is stored with the organisation's own spelling.) |
 | `no-username` / `no-email` | An old account with no username, or no email address (it could never set a password, because every password must be reset). |
 | `username-taken` / `email-taken` | An account made in the new site already has this username or email (ignoring capitals). **This is how an old account with the same email as the setup wizard's administrator is handled**: it is listed, never merged (before #317 it would have quietly renamed the administrator). The detail gives the new account's number. |
@@ -403,6 +403,18 @@ it, by the verification:
 | `duplicate-in-old` | Two old rows that the new site cannot tell apart (codes, usernames or emails that differ only in capitals; two values of one setting). The first (lowest number, or first username in exact character order) comes across. |
 | `setting-exists` | The new site already has this setting; the new one is kept. |
 | `user-scope` | An old per-account setting: it refers to an old account number, which means somebody else here. |
+
+**The old `[default]` organisation is never left behind as `handle-taken`**
+(D-138, #403). The old service had its own `[default]`, the same name as the new
+site's own organisation. It joins the new `[default]`: the new one keeps its
+name, settings and notes, and the old one's accounts, categories and links move
+into it. Its old administrator comes across as an ordinary user, because an
+administrator of `[default]` would run the whole site. Its old short web address
+becomes an extra (not the main), verified address of `[default]`, so old links
+keep working there and no customer can claim it. Its links count as having no
+organisation for their owner, so they go to `--links-owner` (D-028). The
+verification's section "3f" shows the accounts, categories and links it brought
+and what happened to the address.
 
 Two more lists in the verification need a person, though nothing is missing:
 

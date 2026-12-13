@@ -4644,6 +4644,43 @@
             "note": "Creates tblUpgradeRuns and tblUpgradeLedger (W3) on an existing database. The wizard's own engine creates both tables itself before it runs the first step: g2ml_ledgerEnsureTables() in web/_functions/setup/ledger.php runs the CREATE TABLE IF NOT EXISTS statements of schema/060_upgrade_ledger.sql. So when the wizard runs this file it finds them there and changes nothing; it is listed for a database upgraded by hand. Nothing existing is changed. Its undo file (migrations_undo/060_upgrade_ledger.sql) is not a step."
         },
         {
+            "file": "migrations/061_activity_log_old_lengths.sql",
+            "kind": "migration",
+            "when": "upgrade",
+            "rerunnable": true,
+            "rerunnableBecause": "Each column is widened only while information_schema shows it narrower than 255, so a second run finds both at 255 and changes nothing. Widening never changes a stored value.",
+            "sharedSafe": false,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "changes",
+            "allows": [
+                "alter_change"
+            ],
+            "allowsBecause": "ALTER TABLE ... MODIFY widens tblActivityLog.shortCode to VARCHAR(255) and requestMethod to VARCHAR(255) (#402), so the old history fits exactly (D-018). Every stored value stays exactly as it was; the table is rebuilt, so it is not left to a test copy that shares the live database.",
+            "probe": [
+                {
+                    "check": "columnLength",
+                    "table": "tblActivityLog",
+                    "column": "shortCode",
+                    "length": 255
+                },
+                {
+                    "check": "columnLength",
+                    "table": "tblActivityLog",
+                    "column": "requestMethod",
+                    "length": 255
+                }
+            ],
+            "probeBecause": "The column-length checks hold once both columns are at least 255 characters wide, which is exactly what the file does.",
+            "touches": [
+                "tblActivityLog"
+            ],
+            "after": [],
+            "note": "Widens tblActivityLog.shortCode and requestMethod to 255 characters (#402) so the old MWlink history fits exactly. Needed before the old data move on an existing database; the code works with either size. Its undo file (migrations_undo/061_activity_log_old_lengths.sql) is not a step."
+        },
+        {
             "file": "dry_run.sql",
             "kind": "data-move",
             "when": "both",
@@ -4663,7 +4700,8 @@
             "probeBecause": "It only reads and reports; it leaves nothing in the database to look for.",
             "touches": [],
             "after": [
-                "migrations/044_shared_g2my_codes.sql"
+                "migrations/044_shared_g2my_codes.sql",
+                "migrations/061_activity_log_old_lengths.sql"
             ],
             "note": "The check before the move. READ-ONLY. It stops with an error when the old database is not shaped as the move needs; run it first, and again for every updated export. Part of the old MWlink data move (D-002, D-018, D-128). It may run only on a first install or for a global administrator who has proved who they are again (D-134, D-135), and never from a test copy. The file writes the old database as `mwtools_mwlink`: run it through the functions of web/_sql/move_old_data.php, which put the real name in, never as it is. On an existing database it needs migration 044 first: it stops unless tblShortURLs.sharedShortCode is there."
         },
@@ -4954,7 +4992,8 @@
                 "tblLegacyImportMap"
             ],
             "after": [
-                "migrations/008_migrate_account_types.sql"
+                "migrations/008_migrate_account_types.sql",
+                "migrations/061_activity_log_old_lengths.sql"
             ],
             "note": "Copies the old activity history exactly (D-018), one batch of 10,000 rows per run: run it again until nothing is left (about 63 runs for the 2026-12-08 export, and growing). Part of the old MWlink data move (D-002, D-018, D-128). It may run only on a first install or for a global administrator who has proved who they are again (D-134, D-135), and never from a test copy. The file writes the old database as `mwtools_mwlink`: run it through the functions of web/_sql/move_old_data.php, which put the real name in, never as it is."
         },

@@ -335,10 +335,10 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     assert_true($import['ok'], $last['file']);
 });
 
-test('undo (#340) 042, 043, 045 to 060: undo and run again, newest first', function (): void
+test('undo (#340) 042, 043, 045 to 061: undo and run again, newest first', function (): void
 {
     // Empty tables and untouched columns.
-    foreach (['060', '059', '058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
+    foreach (['061', '060', '059', '058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
     {
         // The full circle.
         g2ml_undo_round_trip($number);
@@ -453,6 +453,10 @@ test('undo (#340): an undo refuses, and changes nothing, when information would 
     // A recorded upgrade step, and a recorded run (#383, W3).
     g2ml_undo_refuses('060', "INSERT INTO `tblUpgradeLedger` (`stepID`, `stepKind`, `fileName`, `stepStatus`, `recordedAt`) VALUES ('migration:undo-test', 'migration', 'undo-test.sql', 'done', UTC_TIMESTAMP())", 'SELECT COUNT(*) FROM `tblUpgradeLedger`', 'DELETE FROM `tblUpgradeLedger`');
     g2ml_undo_refuses('060', "INSERT INTO `tblUpgradeRuns` (`lockSlot`, `lockTokenHash`, `startedAt`, `heartbeatAt`) VALUES (1, REPEAT('b', 64), UTC_TIMESTAMP(), UTC_TIMESTAMP())", 'SELECT COUNT(*) FROM `tblUpgradeRuns`', 'DELETE FROM `tblUpgradeRuns`');
+    // A history row whose short code would be cut short by the old size (#402).
+    g2ml_undo_refuses('061', "INSERT INTO `tblActivityLog` (`logAction`, `shortCode`, `ipAddress`) VALUES ('undo-061', REPEAT('c', 51), '198.51.100.61')", "SELECT COUNT(*) FROM `tblActivityLog` WHERE CHAR_LENGTH(`shortCode`) > 50", "DELETE FROM `tblActivityLog` WHERE `logAction` = 'undo-061'");
+    // And one whose method would be (#402).
+    g2ml_undo_refuses('061', "INSERT INTO `tblActivityLog` (`logAction`, `requestMethod`, `ipAddress`) VALUES ('undo-061', REPEAT('M', 11), '198.51.100.61')", "SELECT COUNT(*) FROM `tblActivityLog` WHERE CHAR_LENGTH(`requestMethod`) > 10", "DELETE FROM `tblActivityLog` WHERE `logAction` = 'undo-061'");
     // A person named for a test site (#357).
     g2ml_undo_refuses('057', "INSERT INTO `tblTestCopyAccess` (`userUID`, `copyName`) VALUES (1, 'alpha')", 'SELECT COUNT(*) FROM `tblTestCopyAccess`', 'DELETE FROM `tblTestCopyAccess`');
     // A test copy difference.

@@ -1604,3 +1604,35 @@ test('steps manifest: the ledger files of W3 are listed, and their notes say the
 
     assert_false(isset($byFile['migrations_undo/060_upgrade_ledger.sql']), 'The undo file is not a step.');
 });
+
+test('steps probes (#402): a columnLength check is read-only, plain and bounded', function ()
+{
+    // A sound check passes.
+    assert_same(array(), g2ml_stepsProbeProblems(array(array('check' => 'columnLength', 'table' => 'tblActivityLog', 'column' => 'shortCode', 'length' => 255)), 'X'));
+
+    // Unsound ones are refused.
+    $bad = array(
+        array(array('check' => 'columnLength', 'table' => 'tblA', 'column' => 'c')),
+        array(array('check' => 'columnLength', 'table' => 'tblA', 'column' => 'c', 'length' => 0)),
+        array(array('check' => 'columnLength', 'table' => 'tblA', 'column' => 'c', 'length' => 65536)),
+        array(array('check' => 'columnLength', 'table' => 'tblA', 'column' => 'c', 'length' => '255')),
+        array(array('check' => 'columnLength', 'table' => 'tblA', 'column' => 'c`; DROP TABLE `x', 'length' => 5)),
+    );
+
+    // Each one has a problem.
+    foreach ($bad as $case)
+    {
+        assert_true(count(g2ml_stepsProbeProblems($case, 'X')) > 0, json_encode($case));
+    }
+
+    // The query is fixed text with the values bound.
+    $query = g2ml_stepsColumnLengthQuery(array('table' => 'tblActivityLog', 'column' => 'shortCode', 'length' => 255));
+    assert_same('ssi', $query['types']);
+    assert_same(array('tblActivityLog', 'shortCode', 255), $query['values']);
+    assert_contains('`CHARACTER_MAXIMUM_LENGTH` >= ?', $query['sql']);
+    assert_same(null, g2ml_stepsColumnLengthQuery(array('table' => 'tblA', 'column' => 'c', 'length' => 0)));
+
+    // Migration 061 is applied only when both history columns are wide enough.
+    $entry = g2mlStepsTest_byFile()['migrations/061_activity_log_old_lengths.sql'];
+    assert_same(2, count($entry['probe']));
+});
