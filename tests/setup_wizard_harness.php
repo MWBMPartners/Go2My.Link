@@ -134,11 +134,15 @@ function g2ml_swh_make(string $copyFolder = 'web'): array
     mkdir($setup, 0700, true); // Made.
     copy($repository . '/web/Go2My.Link/_admin/public_html/setup/index.php', $setup . '/index.php'); // The page.
     g2ml_swh_copyFolder($repository . '/web/_functions', $root . '/_functions'); // Its libraries.
+    g2ml_swh_copyFolder($repository . '/web/_sql', $root . '/_sql'); // The database files an installation runs.
+    mkdir($root . '/G2My.Link', 0700); // The other two components, as uploaded.
+    mkdir($root . '/Lnks.page', 0700);
     mkdir($root . '/_auth_keys', 0700); // The private folder.
 
     $wrapper = "<?php\n"
         . "\$spec = json_decode((string) file_get_contents(\$argv[1]), true);\n"
         . "foreach (\$spec['server'] as \$name => \$value) { \$_SERVER[\$name] = \$value; }\n"
+        . "foreach (\$spec['define'] as \$name => \$value) { define(\$name, \$value); }\n"
         . "\$_POST = \$spec['post'];\n"
         . "\$_COOKIE = \$spec['cookie'];\n"
         . "\$_GET = array();\n"
@@ -162,6 +166,27 @@ function g2ml_swh_make(string $copyFolder = 'web'): array
  */
 function g2ml_swh_request(array $copy, string $method = 'GET', array $post = array(), string $session = '', array $server = array()): array
 {
+    // Settings a test may give its copy: constants a web request could never define, and PHP settings for the child.
+    $define   = array(); // Constants.
+    $settings = array(); // PHP settings.
+
+    if (isset($copy['define'])) // Given.
+    {
+        $define = $copy['define'];
+    }
+
+    if (isset($copy['ini'])) // Given.
+    {
+        $settings = $copy['ini'];
+    }
+
+    $ini = ''; // The command line's part.
+
+    foreach ($settings as $name => $value) // Each PHP setting.
+    {
+        $ini .= ' -d ' . escapeshellarg($name . '=' . $value);
+    }
+
     $defaults = array(
         'REQUEST_METHOD' => $method,             // The method.
         'HTTPS'          => 'on',                // Secure.
@@ -183,9 +208,9 @@ function g2ml_swh_request(array $copy, string $method = 'GET', array $post = arr
     }
 
     $specFile = $copy['base'] . '/request.json'; // The request, for the child.
-    file_put_contents($specFile, json_encode(array('server' => $defaults, 'post' => $post, 'cookie' => $cookie, 'page' => $copy['page']))); // Written.
+    file_put_contents($specFile, json_encode(array('server' => $defaults, 'define' => (object) $define, 'post' => $post, 'cookie' => $cookie, 'page' => $copy['page']))); // Written.
 
-    $output = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($copy['base'] . '/wrapper.php') . ' ' . escapeshellarg($specFile) . ' 2>&1'); // Run.
+    $output = (string) shell_exec(escapeshellarg(PHP_BINARY) . $ini . ' ' . escapeshellarg($copy['base'] . '/wrapper.php') . ' ' . escapeshellarg($specFile) . ' 2>&1'); // Run.
 
     $status = 0;  // Not known yet.
     $id     = ''; // Not known yet.

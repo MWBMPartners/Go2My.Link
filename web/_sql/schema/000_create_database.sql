@@ -16,8 +16,8 @@
 -- database keeps whatever collation the host's own default is. See
 -- DEV_NOTES.md ("Database collation (required)") for the check, the fix for
 -- an existing database (web/_sql/migrations/042_database_collation.sql), and
--- why it matters. The web installer now checks and corrects this itself
--- before it lets you import anything (web/Go2My.Link/public_html/install/).
+-- why it matters. The setup wizard checks and corrects this itself before
+-- it builds anything (web/_functions/setup/install_steps.php).
 --
 -- @package    Go2My.Link
 -- @subpackage Database

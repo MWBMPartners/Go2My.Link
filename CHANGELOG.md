@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🏗️ A first installation in the setup wizard; the old installer is gone (#383, W7b of the install and upgrade plan)
+
+- ✨ `admin.go2my.link/setup/` now installs a new site: it checks the server, takes the database details and
+  checks them (version, rights, text rule, nothing else in the database), builds the database through the plan
+  engine as many steps at a time as fit in one request, makes the first global administrator, and locks itself
+  when you press "Finish the installation". It needs no command line and no JavaScript, and can be left and
+  resumed. New files: `web/_functions/setup/install_steps.php` and `install_screens.php`.
+- 🗑️ `web/Go2My.Link/public_html/install/` is removed. `scripts/sftp-deploy.sh` no longer protects that folder,
+  so an upload that deletes old files removes a copy left on a server.
+- 🐛 Changing the database details keeps the encryption keys and every line added to `auth_creds.php` by
+  hand, and keeps a copy of the old file (#324).
+- 🐛 The server check now includes the `dom` extension and web requests from PHP (#381).
+- ⚠️ A database filled by hand (phpMyAdmin) has no record of its installation, so the wizard refuses it.
+- 🚧 Not built yet: bringing old data in during the installation (W8), and upgrade and repair (W7c). Not tried
+  on the real host or looked at in a browser.
+
 ### 🚪 The setup wizard's front door: who may open it (#383, W7a of the install and upgrade plan, D-121, D-133 to D-135)
 
 - ✨ A new page, `admin.go2my.link/setup/` (`web/Go2My.Link/_admin/public_html/setup/index.php`), with its rules

@@ -33,16 +33,12 @@ if (!defined('G2ML_MOVE_FUNCTIONS_ONLY'))
     define('G2ML_MOVE_FUNCTIONS_ONLY', true);
 }
 
-if (!defined('G2ML_INSTALLER_FUNCTIONS_ONLY'))
-{
-    define('G2ML_INSTALLER_FUNCTIONS_ONLY', true);
-}
-
 require_once dirname(__DIR__, 2) . '/web/_functions/setup/old_source.php';
 require_once dirname(__DIR__, 2) . '/web/_functions/setup/old_source_fit.php';
 require_once dirname(__DIR__, 2) . '/web/_functions/setup/old_source_copy.php';
 require_once dirname(__DIR__, 2) . '/web/_sql/move_old_data.php';
-require_once dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/install/index.php';
+require_once dirname(__DIR__, 2) . '/web/_functions/setup/install_steps.php';
+require_once dirname(__DIR__) . '/install_support.php';
 
 $g2mlTsSuffix = bin2hex(random_bytes(5));
 $g2mlTs       = [
@@ -364,7 +360,7 @@ function g2ml_ts_new_site(string $name): mysqli
 
     mysqli_set_charset($connection, 'utf8mb4');
 
-    $import = g2ml_install_import($connection, $g2mlTs['sqlDir']);
+    $import = g2ml_test_import($connection, $g2mlTs['sqlDir']);
     $last   = $import['log'][count($import['log']) - 1];
 
     if ($import['ok'] !== true)
@@ -372,7 +368,7 @@ function g2ml_ts_new_site(string $name): mysqli
         throw new RuntimeException('The installer import failed at ' . $last['file'] . ': ' . (string) ($last['error'] ?? ''));
     }
 
-    $admin = g2ml_install_create_admin($connection, $g2mlTs['admin'], dirname(__DIR__, 2) . '/web/_functions/security.php');
+    $admin = g2ml_installCreateAdmin($connection, $g2mlTs['admin']);
 
     if ($admin['ok'] !== true)
     {

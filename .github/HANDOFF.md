@@ -28,7 +28,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
   Smaller findings: #397, #398, #399.
 - W7a, wizard access (#383): built and committed, full run passed (2012 unit, 812 database). Opus review found a lockout
   fault (D-137); **fixed, re-checked clean at `cfe1094`.** Smaller points: #400.
-- Next being built: W7b, first-install mode on the engine. Its open points are in comments on #383.
+- W7b (first install in the setup wizard; `install/` removed) is built and tested, not yet reviewed or committed.
 
 ## Next, in order
 

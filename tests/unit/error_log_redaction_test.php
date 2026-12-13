@@ -22,7 +22,7 @@
  *     records what would have been inserted, and PHP's error log goes to a
  *     file. A secret-looking value must appear in neither.
  *   - Long and badly encoded values being cut to fit their columns.
- *   - page_init.php and the installer switching argument values off.
+ *   - page_init.php and the setup wizard switching argument values off.
  *
  * WHAT THIS CANNOT DO
  *
@@ -495,7 +495,7 @@ test('page_init.php switches argument values off, including in PHP\'s own log (#
     assert_true(strpos($run['log'], 'hunter2') === false, 'PHP logged the secret: ' . $run['log']);
 });
 
-test('page_init.php and the installer switch argument values off before other code (#312)', function (): void
+test('page_init.php and the setup wizard switch argument values off before other code (#312)', function (): void
 {
     $web = dirname(__DIR__, 2) . '/web';
 
@@ -505,9 +505,9 @@ test('page_init.php and the installer switch argument values off before other co
 
     assert_true($setting !== false && $firstLoad !== false && $setting < $firstLoad, 'page_init.php must switch it off before loading anything');
 
-    $installer = (string) file_get_contents($web . '/Go2My.Link/public_html/install/index.php');
-    $setting   = strpos($installer, "ini_set('zend.exception_ignore_args', '1');");
-    $session   = strpos($installer, 'session_start();');
+    $wizard  = (string) file_get_contents($web . '/Go2My.Link/_admin/public_html/setup/index.php');
+    $setting = strpos($wizard, "ini_set('zend.exception_ignore_args', '1');");
+    $load    = strpos($wizard, 'require_once $g2mlWebRoot');
 
-    assert_true($setting !== false && $session !== false && $setting < $session, 'The installer must switch it off early');
+    assert_true($setting !== false && $load !== false && $setting < $load, 'The setup wizard must switch it off before loading anything');
 });

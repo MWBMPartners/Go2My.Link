@@ -290,16 +290,6 @@ function g2ml_browserStorageList(string $environment, int $consentDays, int $sig
             'file'     => 'Lnks.page/public_html/sw.js', // The service worker.
             'note'     => 'No page registers this service worker.', // Why it is left out.
         ],
-        // Not public: only the person installing the software receives it, and
-        // the installer stops working once the site is installed.
-        'installer' => [
-            'name'     => 'PHPSESSID', // PHP's usual name; the installer sets none of its own.
-            'kind'     => 'cookie', // A cookie.
-            'category' => 'essential', // Needed to install.
-            'public'   => false, // Never sent to visitors of an installed site.
-            'set_by'   => ['Go2My.Link/public_html/install/index.php|session_start' => 1], // The installer.
-            'note'     => 'Installer only.', // Why it is left out.
-        ],
         // Not public: only the person installing, upgrading or repairing the site
         // receives it, on admin.go2my.link/setup/ (#383).
         'setup_wizard' => [

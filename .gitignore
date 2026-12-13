@@ -30,7 +30,7 @@
 **/public_html_legacy/
 
 # Which copy of the site this folder is (#158). Written by the upload or the
-# installer; never committed.
+# setup wizard; never committed.
 web/.g2ml-channel
 
 # Installer runtime artefacts (server-local; never commit)

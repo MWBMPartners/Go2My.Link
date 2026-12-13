@@ -146,8 +146,8 @@ current one): `web/_sql/procedures/sp_generateShortCode.sql` and
 `web/_sql/procedures/sp_lookupShortURL.sql`.
 
 **What now enforces this:** `.github/workflows/ci.yml`'s integration job
-fails the build if the imported database's collation is wrong; the web
-installer (`web/Go2My.Link/public_html/install/index.php`) checks the
+fails the build if the imported database's collation is wrong; the setup
+wizard (`web/_functions/setup/install_steps.php`) checks the
 collation after connecting, corrects it where the database user is allowed
 to, and otherwise refuses to move on to importing anything. Neither of those
 helps the production database on its own — see `PRE_LAUNCH_CHECKLIST.md`,
@@ -222,7 +222,7 @@ Every form carries a long random token (a CSRF token, for "cross-site request fo
 
 - **The cookie choice (#345, D-061)** lives in the `g2ml_consent` cookie, not the session. `g2ml_isCookieAllowed('functional')` is the one test before anything optional is stored: add a later extra's cookie name to `g2ml_removeOptionalCookies()`, and in scripts check the page's `data-g2ml-optional` mark.
 
-The installer (`public_html/install/`) has its own separate session-wide token and is not part of this scheme.
+The setup wizard (`_admin/public_html/setup/`) has its own session and forgery code and is not part of this scheme.
 
 ### 📧 Email System (Multipart MIME)
 
@@ -584,7 +584,7 @@ The code must run on every version we test, with 8.4 the lowest. The rules (#308
 
 1. **Detect the feature, do not compare version numbers.** Ask with `function_exists`,
    `class_exists`, `method_exists` or `defined` first. Use `PHP_VERSION_ID` only when a behaviour
-   cannot be detected that way. Version advice for people (for example the installer's warning)
+   cannot be detected that way. Version advice for people (for example the setup wizard's warning)
    comes from `web/_functions/php_support.php`.
 2. **Never write syntax that PHP 8.4 cannot read** (the pipe operator `|>`, the `(void)` cast,
    `clone($x, [...])`, closures in constants, partial function application). A file that 8.4

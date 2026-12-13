@@ -122,8 +122,8 @@ function g2ml_mainSiteURL(string $path): string
 // below, naming actual clock functions, sit AFTER the call rather than
 // above it.
 //
-// web/Go2My.Link/public_html/install/index.php sets the same thing on its
-// own, since the installer never loads this file.
+// The setup wizard (Go2My.Link/_admin/public_html/setup/index.php) sets the
+// same thing on its own, since it never loads this file.
 // 📖 Reference: https://www.php.net/manual/en/function.date-default-timezone-set.php
 // ============================================================================
 

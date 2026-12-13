@@ -125,7 +125,7 @@ test('direct-access guard: no file under web/ outside _libraries uses the old ba
 
     // The old guard's text can sit in a file's raw bytes two different ways.
     // Most files carry it as ordinary PHP code, where $_SERVER is a bare
-    // dollar sign. install/index.php's two auth_creds.php templates instead
+    // dollar sign. setup/install_steps.php's two auth_creds.php templates instead
     // build the guard inside a heredoc that writes another PHP file to
     // disk, where the dollar has to be escaped with a backslash or the
     // heredoc would try to interpolate $_SERVER itself — so the raw bytes

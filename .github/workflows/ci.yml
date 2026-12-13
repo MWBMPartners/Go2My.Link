@@ -180,7 +180,7 @@ jobs:
   # Tests (Integration) — mysql:8 service container.
   #
   # tests/integration/*.php need a database seeded exactly the way a FRESH
-  # install is seeded (docs/INSTALL.md, "Importing by hand"; the installer uses
+  # install is seeded (docs/INSTALL.md, "Importing by hand"; the setup wizard uses
   # the same order, re-verified in docs/SCHEMA_REVIEW_2026-06-04.md on a
   # throwaway MySQL 9.6 instance): import web/_sql/schema/*.sql, then
   # web/_sql/procedures/*.sql, then web/_sql/seeds/*.sql, in that order.
@@ -359,7 +359,7 @@ jobs:
   #      say the 8.6 entry is advisory.
   #   5. Later, once PHPStan is upgraded to a release that accepts PHP 8.6,
   #      raise `max` in phpstan.neon from 80599 to 80699.
-  # (The local runner .claude/programme/run-tests.sh and the installer's
+  # (The local runner .claude/programme/run-tests.sh and the setup wizard's
   # tested-version text in web/_functions/php_support.php already count and
   # name 8.6.)
   # ===========================================================================

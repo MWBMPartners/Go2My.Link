@@ -118,8 +118,8 @@ Both halves of the stack run in UTC: the database session (`web/_functions/db_co
 sends `SET time_zone = '+00:00'` right after connecting — see
 [DATABASE.md](DATABASE.md)) and PHP itself, whose default zone
 `web/_includes/page_init.php` forces to UTC near the start of that file,
-before anything in it reads the clock (`web/Go2My.Link/public_html/install/index.php`
-does the same, independently, since the installer does not load
+before anything in it reads the clock (`web/Go2My.Link/_admin/public_html/setup/index.php`
+does the same, independently, since the setup wizard does not load
 `page_init.php`). Before this (#214), PHP followed whatever zone php.ini
 named, which on shared hosting is usually the host's own local zone rather
 than UTC — a value written under one zone and read back, or compared,

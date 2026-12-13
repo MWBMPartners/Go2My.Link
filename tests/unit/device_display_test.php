@@ -285,7 +285,6 @@ test('device #354: every page with its own document is listed, with how it handl
         'G2My.Link/public_html/validating.php'        => 'g2ml_deviceBootstrapPageCSS()', // Follows the device.
         'G2My.Link/public_html_landing/index.php'     => '@media (prefers-contrast: more)', // Holding page.
         'Go2My.Link/public_html_landing/index.php'    => '@media (prefers-contrast: more)', // Holding page.
-        'Go2My.Link/public_html/install/index.php'    => '@media (prefers-contrast: more)', // Installer.
         'Go2My.Link/_admin/public_html/setup/index.php' => 'href="setup.css"', // The setup wizard (#383): its own file, checked in setup_wizard_access_test.php.
         'Go2My.Link/public_html/api/docs/index.php'   => 'api_docs_display.php', // Follows the Display page (redoc_theme_test.php).
         'Go2My.Link/public_html/api/create/response.xsl' => '@media (prefers-contrast: more)', // The create answer drawn as a page.
@@ -539,7 +538,7 @@ test('device #354: an owner\'s LinksPage keeps its colours and honours only move
     assert_same('0.01ms !important', $still['*']['animation-duration']); // Animations end at once, in their final state.
 });
 
-test('device #354: the holding, offline, installer, sign-in and fault pages are readable on all four devices', function (): void // The rest.
+test('device #354: the holding, offline, sign-in and fault pages are readable on all four devices', function (): void // The rest.
 {
     $landing = array( // The holding pages' shared pairs.
         array('--text-primary', '--bg-gradient-start', 'text'), // Front, back and kind.
@@ -549,16 +548,6 @@ test('device #354: the holding, offline, installer, sign-in and fault pages are 
         array('--link', '--bg-gradient-start', 'text'), // Front, back and kind.
         array('--link', '--bg-gradient-end', 'text'), // Front, back and kind.
         array('--test-white', '--skip-background', 'text'), // Front, back and kind.
-    );
-    $installer = array( // The installer.
-        array('--text', '--bg', 'text'), // Front, back and kind.
-        array('--text', '--card', 'text'), // Front, back and kind.
-        array('--muted', '--card', 'text'), // Front, back and kind.
-        array('--brand-text', '--brand', 'text'), // Front, back and kind.
-        array('--ok', '--card', 'text'), // Front, back and kind.
-        array('--err', '--card', 'text'), // Front, back and kind.
-        array('--warn', '--card', 'text'), // Front, back and kind.
-        array('--brand', '--card', 'edge'), // Front, back and kind.
     );
     $gate = array( // The test-copy sign-in page.
         array('--text', '--back', 'text'), // Front, back and kind.
@@ -588,7 +577,6 @@ test('device #354: the holding, offline, installer, sign-in and fault pages are 
         'main holding'  => array(g2mlDeviceTest_styles(g2mlDeviceTest_read('Go2My.Link/public_html_landing/index.php')), $landing, $ends), // Its CSS and pairs.
         'short holding' => array(g2mlDeviceTest_styles(g2mlDeviceTest_read('G2My.Link/public_html_landing/index.php')), $landing, $ends), // Its CSS and pairs.
         'links holding' => array(g2mlDeviceTest_styles(g2mlDeviceTest_read('Lnks.page/public_html_landing/index.php')), $landing, $ends), // Its CSS and pairs.
-        'installer'     => array(g2mlDeviceTest_styles(g2mlDeviceTest_read('Go2My.Link/public_html/install/index.php')), $installer, array('var(--bg)', 'var(--card)')), // Its CSS and pairs.
         'sign-in'       => array(g2mlDeviceTest_styles(g2ml_testGatePage('unavailable', 'alpha', '')), $gate, array('var(--back)', 'var(--panel)')), // Its CSS and pairs.
         'fault'         => array(g2mlDeviceTest_styles(g2ml_buildFailurePage(500, false)), $fault, array('var(--g2ml-error-background)')), // Its CSS and pairs.
         'create answer' => array(g2mlDeviceTest_styles(g2mlDeviceTest_read('Go2My.Link/public_html/api/create/response.xsl')), $xsl, array('var(--g2ml-xsl-card)')), // Its CSS and pairs.

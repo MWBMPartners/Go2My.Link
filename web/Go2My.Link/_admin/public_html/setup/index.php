@@ -23,9 +23,9 @@
  *   - a sign-in locked by too many wrong passwords: a recovery code unlocks it
  *     and lets the person in (on a test copy it only unlocks; D-137, D-029).
  *
- * Once in, the person sees which way they came in and a sign-out button. The
- * install, upgrade and recovery screens themselves are pieces W7b and W7c of
- * the plan and are added below the marked place.
+ * Once in with the install code, the person goes through the first
+ * installation (web/_functions/setup/install_screens.php, piece W7b). The
+ * upgrade and recovery screens are piece W7c of the plan.
  *
  * It does not load page_init.php: it must work while the database is empty
  * or broken. Every answer is private, never stored, never framed by another
@@ -34,7 +34,7 @@
  *
  * @package    Go2My.Link
  * @subpackage Admin
- * @since      #383 (W7a)
+ * @since      #383 (W7a, W7b)
  * ============================================================================
  */
 
@@ -90,6 +90,7 @@ if (file_exists($g2mlInputFile)) // Present.
 }
 
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'wizard_access.php'; // The rules.
+require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'install_screens.php'; // The first installation.
 
 $g2mlSetupNow      = time(); // The server's clock, once.
 $g2mlSetupAuthDir  = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_auth_keys'; // Private files.
@@ -409,6 +410,19 @@ function g2ml_setupDone(string $notice): never
 
 $g2mlSetupStatus = 200; // The answer's status.
 
+// What the install screens work from.
+$g2mlSetupInstall = array( // The facts of this request.
+    'copyRoot'  => $g2mlWebRoot,
+    'credsFile' => $g2mlSetupFiles['creds'],
+    'lockFile'  => $g2mlSetupFiles['lock'],
+    'creds'     => $g2mlSetupCreds,
+    'db'        => $g2mlSetupDb,
+    'testCopy'  => $g2mlSetupTestCopy,
+    'host'      => $g2mlSetupHost,
+    'now'       => $g2mlSetupNow,
+    'post'      => array(), // Filled in only for a form that was accepted as coming from this page.
+);
+
 if ($g2mlSetupMethod === 'POST') // Something to do.
 {
     $g2mlSetupAction = ''; // What was asked.
@@ -434,8 +448,53 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
     }
     elseif ($g2mlSetupAction === 'sign_out') // Leave the wizard.
     {
+        // A build paused between requests holds the run lock: give it back, so the next visit need not wait for it.
+        if ($g2mlSetupGrant !== null && $g2mlSetupDb instanceof mysqli && isset($_SESSION[G2ML_SETUP_RUN_KEY]) && is_array($_SESSION[G2ML_SETUP_RUN_KEY]))
+        {
+            g2ml_runLockRelease($g2mlSetupDb, (int) $_SESSION[G2ML_SETUP_RUN_KEY]['runID'], (string) $_SESSION[G2ML_SETUP_RUN_KEY]['runToken'], 'stopped', 'The person left the setup wizard.'); // Released.
+        }
+
         g2ml_wizardSignOut(); // Ended.
         g2ml_setupDone(g2ml_wizardText('setup.signed_out', 'You have left the setup wizard.')); // Said.
+    }
+    elseif ($g2mlSetupGrant !== null && in_array($g2mlSetupAction, array('setup_database', 'setup_build', 'setup_admin', 'setup_finish'), true)) // An installation step.
+    {
+        $g2mlSetupInstall['post'] = $_POST; // To act on, and to fill a form again.
+        $g2mlSetupInstalling      = ($g2mlSetupGrant['mode'] === 'install' && $g2mlSetupMode === 'install' && $g2mlSetupTestCopy === false); // Still a new site.
+
+        if ($g2mlSetupAction === 'setup_database' && $g2mlSetupInstalling === true) // The database details.
+        {
+            $g2mlSetupResult = g2ml_installPostDatabase($g2mlSetupInstall, $_POST);
+        }
+        elseif ($g2mlSetupAction === 'setup_build' && $g2mlSetupInstalling === true) // The database build.
+        {
+            $g2mlSetupResult = g2ml_installPostBuild($g2mlSetupInstall, $_POST);
+        }
+        elseif ($g2mlSetupAction === 'setup_admin' && $g2mlSetupInstalling === true) // The first administrator.
+        {
+            $g2mlSetupResult = g2ml_installPostAdmin($g2mlSetupInstall, $_POST);
+
+            if (isset($_SESSION[G2ML_WIZARD_SESSION_KEY]) && $_SESSION[G2ML_WIZARD_SESSION_KEY]['mode'] === 'signin') // Now signed in as them.
+            {
+                $g2mlSetupGrant = $_SESSION[G2ML_WIZARD_SESSION_KEY]; // The new grant.
+            }
+        }
+        elseif ($g2mlSetupAction === 'setup_finish' && ($g2mlSetupGrant['mode'] === 'signin' || $g2mlSetupGrant['mode'] === 'unlocked')) // The lock file.
+        {
+            $g2mlSetupResult = g2ml_installPostFinish($g2mlSetupInstall);
+        }
+        else // Not for this kind of session.
+        {
+            $g2mlSetupResult = g2ml_installAnswer(409, g2ml_wizardText('setup.not_now', 'That cannot be done now. Nothing was done.'));
+        }
+
+        if ($g2mlSetupResult['done'] !== '') // Worked: show the next screen afresh.
+        {
+            g2ml_setupDone($g2mlSetupResult['done']);
+        }
+
+        $g2mlSetupStatus = $g2mlSetupResult['status']; // Its status.
+        $g2mlSetupError  = $g2mlSetupResult['error'];  // And why.
     }
     elseif ($g2mlSetupGrant !== null) // Already in: the other forms are for coming in.
     {
@@ -694,15 +753,21 @@ if ($g2mlSetupGrant !== null) // In.
         $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_recovery', 'You came in with a recovery code because nobody can sign in right now. You will be let out after 30 minutes without an action.')) . '</p>'; // How.
     }
 
-    // ------------------------------------------------------------------------
-    // The install, upgrade and recovery screens (pieces W7b and W7c of the
-    // plan) are added here. Everything below this line may assume that
-    // $g2mlSetupGrant holds a checked grant and $g2mlSetupDb (when not null)
-    // is the connection the access check used. The plan engine changes that
-    // connection's session settings (#399): call it after the checks above,
-    // never before.
-    // ------------------------------------------------------------------------
-    $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_next', 'The install and upgrade steps will appear on this page in the next version of the wizard. Nothing has been changed.')) . '</p>'; // Plain about what is not built yet.
+    // The screens for what was let in to do. The plan engine changes the connection's session settings (#399), so it
+    // is only ever used here, after the access checks above.
+    if ($g2mlSetupGrant['mode'] === 'install') // A new installation.
+    {
+        $g2mlSetupBody .= g2ml_installBody($g2mlSetupInstall);
+    }
+    elseif (($g2mlSetupGrant['mode'] === 'signin' || $g2mlSetupGrant['mode'] === 'unlocked') && g2ml_installCanFinish($g2mlSetupInstall) === true) // Built, not yet locked.
+    {
+        $g2mlSetupBody .= g2ml_installFinishBody();
+    }
+    else
+    {
+        // The upgrade and repair screens (piece W7c of the plan) are added here.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_next', 'The upgrade and repair steps will appear on this page in the next version of the wizard. Nothing has been changed.')) . '</p>'; // Plain about what is not built yet.
+    }
 
     $g2mlSetupBody .= g2ml_setupForm('sign_out', '', g2ml_wizardText('setup.sign_out', 'Leave the setup wizard'), 'secondary'); // Leave.
 }
@@ -747,6 +812,11 @@ else // 'recovery' or 'unlock'.
     {
         $g2mlSetupTitle = g2ml_wizardText('setup.recovery_title', 'Recover the setup wizard'); // The heading.
         $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.recovery_intro', 'Nobody can sign in to the setup wizard right now: the database cannot be reached, or no global administrator account can sign in.')) . '</p>'; // Why.
+    }
+
+    if (g2ml_oldImportLockState($g2mlSetupFiles['lock']) === 'absent') // Perhaps a new site with wrong database details.
+    {
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.recovery_new_site', 'If this is a new installation, check the database details in web/_auth_keys/auth_creds.php, or delete that file, then reload this page.')) . '</p>'; // The way out.
     }
 
     $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.recovery_how', 'Press the button to write a recovery code to the file web/_auth_keys/.setup_recovery_token on the server. Open that file with SFTP or your host\'s file manager, copy the code and paste it below. The code works once, for 60 minutes.')) . '</p>'; // What to do.

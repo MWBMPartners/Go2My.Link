@@ -94,8 +94,8 @@ define('G2ML_ROLE_LEVELS', [
  * Derive a schema-valid username base from an email address's local-part.
  *
  * Lowercases the local-part (the substring before '@'), strips every
- * character outside the installer's allowed charset [a-z0-9._-]
- * (web/Go2My.Link/public_html/install/index.php:871), collapses runs of 2
+ * character outside the setup wizard's allowed charset [a-z0-9._-]
+ * (web/_functions/setup/install_steps.php), collapses runs of 2
  * or more separators (., _, -) down to a single hyphen, and trims leading
  * and trailing separators. The result is truncated to leave room for a
  * uniqueness suffix, and padded with random alphanumeric characters if it
@@ -123,7 +123,7 @@ function g2ml_deriveUsernameBase(string $email): string
 
     $base = strtolower($localPart);
 
-    // Strip every character outside the installer's allowed charset.
+    // Strip every character outside the setup wizard's allowed charset.
     $base = preg_replace('/[^a-z0-9._-]/', '', $base);
 
     if ($base === null)

@@ -380,7 +380,7 @@ test('#377: a site key may be no secret key, whichever of the two is typed last'
 
 test('#377: no file still describes CAPTCHA constants, and the staff page warns about open forms', function (): void
 {
-    foreach (['web/_auth_keys/auth_creds.example.php', 'web/Go2My.Link/public_html/install/index.php'] as $file) // Both.
+    foreach (['web/_auth_keys/auth_creds.example.php', 'web/_functions/setup/install_steps.php'] as $file) // Both.
     {
         $text = g2mlFollowTest_read($file); // The file.
         assert_same(0, preg_match('/(RECAPTCHA|TURNSTILE)_(SITE|SECRET)_KEY/', $text), $file . ' still defines a CAPTCHA constant'); // Gone.

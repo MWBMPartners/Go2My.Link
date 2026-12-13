@@ -22,11 +22,11 @@ behind it.
 While the old MWlink service answers on `g2my.link`, change nothing about that
 domain until its switch ([INSTALL.md](INSTALL.md), step 45).
 
-Dreamhost must offer PHP 8.4 or newer, with the `mysqli`, `openssl` and `mbstring` extensions and
-Argon2id password hashing. Whether Dreamhost offers PHP 8.6 is not confirmed. Choose PHP 8.4 or
+Dreamhost must offer PHP 8.4 or newer, with the `mysqli`, `openssl`, `mbstring`, `dom`, `json` and
+`zlib` extensions, Argon2id password hashing, and web requests from PHP (`curl` or `allow_url_fopen`). Whether Dreamhost offers PHP 8.6 is not confirmed. Choose PHP 8.4 or
 8.5 for each domain when it is pointed at the new copy (`g2my.link` only at its switch), and
 choose 8.6 only after you have checked it
-yourself (pre-launch checklist A28). If the installer finds a PHP that is a pre-release or newer
+yourself (pre-launch checklist A28). If the setup wizard finds a PHP that is a pre-release or newer
 than the tested versions, it warns but does not stop (see `docs/INSTALL.md`).
 
 ### ✅ What to do on the owner's side after the PHP 8.6 readiness work (#308)
@@ -199,8 +199,8 @@ is a test copy. Otherwise the file `.g2ml-channel` at the top of the copy (besid
 | Set-up | Where the file comes from |
 | --- | --- |
 | Automatic upload | Every real upload writes it, before any code |
-| New installation with the installer, no file yet | When you press the final button, the installer writes `live` only if the folder is named `live` or you opened it on a live address (`go2my.link`, `www.go2my.link`, and so on). Otherwise it shows a notice and you create the file yourself |
-| Installation without the installer, or an existing one | Create `web/.g2ml-channel` containing `live` yourself |
+| New installation with the setup wizard, no file yet | When you create the first administrator, the wizard writes `live` only if the folder is named `live` or you opened it on a live address (`go2my.link`, `www.go2my.link`, and so on). Otherwise it shows a notice and you create the file yourself |
+| Installation without the wizard, or an existing one | Create `web/.g2ml-channel` containing `live` yourself |
 | Local development | Nothing needed to browse the site. To try timed jobs or clean-ups, to save site-wide settings, or (under a web server other than `php -S`) to make a data download, create `web/.g2ml-channel` containing `live` (git ignores it), only against a local database |
 
 **Only a copy known to be `live` runs timed jobs and clean-ups.** A copy with no
@@ -557,7 +557,7 @@ menu names may differ.) Choose PHP 8.4 or 8.5 and switch HTTPS on. **Not for
 order in [INSTALL.md](INSTALL.md): with the old data, `g2my.link` changes only
 after the move has passed (step 45), and nothing about it is touched before
 then. Set up the
-live copy's credentials (Step 9) in the same sitting; the installer needs a
+live copy's credentials (Step 9) in the same sitting; the setup wizard needs a
 domain pointing at the copy. Point test addresses only after their copy has its
 credentials.
 
@@ -578,8 +578,8 @@ up the same way).
 - **Reusing credentials from an older server layout:** as below, copying from
   the old folders.
 
-**Then the test copies (alpha, beta, rc), by copying.** ⚠️ **Never run the installer for a test
-copy** (it refuses there, #357). It would work on the shared live database and make new encryption keys,
+**Then the test copies (alpha, beta, rc), by copying.** ⚠️ **Never install a test copy through the
+setup wizard** (it refuses there, #357). It would work on the shared live database and make new encryption keys,
 so the copy could not read the live encrypted data. Instead:
 
 1. Copy the shared `auth_creds.php` to `<copy>/_auth_keys/`, and each
@@ -587,10 +587,9 @@ so the copy could not read the live encrypted data. Instead:
    servers may call that folder `_auth_keys`). Keep `ENCRYPTION_SALT` and
    `ENCRYPTION_KEY_SECONDARY` unchanged. Set the files to `0600`.
 2. Make the lock file `<copy>/_auth_keys/.installed`, containing any one line.
-3. Delete `<copy>/Go2My.Link/public_html/install/`.
 
-Do items 2 and 3 straight after the first upload of a test copy, even before it
-has an address.
+Do item 2 straight after the first upload of a test copy, even before it has an
+address.
 
 #### ⚠️ Test copies work on live data
 
@@ -692,7 +691,8 @@ What a person who is not let in gets:
   owner may use that copy; otherwise the answer says the key cannot be used on
   this test site.
 - **The timed-job address:** 403 and the line `Forbidden`.
-- **The installer:** a 403 on any test copy or test address, for everyone.
+- **The setup wizard:** it never installs or repairs a test copy or test address; only a global
+  administrator's sign-in is offered.
 
 It fails closed: if the database cannot be reached, nobody is let in (503); if
 `tblTestCopyAccess` is missing, only global administrators are. A command run
@@ -838,7 +838,7 @@ Needs `web/_sql/migrations/053_test_copy_values.sql` on an existing database
   ([D-071](decisions/D-071-test-copy-unreadable-shows-live-with-banner.md)). A
   signed-in global administrator sees a red warning at the top of the main site's
   and the dashboard's pages. The g2my.link and lnks.page pages show no warning.
-- The installer writes live settings, so it must never be run for a test copy.
+- The setup wizard's installation writes live settings, so it is refused on a test copy.
 - Only the folder name or `.g2ml-channel` makes a copy a test copy; the web
   address never does. A copy marked `live` never reads the table.
 - A copy that **nothing identifies** (no readable `.g2ml-channel`, and not in a
@@ -846,8 +846,7 @@ Needs `web/_sql/migrations/053_test_copy_values.sql` on an existing database
   site-wide setting, and to change the encryption key. So mark every copy,
   including live. For local development, create `web/.g2ml-channel` containing
   `live` (local database only), or use PHP's built-in server (`php -S`), which
-  may save without it. The installer does not save settings this way and works
-  as before.
+  may save without it. The setup wizard does not save settings this way.
 
 **Limits.** A test copy shows its own values. When something is created or
 switched on there (links, LinksPages, custom domains, API keys and requests,
@@ -1001,8 +1000,8 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 
 ### 💻 Debug output in local development
 
-1. 🗄️ Set up a local database and create a global administrator (the installer
-   does this).
+1. 🗄️ Set up a local database and create a global administrator (the setup
+   wizard does this).
 2. 🔑 Sign in as that administrator. The panel then appears on the next page.
 3. 🔢 If your address has a port number (for example `localhost:8000`), the site
    treats it as production: add `?debug=true`. The sign-in cookie is then marked
@@ -1016,7 +1015,7 @@ PHP may take a few minutes to notice a new or changed `.user.ini`.
 ### 🆕 New Installation
 
 **Follow [INSTALL.md](INSTALL.md)** for the steps and their checks. What the
-installer imports into the database you name (any name), listed here for
+setup wizard imports into the database you name (any name), listed here for
 reference. No migration is part of a new installation.
 
 1. 🚨 The database's collation is checked first — see below
@@ -1761,7 +1760,7 @@ See owner action **A46** in
 and `tblUsers.termsVersion` (#355). On an existing database run it, after `054`,
 and apply seed `109_sign_up_terms_translations.sql` **before** the new code is
 uploaded: sign-up fails without the columns. It is safe to run again. Existing,
-installer-made and moved accounts are left empty; since #365 they are asked to
+wizard-made and moved accounts are left empty; since #365 they are asked to
 accept at their next sign-in (see "Accepting the Terms at the next sign-in"
 below). See checklist row A65.
 
@@ -1790,7 +1789,7 @@ either table. See owner action **A68** in
 
 Accounts with no acceptance of the Terms recorded (`tblUsers.termsAcceptedAt`
 empty: accounts moved from the old service, accounts made before #355, and the
-installer's first administrator) are asked to tick the two sign-up boxes the
+setup wizard's first administrator) are asked to tick the two sign-up boxes the
 next time they use the site. Until they do:
 
 - every page of the dashboard and the main site sends them to `/accept-terms`
@@ -1937,17 +1936,19 @@ What it does, in plain words:
 Not yet checked: the real Dreamhost host and its time limits. Its tests run on MySQL 8.4 and MariaDB 11.4
 (see `tests/README.md`).
 
-#### 🚪 The setup wizard's front door — who may open it (#383, W7a)
+#### 🚪 The setup wizard — who may open it, and the first installation (#383)
 
 The new setup wizard lives at `admin.go2my.link/setup/` (`web/Go2My.Link/_admin/public_html/setup/index.php`,
-rules in `web/_functions/setup/wizard_access.php`). So far it only decides who may come in; the install,
-upgrade and repair screens come next (W7b, W7c), and until then the old installer and the manual steps in
-this document still apply. It does not load the rest of the site, so it works while the database is empty or
+rules in `web/_functions/setup/wizard_access.php`). It performs a **first installation** (screens in
+`web/_functions/setup/install_screens.php`, the work in `install_steps.php`; steps in
+[INSTALL.md](INSTALL.md), Part 3). The old `install/` installer has been removed. The upgrade and repair
+screens are not built yet (W7c), so an existing database still needs the manual steps in this document.
+It does not load the rest of the site, so it works while the database is empty or
 broken. The state of the site decides the way in; nobody chooses it:
 
 - **A new site** (no lock file `_auth_keys/.installed`, and no global administrator and no ordinary account
   in the database; accounts the old-data import brought in do not count, as D-135 says): the install code
-  from `_auth_keys/.install_token`, the same file the old installer uses. Once any global administrator exists,
+  from `_auth_keys/.install_token`. Once any global administrator exists,
   the install code is never offered again, even if the lock file has gone.
 - **A working site**: the wizard's own sign-in, for a global administrator only, typed again even when already
   signed in to the dashboard. The account must be switched on, not suspended, not locked, not erased, must not
@@ -1974,17 +1975,24 @@ record as it was. `.setup_attempts.lock` is an empty file beside it that makes r
 cannot be counted it is not checked. If there is no record yet and one cannot be written, the wizard does not
 open. Both need PHP to be able to create and rename files in `_auth_keys/`.
 
+**How an installation is kept safe.** The database details are saved to `_auth_keys/auth_creds.php` (`0600`)
+as soon as they have been checked, with two new keys; changing them later keeps the keys and every line added
+by hand (#324), and leaves a copy of the old file (`auth_creds.before-…php`) beside it. The database must be
+empty or hold this site's own recorded steps; tables with accounts, other people's tables and a hand import
+with no record are refused. The build does as much as fits in one request and is safe to leave and resume.
+No script runs in the browser. The lock file is written by the last button, "Finish the installation".
+
 Everything is refused over plain HTTP, and a refused request gets no cookie. The wizard's session has its own
 cookie (`g2ml_setup`, only for `/setup/`), is kept in `_sessions/setup/` where the host allows it, ends 30
 minutes after the last action and 8 hours after it began, and ends at once when the site changes under it (for
 example the install finishes, or the signed-in account is suspended). Session files not used for 30 minutes are
 deleted on the next visit to the wizard (only where they are in `_sessions/setup/`; otherwise the host's own
 clearing applies). Every form carries its own CSRF code.
-Nothing here writes to the database. The upload never touches any of these files (`_auth_keys/` and
+Apart from the installation itself and the sign-in check, the wizard does not write to the database. The upload never touches any of these files (`_auth_keys/` and
 `_sessions/` are excluded).
 
 Tested on MySQL 8.4 and MariaDB 11.4 with the page run as a browser would (`tests/unit/setup_wizard_access_test.php`,
-`tests/integration/setup_wizard_access_test.php`). Not yet checked on the real host: the session folder
+`tests/integration/setup_wizard_access_test.php` and `setup_wizard_install_test.php`). Not yet checked on the real host: the session folder
 setting, file permissions of the files PHP makes, and reading the code files through the file manager.
 
 #### 🏢 Migration `059` — which organisation an organisation answer is about (needed on an EXISTING database)
@@ -2048,7 +2056,7 @@ It is safe to run more than once. See owner action **A80** in
 
 Every file in `web/_sql/migrations/` has an undo file with the same name in
 `web/_sql/migrations_undo/`. Nothing runs them on a real database by itself: the
-installer and the data move do not use them, and the upload script does not send
+setup wizard and the data move do not use them, and the upload script does not send
 them to the server, so run them from your own copy of the repository. The
 automatic checks (CI) do run them, on throwaway databases only.
 
@@ -2164,7 +2172,7 @@ The table is for a database **made from OLDER files**. Check what yours has
 
 ## 🔑 Credentials Setup
 
-The installer does all of this ([INSTALL.md](INSTALL.md), Part 3). By hand, for
+The setup wizard does all of this ([INSTALL.md](INSTALL.md), Part 3). By hand, for
 local development or a repair (the upload never sends `_auth_keys/`, so the
 template exists only in the repository):
 
@@ -2186,7 +2194,7 @@ template exists only in the repository):
 5. 🔗 Ensure each component's thin include exists —
    `<Comp>/.auth/auth_creds.php` for `Go2My.Link`, `G2My.Link`, and
    `Lnks.page` — each just `require_once`s the shared file above so all three
-   sites use the same database and keys. The web installer creates these
+   sites use the same database and keys. The setup wizard creates these
    automatically (0700 directory, 0600 file); the automatic upload never
    creates them (see Step 9 of the owner set-up above).
 
@@ -2314,7 +2322,7 @@ one new confirmation link every 15 minutes (`security.verify_resend_cooldown_sec
 resend page does its work after sending the answer only where PHP offers
 `fastcgi_finish_request` or `litespeed_finish_request`; elsewhere a visitor timing it may be able
 to tell that an address is waiting to be confirmed. Which applies on Dreamhost is not checked. Accounts
-moved from the old service and the administrator made by the installer are already confirmed.
+moved from the old service and the administrator made by the setup wizard are already confirmed.
 An account created by hand in the database is not, unless `emailVerified` is set to `1`.
 
 Before uploading to an existing database, list the accounts this affects:

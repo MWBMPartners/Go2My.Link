@@ -359,26 +359,6 @@ then
     } >> "${GITHUB_OUTPUT}"
 fi
 
-# Once this copy has been installed, stop uploading the installer, so that a
-# deleted install/ folder stays deleted. Only the server saying "No such file"
-# counts as "not installed". Any other failure (a dropped connection, a refused
-# permission) stops the run, because guessing would put the installer back.
-write_header "${WORK}/installed.lftp"
-{
-    echo "get \"${TARGET}/_auth_keys/.installed\" -o \"${WORK}/installed\""
-    echo "bye"
-} >> "${WORK}/installed.lftp"
-
-INSTALLED="no"
-if LC_ALL=C lftp -f "${WORK}/installed.lftp" > "${WORK}/installed.log" 2>&1
-then
-    INSTALLED="yes"
-elif ! grep -q 'Access failed: No such file' "${WORK}/installed.log"
-then
-    sed -E 's#sftp://[^/ ]*@#sftp://#g' "${WORK}/installed.log"
-    fail "Could not tell whether this copy is already installed (see the message above). Nothing was uploaded or removed."
-fi
-
 # -----------------------------------------------------------------------------
 # Build the upload.
 # -----------------------------------------------------------------------------
@@ -458,22 +438,12 @@ chmod 644 "${WORK}/channel"
     fi
 
     # Step 1: add and update everything under web/. Removes nothing.
-    ROOT_FLAGS="${EXCLUDE_FLAGS}"
-    if [[ "${INSTALLED}" == "yes" ]]
-    then
-        ROOT_FLAGS="${ROOT_FLAGS} --exclude '^Go2My\\.Link/public_html/install/'"
-    fi
-    echo "mirror --reverse --verbose ${DRY} --no-empty-dirs ${ROOT_FLAGS} \"${SOURCE}/\" \"${TARGET}\""
+    echo "mirror --reverse --verbose ${DRY} --no-empty-dirs ${EXCLUDE_FLAGS} \"${SOURCE}/\" \"${TARGET}\""
 
     # Step 2: in the owned folders only, remove what the repository no longer has.
     for folder in "${OWNED_FOLDERS[@]}"
     do
-        FOLDER_FLAGS="${EXCLUDE_FLAGS}"
-        if [[ "${INSTALLED}" == "yes" && "${folder}" == "Go2My.Link/public_html" ]]
-        then
-            FOLDER_FLAGS="${FOLDER_FLAGS} --exclude '^install/'"
-        fi
-        echo "mirror --reverse --delete --verbose ${DRY} --no-empty-dirs ${FOLDER_FLAGS} \"${SOURCE}/${folder}/\" \"${TARGET}/${folder}\""
+        echo "mirror --reverse --delete --verbose ${DRY} --no-empty-dirs ${EXCLUDE_FLAGS} \"${SOURCE}/${folder}/\" \"${TARGET}/${folder}\""
     done
 
     # The GeoIP database (#43): only when this run fetched one, and never with
@@ -485,11 +455,6 @@ chmod 644 "${WORK}/channel"
 
     echo "bye"
 } >> "${WORK}/deploy.lftp"
-
-if [[ "${INSTALLED}" == "yes" ]]
-then
-    echo "This copy is already installed: the install/ folder is left alone."
-fi
 
 if [[ -n "${DRY}" ]]
 then

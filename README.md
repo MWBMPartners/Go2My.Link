@@ -138,7 +138,7 @@ Go2My.Link/
    > ⚠️ The app loads `auth_creds.php` directly (there is no
    > `auth_creds.local.php` mechanism — do not create one, it is never
    > `require`d). See [`docs/INSTALL.md`](docs/INSTALL.md) for the full
-   > installer-driven setup, including the per-component
+   > setup-wizard-driven setup, including the per-component
    > `<Component>/.auth/auth_creds.php` thin includes each site needs to boot.
 
 3. Edit `web/_auth_keys/auth_creds.php` with your database credentials.

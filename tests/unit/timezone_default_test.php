@@ -26,14 +26,14 @@
  *
  * The fix is one line, date_default_timezone_set('UTC'), placed early in
  * web/_includes/page_init.php (which the application's entry points load)
- * and again at the top of web/Go2My.Link/public_html/install/index.php,
+ * and again at the top of web/Go2My.Link/_admin/public_html/setup/index.php,
  * which does not load page_init.php and needs the same line on its own.
  * This file proves four things:
  *
  *   (a) page_init.php contains the call, and it comes before the first
  *       place that file itself reads the clock — so nothing in page_init.php
  *       can run under the wrong zone even for a moment.
- *   (b) install/index.php contains the call, in the same "before anything
+ *   (b) setup/index.php contains the call, in the same "before anything
  *       else reads the clock" position.
  *   (c) tests/bootstrap.php (loaded by both tests/run.php and
  *       tests/run_integration.php, so both suites are covered) contains the
@@ -155,24 +155,24 @@ test('timezone: page_init.php forces UTC before it reads the clock itself (#214)
 });
 
 // ============================================================================
-// (b) web/Go2My.Link/public_html/install/index.php
+// (b) web/Go2My.Link/_admin/public_html/setup/index.php
 // ============================================================================
 
-test('timezone: the installer forces UTC before it reads the clock itself, independently of page_init.php (#214)', function (): void
+test('timezone: the setup wizard forces UTC before it reads the clock itself, independently of page_init.php (#214)', function (): void
 {
-    $path = dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/install/index.php';
+    $path = dirname(__DIR__, 2) . '/web/Go2My.Link/_admin/public_html/setup/index.php';
 
-    assert_true(file_exists($path), 'install/index.php must exist at ' . $path);
+    assert_true(file_exists($path), 'setup/index.php must exist at ' . $path);
 
     $source = file_get_contents($path);
 
-    assert_true($source !== false, 'Could not read install/index.php');
+    assert_true($source !== false, 'Could not read setup/index.php');
 
     $callOffset = strpos($source, "date_default_timezone_set('UTC')");
 
     assert_true(
         $callOffset !== false,
-        "install/index.php must call date_default_timezone_set('UTC') — it does not load page_init.php"
+        "setup/index.php must call date_default_timezone_set('UTC') — it does not load page_init.php"
     );
 
     $firstClockCallOffset = g2ml_timezoneTest_firstClockCallOffset($source);
@@ -182,7 +182,7 @@ test('timezone: the installer forces UTC before it reads the clock itself, indep
         assert_true(
             $callOffset < $firstClockCallOffset,
             "date_default_timezone_set('UTC') appears at offset {$callOffset}, "
-                . "but install/index.php already reads the clock at offset {$firstClockCallOffset} "
+                . "but setup/index.php already reads the clock at offset {$firstClockCallOffset} "
                 . '— the timezone call must come first'
         );
     }

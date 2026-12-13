@@ -33,7 +33,7 @@ Complete **all** items before beginning the migration:
       contain `DROP TABLE` and `USE` lines, and the old and new databases share
       table names
 - [ ] Create the new database on Dreamhost (any name; this plan calls it
-      NEW_NAME, and the installer and the data move are told it)
+      NEW_NAME, and the setup wizard and the data move are told it)
 - [ ] 🚨 Both databases on the **same database host** (on Dreamhost: the same
       database host name). A **new database user with a new password** is made
       for the new site and given read access to the old database; **never reuse
@@ -50,7 +50,7 @@ Complete **all** items before beginning the migration:
 - [ ] All 85 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
-- [ ] After installing: the installer wrote `auth_creds.php` and made the encryption keys; a private copy is kept ([INSTALL.md](INSTALL.md), steps 22 and 23)
+- [ ] After installing: the setup wizard wrote `auth_creds.php` and made the encryption keys; a private copy is kept ([INSTALL.md](INSTALL.md), steps 22 and 23)
 - [ ] CAPTCHA keys configured (Turnstile or reCAPTCHA): both the site key and the secret key, then each form tried in a real browser (#334; INSTALL.md step 41)
 
 ### 🚨 Server Steps Around the Cutover
@@ -58,7 +58,7 @@ Complete **all** items before beginning the migration:
 - [ ] 🚨 **The `live/` copy has its credentials.** The app starts only from
       `live/<Comp>/.auth/auth_creds.php` plus the shared
       `live/_auth_keys/auth_creds.php`, and the automatic upload creates
-      neither. The installer makes both, and needs go2my.link pointing at the
+      neither. The setup wizard makes both, and needs go2my.link pointing at the
       copy to do it; `g2my.link` waits until the data has moved
       ([`INSTALL.md`](INSTALL.md), steps 14 to 22).
 - [ ] 🚨 **#93 — legacy database password: note it now, act later.**
@@ -72,7 +72,7 @@ Complete **all** items before beginning the migration:
 ### 🌐 Infrastructure
 
 - [ ] `go2my.link` and `admin.go2my.link`: DNS and HTTPS certificates in place
-      **before** the installer ([INSTALL.md](INSTALL.md), step 5)
+      **before** the setup wizard ([INSTALL.md](INSTALL.md), step 5)
 - [ ] `g2my.link`: **change nothing** while the old service answers there; its
       web folder, PHP version and certificate are set at the switch (INSTALL.md,
       step 45)
@@ -98,17 +98,17 @@ Complete **all** items before beginning the migration:
 > batches of 10,000 rows, for about 621,000 rows in the 2026-12-08 export; on this host you run file 09 in phpMyAdmin once per batch,
 > see [INSTALL.md](INSTALL.md), Part 4).
 
-> 🧭 **Phases A–C are what the web installer does** (`/install/`, owner
-> decision D-002), in its database step: it imports every schema, procedure
-> and seed file into the database you name, then creates the first
-> administrator. The lists below are reference; to do it by hand, follow
-> [INSTALL.md](INSTALL.md), "Importing by hand". Phase D, the old data move,
-> comes after either way.
+> 🧭 **Phases A–C are what the setup wizard does** (`admin.go2my.link/setup/`,
+> [INSTALL.md](INSTALL.md), Part 3): it builds every schema, procedure and seed
+> file into the database you name, records each step, then creates the first
+> administrator. The lists below are reference only; a database filled by hand
+> is for practice, because the wizard refuses it. Phase D, the old data move,
+> comes after the wizard.
 
 ### Phase A: Schema & Seeds (New Database)
 
 The files, **in order** (each starts with ``USE `mwtools_Go2MyLink`;`` the
-installer skips that line, and `000_create_database.sql`'s `CREATE DATABASE`,
+setup wizard skips that line, and `000_create_database.sql`'s `CREATE DATABASE`,
 and uses the database you name. By hand into another name, skip `000` and
 remove the line):
 
@@ -262,7 +262,7 @@ This list matches `docs/DEPLOYMENT.md` → New Installation, step 4, as at
 
 #### 🧾 What is needed first
 
-- The new database installed by the installer (or by Phases A–C by hand) from
+- The new database installed by the setup wizard (or by Phases A–C by hand) from
   **today's** files. Every data-move file stops at once if the selected
   database is not a Go2My.Link database with today's schema.
 - The old database **already on the host**, on the **same database server**,
@@ -287,7 +287,7 @@ php web/_sql/move_old_data.php --old-db=OLD_NAME --new-db=NEW_NAME --links-owner
 Both database names are given there and nowhere else: no file is edited.
 `--new-db` can be left out on a host that has command-line PHP (the owner's does
 not, D-103), where it is read from the shared
-`web/_auth_keys/auth_creds.php` the installer wrote (`DB_NAME`, with
+`web/_auth_keys/auth_creds.php` the setup wizard wrote (`DB_NAME`, with
 `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_PORT`). For a throwaway local database,
 set `G2ML_MOVE_DB_HOST`, `G2ML_MOVE_DB_PORT`, `G2ML_MOVE_DB_USER` and
 `G2ML_MOVE_DB_PASS` instead. `--step=check`, `--step=move` and `--step=verify`
@@ -396,7 +396,7 @@ it, by the verification:
 | `domain-taken` | The organisation came across, but its short web address is already used here (for example `g2my.link` itself). |
 | `org-not-moved` | The row's organisation did not come across. (Organisation handles are matched ignoring capitals, as the old database did, so an account, category, link or setting naming `Acme` belongs to the organisation `acme`; it is stored with the organisation's own spelling.) |
 | `no-username` / `no-email` | An old account with no username, or no email address (it could never set a password, because every password must be reset). |
-| `username-taken` / `email-taken` | An account made in the new site already has this username or email (ignoring capitals). **This is how an old account with the same email as the installer's administrator is handled**: it is listed, never merged (before #317 it would have quietly renamed the administrator). The detail gives the new account's number. |
+| `username-taken` / `email-taken` | An account made in the new site already has this username or email (ignoring capitals). **This is how an old account with the same email as the setup wizard's administrator is handled**: it is listed, never merged (before #317 it would have quietly renamed the administrator). The detail gives the new account's number. |
 | `no-id` | An old category with no ID. |
 | `id-taken` | A category made in the new site already has this ID in the same organisation. (A **link** whose old number is taken is not left behind: it comes with a new number, listed by the verification as "Links with a new number"; nothing refers to a link by its number.) |
 | `code-taken` | A link made in the new site already has this code in the same organisation. **Its destination is not changed** (before #317 it would have been quietly replaced). |
@@ -454,7 +454,7 @@ and a stop rule. This is the route for the owner's host.
   Running `044` afterwards is harmless. `044` no longer names a database: it
   works on the selected one.
 - **`009`–`019`** patch columns, keys and checks that today's schema files
-  already have. On a database **made by the installer from today's files**
+  already have. On a database **made by the setup wizard from today's files**
   none is to be run, including `016` and `019`: schema
   `011_core_subscription_tiers.sql` already creates
   `tblSubscriptionTiers.hasCustomHTML` and `010_core_settings.sql` already
@@ -465,10 +465,10 @@ and a stop rule. This is the route for the owner's host.
   `044` work on the selected database. **Every other migration** (`009`–`021`,
   `042`, `043` and `045` onwards) still starts with ``USE `mwtools_Go2MyLink`;`` and
   so only works on a database of that name unless that line is removed. Every
-  schema and seed file starts with the same line too; the installer skips it and
+  schema and seed file starts with the same line too; the setup wizard skips it and
   uses the database you name.
 - **Other catch-up files after `019`** are covered in `docs/DEPLOYMENT.md`. A
-  database made by the installer from today's files does not need them
+  database made by the setup wizard from today's files does not need them
   (`052`, below, is a launch step).
 
 ```
@@ -827,7 +827,7 @@ switch):
 
 The order is set in [INSTALL.md](INSTALL.md): go2my.link and
 admin.go2my.link first, **with DNS and certificates in place before the
-installer** (INSTALL.md, steps 5 and 14); `g2my.link` only after the data move
+setup wizard** (INSTALL.md, steps 5 and 14); `g2my.link` only after the data move
 has passed (step 45), then the move is run once more. Until then change nothing
 about `g2my.link`, including its DNS settings.
 
@@ -836,7 +836,7 @@ For each domain, at its turn:
 1. **Update the A record** to the Dreamhost IP, if it does not already point there
 2. **Verify CNAME** for `admin.go2my.link` → `go2my.link`
 3. **Check the certificate** (Let's Encrypt, from the Dreamhost panel) before
-   using the domain; the installer needs it for `go2my.link`
+   using the domain; the setup wizard needs it for `go2my.link`
 4. **Test HTTPS**: certificates must be valid
 5. **Test redirects**: `http://` must redirect to `https://`
 6. **Test short URL resolution** once `g2my.link` has switched:

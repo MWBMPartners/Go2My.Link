@@ -21,7 +21,7 @@
  *     or mariadb command-line client (the way CI has always imported): the
  *     table list, the columns, the indexes, the stored procedure names and
  *     bodies, and the setting keys must be the same;
- *   - a second throwaway database filled by the installer's old splitter: the
+ *   - a second throwaway database filled by the retired installer's old splitter: the
  *     number of rows in every table, the setting keys and the wording keys
  *     must be the same.
  *
@@ -48,11 +48,6 @@ if (!isset($db) || !($db instanceof mysqli))
     return;
 }
 
-if (!defined('G2ML_INSTALLER_FUNCTIONS_ONLY'))
-{
-    define('G2ML_INSTALLER_FUNCTIONS_ONLY', true);
-}
-
 // The runner under test. G2ML_W1_RUNNER_FILE names another copy of it (the
 // check that this test can fail loads a deliberately broken copy this way).
 $g2mlW1RunnerFile = (string) getenv('G2ML_W1_RUNNER_FILE');
@@ -64,7 +59,7 @@ if ($g2mlW1RunnerFile === '')
 
 require_once $g2mlW1RunnerFile;
 // The old splitter, for the comparison only.
-require_once dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/install/index.php';
+require_once dirname(__DIR__) . '/install_support.php';
 
 $g2mlW1Suffix = bin2hex(random_bytes(5));
 $g2mlW1       = [
@@ -507,7 +502,7 @@ test('sql runner db: the new runner gives the same rows as the installer\'s old 
     g2ml_w1_create($g2mlW1['old']);
     $old = g2ml_w1_connect($g2mlW1['old']);
 
-    $imported = g2ml_install_import($old, $g2mlW1['sql']);
+    $imported = g2ml_test_import($old, $g2mlW1['sql']);
     assert_true($imported['ok'], 'The old splitter failed: ' . substr(serialize($imported['log']), -400));
 
     $new = g2ml_w1_connect($g2mlW1['one']);

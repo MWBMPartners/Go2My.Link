@@ -84,13 +84,13 @@ test('migrations (#340): every undo file warns first, names the backup and choos
     }
 });
 
-test('migrations (#340): the installer, the data move and the automatic checks do not name the undo folder', function (): void
+test('migrations (#340): the setup wizard, the data move and the automatic checks do not name the undo folder', function (): void
 {
     // The top of the repository.
     $root = dirname(__DIR__, 2) . '/';
 
-    // The three places that pick up SQL files by folder.
-    foreach (['web/Go2My.Link/public_html/install/index.php', 'web/_sql/move_old_data.php', '.github/workflows/ci.yml'] as $file)
+    // The places that pick up SQL files.
+    foreach (['web/_functions/setup/install_steps.php', 'web/_functions/setup/plan_engine.php', 'web/_sql/move_old_data.php', '.github/workflows/ci.yml'] as $file)
     {
         // None of them names the folder.
         assert_false(str_contains((string) file_get_contents($root . $file), 'migrations_undo'), $file);

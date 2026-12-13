@@ -302,9 +302,9 @@ test('environment: the installer, the cookie page and page_init use the shared r
 {
     $web = dirname(__DIR__, 2) . '/web';
 
-    $installer = (string) file_get_contents($web . '/Go2My.Link/public_html/install/index.php');
+    $installer = (string) file_get_contents($web . '/_functions/setup/install_steps.php');
     assert_contains('g2ml_installerMarkCopy($copyRoot, ', $installer);
-    assert_contains("\$result['notices'][] = \$markNotice;", $installer);
+    assert_contains("\$result['notices'][] = \$notice;", $installer);
 
     $cookiePage = (string) file_get_contents($web . '/Go2My.Link/public_html/pages/legal/cookies/index.php');
     assert_contains('g2ml_browserStorageTable(', $cookiePage); // The page prints the shared list (#349).

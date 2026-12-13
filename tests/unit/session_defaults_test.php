@@ -70,7 +70,7 @@ function g2ml_sessionDefaultsMissing(string $source): array
     // Comments are removed first, so text inside a comment never counts.
     $source = g2ml_sessionDefaultsWithoutComments($source);
 
-    $sessionStart = strpos($source, 'session_start();');
+    $sessionStart = strpos($source, 'session_start(');
 
     if ($sessionStart === false)
     {
@@ -99,7 +99,7 @@ function g2ml_sessionDefaultsMissing(string $source): array
 
 $g2mlSessionDefaultsFiles = array(
     'page_init.php' => dirname(__DIR__, 2) . '/web/_includes/page_init.php',
-    'installer'     => dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/install/index.php',
+    'setup wizard'  => dirname(__DIR__, 2) . '/web/_functions/setup/wizard_access.php',
 );
 
 foreach ($g2mlSessionDefaultsFiles as $g2mlSessionDefaultsName => $g2mlSessionDefaultsPath)

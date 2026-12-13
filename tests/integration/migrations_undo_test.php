@@ -44,17 +44,10 @@ if (!defined('G2ML_MOVE_FUNCTIONS_ONLY'))
     define('G2ML_MOVE_FUNCTIONS_ONLY', true);
 }
 
-// Load the installer's functions without showing its pages.
-if (!defined('G2ML_INSTALLER_FUNCTIONS_ONLY'))
-{
-    // Say so.
-    define('G2ML_INSTALLER_FUNCTIONS_ONLY', true);
-}
-
 // The move functions.
 require_once dirname(__DIR__, 2) . '/web/_sql/move_old_data.php';
-// The installer's import and file runner.
-require_once dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/install/index.php';
+// A plain import of the SQL files, to make a site to work on.
+require_once dirname(__DIR__) . '/install_support.php';
 
 // A random ending, so two runs cannot use the same names.
 $g2mlUndoSuffix = bin2hex(random_bytes(5));
@@ -141,7 +134,7 @@ function g2ml_undo_run(string $folder, string $number): string
     $sql = (string) preg_replace('#^/\*.*?^\*/#ms', '', (string) file_get_contents($paths[0]));
 
     // Run each statement in turn.
-    foreach (g2ml_install_split_sql($sql) as $statement)
+    foreach (g2ml_test_splitSql($sql) as $statement)
     {
         // The throwaway database stays selected.
         if (preg_match('/^USE\b/i', $statement) === 1)
@@ -335,7 +328,7 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     // Text is sent as the application sends it.
     assert_true(mysqli_set_charset($g2mlUndo['conn'], 'utf8mb4'));
     // Schema, procedures and seeds.
-    $import = g2ml_install_import($g2mlUndo['conn'], $g2mlUndo['sql']);
+    $import = g2ml_test_import($g2mlUndo['conn'], $g2mlUndo['sql']);
     // The last line names a failure.
     $last = $import['log'][count($import['log']) - 1];
     // It worked.
@@ -501,7 +494,7 @@ test('undo (#340) 000 to 008: after the data move, nothing is lost; only unchang
     // Fill the new one.
     assert_true(mysqli_select_db($g2mlUndo['conn'], $g2mlUndo['new']));
     // As the installer does.
-    assert_true(g2ml_install_import($g2mlUndo['conn'], $g2mlUndo['sql'])['ok']);
+    assert_true(g2ml_test_import($g2mlUndo['conn'], $g2mlUndo['sql'])['ok']);
     // Before any move the record tables can be made.
     g2ml_undo_run('migrations', '000');
     // Undo the empty tables.

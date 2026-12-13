@@ -187,11 +187,11 @@
 - 🔴 **Outstanding manual action (#93):** rotate the plaintext legacy DB credential that was in `web/G2My.Link/public_html_legacy/dbConfig.php` (never committed to git; now gitignored; treat as compromised) and remove/archive that legacy dir.
 - See [audit-2026-06-04](audit-2026-06-04.md) and [installer-schema-cuercode-2026-06](installer-schema-cuercode-2026-06.md) for detail; reports in `docs/AUDIT_2026-06-04.md` and `docs/SCHEMA_REVIEW_2026-06-04.md`.
 
-## 🧰 Installer (2026-06, credential-dir note updated 2026-07-19)
+## 🧰 First installation (the setup wizard since #383 W7b; the old `install/` installer is removed)
 
-- **Web installer:** `web/Go2My.Link/public_html/install/index.php` (+ `.htaccess`) — self-locking, HTTPS-required, proof-of-control-token-gated, full-bootstrap wizard for all 3 components. Steps: requirements → DB test → import schema/procedures/seeds → create GlobalAdmin → generate keys + write shared `auth_creds.php` (0600) → lock.
-- **Credential model:** the 3 components share ONE server-wide `web/_auth_keys/auth_creds.php`; each component's `<Component>/.auth/auth_creds.php` (dot-prefixed, renamed from `_auth_keys/` — see #160 and patterns.md) is a thin `require_once` include of it. The installer writes the shared file and now also `mkdir`s each component's `.auth/` (0700) when absent (#160 — previously a fresh install couldn't bootstrap). The installer's own lock/token files stay at the shared `web/_auth_keys/.installed` / `.install_token` — unaffected by the rename.
-- **GlobalAdmin creation:** `g2ml_hashPassword()` (Argon2id) + INSERT into `tblUsers` (role `GlobalAdmin`, org `[default]`) + `tblUserAccountTypes` (accountTypeID `globaladmin`).
+- **Setup wizard:** `web/Go2My.Link/_admin/public_html/setup/index.php`, screens and work in `web/_functions/setup/install_screens.php` and `install_steps.php`, access rules in `wizard_access.php`. Check, database, build (plan engine), first administrator, finish (lock).
+- **Credential model:** the 3 components share ONE server-wide `web/_auth_keys/auth_creds.php`; each component's `<Component>/.auth/auth_creds.php` (dot-prefixed, renamed from `_auth_keys/` — see #160 and patterns.md) is a thin `require_once` include of it. The setup wizard writes the shared file and now also `mkdir`s each component's `.auth/` (0700) when absent (#160 — previously a fresh install couldn't bootstrap). The wizard's lock/token files stay at the shared `web/_auth_keys/.installed` / `.install_token` — unaffected by the rename.
+- **GlobalAdmin creation:** `g2ml_hashPassword()` (Argon2id) + INSERT into `tblUsers` (role `GlobalAdmin`, org `[default]`) + `tblUserAccountTypes` (accountTypeID `global-admin`).
 - Docs: `docs/INSTALL.md`. Runtime files `_auth_keys/.install_token` + `.installed` (shared) and each component's `.auth/auth_creds.php` are gitignored/untracked.
 - ⚠️ **Live-server cutover gap (#160):** the rename has no live-server migration step yet — the production host still has the old `<Component>/_auth_keys/` dirs. The one-off fix is 3 `mv`s (`_auth_keys` → `.auth` per component); see .github/HANDOFF.md.
 

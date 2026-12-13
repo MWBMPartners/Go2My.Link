@@ -37,11 +37,11 @@
  *        (the "auth_creds.php" pattern, with this template re-included via
  *        the "!auth_creds.example.php" negation).
  *
- *     In production, the web installer (web/Go2My.Link/public_html/install/
- *     index.php) generates and writes the real auth_creds.php for you —
+ *     In production, the setup wizard (admin.go2my.link/setup/) generates
+ *     and writes the real auth_creds.php for you —
  *     including generating ENCRYPTION_SALT / ENCRYPTION_KEY_SECONDARY and
  *     setting 0600 permissions — so manual copying of this template is only
- *     needed for local development or manual/non-installer setups.
+ *     needed for local development or manual setups.
  *
  * ⚠️  SECURITY NOTICE:
  *     - This file MUST be stored OUTSIDE of any web-accessible directory.

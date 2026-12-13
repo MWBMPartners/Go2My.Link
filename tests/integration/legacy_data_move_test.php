@@ -58,13 +58,9 @@ if (!defined('G2ML_MOVE_FUNCTIONS_ONLY'))
     define('G2ML_MOVE_FUNCTIONS_ONLY', true);
 }
 
-if (!defined('G2ML_INSTALLER_FUNCTIONS_ONLY'))
-{
-    define('G2ML_INSTALLER_FUNCTIONS_ONLY', true);
-}
-
 require_once dirname(__DIR__, 2) . '/web/_sql/move_old_data.php';
-require_once dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/install/index.php';
+require_once dirname(__DIR__, 2) . '/web/_functions/setup/install_steps.php';
+require_once dirname(__DIR__) . '/install_support.php';
 
 $g2mlLdmSuffix  = bin2hex(random_bytes(5));
 $g2mlLdm        = [
@@ -351,11 +347,11 @@ test('#317 set-up: the installer fills a new database, the fixture fills an old 
 
     // The new site, made by the installer's own functions.
     g2ml_ldm_use_new();
-    $import = g2ml_install_import(g2ml_ldm_db(), $g2mlLdm['sqlDir']);
+    $import = g2ml_test_import(g2ml_ldm_db(), $g2mlLdm['sqlDir']);
     $last   = $import['log'][count($import['log']) - 1];
     assert_true($import['ok'], $last['file'] . ': ' . ($last['error'] ?? ''));
 
-    $admin = g2ml_install_create_admin(g2ml_ldm_db(), $g2mlLdm['admin'], dirname(__DIR__, 2) . '/web/_functions/security.php');
+    $admin = g2ml_installCreateAdmin(g2ml_ldm_db(), $g2mlLdm['admin']);
     assert_true($admin['ok'], $admin['error']);
 
     // Made in the new site before the move: an organisation with an old

@@ -398,11 +398,6 @@ test('#357: every public PHP file is covered by the gate, so none can be missed'
             continue; // Covered.
         }
 
-        if ($file === 'Go2My.Link/public_html/install/index.php' && str_contains($text, 'g2ml_testGateCopyFor(') && str_contains($text, 'The installer does not run on a test copy.')) // The installer refuses on test copies.
-        {
-            continue; // Covered.
-        }
-
         // The setup wizard (#383 W7a): on a test copy it offers only a global administrator's own sign-in, which is
         // stricter than the gate (the gate lets global administrators in too), and refuses everything else.
         if ($file === 'Go2My.Link/_admin/public_html/setup/index.php' && str_contains($text, 'g2ml_wizardIsTestCopy(') && str_contains($text, "\$g2mlSetupReason === 'test_copy'")) // The wizard's own test-copy rule.

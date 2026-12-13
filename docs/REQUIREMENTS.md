@@ -32,8 +32,9 @@ The working rules for people and AI tools are in `.llm-rules/` and
 | Host | Written for Dreamhost shared hosting: **no command line on the host**, no Composer, no background programs ([D-103](decisions/D-103-no-command-line-on-the-host.md)) |
 | Web server | Apache that obeys `.htaccess` files, with address rewriting (`mod_rewrite`) |
 | PHP | 8.4 or newer. Tested on 8.4, 8.5 and 8.6. Whether Dreamhost offers 8.6 is not confirmed |
-| PHP features the installer checks | `mysqli`, `openssl`, `mbstring`, Argon2id password hashing |
-| Also used by the code, **not** checked by the installer | The `dom` extension (cleaning a LinksPage's own HTML); web requests from PHP (`allow_url_fopen`, used to check the anti-robot answer) |
+| PHP features the setup wizard checks | `mysqli`, `openssl`, `mbstring`, `dom`, `json`, `zlib`, Argon2id password hashing, and web requests from PHP (`curl` or `allow_url_fopen`, used to check the anti-robot answer) |
+| Advised, not required | `sodium` and `zip` (only for the planned update button) |
+| Database server and rights | MariaDB 10.4 or MySQL 8.0 and newer; `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, `INDEX`, `REFERENCES`, `CREATE VIEW`, `CREATE ROUTINE`, `ALTER ROUTINE`, `EXECUTE`. The wizard reads them with `SHOW GRANTS`, so rights given only through a database role are reported as missing |
 | Domains and HTTPS | `go2my.link`, `admin.go2my.link`, `g2my.link`, `lnks.page`, each with a certificate. Test addresses are optional |
 | Folder | One folder used only by this service, holding one full copy per branch ([D-007](decisions/D-007-deploy-separate-folder.md), [D-019](decisions/D-019-test-sites-own-copy.md)). Program folders other than each `public_html` stay outside the web |
 | Writable by the site | Session, upload and log folders inside each copy; see [DEPLOYMENT.md](DEPLOYMENT.md), "Folder Layout on the Server" and "Session Storage" |
@@ -45,7 +46,7 @@ The working rules for people and AI tools are in `.llm-rules/` and
 | Server | MariaDB or MySQL 8.0 or newer. Tests use MariaDB 11.4 and MySQL 8.4; the live host runs MariaDB. Older MariaDB versions are not tested |
 | Text rule (collation) | The database **must** be `utf8mb4_unicode_ci`, or links cannot be made |
 | User | A new database user with a new password, never the old service's ([D-015](decisions/D-015-old-database-password.md)). The rights it needs are listed in [INSTALL.md](INSTALL.md), Part 1 |
-| Contents | Imported by the web installer: `web/_sql/schema/`, `web/_sql/procedures/` and `web/_sql/seeds/`. An existing database also needs migrations; see [DEPLOYMENT.md](DEPLOYMENT.md) and [the checklist](../PRE_LAUNCH_CHECKLIST.md) |
+| Contents | Imported by the setup wizard (`admin.go2my.link/setup/`): `web/_sql/schema/`, `web/_sql/procedures/` and `web/_sql/seeds/`. An existing database also needs migrations; see [DEPLOYMENT.md](DEPLOYMENT.md) and [the checklist](../PRE_LAUNCH_CHECKLIST.md) |
 | One database | All three sites, and the test sites, share it ([D-029](decisions/D-029-test-sites-shared-database.md)) |
 
 ### Moving the old MWlink data
@@ -69,7 +70,7 @@ export for a practice run, kept off the host ([D-010](decisions/D-010-old-data-e
 ### Secrets
 
 Database sign-in details and the two encryption keys live only in each copy's
-`_auth_keys/auth_creds.php`, written by the installer. Keep a backup: if the main encryption key
+`_auth_keys/auth_creds.php`, written by the setup wizard. Keep a backup: if the main encryption key
 is lost, what it encrypted cannot be read.
 
 ## ⚠️ Not proved

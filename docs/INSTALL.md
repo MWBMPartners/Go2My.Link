@@ -88,8 +88,8 @@ Nobody else, and no assistant, should do these.
    `admin.go2my.link` and `lnks.page` (tested on 8.4, 8.5 and 8.6; 8.4 is the
    minimum; whether Dreamhost offers 8.6 is not confirmed). **Path B: leave
    `g2my.link` alone** until step 45; path A sets it too.
-   **Check:** the panel shows the version. The installer checks the rest
-   (step 18).
+   **Check:** the panel shows the version. The setup wizard checks the rest
+   (step 17).
 2. **Database and user.** Create a new, empty MySQL 8.0 or MariaDB database and
    **a NEW database user with its own new password. Never reuse the old
    service's database user**: its password has leaked (D-015, #93).
@@ -125,7 +125,7 @@ Nobody else, and no assistant, should do these.
     WHERE `SCHEMA_NAME` = 'NEW_NAME';
    ```
 
-   If it differs, the installer tries to correct it, and otherwise shows this
+   If it differs, the setup wizard tries to correct it, and otherwise shows this
    command, which you can also run yourself:
 
    ```sql
@@ -139,9 +139,8 @@ Nobody else, and no assistant, should do these.
    domain may send mail and the reply and security addresses are received.
    **Check:** send a test message to each receiving address.
 5. **DNS and HTTPS certificates for `go2my.link` and `admin.go2my.link`** must be
-   in place **before** you open the installer: both names point at the host and
-   each has a working certificate. The installer refuses passwords over plain
-   `http`. (If the panel issues a certificate only once the domain is set up as
+   in place **before** you open the setup wizard: both names point at the host and
+   each has a working certificate. The wizard refuses plain `http`. (If the panel issues a certificate only once the domain is set up as
    a website, set it up now; the web folders are set in step 14.)
    **Check:** `https://go2my.link/` and `https://admin.go2my.link/` open with no
    certificate warning.
@@ -152,7 +151,7 @@ Nobody else, and no assistant, should do these.
    run on your own computer.
    **Check, in the file manager or SFTP program:** `go2mylink/live/.g2ml-channel`
    contains the one word `live`;
-   `go2mylink/live/Go2My.Link/public_html/install/index.php` exists; there is no
+   `go2mylink/live/Go2My.Link/_admin/public_html/setup/index.php` exists; there is no
    `go2mylink/live/web` folder. Names that start with a dot are hidden until you
    ask to see hidden files.
 
@@ -202,16 +201,16 @@ project folder and upload it nowhere (D-010).
     ```
 
     **Check:** no error.
-10. **Make the practice administrator**, as the installer would. Replace
+10. **Make the practice administrator**, as the setup wizard would. Replace
     `owner@example.test` with the address you will use in step 21, so that the
     same clashes show up.
 
     ```bash
     docker run --rm --network g2ml-rehearsal -v "$PWD":/app:ro -w /app g2ml-php:8.4-test php -r '
-    define("G2ML_INSTALLER_FUNCTIONS_ONLY", true);
-    require "web/Go2My.Link/public_html/install/index.php";
-    $db = g2ml_install_connect(["host" => "g2ml-rehearsal-db", "port" => 3306, "name" => "mwtools_Go2MyLink", "user" => "root", "pass" => "", "charset" => "utf8mb4"]);
-    var_export(g2ml_install_create_admin($db, ["username" => "Salem874", "email" => "owner@example.test", "password" => bin2hex(random_bytes(16)), "firstName" => "Practice", "lastName" => "Owner"], "web/_functions/security.php"));'
+    require "web/_functions/security.php";
+    require "web/_functions/setup/install_steps.php";
+    $db = new mysqli("g2ml-rehearsal-db", "root", "", "mwtools_Go2MyLink");
+    var_export(g2ml_installCreateAdmin($db, ["username" => "Salem874", "email" => "owner@example.test", "password" => bin2hex(random_bytes(16)), "firstName" => "Practice", "lastName" => "Owner"]));'
     ```
 
     **Check:** it prints `'ok' => true`.
@@ -274,38 +273,44 @@ project folder and upload it nowhere (D-010).
 
     This changes what visitors see at once. Do steps 14 to 26, and for path B
     Part 4, in one sitting.
-    **Check:** `https://go2my.link/install/` shows "Go2My.Link Installer".
+    **Check:** `https://admin.go2my.link/setup/` shows "Site setup" and asks for
+    the install code.
 15. **Folders PHP must be able to write to:** `go2mylink/live/` (so that the
-    installer can create `_auth_keys/`; the upload never sends that folder) and
+    wizard can create `_auth_keys/`; the upload never sends that folder) and
     the three folders `Go2My.Link/`, `G2My.Link/` and `Lnks.page/` (it creates
     `.auth/` in each). Using the same server user for uploads and the websites
     normally gives this.
-    **Check:** on the installer's first screen, the line "Credentials dir
-    writable" and the three "Credentials include can be written" lines are
-    ticked.
-16. Open `https://go2my.link/install/` on the live address. **Never run the
-    installer for a test copy** (alpha, beta, rc); it refuses there. Test copies
-    are set up by copying files
+    **Check:** on the screen after the install code, no line is marked
+    "Missing" (the list is under "What the server has").
+16. Open `https://admin.go2my.link/setup/` on the live address. **Never run the
+    install for a test copy** (alpha, beta, rc); the wizard refuses there. Test
+    copies are set up by copying files
     ([DEPLOYMENT.md, Step 9](DEPLOYMENT.md#step-9--give-each-copy-its-credentials)).
-    **Check:** five steps are listed: Requirements, Database, Import, Admin,
-    Finish.
-17. In the file manager, open `go2mylink/live/_auth_keys/.install_token` and
-    copy its contents. Only somebody who can read the server's files can do
-    this.
-    **Check:** it is one line of 64 letters and digits.
-18. **Requirements:** the token box is shown only when no line has a ✘. Paste the
-    token and press "Verify & continue". If a later screen says earlier steps are
-    incomplete (the session ran out), start again; it is safe.
-    **Check:** the "Database connection" screen appears.
-19. **Database:** enter the host, port, new database name, **new** user and its
-    password; leave the charset as `utf8mb4`. Press "Test connection &
-    continue".
-    **Check:** "Database connection successful."
-20. **Import:** press "Run import". It imports `schema/`, then `procedures/`,
-    then `seeds/`, in file name order, and runs **no migration**. It is safe to
-    run again if it stops.
-    **Check:** "Database import completed successfully." Then, in phpMyAdmin with
-    the new database selected:
+    The wizard needs no JavaScript and no command line. Every step is a button;
+    you can close the page at any time and carry on later.
+17. In the file manager, open `go2mylink/live/_auth_keys/.install_token` (the
+    first visit to the page writes it) and copy its contents. Only somebody who
+    can read the server's files can do this. Paste it into the box.
+    **Check:** it is one line of 64 letters and digits, and the next screen is
+    "The database" (or "Check the server", listing what to put right).
+18. **If your browser session ends** (30 quiet minutes) before the first
+    administrator exists, type the same install code again. A build that was
+    cut off can be taken over, with a tick, after ten quiet minutes.
+19. **Database:** enter the server, port, new database name, **new** user and its
+    password, and press "Check and save". The wizard checks the server version
+    (MariaDB 10.4 or MySQL 8.0 and newer), the user's rights, the database's
+    text rule and that it holds nothing else, then writes
+    `live/_auth_keys/auth_creds.php` with two new encryption keys. A file that
+    is already there is changed only when you tick "Replace the details"; its
+    keys and any lines you added are kept, and a copy of the old file is left
+    beside it.
+    **Check:** "The database details are right and have been saved on the
+    server."
+20. **Build:** press "Build the database", then "Continue" until the
+    administrator screen appears. Each press does as much as fits in one
+    request. If the wizard says a step needs your decision, read what it says
+    before choosing. **Check:** then, in phpMyAdmin with the new database
+    selected:
 
     ```sql
     SELECT `TABLE_TYPE`, COUNT(*) FROM `information_schema`.`TABLES`
@@ -316,34 +321,36 @@ project folder and upload it nowhere (D-010).
     SELECT COUNT(*) FROM `tblLanguages`;
     ```
 
-    As at 2026-11-30: 51 base tables and 1 view (more if later changes add
+    As at 2026-12-13: 53 base tables and 1 view (more if later changes add
     tables); `sp_generateShortCode` and `sp_lookupShortURL`; 4; 10.
-21. **Admin:** enter a username, a real e-mail address you can read, and a
-    password of at least 12 characters twice, then "Create administrator".
+21. **Administrator:** enter a username, a real e-mail address you can read, and
+    a password of at least 12 characters twice, then press "Create the
+    administrator". This also writes a `.auth/auth_creds.php` in each of the
+    three folders.
     **Path B: the username must be `Salem874`**, because the old links with no
     organisation are given to that account (D-028). An old account of yours with
     the same user name or e-mail address is **listed, not moved**. An old
     organisation's links then get another owner or none (step 37).
-    **Check:** "GlobalAdmin account created." (After a restart it may say the
-    existing account was confirmed; that is also right.)
-22. **Finish:** press "Write configuration & finish". It makes new encryption
-    keys, writes `live/_auth_keys/auth_creds.php` and a `.auth/auth_creds.php` in
-    each of the three folders, then locks itself.
-    **Check:** "Installation complete" with a tick beside each of the three
-    sites, and no notice about `.g2ml-channel` (the notice calls it
-    `web/.g2ml-channel`; on the server it is `live/.g2ml-channel`). If a file
-    could not be written it says which, does not lock, and you can press again.
+    **Check:** "The administrator account was made" and a "Finish the
+    installation" button.
+22. **Finish:** press "Finish the installation". It writes
+    `live/_auth_keys/.installed`, which closes the install for good, and removes
+    the install code file. If you left before this, sign in on the wizard with
+    the account from step 21 and press the button.
+    **Check:** "Installation complete", and no notice about `.g2ml-channel` (the
+    notice calls it `web/.g2ml-channel`; on the server it is
+    `live/.g2ml-channel`).
 23. **Keep a private copy** of `live/_auth_keys/auth_creds.php` on your own
     computer, for example in `$HOME/g2ml-private/`. Without its keys, encrypted
     values cannot be read.
     **Check:** the saved file contains `ENCRYPTION_SALT`.
-24. **Delete** the folder `live/Go2My.Link/public_html/install/` and the leftover
-    file `live/_auth_keys/.install_token`. Keep `live/_auth_keys/.installed`:
-    later uploads see it and do not put `install/` back.
-    **Check:** `https://go2my.link/install/` no longer shows the installer.
+24. **Nothing to delete.** The old `install/` folder is no longer part of the
+    code, and an upload that deletes old files removes a copy left on the server
+    by an earlier upload.
+    **Check:** `https://go2my.link/install/` shows "not found" or a refusal.
 25. **Check the site.** Open `https://go2my.link/`; sign in at
     `https://go2my.link/login` with the account from step 21; then open
-    `https://admin.go2my.link/`. The installer does not ask the first
+    `https://admin.go2my.link/`. The wizard does not ask the first
     administrator to accept the Terms, so the dashboard first shows "Accept the
     Terms to carry on" (D-095, #365): tick both boxes and press the button. Path
     B: make no short links yet.
@@ -804,11 +811,14 @@ database selected.
 
 ## 🧯 If something goes wrong
 
-- **Installer stopped:** fix the cause shown and press the button again. To start
-  completely again, use a new empty database.
-- **Installer answers "Not Found":** it is locked by
-  `live/_auth_keys/.installed`. Remove that file only if you mean to run it
-  again, on a server you control.
+- **The setup wizard stopped:** read what the page says, put that right, and
+  press the button again. To start completely again, use a new empty database
+  (tick "Replace the details" when you type them).
+- **The wizard offers only a recovery code on a new site:** the
+  `auth_creds.php` on the server is wrong. Correct or delete it, then reload.
+- **The wizard no longer offers to install:** it is closed by
+  `live/_auth_keys/.installed`, or an administrator already exists. That is
+  intended.
 - **Data move:** follow the stop rule (step 27): fix the cause and run the file
   again. [Starting the move again](#-starting-the-move-again) says when a
   restore is allowed at all.
@@ -816,9 +826,9 @@ database selected.
   ([rollback](MIGRATION_PLAN.md#5️⃣-rollback-procedure)). Only possible before
   step 49.
 
-## ✋ Importing by hand instead of the installer's import
+## ✋ Importing by hand (practice databases only)
 
-Only if the web import cannot run. Check the collation (step 3) first: nothing
+For a practice or throwaway database only. Check the collation (step 3) first: nothing
 on this path checks it. Every schema, procedure and seed file starts with the
 line ``USE `mwtools_Go2MyLink`;``. **Do not edit the repository's files by hand**
 (there are about a hundred). Make one combined copy without that line, leaving
@@ -842,13 +852,19 @@ file in phpMyAdmin (whether the panel accepts a file of that size has not been
 checked).
 **Check:** the queries under step 20.
 
-This makes **no administrator and no credentials files**. Afterwards run the
-installer, from step 14 (pointing the domains) to step 24: its import is safe
-over a hand import. Setting up
-without the installer at all is not a tested route and has no way here to make
-the administrator.
+This makes **no administrator, no credentials files and no record of the
+installation**, and the setup wizard **refuses** such a database, because it
+cannot tell whether the import was complete. To install the live site, empty the
+database and use the wizard (steps 14 to 24). There is no supported way to set
+up a live site without it.
 
 ## 🧪 What was tested, and what was not
+
+The setup wizard (2026-12-13, #383): a whole first installation through the page,
+one step per request, is part of the database tests, against throwaway MySQL 8.4
+and MariaDB 11.4 databases. It has **not** been run on the real host or looked at
+in a browser. The list below is the earlier run of **the old installer, which has
+since been removed**.
 
 Run on 2026-11-30 against a throwaway MariaDB 11.4 database, with PHP 8.4 and
 **made-up old data** (`tests/fixtures/legacy_mwlink_fixture.sql`), using the
