@@ -285,6 +285,10 @@ function g2ml_planOptionCount(array $options, string $key): int
  *                          there) or 'run-again' (a person checked it is safe
  *                          to run from its start). Used ONLY for a step the
  *                          plan says needs a person; ignored otherwise.
+ *   'onRunLock'            called with (runID, runToken) as soon as this call
+ *                          holds the run lock, before any step runs, so the
+ *                          caller can keep them even if the host kills the
+ *                          request part way.
  *   'context'              who is running it: 'userUID', 'via', 'copyName',
  *                          'codeVersion', 'codeCommit' (see ledger.php).
  *   'manifest', 'sqlRoot'  a list of steps (decoded) and its SQL folder, used
@@ -315,7 +319,13 @@ function g2ml_planOptions(array $options): array
         'manifest'             => null,
         'sqlRoot'              => '',
         'copyChannel'          => '',
+        'onRunLock'            => null,
     ); // The defaults.
+
+    if (isset($options['onRunLock']) && is_callable($options['onRunLock'])) // Somebody wants to know the run as soon as it is held.
+    {
+        $clean['onRunLock'] = $options['onRunLock']; // Told below.
+    }
 
     // The time allowed: a positive number, never above the ceiling.
     if (isset($options['budgetSeconds']) && is_numeric($options['budgetSeconds']) && (float) $options['budgetSeconds'] > 0)
@@ -2812,6 +2822,11 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         {
             $note = 'The run lock was taken over from a run that had stopped saying it was working.';
         }
+    }
+
+    if ($opts['onRunLock'] !== null) // The caller keeps the run now, in case this request never returns.
+    {
+        call_user_func($opts['onRunLock'], $runID, $token); // Told.
     }
 
     // The step lock: held for the whole call, so that while the server still works for this request (even inside a stored procedure, and even after PHP was stopped), any other request sees it as busy (see g2ml_planRunningSteps()).

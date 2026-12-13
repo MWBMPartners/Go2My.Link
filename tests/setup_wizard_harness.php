@@ -166,6 +166,54 @@ function g2ml_swh_make(string $copyFolder = 'web'): array
  */
 function g2ml_swh_request(array $copy, string $method = 'GET', array $post = array(), string $session = '', array $server = array()): array
 {
+    $command = g2ml_swh_command($copy, $method, $post, $session, $server, 'request.json'); // The child process.
+
+    return g2ml_swh_read((string) shell_exec($command . ' 2>&1')); // Run.
+}
+
+/**
+ * Send the same form twice at once, as a double click does: two PHP processes,
+ * the same session cookie, the second started a moment after the first.
+ *
+ * @param  array<string, mixed>  $copy     From g2ml_swh_make().
+ * @param  array<string, string> $post     The form, with its CSRF code.
+ * @param  string                $session  The session cookie.
+ * @return array<int, array{status: int, body: string, session: string}>  In the order sent.
+ */
+function g2ml_swh_twice(array $copy, array $post, string $session): array
+{
+    $pipes = array(); // The two children.
+
+    foreach (array('first.json', 'second.json') as $specName) // Each press.
+    {
+        $pipes[] = popen(g2ml_swh_command($copy, 'POST', $post, $session, array(), $specName) . ' 2>&1', 'r'); // Started, not waited for.
+        usleep(30000); // A quick double click.
+    }
+
+    $answers = array(); // What came back.
+
+    foreach ($pipes as $pipe) // Each child.
+    {
+        $answers[] = g2ml_swh_read((string) stream_get_contents($pipe)); // Everything it printed.
+        pclose($pipe); // Finished.
+    }
+
+    return $answers; // Both.
+}
+
+/**
+ * Write one request for the wrapper and give the command that runs it.
+ *
+ * @param  array<string, mixed>  $copy
+ * @param  string                $method
+ * @param  array<string, string> $post
+ * @param  string                $session
+ * @param  array<string, string> $server
+ * @param  string                $specName  The request file's name (different for requests running at once).
+ * @return string
+ */
+function g2ml_swh_command(array $copy, string $method, array $post, string $session, array $server, string $specName): string
+{
     // Settings a test may give its copy: constants a web request could never define, and PHP settings for the child.
     $define   = array(); // Constants.
     $settings = array(); // PHP settings.
@@ -207,11 +255,20 @@ function g2ml_swh_request(array $copy, string $method = 'GET', array $post = arr
         $cookie['g2ml_setup'] = $session; // Its cookie.
     }
 
-    $specFile = $copy['base'] . '/request.json'; // The request, for the child.
+    $specFile = $copy['base'] . '/' . $specName; // The request, for the child.
     file_put_contents($specFile, json_encode(array('server' => $defaults, 'define' => (object) $define, 'post' => $post, 'cookie' => $cookie, 'page' => $copy['page']))); // Written.
 
-    $output = (string) shell_exec(escapeshellarg(PHP_BINARY) . $ini . ' ' . escapeshellarg($copy['base'] . '/wrapper.php') . ' ' . escapeshellarg($specFile) . ' 2>&1'); // Run.
+    return escapeshellarg(PHP_BINARY) . $ini . ' ' . escapeshellarg($copy['base'] . '/wrapper.php') . ' ' . escapeshellarg($specFile); // The command.
+}
 
+/**
+ * Split a child's output into the page, its status and its session number.
+ *
+ * @param  string $output
+ * @return array{status: int, body: string, session: string}
+ */
+function g2ml_swh_read(string $output): array
+{
     $status = 0;  // Not known yet.
     $id     = ''; // Not known yet.
     $found  = array(); // The match.

@@ -327,6 +327,43 @@ if (isset($_SESSION['g2ml_wizard_notice']) && is_string($_SESSION['g2ml_wizard_n
     unset($_SESSION['g2ml_wizard_notice']); // Then forgotten.
 }
 
+// A second press of "Create the administrator" (a double click) arrives with the old cookie after the first press
+// made the account. The person typed that account's password on this form, so it is a sign-in: answer it as one.
+// Without this the second press was told the database was already in use, and could sign the person out.
+if ($g2mlSetupMethod === 'POST' && $g2mlSetupTestCopy === false && $g2mlSetupDb instanceof mysqli // A form, on a live copy, with a database.
+    && isset($_POST['action'], $_SESSION[G2ML_WIZARD_SESSION_KEY]) && $_POST['action'] === 'setup_admin' // The first-administrator form...
+    && g2ml_wizardSessionCheck($_SESSION[G2ML_WIZARD_SESSION_KEY], $g2mlSetupNow, 'install') === '' // ...from a session that was installing...
+    && g2ml_wizardOriginOk($_SERVER) === true && isset($_POST['_csrf']) && g2ml_wizardCsrfOk($_POST['_csrf']) === true // ...sent by this page...
+    && g2ml_oldImportLockState($g2mlSetupFiles['lock']) === 'absent') // ...before the installation was finished.
+{
+    $g2mlSetupNowFacts = g2ml_wizardDatabaseFacts($g2mlSetupDb); // Read again: the first press may have just finished.
+
+    if ($g2mlSetupNowFacts['admins_any'] !== null && $g2mlSetupNowFacts['admins_any'] > 0) // The account is made already.
+    {
+        $g2mlSetupAddress  = g2ml_wizardAddressKey((string) $g2mlSetupAttempts['key'], g2ml_getClientIP()); // The address, as kept.
+        $g2mlSetupReserved = g2ml_wizardAttemptsReserve($g2mlSetupFiles['attempts'], $g2mlSetupAddress, 'password', $g2mlSetupNow); // A password check, so counted like any other.
+
+        if ($g2mlSetupReserved === 'ok') // It may be checked.
+        {
+            $g2mlSetupAccount = g2ml_wizardAccountFacts($g2mlSetupDb, trim(g2ml_installField($_POST, 'admin_username')), g2ml_installField($_POST, 'admin_password')); // The same name and password?
+
+            if ($g2mlSetupAccount['error'] === false && g2ml_wizardSignInDecide($g2mlSetupAccount, true) === '') // Yes.
+            {
+                g2ml_wizardAttemptsUpdate($g2mlSetupFiles['attempts'], function (array $record) use ($g2mlSetupAddress): array // Under the file lock.
+                {
+                    return g2ml_wizardAttemptsClear($record, $g2mlSetupAddress, 'password'); // That was not a wrong guess.
+                }, $g2mlSetupNow);
+
+                if (g2ml_wizardGrant('signin', (int) $g2mlSetupAccount['user_uid'], (string) $g2mlSetupAccount['username'], $g2mlSetupNow, true) === true) // In.
+                {
+                    g2ml_wizardLog('the first-administrator form was sent again; signed in'); // Logged.
+                    g2ml_setupDone(g2ml_wizardText('setup.admin_made', 'The administrator account was made, and you are signed in with it. One step is left.')); // The usual success.
+                }
+            }
+        }
+    }
+}
+
 $g2mlSetupGrant = null; // The person's grant, if still good.
 
 if (isset($_SESSION[G2ML_WIZARD_SESSION_KEY])) // Something was granted before.
@@ -449,10 +486,14 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
     elseif ($g2mlSetupAction === 'sign_out') // Leave the wizard.
     {
         // A build paused between requests holds the run lock: give it back, so the next visit need not wait for it.
-        if ($g2mlSetupGrant !== null && $g2mlSetupDb instanceof mysqli && isset($_SESSION[G2ML_SETUP_RUN_KEY]) && is_array($_SESSION[G2ML_SETUP_RUN_KEY]))
+        $g2mlSetupKept = g2ml_installKeptRun(); // The build, if there is one.
+
+        if ($g2mlSetupGrant !== null && $g2mlSetupDb instanceof mysqli && $g2mlSetupKept !== null) // Held by this browser.
         {
-            g2ml_runLockRelease($g2mlSetupDb, (int) $_SESSION[G2ML_SETUP_RUN_KEY]['runID'], (string) $_SESSION[G2ML_SETUP_RUN_KEY]['runToken'], 'stopped', 'The person left the setup wizard.'); // Released.
+            g2ml_runLockRelease($g2mlSetupDb, (int) $g2mlSetupKept['runID'], (string) $g2mlSetupKept['runToken'], 'stopped', 'The person left the setup wizard.'); // Released.
         }
+
+        g2ml_installRunForget(); // Nothing more to carry on.
 
         g2ml_wizardSignOut(); // Ended.
         g2ml_setupDone(g2ml_wizardText('setup.signed_out', 'You have left the setup wizard.')); // Said.
@@ -816,7 +857,7 @@ else // 'recovery' or 'unlock'.
 
     if (g2ml_oldImportLockState($g2mlSetupFiles['lock']) === 'absent') // Perhaps a new site with wrong database details.
     {
-        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.recovery_new_site', 'If this is a new installation, check the database details in web/_auth_keys/auth_creds.php, or delete that file, then reload this page.')) . '</p>'; // The way out.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.recovery_new_site', 'If this is a new installation, correct the database details in web/_auth_keys/auth_creds.php, then reload this page. Before you change that file, keep a copy of it. Never delete it: it holds the only copy of the keys that unlock the site\'s encrypted data.')) . '</p>'; // The way out.
     }
 
     $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.recovery_how', 'Press the button to write a recovery code to the file web/_auth_keys/.setup_recovery_token on the server. Open that file with SFTP or your host\'s file manager, copy the code and paste it below. The code works once, for 60 minutes.')) . '</p>'; // What to do.

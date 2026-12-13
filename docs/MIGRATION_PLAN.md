@@ -101,16 +101,15 @@ Complete **all** items before beginning the migration:
 > 🧭 **Phases A–C are what the setup wizard does** (`admin.go2my.link/setup/`,
 > [INSTALL.md](INSTALL.md), Part 3): it builds every schema, procedure and seed
 > file into the database you name, records each step, then creates the first
-> administrator. The lists below are reference only; a database filled by hand
-> is for practice, because the wizard refuses it. Phase D, the old data move,
-> comes after the wizard.
+> administrator. It is the only way to install the site. The lists below are
+> reference only: they show what the wizard runs, in order, and are not
+> instructions to follow. Phase D, the old data move, comes after the wizard.
 
 ### Phase A: Schema & Seeds (New Database)
 
-The files, **in order** (each starts with ``USE `mwtools_Go2MyLink`;`` the
-setup wizard skips that line, and `000_create_database.sql`'s `CREATE DATABASE`,
-and uses the database you name. By hand into another name, skip `000` and
-remove the line):
+The files the wizard runs, **in order** (each starts with
+``USE `mwtools_Go2MyLink`;``; the wizard skips that line, and
+`000_create_database.sql`'s `CREATE DATABASE`, and uses the database you name):
 
 ```
 Step A1:   web/_sql/schema/000_create_database.sql
@@ -262,7 +261,7 @@ This list matches `docs/DEPLOYMENT.md` → New Installation, step 4, as at
 
 #### 🧾 What is needed first
 
-- The new database installed by the setup wizard (or by Phases A–C by hand) from
+- The new database installed by the setup wizard from
   **today's** files. Every data-move file stops at once if the selected
   database is not a Go2My.Link database with today's schema.
 - The old database **already on the host**, on the **same database server**,

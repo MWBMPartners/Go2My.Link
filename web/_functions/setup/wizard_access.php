@@ -1694,7 +1694,7 @@ function g2ml_wizardSessionSweep(string $folder, int $now, string $keepId = ''):
 
     foreach ($entries as $entry) // Each one.
     {
-        if (preg_match('/^sess_[A-Za-z0-9,-]+$/', $entry) !== 1 || $entry === 'sess_' . $keepId) // Not a session file, or the asker's own.
+        if (preg_match('/^(sess_[A-Za-z0-9,-]+|run_[0-9a-f]{64})$/', $entry) !== 1 || $entry === 'sess_' . $keepId) // Not a session or kept-run file, or the asker's own session.
         {
             continue; // Left.
         }
@@ -1853,16 +1853,21 @@ function g2ml_wizardOriginOk(array $server): bool
  * @param  int    $userUID   The account (signin only; 0 otherwise).
  * @param  string $username  The account's name, for the page.
  * @param  int    $now
+ * $keepOld keeps the session from before, as it was. Only the first
+ * administrator's form uses it: a second press of that button still carries
+ * the old cookie, and must find its form code. The old session holds only the
+ * install grant, which stops working as soon as an administrator exists.
+ *
  * @return bool
  */
-function g2ml_wizardGrant(string $mode, int $userUID, string $username, int $now): bool
+function g2ml_wizardGrant(string $mode, int $userUID, string $username, int $now, bool $keepOld = false): bool
 {
     if (!in_array($mode, g2ml_wizardSessionModes(), true)) // Not a mode a session can have.
     {
         return false; // Nothing granted.
     }
 
-    if (session_regenerate_id(true) !== true) // A new session number, the old one thrown away.
+    if (session_regenerate_id($keepOld === false) !== true) // A new session number; the old one is thrown away unless the caller needs it.
     {
         return false; // Nothing granted.
     }

@@ -133,7 +133,7 @@ function g2ml_installRequirements(string $copyRoot): array
 
     if ($warning !== '') // Something to say.
     {
-        $checks[] = g2ml_installCheck($warning, false, false); // Advice.
+        $checks[] = g2ml_installCheck($warning, $support === 'supported', false); // Advice; "OK" for a tested version.
     }
 
     $steps    = g2ml_stepsLoad($copyRoot . '/_sql/steps.json', $copyRoot . '/_sql'); // Is all of the database code uploaded?
@@ -775,7 +775,7 @@ function g2ml_installWritePrivate(string $path, #[\SensitiveParameter] string $c
  * @param  array<string, mixed> $creds     The typed details.
  * @param  bool                 $replace   The person ticked "replace".
  * @param  int                  $now       The time.
- * @return array{ok: bool, changed: bool, error: string}
+ * @return array{ok: bool, changed: bool, copy: string, error: string}  copy: the kept old file's name, or ''.
  */
 function g2ml_installCredsSave(string $credsFile, #[\SensitiveParameter] array $current, #[\SensitiveParameter] array $creds, bool $replace, int $now): array
 {
@@ -786,46 +786,46 @@ function g2ml_installCredsSave(string $credsFile, #[\SensitiveParameter] array $
     {
         if (g2ml_installWritePrivate($credsFile, g2ml_installCredsRender($creds, $salt, $secondary, $now)) !== true) // Written.
         {
-            return array('ok' => false, 'changed' => false, 'error' => 'The credentials file could not be written in web/_auth_keys. Check that PHP may write there, then try again.'); // Said.
+            return array('ok' => false, 'changed' => false, 'copy' => '', 'error' => 'The credentials file could not be written in web/_auth_keys. Check that PHP may write there, then try again.'); // Said.
         }
 
-        return array('ok' => true, 'changed' => true, 'error' => ''); // Done.
+        return array('ok' => true, 'changed' => true, 'copy' => '', 'error' => ''); // Done.
     }
 
     $same = ($current['state'] === 'ready' && strtolower((string) $current['host']) === strtolower((string) $creds['host']) && (int) $current['port'] === (int) $creds['port'] && (string) $current['name'] === (string) $creds['name']); // The same database.
 
     if ($same === true && g2ml_installKeysUsable() === true) // Nothing to change.
     {
-        return array('ok' => true, 'changed' => false, 'error' => ''); // Left untouched.
+        return array('ok' => true, 'changed' => false, 'copy' => '', 'error' => ''); // Left untouched.
     }
 
     if ($replace !== true) // Not agreed to.
     {
-        return array('ok' => false, 'changed' => false, 'error' => 'There is already a credentials file on the server (web/_auth_keys/auth_creds.php), and it does not match what you typed or has no encryption keys. Nothing was changed. Tick "Replace the details in the existing file" to change it; its keys and the lines you added are kept.'); // Said.
+        return array('ok' => false, 'changed' => false, 'copy' => '', 'error' => 'There is already a credentials file on the server (web/_auth_keys/auth_creds.php), and it does not match what you typed or has no encryption keys. Nothing was changed. Tick "Replace the details in the existing file" to change it; its keys and the lines you added are kept.'); // Said.
     }
 
     $text = @file_get_contents($credsFile); // As it is.
 
     if (!is_string($text)) // Could not be read.
     {
-        return array('ok' => false, 'changed' => false, 'error' => 'The existing credentials file could not be read, so it was not changed.'); // Said.
+        return array('ok' => false, 'changed' => false, 'copy' => '', 'error' => 'The existing credentials file could not be read, so it was not changed.'); // Said.
     }
 
     $updated = g2ml_installCredsUpdate($text, $creds, $salt, $secondary); // Only the details.
 
     if ($updated['ok'] !== true) // Too unusual to change safely.
     {
-        return array('ok' => false, 'changed' => false, 'error' => 'The existing credentials file is written in a way the wizard cannot change safely. Edit web/_auth_keys/auth_creds.php yourself.'); // Said.
+        return array('ok' => false, 'changed' => false, 'copy' => '', 'error' => 'The existing credentials file is written in a way the wizard cannot change safely. Edit web/_auth_keys/auth_creds.php yourself.'); // Said.
     }
 
     $copy = dirname($credsFile) . DIRECTORY_SEPARATOR . 'auth_creds.before-' . gmdate('Ymd-His', $now) . '-' . bin2hex(random_bytes(3)) . '.php'; // Where the old one is kept.
 
     if (g2ml_installWritePrivate($copy, $text) !== true || g2ml_installWritePrivate($credsFile, $updated['text']) !== true) // The old one first, then the new.
     {
-        return array('ok' => false, 'changed' => false, 'error' => 'The credentials file could not be written in web/_auth_keys. Check that PHP may write there, then try again.'); // Said.
+        return array('ok' => false, 'changed' => false, 'copy' => '', 'error' => 'The credentials file could not be written in web/_auth_keys. Check that PHP may write there, then try again.'); // Said.
     }
 
-    return array('ok' => true, 'changed' => true, 'error' => ''); // Done.
+    return array('ok' => true, 'changed' => true, 'copy' => basename($copy), 'error' => ''); // Done, and where the old file is.
 }
 
 // ============================================================================

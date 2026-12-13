@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ⚠️ A database filled by hand (phpMyAdmin) has no record of its installation, so the wizard refuses it.
 - 🚧 Not built yet: bringing old data in during the installation (W8), and upgrade and repair (W7c). Not tried
   on the real host or looked at in a browser.
+- 🐛 From the review of the above: the recovery screen and the install guide no longer advise deleting
+  `auth_creds.php` (it holds the only copy of the encryption keys); a double click on "Create the
+  administrator" now ends on the success page; a build request killed by the host no longer makes the same
+  browser wait ten minutes; the kept copy of an old `auth_creds.php` is named on screen; a tested PHP version
+  is shown as "OK", not "Note"; and more of the wizard's guards have their own tests.
 
 ### 🚪 The setup wizard's front door: who may open it (#383, W7a of the install and upgrade plan, D-121, D-133 to D-135)
 

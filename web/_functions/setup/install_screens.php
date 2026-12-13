@@ -80,6 +80,100 @@ if (!defined('G2ML_SETUP_RUN_KEY')) // Unless a test set it first.
 }
 
 /**
+ * The file beside this browser's session that remembers its build. The session
+ * itself is only saved when a request ends, which a killed request never does.
+ *
+ * @return string  '' when there is no session or no folder to keep it in.
+ */
+function g2ml_installRunFile(): string
+{
+    if (session_status() !== PHP_SESSION_ACTIVE) // No session.
+    {
+        return ''; // Nowhere.
+    }
+
+    $folder = (string) session_save_path(); // Where sessions are kept.
+
+    if ($folder === '' || !is_dir($folder)) // No plain folder.
+    {
+        return ''; // Nowhere.
+    }
+
+    return $folder . DIRECTORY_SEPARATOR . 'run_' . hash('sha256', (string) session_id()); // This session's own file.
+}
+
+/**
+ * Keep the run this browser holds, in its session and at once on disk.
+ *
+ * @param  int                       $runID  The run.
+ * @param  string                    $token  Its secret.
+ * @param  array<string, mixed>|null $resume Where a cut file stopped.
+ * @return void
+ */
+function g2ml_installRunKeep(int $runID, #[\SensitiveParameter] string $token, ?array $resume = null): void
+{
+    $_SESSION[G2ML_SETUP_RUN_KEY] = array('runID' => $runID, 'runToken' => $token, 'resume' => $resume); // For the next request.
+    $file = g2ml_installRunFile(); // The copy on disk.
+
+    if ($file !== '' && g2ml_installWritePrivate($file, (string) json_encode($_SESSION[G2ML_SETUP_RUN_KEY])) !== true) // Could not be written.
+    {
+        g2ml_wizardLog('the running build could not be noted on disk'); // The session copy still works.
+    }
+}
+
+/**
+ * The run this browser holds, or null.
+ *
+ * @return array{runID: int, runToken: string, resume: array<string, mixed>|null}|null
+ */
+function g2ml_installKeptRun(): ?array
+{
+    $kept = null; // Nothing yet.
+
+    if (isset($_SESSION[G2ML_SETUP_RUN_KEY])) // The last request finished and saved it.
+    {
+        $kept = $_SESSION[G2ML_SETUP_RUN_KEY]; // It.
+    }
+    else
+    {
+        $file = g2ml_installRunFile(); // Perhaps a request was killed.
+
+        if ($file !== '' && is_file($file) && !is_link($file)) // Noted on disk.
+        {
+            $kept = json_decode((string) file_get_contents($file), true); // Read it.
+        }
+    }
+
+    if (!is_array($kept) || !isset($kept['runID'], $kept['runToken'])) // Nothing usable.
+    {
+        return null; // None.
+    }
+
+    if (!isset($kept['resume'])) // No file was cut part way.
+    {
+        $kept['resume'] = null; // Said.
+    }
+
+    return $kept; // The run.
+}
+
+/**
+ * Forget the run.
+ *
+ * @return void
+ */
+function g2ml_installRunForget(): void
+{
+    unset($_SESSION[G2ML_SETUP_RUN_KEY]); // From the session.
+    $file = g2ml_installRunFile(); // And from disk.
+
+    if ($file !== '' && is_file($file)) // There.
+    {
+        @unlink($file); // Removed.
+    }
+}
+
+/**
  * One typed field, or ''.
  *
  * @param  array<string, mixed> $post The form.
@@ -254,7 +348,14 @@ function g2ml_installPostDatabase(array $context, array $post): array
 
     g2ml_wizardLog('the database details were saved'); // Logged.
 
-    return g2ml_installAnswer(200, '', 'The database details are right and have been saved on the server.'); // Said.
+    $notice = 'The database details are right and have been saved on the server.'; // Said.
+
+    if ($saved['copy'] !== '') // The old file was replaced.
+    {
+        $notice = $notice . ' The old file was kept as web/_auth_keys/' . $saved['copy'] . '. Once the site works, you can delete that copy (only the copy: never auth_creds.php itself).'; // Where it is.
+    }
+
+    return g2ml_installAnswer(200, '', $notice); // Said.
 }
 
 /**
@@ -270,7 +371,7 @@ function g2ml_installPostBuild(array $context, array $post): array
 
     if ($stage['stage'] === 'admin') // Already built (a second press, or another tab).
     {
-        unset($_SESSION[G2ML_SETUP_RUN_KEY]); // No run to carry on.
+        g2ml_installRunForget(); // No run to carry on.
         return g2ml_installAnswer(200, '', 'The database is built.'); // Said.
     }
 
@@ -329,9 +430,11 @@ function g2ml_installPostBuild(array $context, array $post): array
         'context'              => array('via' => 'installer'),
     );
 
-    if (isset($_SESSION[G2ML_SETUP_RUN_KEY]) && is_array($_SESSION[G2ML_SETUP_RUN_KEY])) // A run to carry on.
+    $options['onRunLock'] = 'g2ml_installRunKeep'; // Kept the moment it is held, in case the host kills this request.
+    $kept                 = g2ml_installKeptRun(); // What an earlier request left.
+
+    if ($kept !== null) // A run to carry on.
     {
-        $kept                = $_SESSION[G2ML_SETUP_RUN_KEY]; // What the last request left.
         $options['runID']    = $kept['runID']; // The run.
         $options['runToken'] = $kept['runToken']; // Its secret.
         $options['resume']   = $kept['resume']; // Where a cut file stopped.
@@ -342,11 +445,11 @@ function g2ml_installPostBuild(array $context, array $post): array
 
     if ($run['runToken'] !== '') // The run is still ours.
     {
-        $_SESSION[G2ML_SETUP_RUN_KEY] = array('runID' => $run['runID'], 'runToken' => $run['runToken'], 'resume' => $run['progress']); // Kept for the next request.
+        g2ml_installRunKeep($run['runID'], $run['runToken'], $run['progress']); // Kept for the next request.
     }
     else
     {
-        unset($_SESSION[G2ML_SETUP_RUN_KEY]); // Given back or lost.
+        g2ml_installRunForget(); // Given back or lost.
     }
 
     if ($run['status'] === 'paused') // More to do.
@@ -369,7 +472,15 @@ function g2ml_installPostBuild(array $context, array $post): array
         $status = $statuses[$run['status']]; // Its status.
     }
 
-    return g2ml_installAnswer($status, $run['message']); // The engine's plain sentence.
+    $message = $run['message']; // The engine's plain sentence.
+
+    // During an installation there is hardly ever anybody else: a build still recorded as running is most likely this person's own.
+    if ($run['status'] === 'refused' && is_array($run['holder']) && $run['holder']['stale'] !== true)
+    {
+        $message = 'A build is still recorded as running. It is most likely your own earlier try (in another window, or before your session ended). Nothing was done. Wait 10 minutes, reload this page, then tick the box to take it over.'; // Said.
+    }
+
+    return g2ml_installAnswer($status, $message); // Said.
 }
 
 /**
@@ -421,7 +532,7 @@ function g2ml_installPostAdmin(array $context, array $post): array
     g2ml_wizardLog('the first global administrator was made (account ' . (string) $made['userUID'] . ')'); // Logged.
 
     // The password was typed just now, so this is a sign-in; without it the install session would end here.
-    if (g2ml_wizardGrant('signin', $made['userUID'], $admin['username'], $context['now']) !== true)
+    if (g2ml_wizardGrant('signin', $made['userUID'], $admin['username'], $context['now'], true) !== true)
     {
         return g2ml_installAnswer(503, 'The account was made, but the wizard could not sign you in. Reload this page and sign in with it.'); // Said.
     }
@@ -573,11 +684,13 @@ function g2ml_installBuildScreen(array $context): string
     $options = array(); // What the plan is told.
     $ownRun  = 0; // This browser's run.
 
-    if (isset($_SESSION[G2ML_SETUP_RUN_KEY]) && is_array($_SESSION[G2ML_SETUP_RUN_KEY])) // A run under way.
+    $kept = g2ml_installKeptRun(); // What an earlier request left.
+
+    if ($kept !== null) // A run under way.
     {
-        $ownRun              = (int) $_SESSION[G2ML_SETUP_RUN_KEY]['runID']; // Its number.
+        $ownRun              = (int) $kept['runID']; // Its number.
         $options['runID']    = $ownRun; // So it is not called somebody else's.
-        $options['resume']   = $_SESSION[G2ML_SETUP_RUN_KEY]['resume']; // Where a cut file stopped.
+        $options['resume']   = $kept['resume']; // Where a cut file stopped.
     }
 
     $plan = g2ml_planBuild($context['db'], $context['copyRoot'], 'fresh', $options); // Reads only.
@@ -634,11 +747,11 @@ function g2ml_installBuildScreen(array $context): string
     {
         if ($holder['stale'] === true) // It has stopped saying it is working.
         {
-            $fields = $fields . '<label for="take_over"><input type="checkbox" id="take_over" name="take_over" value="1"> Another run stopped without finishing. Take it over.</label>'; // A tick.
+            $fields = $fields . '<label for="take_over"><input type="checkbox" id="take_over" name="take_over" value="1"> An earlier build stopped without finishing. Take it over.</label>'; // A tick.
         }
         else
         {
-            $html = $html . '<p>Another run was working a moment ago (perhaps in another window, or before your session ended). If nothing else is running, wait 10 minutes and reload this page; you can then take it over.</p>'; // What to do.
+            $html = $html . '<p>A build was working a moment ago. It is most likely your own earlier try (in another window, or before your session ended). If nothing else is running, wait 10 minutes and reload this page; you can then take it over.</p>'; // What to do.
         }
     }
 

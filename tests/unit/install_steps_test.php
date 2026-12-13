@@ -187,3 +187,43 @@ test('install: the plan engine is called with its phase named, and never with it
     assert_false(str_contains($source, "'manifest'             =>")); // No manifest given.
     assert_false(str_contains($source, "'sqlRoot'")); // No SQL folder given.
 });
+
+test('install: the recovery screen never advises deleting the credentials file, which holds the keys (#383)', function (): void // The advice.
+{
+    require_once dirname(__DIR__) . '/setup_wizard_harness.php'; // Runs the page.
+
+    if (!g2ml_swh_available()) // Cannot run it here.
+    {
+        echo "SKIPPED (recovery advice): shell_exec is switched off here\n"; // Said.
+        return; // Skipped.
+    }
+
+    $copy = g2ml_swh_make('live'); // A live copy.
+    file_put_contents($copy['auth'] . '/auth_creds.php', "<?php\n// No details.\n"); // A file that cannot be used.
+    $page = g2ml_swh_request($copy); // The screen.
+    g2ml_swh_remove($copy['base']); // Removed.
+
+    assert_contains('name="action" value="recovery_use"', $page['body']); // The recovery screen.
+    assert_false(str_contains($page['body'], 'delete that file'), 'Advises deleting the keys'); // Never.
+    assert_contains('Never delete it', $page['body']); // Said plainly.
+    assert_contains('keep a copy', $page['body']); // And what to do first.
+
+    $guide = (string) file_get_contents(dirname(__DIR__, 2) . '/docs/INSTALL.md'); // The install guide.
+    assert_false(str_contains($guide, 'Correct or delete it'), 'The guide advises deleting the keys'); // Never.
+});
+
+test('install: a tested PHP version is not labelled like a warning (#383)', function (): void // The version line.
+{
+    if (g2ml_phpSupportStatus(PHP_VERSION_ID, PHP_EXTRA_VERSION) !== 'supported') // A version still to be tested.
+    {
+        return; // Its warning is right.
+    }
+
+    foreach (g2ml_installRequirements(dirname(__DIR__, 2) . '/web') as $check) // Each line.
+    {
+        if (str_contains($check['label'], 'has been tested on')) // The version line.
+        {
+            assert_true($check['ok'], 'Shown as "Note:"'); // Shown as "OK:".
+        }
+    }
+});

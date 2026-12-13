@@ -273,7 +273,7 @@ project folder and upload it nowhere (D-010).
 
     This changes what visitors see at once. Do steps 14 to 26, and for path B
     Part 4, in one sitting.
-    **Check:** `https://admin.go2my.link/setup/` shows "Site setup" and asks for
+    **Check:** `https://admin.go2my.link/setup/` shows "Install Go2My.Link" and asks for
     the install code.
 15. **Folders PHP must be able to write to:** `go2mylink/live/` (so that the
     wizard can create `_auth_keys/`; the upload never sends that folder) and
@@ -303,7 +303,7 @@ project folder and upload it nowhere (D-010).
     `live/_auth_keys/auth_creds.php` with two new encryption keys. A file that
     is already there is changed only when you tick "Replace the details"; its
     keys and any lines you added are kept, and a copy of the old file is left
-    beside it.
+    beside it. The page names that copy; delete it once the site works.
     **Check:** "The database details are right and have been saved on the
     server."
 20. **Build:** press "Build the database", then "Continue" until the
@@ -815,7 +815,10 @@ database selected.
   press the button again. To start completely again, use a new empty database
   (tick "Replace the details" when you type them).
 - **The wizard offers only a recovery code on a new site:** the
-  `auth_creds.php` on the server is wrong. Correct or delete it, then reload.
+  `auth_creds.php` on the server is wrong. Keep a copy of it, correct the
+  database details in it, then reload. **Never delete it:** it holds the only
+  copy of the keys that unlock the site's encrypted data, and once the
+  administrator exists the site cannot be recovered without them.
 - **The wizard no longer offers to install:** it is closed by
   `live/_auth_keys/.installed`, or an administrator already exists. That is
   intended.

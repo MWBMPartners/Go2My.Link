@@ -255,13 +255,90 @@ test('setup install: right details are saved, private, and the text rule is corr
     assert_same('utf8mb4_unicode_ci', g2ml_wi_value($db, "SELECT `DEFAULT_COLLATION_NAME` FROM `information_schema`.`SCHEMATA` WHERE `SCHEMA_NAME` = '" . $g2mlWi['name'] . "'")); // Corrected.
 });
 
+test('setup install: the saved details change only with the "replace" tick, and the old file is kept and named (#324)', function () use ($db): void // Replacing.
+{
+    global $g2mlWi; // Shared values.
+
+    $auth   = $g2mlWi['copy']['auth']; // The private folder.
+    $file   = $auth . '/auth_creds.php'; // The credentials file.
+    $before = (string) file_get_contents($file); // As saved.
+    $other  = $g2mlWi['name'] . '_b'; // A second empty database.
+    assert_true(mysqli_query($db, 'CREATE DATABASE `' . $other . '`') === true, mysqli_error($db)); // Made.
+
+    try
+    {
+        $form            = $g2mlWi['form']; // The same details...
+        $form['db_name'] = $other; // ...for another database.
+
+        $page = g2ml_wi_send($form); // Without the tick.
+        assert_same(409, $page['posted'], $page['body']); // Refused.
+        assert_same($before, (string) file_get_contents($file), 'Changed without the tick'); // Unchanged.
+
+        $page   = g2ml_wi_send(array_merge($form, array('replace' => '1'))); // With the tick.
+        $copies = glob($auth . '/auth_creds.before-*.php'); // Kept copies.
+        assert_same(303, $page['posted'], $page['body']); // Accepted.
+        assert_same(1, count($copies), 'One copy of the old file'); // Kept.
+        assert_same($before, (string) file_get_contents($copies[0])); // Exactly the old file.
+        assert_contains('web/_auth_keys/' . basename($copies[0]), $page['body'], 'The copy is named on screen'); // Named.
+        assert_contains('delete that copy', $page['body']); // What to do with it.
+
+        $changed = (string) file_get_contents($file); // As changed.
+        $page    = g2ml_wi_send(array_merge($form, array('replace' => '1'))); // The same database again.
+        assert_same(303, $page['posted'], $page['body']); // Accepted.
+        assert_contains('left exactly as it was', $page['body']); // Said.
+        assert_same($changed, (string) file_get_contents($file)); // Not rewritten.
+        assert_same(1, count(glob($auth . '/auth_creds.before-*.php')), 'No second copy'); // No copy.
+
+        $page = g2ml_wi_send(array_merge($g2mlWi['form'], array('replace' => '1'))); // Back again.
+        assert_same(303, $page['posted'], $page['body']); // Accepted.
+        assert_same($before, (string) file_get_contents($file)); // As at first.
+    }
+    finally
+    {
+        mysqli_query($db, 'DROP DATABASE IF EXISTS `' . $other . '`'); // Removed.
+    }
+});
+
+test('setup install: a build request killed by the host does not make the same browser wait', function (): void // A killed request.
+{
+    global $g2mlWi; // Shared values.
+
+    // Make the copy's engine kill its own process just before the first step, as a host's time limit would.
+    $engine = $g2mlWi['copy']['root'] . '/_functions/setup/plan_engine.php'; // The copy's engine.
+    $real   = (string) file_get_contents($engine); // As uploaded.
+    $killed = preg_replace('/^function g2ml_planRunStep\(.*\n\{\n/m', "$0    shell_exec('kill -9 ' . getmypid());\n    sleep(5);\n", $real, 1, $found); // The fault.
+    assert_same(1, $found, 'The place to break was not found'); // Guard the test itself.
+
+    $page    = g2ml_swh_request($g2mlWi['copy'], 'GET', array(), $g2mlWi['session']); // The screen.
+    $session = $page['session']; // This browser.
+    $token   = g2ml_swh_csrf($page['body']); // Its form code.
+    file_put_contents($engine, $killed); // Broken.
+    $dead    = g2ml_swh_request($g2mlWi['copy'], 'POST', array('action' => 'setup_build', '_csrf' => $token), $session); // Killed.
+    file_put_contents($engine, $real); // Put back.
+    assert_same(0, $dead['status'], 'The request was not killed'); // It died.
+
+    $owner = $g2mlWi['session']; // Kept for afterwards.
+    g2ml_wi_enter(); // Another browser.
+    $page = g2ml_wi_send(array('action' => 'setup_build')); // Presses.
+    assert_same(409, $page['posted'], $page['body']); // Not taken over yet.
+    assert_false(str_contains($page['body'], 'Another administrator'), 'It is most likely this same person'); // Not blamed on someone else.
+    assert_contains('your own earlier try', $page['body']); // Said instead.
+
+    $g2mlWi['session'] = $owner; // The first browser again.
+    $page = g2ml_swh_request($g2mlWi['copy'], 'GET', array(), $owner); // Its screen.
+    assert_false(str_contains($page['body'], 'wait 10 minutes'), 'Told to wait for its own run'); // No warning.
+    $page = g2ml_wi_send(array('action' => 'setup_build')); // Presses.
+    assert_same(303, $page['posted'], $page['body']); // Carries on at once.
+    assert_contains('1 of ', $page['body']); // One step done.
+});
+
 test('setup install: the database is built one step per request, surviving a lost session', function () use ($db): void // The build.
 {
     global $g2mlWi; // Shared values.
 
     $creds = (string) file_get_contents($g2mlWi['copy']['auth'] . '/auth_creds.php'); // The file as saved.
 
-    for ($i = 0; $i < 3; $i++) // Three presses.
+    for ($i = 0; $i < 2; $i++) // Two more presses (the test above did one).
     {
         $page = g2ml_wi_send(array('action' => 'setup_build')); // One press.
         assert_same(303, $page['posted'], $page['body']); // Accepted.
@@ -282,7 +359,7 @@ test('setup install: the database is built one step per request, surviving a los
     $page = g2ml_wi_send(array('action' => 'setup_build', 'take_over' => '1')); // Taken.
     assert_same(303, $page['posted'], $page['body']); // Accepted.
 
-    $requests = 4; // Presses that did a step.
+    $requests = 4; // Presses that did a step, counting the one in the test above.
 
     while (!str_contains($page['body'], 'name="admin_username"')) // Until built.
     {
@@ -297,6 +374,15 @@ test('setup install: the database is built one step per request, surviving a los
     assert_same('0', g2ml_wi_value($db, 'SELECT COUNT(*) FROM `' . $g2mlWi['name'] . "`.`tblUpgradeLedger` WHERE `stepStatus` NOT IN ('done', 'baseline')")); // All recorded.
     assert_same('2', g2ml_wi_value($db, "SELECT COUNT(*) FROM `information_schema`.`ROUTINES` WHERE `ROUTINE_SCHEMA` = '" . $g2mlWi['name'] . "'")); // Both procedures.
     assert_same($creds, (string) file_get_contents($g2mlWi['copy']['auth'] . '/auth_creds.php'), 'The credentials file is not rewritten'); // Unchanged.
+});
+
+test('setup install: Finish is refused to an install-code session, even on a built database', function (): void // Finishing early.
+{
+    global $g2mlWi; // Shared values.
+
+    $page = g2ml_wi_send(array('action' => 'setup_finish')); // No administrator yet.
+    assert_same(409, $page['posted'], $page['body']); // Refused.
+    assert_false(file_exists($g2mlWi['copy']['auth'] . '/.installed'), 'Locked with no administrator'); // Not locked.
 });
 
 test('setup install: the first administrator is made and signed in, but the site is not locked yet', function () use ($db): void // The administrator.
@@ -315,12 +401,60 @@ test('setup install: the first administrator is made and signed in, but the site
     assert_same('0', g2ml_wi_value($db, 'SELECT COUNT(*) FROM `' . $g2mlWi['name'] . '`.`tblUsers`')); // No account.
     unlink($g2mlWi['copy']['root'] . '/Lnks.page/.auth'); // Removed.
 
-    $page = g2ml_wi_send($g2mlWi['admin']); // Sent again.
-    assert_same(303, $page['posted'], $page['body']); // Accepted.
-    assert_contains('name="action" value="setup_finish"', $page['body']); // The last step offered.
+    // A double click: two requests at once with the same cookie, then a third that arrives late.
+    $screen  = g2ml_swh_request($g2mlWi['copy'], 'GET', array(), $g2mlWi['session']); // The form.
+    $old     = $screen['session']; // The cookie the browser holds.
+    $form    = array_merge($g2mlWi['admin'], array('_csrf' => g2ml_swh_csrf($screen['body']))); // What it sends.
+    $answers = g2ml_swh_twice($g2mlWi['copy'], $form, $old); // Twice at once.
+    $answers[] = g2ml_swh_request($g2mlWi['copy'], 'POST', $form, $old); // And once more, after both.
+
+    foreach ($answers as $number => $answer) // Whichever one the browser ends up showing...
+    {
+        assert_same(303, $answer['status'], 'Press ' . ($number + 1) . ': ' . $answer['body']); // ...it succeeded.
+        $page = g2ml_swh_request($g2mlWi['copy'], 'GET', array(), $answer['session']); // Followed.
+        assert_contains('name="action" value="setup_finish"', $page['body']); // The last step offered.
+        assert_contains('The administrator account was made', $page['body']); // The normal success words.
+        assert_false(str_contains($page['body'], 'put its own auth_creds.php back')); // No false alarm.
+    }
+
+    $g2mlWi['session'] = $answers[2]['session']; // The browser's session now.
+
+    // The old cookie gets nobody in without the password.
+    $wrong = array_merge($form, array('admin_password' => 'Not-The-Password-99', 'admin_password_confirm' => 'Not-The-Password-99')); // Guessed.
+    $page  = g2ml_swh_request($g2mlWi['copy'], 'POST', $wrong, $old); // Sent with the old cookie.
+    assert_true($page['status'] !== 303, 'Signed in with a wrong password'); // Not in.
     assert_false(file_exists($g2mlWi['copy']['auth'] . '/.installed')); // Not locked.
 
     assert_same('1', g2ml_wi_value($db, 'SELECT COUNT(*) FROM `' . $g2mlWi['name'] . "`.`tblUsers` AS `u` INNER JOIN `" . $g2mlWi['name'] . "`.`tblUserAccountTypes` AS `a` ON `a`.`userUID` = `u`.`userUID` WHERE `u`.`username` = 'Salem874' AND `u`.`email` = 'owner@example.test' AND `u`.`role` = 'GlobalAdmin' AND `a`.`accountTypeID` = 'global-admin'")); // Account and type.
+});
+
+test('setup install: there is never a second first administrator', function () use ($socket, $host, $port, $user, $password): void // The guard itself.
+{
+    global $g2mlWi; // Shared values.
+
+    $link = g2ml_test_connect($socket, $host, $port, $g2mlWi['name'], $user, $password); // Connect.
+    $made = g2ml_installCreateAdmin($link, array('username' => 'second', 'email' => 'second@example.test', 'password' => 'Install-Test-Password-2', 'firstName' => '', 'lastName' => '')); // Another.
+    $rows = g2ml_wi_value($link, 'SELECT COUNT(*) FROM `tblUsers`'); // Accounts now.
+    mysqli_close($link); // Closed.
+
+    assert_false($made['ok']); // Refused.
+    assert_contains('already exists', $made['error']); // Why.
+    assert_same('1', $rows); // Still one.
+});
+
+test('setup install: a test copy is never offered the last step', function () use ($socket, $host, $port, $user, $password): void // The only guard on a test copy.
+{
+    global $g2mlWi; // Shared values.
+
+    $link    = g2ml_test_connect($socket, $host, $port, $g2mlWi['name'], $user, $password); // Connect.
+    $context = array('testCopy' => false, 'lockFile' => $g2mlWi['copy']['auth'] . '/.installed', 'db' => $link, 'copyRoot' => $g2mlWi['copy']['root']); // A built, unlocked site.
+    $live    = g2ml_installCanFinish($context); // On the live copy.
+    $context['testCopy'] = true; // On a test copy.
+    $test    = g2ml_installCanFinish($context); // Asked again.
+    mysqli_close($link); // Closed.
+
+    assert_true($live, 'Everything else must allow it, or this test proves nothing'); // The control.
+    assert_false($test); // Refused.
 });
 
 test('setup install: a person who comes back before finishing signs in and finishes', function () use ($db, $socket): void // Coming back.

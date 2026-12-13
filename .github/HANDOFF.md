@@ -6,7 +6,7 @@ Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-
 ## Goal
 
 First version ready to install and launch, old data moved across. Ask the owner in plain words;
-search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-137) and #243 before asking.
+search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-138) and #243 before asking.
 Rules: `.llm-rules/`; at most 3 helper agents at once. Done means [docs/GOALS.md](../docs/GOALS.md);
 needs [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md); order [docs/PLAN.md](../docs/PLAN.md).
 Wizard and updater: [docs/plans/2026-12-01-install-upgrade-and-updater.md](../docs/plans/2026-12-01-install-upgrade-and-updater.md).
@@ -39,7 +39,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them. `w383a` (W1) is now superseded by `28feab3`.
 5. Open issues from this work: #391 to #398.
 
-**Next free numbers:** decision D-138, migration 061.
+**Next free numbers:** decision D-139, migration 061.
 
 ## Not tested anywhere
 
