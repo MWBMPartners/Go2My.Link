@@ -948,6 +948,7 @@ Never uploaded and never removed, in every copy:
 | --- | --- |
 | `_auth_keys/`, `.auth/`, `auth_creds.php` | Credentials |
 | `.installed`, `.install_token` | Install lock and token |
+| `.setup_attempts`, `.setup_recovery_token` (inside `_auth_keys/`), `_sessions/` | The setup wizard's count of wrong guesses, its one-time recovery code, and sessions (#383) |
 | `_uploads/`, `_backups/`, `_logs/` | User files, backups and logs |
 | `private_html/`, `.dh-diag`, `.htpasswd` | Belong to the host |
 | Everything inside `.well-known/` except `security.txt` | Belongs to the host (certificate checks live there). `security.txt` is ours: the upload replaces it (#339) |
@@ -1935,6 +1936,47 @@ What it does, in plain words:
 
 Not yet checked: the real Dreamhost host and its time limits. Its tests run on MySQL 8.4 and MariaDB 11.4
 (see `tests/README.md`).
+
+#### 🚪 The setup wizard's front door — who may open it (#383, W7a)
+
+The new setup wizard lives at `admin.go2my.link/setup/` (`web/Go2My.Link/_admin/public_html/setup/index.php`,
+rules in `web/_functions/setup/wizard_access.php`). So far it only decides who may come in; the install,
+upgrade and repair screens come next (W7b, W7c), and until then the old installer and the manual steps in
+this document still apply. It does not load the rest of the site, so it works while the database is empty or
+broken. The state of the site decides the way in; nobody chooses it:
+
+- **A new site** (no lock file `_auth_keys/.installed`, and no global administrator and no ordinary account
+  in the database; accounts the old-data import brought in do not count, as D-135 says): the install code
+  from `_auth_keys/.install_token`, the same file the old installer uses. Once any global administrator exists,
+  the install code is never offered again, even if the lock file has gone.
+- **A working site**: the wizard's own sign-in, for a global administrator only, typed again even when already
+  signed in to the dashboard. The account must be switched on, not suspended, not locked, not erased, must not
+  be waiting for a forced password change, and must not use two-step sign-in (the wizard cannot check the
+  second step yet, so such an account is refused rather than let in on its password alone).
+- **A site nobody can sign in to** (the credentials file or the database cannot be read, the accounts table is
+  broken, or no global administrator could sign in): a **recovery code**. A button writes it to
+  `_auth_keys/.setup_recovery_token`; read it with SFTP or the file manager and paste it in. It works once, for
+  60 minutes, and a new one cannot be made while one is still waiting.
+- **A test copy** (alpha, beta or rc, by its folder, its marker or its address) is never installed or recovered
+  through the wizard, because it shares the live database: only a global administrator's sign-in is offered.
+
+Wrong guesses are counted in `_auth_keys/.setup_attempts` (no addresses are stored, only a keyed hash of each,
+and entries are forgotten after an hour). Five wrong passwords from one connection stop it for 15 minutes; ten
+wrong codes likewise. **Twenty wrong passwords in an hour from anywhere lock the wizard's sign-in** until
+somebody uses a recovery code; the lock does not end by itself. If that file is damaged, the sign-in is locked
+the same way, because nobody can tell how many guesses it held. If the file cannot be written at all, the wizard
+does not open and the server's error log says so.
+
+Everything is refused over plain HTTP, and a refused request gets no cookie. The wizard's session has its own
+cookie (`g2ml_setup`, only for `/setup/`), is kept in `_sessions/setup/` where the host allows it, ends 30
+minutes after the last action and 8 hours after it began, and ends at once when the site changes under it (for
+example the install finishes, or the signed-in account is suspended). Every form carries its own CSRF code.
+Nothing here writes to the database. The upload never touches any of these files (`_auth_keys/` and
+`_sessions/` are excluded).
+
+Tested on MySQL 8.4 and MariaDB 11.4 with the page run as a browser would (`tests/unit/setup_wizard_access_test.php`,
+`tests/integration/setup_wizard_access_test.php`). Not yet checked on the real host: the session folder
+setting, file permissions of the files PHP makes, and reading the code files through the file manager.
 
 #### 🏢 Migration `059` — which organisation an organisation answer is about (needed on an EXISTING database)
 

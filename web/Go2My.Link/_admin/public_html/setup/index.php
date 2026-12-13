@@ -1,0 +1,738 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * Go2My.Link — The setup wizard's front door (admin.go2my.link/setup/)
+ * (piece W7a of the install and upgrade plan, issue #383)
+ * ============================================================================
+ *
+ * This page decides who may use the setup wizard, and nothing more. The rules
+ * are in web/_functions/setup/wizard_access.php; this page applies them to the
+ * request and shows the matching form:
+ *
+ *   - a new site: the install code (from web/_auth_keys/.install_token);
+ *   - a working site: the wizard's own sign-in for a global administrator;
+ *   - a site nobody can sign in to: a one-time recovery code;
+ *   - a sign-in locked by too many wrong passwords: a recovery code unlocks it.
+ *
+ * Once in, the person sees which way they came in and a sign-out button. The
+ * install, upgrade and recovery screens themselves are pieces W7b and W7c of
+ * the plan and are added below the marked place.
+ *
+ * It does not load page_init.php: it must work while the database is empty
+ * or broken. Every answer is private, never stored, never framed by another
+ * page and never indexed. Forms are sent only by POST and carry the wizard's
+ * own CSRF code.
+ *
+ * @package    Go2My.Link
+ * @subpackage Admin
+ * @since      #383 (W7a)
+ * ============================================================================
+ */
+
+declare(strict_types=1);
+
+date_default_timezone_set('UTC'); // The same clock as the rest of the site.
+
+if (function_exists('ini_set')) // The host lets the code change settings.
+{
+    ini_set('zend.exception_ignore_args', '1'); // No passwords in stack traces (#312).
+    ini_set('display_errors', '0');             // No PHP errors on screen (#319).
+    ini_set('display_startup_errors', '0');     // Not even start-up ones.
+}
+
+if (!headers_sent()) // Nothing sent yet.
+{
+    header_remove('X-Powered-By'); // Do not name the PHP version (#319).
+    header('Cache-Control: no-store, private'); // Never kept by a browser or a proxy.
+    header('Pragma: no-cache'); // Older caches too.
+    header('X-Robots-Tag: noindex, nofollow'); // Never indexed.
+    header('X-Content-Type-Options: nosniff'); // Never guessed as another kind of file.
+    header('X-Frame-Options: DENY'); // Never inside another page (older browsers).
+    header('Referrer-Policy: no-referrer'); // The address is never passed on.
+    // Only this folder's own style sheet; forms only to this site; never framed. setup/.htaccess sends the same.
+    header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"); // The strict policy.
+}
+
+$g2mlSetupMethod = ''; // The request's method.
+
+if (isset($_SERVER['REQUEST_METHOD']) && is_string($_SERVER['REQUEST_METHOD'])) // Sent.
+{
+    $g2mlSetupMethod = strtoupper($_SERVER['REQUEST_METHOD']); // Read it.
+}
+
+if (!in_array($g2mlSetupMethod, array('GET', 'HEAD', 'POST'), true)) // Anything else does nothing here.
+{
+    http_response_code(405); // Not allowed.
+    header('Allow: GET, HEAD, POST'); // What is.
+    header('Content-Type: text/plain; charset=UTF-8'); // A line of text.
+    echo 'Method not allowed.'; // Why.
+    exit; // Nothing else runs.
+}
+
+// The shared web folder: setup/ -> public_html -> _admin -> Go2My.Link -> web.
+$g2mlWebRoot = dirname(__DIR__, 4); // web/
+
+$g2mlInputFile = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'request_input.php'; // Turns lists sent where text is expected into nothing (#292).
+
+if (file_exists($g2mlInputFile)) // Present.
+{
+    require_once $g2mlInputFile; // Load it.
+    g2ml_normaliseRequestInput(); // Apply it.
+}
+
+require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'wizard_access.php'; // The rules.
+
+$g2mlSetupNow      = time(); // The server's clock, once.
+$g2mlSetupAuthDir  = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_auth_keys'; // Private files.
+$g2mlSetupFiles    = array( // The private files.
+    'creds'    => $g2mlSetupAuthDir . DIRECTORY_SEPARATOR . 'auth_creds.php',         // The database details.
+    'lock'     => $g2mlSetupAuthDir . DIRECTORY_SEPARATOR . '.installed',             // Written when an install finishes.
+    'install'  => $g2mlSetupAuthDir . DIRECTORY_SEPARATOR . '.install_token',         // The install code.
+    'recovery' => $g2mlSetupAuthDir . DIRECTORY_SEPARATOR . '.setup_recovery_token',  // The one-time recovery code.
+    'attempts' => $g2mlSetupAuthDir . DIRECTORY_SEPARATOR . '.setup_attempts',        // The count of wrong guesses.
+); // Every file the access check uses.
+
+$g2mlSetupHost = ''; // The address asked for.
+
+if (isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST'])) // Sent.
+{
+    $g2mlSetupHost = $_SERVER['HTTP_HOST']; // Read it.
+}
+
+$g2mlSetupRemote = ''; // The computer asking.
+
+if (isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR'])) // Known.
+{
+    $g2mlSetupRemote = $_SERVER['REMOTE_ADDR']; // Read it.
+}
+
+$g2mlSetupTestCopy = g2ml_wizardIsTestCopy(g2ml_copyChannel($g2mlWebRoot), $g2mlSetupHost); // A test copy, by folder, marker or address.
+
+// The database details first: they also say which proxies are trusted (TRUSTED_PROXIES).
+$g2mlSetupCreds = g2ml_wizardCredentials($g2mlSetupFiles['creds']); // Read, not connected.
+$g2mlSetupHttps = g2ml_wizardIsHttps($_SERVER, g2ml_isTrustedProxy($g2mlSetupRemote)); // Secure connection?
+
+// A new server has no _auth_keys folder: the deploy never uploads it. Made here, private, as the installer did (#316).
+if ($g2mlSetupTestCopy === false && $g2mlSetupHttps === true && !is_dir($g2mlSetupAuthDir) && !is_link($g2mlSetupAuthDir) && is_writable($g2mlWebRoot)) // Missing on a new, secure, live copy.
+{
+    @mkdir($g2mlSetupAuthDir, 0700); // Made; if it fails the check below refuses.
+}
+
+$g2mlSetupAttempts = null; // The count of wrong guesses, once read.
+
+if ($g2mlSetupHttps === true) // Not even read over plain HTTP.
+{
+    $g2mlSetupAttempts = g2ml_wizardAttemptsUpdate($g2mlSetupFiles['attempts'], null, $g2mlSetupNow); // Read under a lock.
+}
+
+$g2mlSetupDb       = null;   // The connection, once open.
+$g2mlSetupDatabase = 'none'; // The database's state.
+$g2mlSetupFacts    = array('accounts' => null, 'admins_any' => null, 'admins_usable' => null, 'other_rows' => null); // The accounts.
+
+if ($g2mlSetupCreds['state'] === 'unreadable') // A credentials file that cannot be used.
+{
+    $g2mlSetupDatabase = 'unreadable'; // So said.
+}
+elseif ($g2mlSetupCreds['state'] === 'ready' && $g2mlSetupHttps === true) // Details to connect with, over HTTPS.
+{
+    $g2mlSetupDb = g2ml_wizardConnect($g2mlSetupCreds); // Connect, set up for the check.
+
+    if ($g2mlSetupDb instanceof mysqli) // Connected.
+    {
+        $g2mlSetupDatabase = 'ready'; // Ready.
+        $g2mlSetupFacts    = g2ml_wizardDatabaseFacts($g2mlSetupDb); // The accounts.
+    }
+    else
+    {
+        $g2mlSetupDatabase = 'unreadable'; // Not reachable.
+    }
+}
+
+$g2mlSetupLockdown = null; // Whether the sign-in is locked.
+
+if (is_array($g2mlSetupAttempts)) // The count was read.
+{
+    $g2mlSetupLockdown = ($g2mlSetupAttempts['lockdown'] !== 0); // Locked or not.
+}
+
+// Which way in this site offers.
+$g2mlSetupAccess = g2ml_wizardAccessMode(array( // The decision.
+    'https'         => $g2mlSetupHttps,                                 // Secure connection.
+    'test_copy'     => $g2mlSetupTestCopy,                              // A test copy.
+    'lock_state'    => g2ml_oldImportLockState($g2mlSetupFiles['lock']), // The install lock file.
+    'lockdown'      => $g2mlSetupLockdown,                              // The sign-in lock.
+    'database'      => $g2mlSetupDatabase,                              // The database.
+    'accounts'      => $g2mlSetupFacts['accounts'],                     // Rows in the accounts table.
+    'admins_any'    => $g2mlSetupFacts['admins_any'],                   // Global administrators.
+    'admins_usable' => $g2mlSetupFacts['admins_usable'],                // Ones who can sign in.
+    'other_rows'    => $g2mlSetupFacts['other_rows'],                   // Other accounts.
+));
+
+$g2mlSetupMode = $g2mlSetupAccess['mode']; // 'install', 'signin', 'unlock', 'recovery' or 'refused'.
+
+/**
+ * Send a short refusal and stop. No session is started for it.
+ *
+ * @param  int    $status   The HTTP status.
+ * @param  string $message  The sentence to show.
+ * @return never
+ */
+function g2ml_setupRefuse(int $status, string $message): never
+{
+    http_response_code($status); // The status.
+    header('Content-Type: text/html; charset=UTF-8'); // A page.
+    g2ml_setupPage(g2ml_wizardText('setup.refused_title', 'The setup wizard is not available'), '<p>' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</p>'); // The page.
+    exit; // Nothing else runs.
+}
+
+/**
+ * Print a whole page around some body HTML. The body must already be escaped.
+ *
+ * @param  string $title  The heading and title (plain text).
+ * @param  string $body   Escaped HTML.
+ * @return void
+ */
+function g2ml_setupPage(string $title, string $body): void
+{
+    $safeTitle = htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); // Escaped once.
+
+    echo '<!DOCTYPE html>' . "\n"; // HTML5.
+    echo '<html lang="en-GB">' . "\n"; // British English.
+    echo '<head>' . "\n"; // The head.
+    echo '<meta charset="utf-8">' . "\n"; // Text encoding.
+    echo '<meta name="viewport" content="width=device-width, initial-scale=1">' . "\n"; // Works on small screens.
+    echo '<meta name="robots" content="noindex, nofollow">' . "\n"; // Never indexed.
+    echo '<meta name="color-scheme" content="light dark">' . "\n"; // Both colour schemes.
+    echo '<title>' . $safeTitle . ' · Go2My.Link</title>' . "\n"; // Its own title.
+    echo '<link rel="stylesheet" href="setup.css">' . "\n"; // The look (this folder's own file).
+    echo '</head>' . "\n"; // End of head.
+    echo '<body>' . "\n"; // The body.
+    echo '<main id="main">' . "\n"; // The one main area.
+    echo '<p class="brand">Go2My.Link · ' . htmlspecialchars(g2ml_wizardText('setup.brand', 'Setup wizard'), ENT_QUOTES, 'UTF-8') . '</p>' . "\n"; // Where the person is.
+    echo '<h1>' . $safeTitle . '</h1>' . "\n"; // The heading.
+    echo $body . "\n"; // The content (already escaped).
+    echo '</main>' . "\n"; // End of main.
+    echo '</body>' . "\n"; // End of body.
+    echo '</html>' . "\n"; // End of page.
+}
+
+/**
+ * Escape text for HTML.
+ *
+ * @param  string $text
+ * @return string
+ */
+function g2ml_setupE(string $text): string
+{
+    return htmlspecialchars($text, ENT_QUOTES, 'UTF-8'); // Escaped.
+}
+
+/**
+ * A form with the CSRF code and the action name; $fields is escaped HTML.
+ *
+ * @param  string $action  The action name.
+ * @param  string $fields  The fields (escaped HTML).
+ * @param  string $button  The button's words (plain text).
+ * @param  string $class   The button's class ('' for the main look).
+ * @return string
+ */
+function g2ml_setupForm(string $action, string $fields, string $button, string $class = ''): string
+{
+    $buttonClass = ''; // No class by default.
+
+    if ($class !== '') // A class was asked for.
+    {
+        $buttonClass = ' class="' . g2ml_setupE($class) . '"'; // Added.
+    }
+
+    return '<form method="post" action="">' // Posted to this page only.
+        . '<input type="hidden" name="_csrf" value="' . g2ml_setupE(g2ml_wizardCsrfToken()) . '">' // The CSRF code.
+        . '<input type="hidden" name="action" value="' . g2ml_setupE($action) . '">' // What it does.
+        . $fields // The fields.
+        . '<button type="submit"' . $buttonClass . '>' . g2ml_setupE($button) . '</button>' // The button.
+        . '</form>'; // End of form.
+}
+
+/**
+ * The code field used by the install and recovery forms.
+ *
+ * @param  string $id     The field's id.
+ * @param  string $label  Its label (plain text).
+ * @param  string $hint   Its hint (plain text).
+ * @return string
+ */
+function g2ml_setupCodeField(string $id, string $label, string $hint): string
+{
+    return '<label for="' . g2ml_setupE($id) . '">' . g2ml_setupE($label) . '</label>' // The label.
+        . '<p class="hint" id="' . g2ml_setupE($id) . '-hint">' . g2ml_setupE($hint) . '</p>' // The hint.
+        . '<input type="text" id="' . g2ml_setupE($id) . '" name="code" value="" required="required" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" inputmode="text" aria-describedby="' . g2ml_setupE($id) . '-hint">'; // The field (never filled in again).
+}
+
+// ============================================================================
+// Refused before any session: nothing is set, nothing is counted.
+// ============================================================================
+
+if ($g2mlSetupMode === 'refused') // No way in.
+{
+    $g2mlSetupReason = $g2mlSetupAccess['reason']; // Why.
+
+    if ($g2mlSetupReason === 'not_https') // Plain HTTP.
+    {
+        g2ml_setupRefuse(403, g2ml_wizardText('setup.refused_https', 'The setup wizard only opens over a secure connection. Open this page with an address that starts with https://.')); // Said plainly.
+    }
+
+    if ($g2mlSetupReason === 'test_copy') // A test copy with nobody who can sign in.
+    {
+        g2ml_wizardLog('refused on a test copy'); // Logged.
+        g2ml_setupRefuse(403, g2ml_wizardText('setup.refused_test_copy', 'The setup wizard cannot install or repair a test copy. On a test copy it only lets a global administrator sign in, and nobody can sign in here now.')); // Said plainly.
+    }
+
+    g2ml_wizardLog('refused: ' . $g2mlSetupReason); // The reason, for the owner.
+    g2ml_setupRefuse(503, g2ml_wizardText('setup.refused_files', 'The setup wizard cannot check this server\'s files safely, so it will not open. The server\'s error log says why.')); // The page names no file.
+}
+
+// ============================================================================
+// The wizard's own session.
+// ============================================================================
+
+$g2mlSetupSecureCookie = (isset($_SERVER['HTTPS']) && is_string($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== '' && strtolower($_SERVER['HTTPS']) !== 'off'); // HTTPS seen directly.
+
+if ($g2mlSetupSecureCookie === false && g2ml_testGateIsLocalHost($g2mlSetupHost) === false) // HTTPS through a trusted proxy.
+{
+    $g2mlSetupSecureCookie = true; // Still a secure cookie.
+}
+
+if (g2ml_wizardSessionStart($g2mlWebRoot . DIRECTORY_SEPARATOR . '_sessions' . DIRECTORY_SEPARATOR . 'setup', $g2mlSetupSecureCookie) !== true) // No session.
+{
+    g2ml_wizardLog('the session could not be started'); // Logged.
+    g2ml_setupRefuse(503, g2ml_wizardText('setup.refused_session', 'The setup wizard could not start a session on this server, so it will not open. The server\'s error log says why.')); // Said plainly.
+}
+
+$g2mlSetupNotice = ''; // A green message for the person.
+$g2mlSetupError  = ''; // A red message for the person.
+
+if (isset($_SESSION['g2ml_wizard_notice']) && is_string($_SESSION['g2ml_wizard_notice'])) // A message left by the last request.
+{
+    $g2mlSetupNotice = $_SESSION['g2ml_wizard_notice']; // Shown once.
+    unset($_SESSION['g2ml_wizard_notice']); // Then forgotten.
+}
+
+$g2mlSetupGrant = null; // The person's grant, if still good.
+
+if (isset($_SESSION[G2ML_WIZARD_SESSION_KEY])) // Something was granted before.
+{
+    $g2mlSetupCheck = g2ml_wizardSessionCheck($_SESSION[G2ML_WIZARD_SESSION_KEY], $g2mlSetupNow, $g2mlSetupMode); // Still good?
+
+    if ($g2mlSetupCheck === '' && $_SESSION[G2ML_WIZARD_SESSION_KEY]['mode'] === 'signin') // A sign-in: is the account still allowed?
+    {
+        $g2mlSetupStill = array('found' => false, 'error' => true); // Not known yet.
+
+        if ($g2mlSetupDb instanceof mysqli) // The database is there.
+        {
+            $g2mlSetupStill = g2ml_wizardAccountFacts($g2mlSetupDb, '', '', (int) $_SESSION[G2ML_WIZARD_SESSION_KEY]['user_uid']); // Read again.
+        }
+
+        if ($g2mlSetupStill['error'] === true || g2ml_wizardSignInDecide($g2mlSetupStill, false) !== '') // Not allowed any more.
+        {
+            $g2mlSetupCheck = 'account_changed'; // Ended.
+        }
+    }
+
+    if ($g2mlSetupCheck === '') // Still good.
+    {
+        $_SESSION[G2ML_WIZARD_SESSION_KEY]['last_at'] = $g2mlSetupNow; // This action counts.
+        $g2mlSetupGrant = $_SESSION[G2ML_WIZARD_SESSION_KEY]; // In.
+    }
+    else
+    {
+        g2ml_wizardSignOut(); // Ended.
+        $g2mlSetupNotice = g2ml_wizardText('setup.session_ended', 'Your setup session has ended. Please come in again.'); // Said.
+        g2ml_wizardLog('a session ended: ' . $g2mlSetupCheck); // Logged.
+    }
+}
+
+/**
+ * The words and status for a guess that was not checked: too many from this
+ * connection, the sign-in locked, or the count of guesses not kept.
+ *
+ * @param  string $verdict  From g2ml_wizardAttemptsReserve().
+ * @return string  The sentence; the status (and Retry-After) is set here.
+ */
+function g2ml_setupLimited(string $verdict): string
+{
+    if ($verdict === 'lockdown') // Too many wrong passwords from everywhere.
+    {
+        http_response_code(423); // Locked.
+        return g2ml_wizardText('setup.locked_now', 'There have been too many wrong passwords, so the setup wizard\'s sign-in is now locked. Reload this page to unlock it with a recovery code.'); // Said.
+    }
+
+    if ($verdict === 'address') // Too many from this connection.
+    {
+        http_response_code(429); // Too many.
+        header('Retry-After: ' . (string) G2ML_WIZARD_ADDRESS_WINDOW); // When to try again.
+        return g2ml_wizardText('setup.too_many', 'There have been too many wrong tries from your connection. Wait 15 minutes, then try again.'); // Said.
+    }
+
+    g2ml_wizardLog('the record of wrong guesses could not be saved'); // Logged.
+    http_response_code(503); // Not available.
+    return g2ml_wizardText('setup.attempts_error', 'The setup wizard cannot keep count of wrong tries on this server just now, so nothing was checked. The server\'s error log says why.'); // Said.
+}
+
+/**
+ * Remember a message and send the browser back to the page with GET, so a
+ * reload does not send the form again.
+ *
+ * @param  string $notice
+ * @return never
+ */
+function g2ml_setupDone(string $notice): never
+{
+    $_SESSION['g2ml_wizard_notice'] = $notice; // Shown on the next page.
+    session_write_close(); // Saved before leaving.
+    http_response_code(303); // See the page again.
+    header('Location: ./'); // This page.
+    exit; // Nothing else runs.
+}
+
+// ============================================================================
+// A form was sent.
+// ============================================================================
+
+$g2mlSetupStatus = 200; // The answer's status.
+
+if ($g2mlSetupMethod === 'POST') // Something to do.
+{
+    $g2mlSetupAction = ''; // What was asked.
+
+    if (isset($_POST['action']) && is_string($_POST['action'])) // Sent.
+    {
+        $g2mlSetupAction = $_POST['action']; // Read it.
+    }
+
+    $g2mlSetupPosted = ''; // The CSRF code sent.
+
+    if (isset($_POST['_csrf']) && is_string($_POST['_csrf'])) // Sent.
+    {
+        $g2mlSetupPosted = $_POST['_csrf']; // Read it.
+    }
+
+    $g2mlSetupAddress = g2ml_wizardAddressKey((string) $g2mlSetupAttempts['key'], g2ml_getClientIP()); // The address, as kept.
+
+    if (g2ml_wizardOriginOk($_SERVER) !== true || g2ml_wizardCsrfOk($g2mlSetupPosted) !== true) // Not from this page, or too old.
+    {
+        $g2mlSetupStatus = 400; // Refused.
+        $g2mlSetupError  = g2ml_wizardText('setup.form_expired', 'That form had expired or did not come from this page. Nothing was done. Please try again.'); // Said.
+    }
+    elseif ($g2mlSetupAction === 'sign_out') // Leave the wizard.
+    {
+        g2ml_wizardSignOut(); // Ended.
+        g2ml_setupDone(g2ml_wizardText('setup.signed_out', 'You have left the setup wizard.')); // Said.
+    }
+    elseif ($g2mlSetupGrant !== null) // Already in: the other forms are for coming in.
+    {
+        $g2mlSetupStatus = 400; // Refused.
+        $g2mlSetupError  = g2ml_wizardText('setup.already_in', 'You are already in the setup wizard. Nothing was done.'); // Said.
+    }
+    elseif ($g2mlSetupAction === 'install_code' && $g2mlSetupMode === 'install') // The install code.
+    {
+        $g2mlSetupReserved = g2ml_wizardAttemptsReserve($g2mlSetupFiles['attempts'], $g2mlSetupAddress, 'code', $g2mlSetupNow); // Counted before it is checked.
+
+        if ($g2mlSetupReserved !== 'ok') // Too many, or the count cannot be kept.
+        {
+            $g2mlSetupError  = g2ml_setupLimited($g2mlSetupReserved); // Said.
+            $g2mlSetupStatus = http_response_code(); // The status it set.
+        }
+        elseif (isset($_POST['code']) && g2ml_wizardInstallTokenMatches($g2mlSetupFiles['install'], $_POST['code']) === true) // The right code.
+        {
+            g2ml_wizardAttemptsUpdate($g2mlSetupFiles['attempts'], function (array $record) use ($g2mlSetupAddress): array // Under the file lock.
+            {
+                return g2ml_wizardAttemptsClear($record, $g2mlSetupAddress, 'code'); // Forget this address's wrong codes.
+            }, $g2mlSetupNow);
+
+            if (g2ml_wizardGrant('install', 0, '', $g2mlSetupNow) === true) // In.
+            {
+                g2ml_wizardLog('the install code was accepted'); // Logged.
+                g2ml_setupDone(g2ml_wizardText('setup.install_in', 'The install code was right.')); // Said.
+            }
+
+            $g2mlSetupStatus = 503; // The session could not be renewed.
+            $g2mlSetupError  = g2ml_wizardText('setup.grant_failed', 'The code was right, but the wizard could not start your session. Please try again.'); // Said.
+        }
+        else // A wrong code (already counted).
+        {
+            g2ml_wizardLog('a wrong install code'); // Logged.
+            $g2mlSetupStatus = 401; // Not accepted.
+            $g2mlSetupError  = g2ml_wizardText('setup.install_wrong', 'That is not the install code. Copy the whole code from the file on the server and try again.'); // Said.
+        }
+    }
+    elseif ($g2mlSetupAction === 'sign_in' && $g2mlSetupMode === 'signin') // The wizard's sign-in.
+    {
+        $g2mlSetupLogin    = ''; // The user name or e-mail address.
+        $g2mlSetupPassword = ''; // The password.
+
+        if (isset($_POST['login']) && is_string($_POST['login'])) // Sent.
+        {
+            $g2mlSetupLogin = $_POST['login']; // Read it.
+        }
+
+        if (isset($_POST['password']) && is_string($_POST['password'])) // Sent.
+        {
+            $g2mlSetupPassword = $_POST['password']; // Read it (never shown, stored or logged).
+        }
+
+        $g2mlSetupReserved = 'not_asked'; // The guess is counted only when it will be checked.
+
+        if (trim($g2mlSetupLogin) === '' || $g2mlSetupPassword === '' || strlen($g2mlSetupLogin) > 255 || strlen($g2mlSetupPassword) > 4096) // Not filled in properly.
+        {
+            $g2mlSetupStatus = 400; // Refused.
+            $g2mlSetupError  = g2ml_wizardText('setup.signin_missing', 'Type both your user name (or e-mail address) and your password.'); // Said.
+        }
+        else
+        {
+            $g2mlSetupReserved = g2ml_wizardAttemptsReserve($g2mlSetupFiles['attempts'], $g2mlSetupAddress, 'password', $g2mlSetupNow); // Counted before it is checked.
+        }
+
+        if ($g2mlSetupReserved !== 'ok' && $g2mlSetupReserved !== 'not_asked') // Too many, locked, or the count cannot be kept.
+        {
+            $g2mlSetupError  = g2ml_setupLimited($g2mlSetupReserved); // Said.
+            $g2mlSetupStatus = http_response_code(); // The status it set.
+        }
+        elseif ($g2mlSetupReserved === 'ok' && $g2mlSetupDb instanceof mysqli) // Check it.
+        {
+            $g2mlSetupAccount = g2ml_wizardAccountFacts($g2mlSetupDb, $g2mlSetupLogin, $g2mlSetupPassword); // Look up and check.
+            $g2mlSetupVerdict = 'error'; // Not decided yet.
+
+            if ($g2mlSetupAccount['error'] === false) // The database answered.
+            {
+                $g2mlSetupVerdict = g2ml_wizardSignInDecide($g2mlSetupAccount, true); // Decided.
+            }
+
+            if ($g2mlSetupVerdict === '') // Allowed.
+            {
+                g2ml_wizardAttemptsUpdate($g2mlSetupFiles['attempts'], function (array $record) use ($g2mlSetupAddress): array // Under the file lock.
+                {
+                    return g2ml_wizardAttemptsClear($record, $g2mlSetupAddress, 'password'); // Forget this address's wrong passwords.
+                }, $g2mlSetupNow);
+
+                if (g2ml_wizardGrant('signin', (int) $g2mlSetupAccount['user_uid'], (string) $g2mlSetupAccount['username'], $g2mlSetupNow) === true) // In.
+                {
+                    g2ml_wizardLog('a global administrator signed in (account ' . (string) $g2mlSetupAccount['user_uid'] . ')'); // Logged.
+                    g2ml_setupDone(g2ml_wizardText('setup.signed_in', 'You are signed in to the setup wizard.')); // Said.
+                }
+
+                $g2mlSetupStatus = 503; // The session could not be renewed.
+                $g2mlSetupError  = g2ml_wizardText('setup.grant_failed_signin', 'Your details were right, but the wizard could not start your session. Please try again.'); // Said.
+            }
+            elseif ($g2mlSetupVerdict === 'wrong_password') // Wrong, or no such account (already counted).
+            {
+                g2ml_wizardLog('a wrong password'); // Logged (no name).
+                $g2mlSetupStatus = 401; // Not accepted.
+                $g2mlSetupError  = g2ml_wizardText('setup.signin_wrong', 'The user name or password is not right.'); // Said the same for an unknown account.
+            }
+            elseif ($g2mlSetupVerdict === 'two_factor') // Two-step sign-in is on.
+            {
+                g2ml_wizardLog('refused an account with two-step sign-in'); // Logged.
+                $g2mlSetupStatus = 403; // Refused.
+                $g2mlSetupError  = g2ml_wizardText('setup.signin_two_factor', 'This account uses two-step sign-in, which the setup wizard cannot check yet, so it cannot sign in here. Use another global administrator\'s account.'); // Said.
+            }
+            elseif ($g2mlSetupVerdict === 'must_change_password') // A password change is due.
+            {
+                $g2mlSetupStatus = 403; // Refused.
+                $g2mlSetupError  = g2ml_wizardText('setup.signin_change_password', 'This account must change its password first. Sign in on the main site, change the password, then come back.'); // Said.
+            }
+            elseif ($g2mlSetupVerdict === 'not_allowed') // Not a usable global administrator.
+            {
+                g2ml_wizardLog('refused an account that is not a usable global administrator'); // Logged.
+                $g2mlSetupStatus = 403; // Refused.
+                $g2mlSetupError  = g2ml_wizardText('setup.signin_not_allowed', 'This account cannot use the setup wizard. Only a global administrator whose account is switched on, not suspended and not locked can.'); // Said.
+            }
+            else // The database failed.
+            {
+                g2ml_wizardLog('the sign-in could not be checked'); // Logged.
+                $g2mlSetupStatus = 503; // Not available.
+                $g2mlSetupError  = g2ml_wizardText('setup.signin_error', 'The sign-in could not be checked just now. Please try again in a few minutes.'); // Said.
+            }
+        }
+        elseif ($g2mlSetupReserved === 'ok') // Counted, but there is no connection to check it with (cannot happen in this mode; refused all the same).
+        {
+            $g2mlSetupStatus = 503; // Not available.
+            $g2mlSetupError  = g2ml_wizardText('setup.signin_error', 'The sign-in could not be checked just now. Please try again in a few minutes.'); // Said.
+        }
+    }
+    elseif ($g2mlSetupAction === 'recovery_make' && ($g2mlSetupMode === 'recovery' || $g2mlSetupMode === 'unlock')) // Make a recovery code.
+    {
+        $g2mlSetupMade = g2ml_wizardRecoveryMake($g2mlSetupFiles['recovery'], $g2mlSetupNow); // Made, or left alone.
+
+        if ($g2mlSetupMade === 'made') // New.
+        {
+            g2ml_wizardLog('a recovery code was made'); // Logged.
+            g2ml_setupDone(g2ml_wizardText('setup.recovery_made', 'A recovery code has been written to the server. It works once, for 60 minutes.')); // Said.
+        }
+
+        if ($g2mlSetupMade === 'exists') // One is still working.
+        {
+            g2ml_setupDone(g2ml_wizardText('setup.recovery_exists', 'A recovery code made less than 60 minutes ago is still waiting on the server. Use that one; a new one cannot be made until it has been used or has run out.')); // Said.
+        }
+
+        g2ml_wizardLog('a recovery code could not be written'); // Logged.
+        $g2mlSetupStatus = 503; // Not available.
+        $g2mlSetupError  = g2ml_wizardText('setup.recovery_failed', 'The recovery code could not be written to the server. The server\'s error log may say why.'); // Said.
+    }
+    elseif ($g2mlSetupAction === 'recovery_use' && ($g2mlSetupMode === 'recovery' || $g2mlSetupMode === 'unlock')) // Type a recovery code.
+    {
+        $g2mlSetupReserved = g2ml_wizardAttemptsReserve($g2mlSetupFiles['attempts'], $g2mlSetupAddress, 'code', $g2mlSetupNow); // Counted before it is checked.
+
+        if ($g2mlSetupReserved !== 'ok') // Too many, or the count cannot be kept.
+        {
+            $g2mlSetupError  = g2ml_setupLimited($g2mlSetupReserved); // Said.
+            $g2mlSetupStatus = http_response_code(); // The status it set.
+        }
+        elseif (isset($_POST['code']) && g2ml_wizardRecoveryUse($g2mlSetupFiles['recovery'], $_POST['code'], $g2mlSetupNow) === true) // The right code, used once.
+        {
+            $g2mlSetupLifted = g2ml_wizardAttemptsUpdate($g2mlSetupFiles['attempts'], function (array $record) use ($g2mlSetupAddress): array // Under the file lock.
+            {
+                return g2ml_wizardAttemptsClear(g2ml_wizardAttemptsLift($record), $g2mlSetupAddress, 'code'); // The sign-in lock lifted, this address's wrong codes forgotten.
+            }, $g2mlSetupNow);
+
+            if ($g2mlSetupLifted === null) // The lock could not be lifted.
+            {
+                g2ml_wizardLog('a recovery code was used but the record of wrong guesses could not be saved'); // Logged.
+                $g2mlSetupStatus = 503; // Not available.
+                $g2mlSetupError  = g2ml_wizardText('setup.recovery_failed', 'The recovery code could not be written to the server. The server\'s error log may say why.'); // Said.
+            }
+            elseif ($g2mlSetupMode === 'unlock') // It only unlocks the sign-in.
+            {
+                g2ml_wizardLog('a recovery code unlocked the sign-in'); // Logged.
+                g2ml_setupDone(g2ml_wizardText('setup.unlocked', 'The wizard\'s sign-in is unlocked. You can sign in now.')); // Said.
+            }
+            elseif (g2ml_wizardGrant('recovery', 0, '', $g2mlSetupNow) === true) // In, to repair the site.
+            {
+                g2ml_wizardLog('a recovery code was accepted'); // Logged.
+                g2ml_setupDone(g2ml_wizardText('setup.recovery_in', 'The recovery code was right.')); // Said.
+            }
+            else
+            {
+                $g2mlSetupStatus = 503; // The session could not be renewed.
+                $g2mlSetupError  = g2ml_wizardText('setup.grant_failed', 'The code was right, but the wizard could not start your session. Please try again.'); // Said.
+            }
+        }
+        else // A wrong, used or old code (already counted).
+        {
+            g2ml_wizardLog('a wrong recovery code'); // Logged.
+            $g2mlSetupStatus = 401; // Not accepted.
+            $g2mlSetupError  = g2ml_wizardText('setup.recovery_wrong', 'That recovery code is not right, has been used, or is more than 60 minutes old. Make a new one if you need to.'); // Said.
+        }
+    }
+    else // An action this state of the site does not offer.
+    {
+        $g2mlSetupStatus = 400; // Refused.
+        $g2mlSetupError  = g2ml_wizardText('setup.not_now', 'That cannot be done now. Nothing was done.'); // Said.
+    }
+}
+
+// ============================================================================
+// The page.
+// ============================================================================
+
+http_response_code($g2mlSetupStatus); // The status.
+header('Content-Type: text/html; charset=UTF-8'); // A page.
+
+$g2mlSetupBody = ''; // The page's content.
+
+if ($g2mlSetupError !== '') // Something went wrong.
+{
+    $g2mlSetupBody .= '<div class="problem" role="alert"><p>' . g2ml_setupE($g2mlSetupError) . '</p></div>'; // Read out at once.
+}
+
+if ($g2mlSetupNotice !== '') // Something to say.
+{
+    $g2mlSetupBody .= '<div class="notice" role="status"><p>' . g2ml_setupE($g2mlSetupNotice) . '</p></div>'; // Read out politely.
+}
+
+$g2mlSetupTitle = g2ml_wizardText('setup.brand', 'Setup wizard'); // The heading.
+
+if ($g2mlSetupGrant !== null) // In.
+{
+    if ($g2mlSetupGrant['mode'] === 'signin') // A global administrator.
+    {
+        $g2mlSetupTitle = g2ml_wizardText('setup.in_title', 'You are in the setup wizard'); // The heading.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_signin', 'Signed in as {name}, a global administrator. You will be signed out after 30 minutes without an action.', array('name' => (string) $g2mlSetupGrant['username']))) . '</p>'; // Who.
+    }
+    elseif ($g2mlSetupGrant['mode'] === 'install') // A new install.
+    {
+        $g2mlSetupTitle = g2ml_wizardText('setup.in_title', 'You are in the setup wizard'); // The heading.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_install', 'You proved you control this server with the install code, so you can install the site. You will be let out after 30 minutes without an action.')) . '</p>'; // How.
+    }
+    else // Recovery.
+    {
+        $g2mlSetupTitle = g2ml_wizardText('setup.in_title', 'You are in the setup wizard'); // The heading.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_recovery', 'You came in with a recovery code because nobody can sign in right now. You will be let out after 30 minutes without an action.')) . '</p>'; // How.
+    }
+
+    // ------------------------------------------------------------------------
+    // The install, upgrade and recovery screens (pieces W7b and W7c of the
+    // plan) are added here. Everything below this line may assume that
+    // $g2mlSetupGrant holds a checked grant and $g2mlSetupDb (when not null)
+    // is the connection the access check used. The plan engine changes that
+    // connection's session settings (#399): call it after the checks above,
+    // never before.
+    // ------------------------------------------------------------------------
+    $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_next', 'The install and upgrade steps will appear on this page in the next version of the wizard. Nothing has been changed.')) . '</p>'; // Plain about what is not built yet.
+
+    $g2mlSetupBody .= g2ml_setupForm('sign_out', '', g2ml_wizardText('setup.sign_out', 'Leave the setup wizard'), 'secondary'); // Leave.
+}
+elseif ($g2mlSetupMode === 'install') // A new site.
+{
+    $g2mlSetupTitle = g2ml_wizardText('setup.install_title', 'Install Go2My.Link'); // The heading.
+
+    if (g2ml_wizardInstallTokenEnsure($g2mlSetupFiles['install']) !== true) // The code file could not be made.
+    {
+        g2ml_wizardLog('the install code file could not be made or read'); // Logged.
+        $g2mlSetupBody .= '<div class="problem" role="alert"><p>' . g2ml_setupE(g2ml_wizardText('setup.install_no_file', 'The install code could not be written to the server. Make sure the folder web/_auth_keys exists and that PHP can write to it, then reload this page.')) . '</p></div>'; // Said.
+    }
+
+    $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.install_intro', 'To prove that you control this server, open the file web/_auth_keys/.install_token on the server (with SFTP or your host\'s file manager), copy the code inside it and paste it below.')) . '</p>'; // What to do.
+    $g2mlSetupBody .= g2ml_setupForm('install_code', g2ml_setupCodeField('install-code', g2ml_wizardText('setup.install_label', 'Install code'), g2ml_wizardText('setup.code_hint', '64 letters and numbers.')), g2ml_wizardText('setup.continue', 'Continue')); // The form.
+}
+elseif ($g2mlSetupMode === 'signin') // A working site.
+{
+    $g2mlSetupTitle = g2ml_wizardText('setup.signin_title', 'Sign in to the setup wizard'); // The heading.
+
+    $g2mlSetupFields = '<label for="setup-login">' . g2ml_setupE(g2ml_wizardText('setup.login_label', 'User name or e-mail address')) . '</label>' // The label.
+        . '<input type="text" id="setup-login" name="login" value="" required="required" autocomplete="username" spellcheck="false" autocapitalize="off">' // The field.
+        . '<label for="setup-password">' . g2ml_setupE(g2ml_wizardText('setup.password_label', 'Password')) . '</label>' // The label.
+        . '<input type="password" id="setup-password" name="password" value="" required="required" autocomplete="current-password">'; // The field.
+
+    $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.signin_intro', 'Only a global administrator can use the setup wizard. Type your sign-in details again, even if you are signed in to the dashboard.')) . '</p>'; // Why.
+    $g2mlSetupBody .= g2ml_setupForm('sign_in', $g2mlSetupFields, g2ml_wizardText('setup.sign_in', 'Sign in')); // The form.
+}
+else // 'recovery' or 'unlock'.
+{
+    if ($g2mlSetupMode === 'unlock') // Too many wrong passwords.
+    {
+        $g2mlSetupTitle = g2ml_wizardText('setup.unlock_title', 'The setup wizard\'s sign-in is locked'); // The heading.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.unlock_intro', 'There have been too many wrong passwords, so nobody can sign in to the setup wizard until somebody who controls the server types a recovery code.')) . '</p>'; // Why.
+    }
+    else
+    {
+        $g2mlSetupTitle = g2ml_wizardText('setup.recovery_title', 'Recover the setup wizard'); // The heading.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.recovery_intro', 'Nobody can sign in to the setup wizard right now: the database cannot be reached, or no global administrator account can sign in.')) . '</p>'; // Why.
+    }
+
+    $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.recovery_how', 'Press the button to write a recovery code to the file web/_auth_keys/.setup_recovery_token on the server. Open that file with SFTP or your host\'s file manager, copy the code and paste it below. The code works once, for 60 minutes.')) . '</p>'; // What to do.
+    $g2mlSetupBody .= g2ml_setupForm('recovery_make', '', g2ml_wizardText('setup.recovery_make', 'Make a recovery code'), 'secondary'); // Make one.
+    $g2mlSetupBody .= g2ml_setupForm('recovery_use', g2ml_setupCodeField('recovery-code', g2ml_wizardText('setup.recovery_label', 'Recovery code'), g2ml_wizardText('setup.code_hint', '64 letters and numbers.')), g2ml_wizardText('setup.continue', 'Continue')); // Use one.
+}
+
+if ($g2mlSetupMethod !== 'HEAD') // A HEAD request gets the headers only.
+{
+    g2ml_setupPage($g2mlSetupTitle, $g2mlSetupBody); // The page.
+}

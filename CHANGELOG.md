@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🚪 The setup wizard's front door: who may open it (#383, W7a of the install and upgrade plan, D-121, D-133 to D-135)
+
+- ✨ A new page, `admin.go2my.link/setup/` (`web/Go2My.Link/_admin/public_html/setup/index.php`), with its rules
+  in `web/_functions/setup/wizard_access.php`. It decides who may use the new setup wizard and nothing more; the
+  install, upgrade and repair screens come next (W7b, W7c). It does not load the rest of the site, so it works
+  while the database is empty or broken. The site's state decides the way in: a new site asks for the install
+  code from `_auth_keys/.install_token`; a working site asks a global administrator to sign in again on the
+  wizard's own sign-in; a site nobody can sign in to offers a one-time recovery code, written to
+  `_auth_keys/.setup_recovery_token` on request, which works once for 60 minutes. Once any global administrator
+  exists the install code is never offered again, even if the lock file has gone.
+- 🔒 It fails closed. Refused: plain HTTP; a test copy, except for a global administrator's sign-in (a test copy
+  shares the live database, so it is never installed or recovered here); a lock file, credentials file or count
+  of guesses that cannot be read. The sign-in refuses an account that is not a global administrator now, is
+  switched off, suspended, locked or erased, must change its password, or uses two-step sign-in (the wizard
+  cannot check the second step yet, so it does not let such an account in on its password alone).
+- 🔒 Wrong guesses are counted in a file, not the database, before each guess is checked, so many requests at
+  once cannot get more tries: five wrong passwords or ten wrong codes stop one connection for 15 minutes, and
+  twenty wrong passwords in an hour from anywhere lock the sign-in until a recovery code is used. The file keeps
+  no addresses, only a keyed hash of each, for an hour.
+- 🔒 Its own session cookie (only for `/setup/`, HTTPS only, hidden from scripts, never sent from another site),
+  a new session number whenever access is granted, its own CSRF code on every form, a check that a form came
+  from this site, 30 minutes after the last action and 8 hours at most, and the session ends at once when the
+  site changes under it (the install finishes, the signed-in account is suspended). Pages are never stored,
+  framed or indexed. Nothing it does writes to the database.
+- 🧪 Tests: the decision tables, the code files (private, made once, used once, a planted link never followed,
+  a wrong guess never destroying the code) and the page itself, run as a browser would in a child process on
+  a copy of the folder layout; on MySQL 8.4 and MariaDB 11.4 the accounts that count, the sign-in by user name
+  or e-mail address, the limits, the lock and unlocking it, a signed-in person put out when their account is
+  suspended, a test copy, and that every refusal leaves every table as it was. Each protection was also
+  removed once to show that a test fails without it.
+
 ### ⚙️ The plan engine for the install and upgrade wizard (#383, W4 of the install and upgrade plan, D-121, D-129, D-133)
 
 - ✨ A new library, `web/_functions/setup/plan_engine.php`, decides which SQL steps a database needs and runs

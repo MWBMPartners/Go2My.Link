@@ -1,0 +1,823 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🧪 Unit tests — who may open the setup wizard (#383, piece W7a)
+ * ============================================================================
+ *
+ * Checks web/_functions/setup/wizard_access.php and the page
+ * web/Go2My.Link/_admin/public_html/setup/index.php without a database:
+ *
+ *   - the decision table for the way in (install, sign-in, unlock, recovery,
+ *     refused), including every refusal: plain HTTP, a test copy, a lock file
+ *     that cannot be checked, a count of wrong guesses that cannot be read;
+ *   - the sign-in rules (wrong password, not a usable global administrator,
+ *     two-step sign-in, forced password change);
+ *   - the session's time limits and that it ends when the site changes;
+ *   - the counting of wrong guesses (per connection, overall lock, forgetting);
+ *   - the install and recovery code files (private, made once, used once, a
+ *     planted link never followed, a wrong guess never destroying the code);
+ *   - the page itself, run in a child PHP process on a temporary copy of the
+ *     folder layout: every refusal, the CSRF check, the install code, the
+ *     recovery code and the limits.
+ *
+ * The database parts (accounts, sign-in) are in
+ * tests/integration/setup_wizard_access_test.php.
+ *
+ * @package    Go2My.Link
+ * @subpackage Tests
+ * @since      #383 (W7a)
+ * ============================================================================
+ */
+
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 2) . '/web/_functions/setup/wizard_access.php';
+require_once dirname(__DIR__) . '/setup_wizard_harness.php';
+
+/**
+ * Facts for a working, secure, live site with a usable global administrator.
+ *
+ * @param  array<string, mixed> $changes
+ * @return array<string, mixed>
+ */
+function g2ml_swa_facts(array $changes = array()): array
+{
+    $facts = array(
+        'https'         => true,
+        'test_copy'     => false,
+        'lock_state'    => 'present',
+        'lockdown'      => false,
+        'database'      => 'ready',
+        'accounts'      => 3,
+        'admins_any'    => 1,
+        'admins_usable' => 1,
+        'other_rows'    => 2,
+    );
+
+    foreach ($changes as $key => $value)
+    {
+        $facts[$key] = $value;
+    }
+
+    return $facts;
+}
+
+/**
+ * A temporary folder for the file tests.
+ *
+ * @return string
+ */
+function g2ml_swa_folder(): string
+{
+    $folder = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_swa_' . bin2hex(random_bytes(6));
+    mkdir($folder, 0700);
+
+    return $folder;
+}
+
+/**
+ * An account that may sign in, with changes.
+ *
+ * @param  array<string, mixed> $changes
+ * @return array<string, mixed>
+ */
+function g2ml_swa_account(array $changes = array()): array
+{
+    $account = array(
+        'found'                => true,
+        'password_ok'          => true,
+        'is_global_admin'      => true,
+        'is_active'            => true,
+        'is_suspended'         => false,
+        'is_erased'            => false,
+        'is_locked_out'        => false,
+        'two_factor_on'        => false,
+        'must_change_password' => false,
+    );
+
+    foreach ($changes as $key => $value)
+    {
+        $account[$key] = $value;
+    }
+
+    return $account;
+}
+
+// ============================================================================
+// The way in
+// ============================================================================
+
+test('W7a access: a working site offers the sign-in, and a locked sign-in offers only unlocking', function (): void
+{
+    assert_same('signin', g2ml_wizardAccessMode(g2ml_swa_facts())['mode']);
+    assert_same('unlock', g2ml_wizardAccessMode(g2ml_swa_facts(array('lockdown' => true)))['mode']);
+    // A site without a lock file but with a usable administrator is a working site too (the lock was lost).
+    assert_same('signin', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'absent')))['mode']);
+});
+
+test('W7a access: a new site offers the install code, and only when nothing of a working site is there', function (): void
+{
+    $new = g2ml_swa_facts(array('lock_state' => 'absent', 'database' => 'none', 'accounts' => null, 'admins_any' => null, 'admins_usable' => null, 'other_rows' => null));
+    assert_same('install', g2ml_wizardAccessMode($new)['mode']);
+
+    $half = g2ml_swa_facts(array('lock_state' => 'absent', 'accounts' => 0, 'admins_any' => 0, 'admins_usable' => 0, 'other_rows' => 0));
+    assert_same('install', g2ml_wizardAccessMode($half)['mode']);
+
+    // Imported accounts only (other_rows 0, accounts 40): still a first install (D-135).
+    assert_same('install', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'absent', 'accounts' => 40, 'admins_any' => 0, 'admins_usable' => 0, 'other_rows' => 0)))['mode']);
+
+    // The plan's second guard: a global administrator of ANY state means not a new site, even with no lock file.
+    assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'absent', 'admins_any' => 1, 'admins_usable' => 0, 'other_rows' => 0)))['mode']);
+
+    // Ordinary accounts and no administrator: not a first install.
+    assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'absent', 'admins_any' => 0, 'admins_usable' => 0, 'other_rows' => 1)))['mode']);
+
+    // A lock file means installed: never the install code.
+    assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'present', 'database' => 'none')))['mode']);
+    assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'present', 'accounts' => 0, 'admins_any' => 0, 'admins_usable' => 0, 'other_rows' => 0)))['mode']);
+});
+
+test('W7a access: recovery is offered only when signing in is impossible', function (): void
+{
+    assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('database' => 'unreadable')))['mode']);
+    assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('admins_usable' => 0)))['mode']);
+    // An account count that could not be read never lets anyone sign in or install.
+    assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('admins_usable' => null)))['mode']);
+    assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'absent', 'other_rows' => null, 'admins_any' => 0, 'admins_usable' => 0)))['mode']);
+    // A database state the rule does not know counts as unreadable.
+    assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('database' => 'odd')))['mode']);
+    // A half-installed site whose database cannot be read is recovered, never installed over.
+    assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'absent', 'database' => 'unreadable')))['mode']);
+});
+
+test('W7a access: every doubt refuses (plain HTTP, unknown copy, lock or count)', function (): void
+{
+    assert_same(array('mode' => 'refused', 'reason' => 'not_https'), g2ml_wizardAccessMode(g2ml_swa_facts(array('https' => false))));
+    assert_same('not_https', g2ml_wizardAccessMode(g2ml_swa_facts(array('https' => 'yes')))['reason']);
+    assert_same('copy_unknown', g2ml_wizardAccessMode(g2ml_swa_facts(array('test_copy' => null)))['reason']);
+    assert_same('attempts_unreadable', g2ml_wizardAccessMode(g2ml_swa_facts(array('lockdown' => null)))['reason']);
+    assert_same('lock_unknown', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'unknown')))['reason']);
+    assert_same('lock_unknown', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => null)))['reason']);
+    assert_same('not_https', g2ml_wizardAccessMode(array())['reason']);
+});
+
+test('W7a access: a test copy is never installed or recovered, only signed in to (D-029)', function (): void
+{
+    assert_same('signin', g2ml_wizardAccessMode(g2ml_swa_facts(array('test_copy' => true)))['mode']);
+    assert_same('unlock', g2ml_wizardAccessMode(g2ml_swa_facts(array('test_copy' => true, 'lockdown' => true)))['mode']);
+    assert_same('test_copy', g2ml_wizardAccessMode(g2ml_swa_facts(array('test_copy' => true, 'lock_state' => 'absent', 'database' => 'none')))['reason']);
+    assert_same('test_copy', g2ml_wizardAccessMode(g2ml_swa_facts(array('test_copy' => true, 'database' => 'unreadable')))['reason']);
+    assert_same('test_copy', g2ml_wizardAccessMode(g2ml_swa_facts(array('test_copy' => true, 'admins_usable' => 0)))['reason']);
+});
+
+test('W7a access: HTTPS is believed from the server, from a trusted proxy only, and plain HTTP only on this computer', function (): void
+{
+    assert_true(g2ml_wizardIsHttps(array('HTTPS' => 'on'), false));
+    assert_true(g2ml_wizardIsHttps(array('HTTPS' => '1'), false));
+    assert_false(g2ml_wizardIsHttps(array('HTTPS' => 'off', 'HTTP_HOST' => 'admin.go2my.link'), false));
+    assert_false(g2ml_wizardIsHttps(array('HTTPS' => ''), false));
+    assert_false(g2ml_wizardIsHttps(array('HTTP_X_FORWARDED_PROTO' => 'https'), false), 'a forwarded header from anyone is not believed');
+    assert_true(g2ml_wizardIsHttps(array('HTTP_X_FORWARDED_PROTO' => 'https'), true));
+    assert_true(g2ml_wizardIsHttps(array('HTTP_HOST' => 'localhost:8080', 'REMOTE_ADDR' => '127.0.0.1'), false));
+    assert_false(g2ml_wizardIsHttps(array('HTTP_HOST' => 'localhost', 'REMOTE_ADDR' => '203.0.113.5'), false), 'a Host header alone is not enough');
+    assert_false(g2ml_wizardIsHttps(array('HTTP_HOST' => 'admin.go2my.link', 'REMOTE_ADDR' => '127.0.0.1'), false));
+    assert_false(g2ml_wizardIsHttps(array('HTTPS' => array('on')), false));
+});
+
+test('W7a access: a test folder, marker or address makes a test copy, with no exception for a development server', function (): void
+{
+    assert_true(g2ml_wizardIsTestCopy('alpha', 'admin.go2my.link'));
+    assert_true(g2ml_wizardIsTestCopy('rc', 'localhost'));
+    assert_true(g2ml_wizardIsTestCopy('live', 'admin.beta.go2my.link'));
+    assert_true(g2ml_wizardIsTestCopy('unknown', 'alpha.go2my.link'));
+    assert_false(g2ml_wizardIsTestCopy('live', 'admin.go2my.link'));
+    assert_false(g2ml_wizardIsTestCopy('unknown', 'example.com'));
+});
+
+// ============================================================================
+// The sign-in
+// ============================================================================
+
+test('W7a sign-in: only a usable global administrator with the right password, no two-step sign-in and no forced change', function (): void
+{
+    assert_same('', g2ml_wizardSignInDecide(g2ml_swa_account()));
+    assert_same('wrong_password', g2ml_wizardSignInDecide(g2ml_swa_account(array('password_ok' => false))));
+    assert_same('wrong_password', g2ml_wizardSignInDecide(g2ml_swa_account(array('found' => false))), 'an unknown account reads like a wrong password');
+    assert_same('wrong_password', g2ml_wizardSignInDecide(array()));
+    assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_global_admin' => false))));
+    assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_active' => false))));
+    assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_suspended' => true))));
+    assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_erased' => true))));
+    assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_locked_out' => true))));
+    assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_active' => 1))), 'only exactly true counts');
+    assert_same('two_factor', g2ml_wizardSignInDecide(g2ml_swa_account(array('two_factor_on' => true))));
+    assert_same('two_factor', g2ml_wizardSignInDecide(g2ml_swa_account(array('two_factor_on' => null))));
+    assert_same('must_change_password', g2ml_wizardSignInDecide(g2ml_swa_account(array('must_change_password' => true))));
+    // Re-checking a signed-in account needs no password, but every other rule still holds.
+    assert_same('', g2ml_wizardSignInDecide(g2ml_swa_account(array('password_ok' => false)), false));
+    assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('password_ok' => false, 'is_suspended' => true)), false));
+});
+
+// ============================================================================
+// The session
+// ============================================================================
+
+test('W7a session: lasts 30 minutes from the last action and 8 hours at most', function (): void
+{
+    $now     = 1800000000;
+    $session = array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now - 100, 'last_at' => $now - 100);
+
+    assert_same('', g2ml_wizardSessionCheck($session, $now, 'signin'));
+    assert_same('', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now - 1800, 'last_at' => $now - 1800), $now, 'signin'));
+    assert_same('expired', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now - 1801, 'last_at' => $now - 1801), $now, 'signin'));
+    assert_same('too_long', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now - (8 * 3600) - 1, 'last_at' => $now - 10), $now, 'signin'));
+});
+
+test('W7a session: damaged, future-dated or out-of-place sessions are refused', function (): void
+{
+    $now = 1800000000;
+
+    assert_same('none', g2ml_wizardSessionCheck(null, $now, 'signin'));
+    assert_same('none', g2ml_wizardSessionCheck(array(), $now, 'signin'));
+    assert_same('damaged', g2ml_wizardSessionCheck(array('mode' => 'signin'), $now, 'signin'));
+    assert_same('damaged', g2ml_wizardSessionCheck(array('mode' => 'unlock', 'user_uid' => 0, 'granted_at' => $now, 'last_at' => $now), $now, 'unlock'), 'unlocking is never a session');
+    assert_same('damaged', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 0, 'granted_at' => $now, 'last_at' => $now), $now, 'signin'), 'a sign-in with no account');
+    assert_same('damaged', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => '7', 'granted_at' => $now, 'last_at' => $now), $now, 'signin'));
+    assert_same('clock', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now + 5, 'last_at' => $now + 5), $now, 'signin'));
+    assert_same('clock', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now, 'last_at' => $now - 5), $now, 'signin'));
+    // The site changed under the session: the install finished, the database came back, or it broke.
+    assert_same('mode_changed', g2ml_wizardSessionCheck(array('mode' => 'install', 'user_uid' => 0, 'granted_at' => $now, 'last_at' => $now), $now, 'recovery'));
+    assert_same('mode_changed', g2ml_wizardSessionCheck(array('mode' => 'recovery', 'user_uid' => 0, 'granted_at' => $now, 'last_at' => $now), $now, 'signin'));
+    assert_same('mode_changed', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now, 'last_at' => $now), $now, 'unlock'), 'a locked sign-in puts signed-in people out too');
+});
+
+test('W7a session: a form from another site is refused by its Origin header', function (): void
+{
+    assert_true(g2ml_wizardOriginOk(array('HTTP_HOST' => 'admin.go2my.link')));
+    assert_true(g2ml_wizardOriginOk(array('HTTP_HOST' => 'admin.go2my.link', 'HTTP_ORIGIN' => 'https://admin.go2my.link')));
+    assert_true(g2ml_wizardOriginOk(array('HTTP_HOST' => 'localhost:8080', 'HTTP_ORIGIN' => 'http://localhost:8080')));
+    assert_false(g2ml_wizardOriginOk(array('HTTP_HOST' => 'admin.go2my.link', 'HTTP_ORIGIN' => 'https://evil.example')));
+    assert_false(g2ml_wizardOriginOk(array('HTTP_HOST' => 'admin.go2my.link', 'HTTP_ORIGIN' => 'null')));
+    assert_false(g2ml_wizardOriginOk(array('HTTP_HOST' => 'admin.go2my.link', 'HTTP_ORIGIN' => array('x'))));
+});
+
+// ============================================================================
+// Counting wrong guesses
+// ============================================================================
+
+test('W7a limits: five wrong passwords stop a connection for 15 minutes, ten wrong codes likewise', function (): void
+{
+    $now    = 1800000000;
+    $record = g2ml_wizardAttemptsEmpty(str_repeat('a', 64));
+    $one    = g2ml_wizardAddressKey($record['key'], '203.0.113.1');
+    $two    = g2ml_wizardAddressKey($record['key'], '203.0.113.2');
+
+    assert_same(32, strlen($one));
+    assert_false(strpos($one, '203') !== false, 'the address itself is never kept');
+    assert_not_same($one, $two);
+
+    for ($index = 0; $index < 5; $index++)
+    {
+        assert_same('ok', g2ml_wizardAttemptsAllow($record, $one, 'password', $now));
+        $record = g2ml_wizardAttemptsFail($record, $one, 'password', $now);
+    }
+
+    assert_same('address', g2ml_wizardAttemptsAllow($record, $one, 'password', $now));
+    assert_same('ok', g2ml_wizardAttemptsAllow($record, $two, 'password', $now), 'another connection is not stopped');
+    assert_same('ok', g2ml_wizardAttemptsAllow($record, $one, 'code', $now), 'passwords and codes are counted apart');
+    assert_same('ok', g2ml_wizardAttemptsAllow($record, $one, 'password', $now + 901), 'free again after 15 minutes');
+
+    for ($index = 0; $index < 10; $index++)
+    {
+        $record = g2ml_wizardAttemptsFail($record, $two, 'code', $now);
+    }
+
+    assert_same('address', g2ml_wizardAttemptsAllow($record, $two, 'code', $now));
+    assert_same(0, $record['lockdown'], 'codes never lock the sign-in');
+
+    $record = g2ml_wizardAttemptsClear($record, $one, 'password');
+    assert_same('ok', g2ml_wizardAttemptsAllow($record, $one, 'password', $now), 'a success forgets that connection\'s wrong passwords');
+    assert_same('address', g2ml_wizardAttemptsAllow($record, $two, 'code', $now), 'and nobody else\'s');
+});
+
+test('W7a limits: twenty wrong passwords in an hour from anywhere lock the sign-in until a recovery code', function (): void
+{
+    $now    = 1800000000;
+    $record = g2ml_wizardAttemptsEmpty(str_repeat('b', 64));
+
+    for ($index = 0; $index < 19; $index++)
+    {
+        $record = g2ml_wizardAttemptsFail($record, g2ml_wizardAddressKey($record['key'], '198.51.100.' . (string) $index), 'password', $now + $index);
+    }
+
+    assert_same(0, $record['lockdown']);
+    $record = g2ml_wizardAttemptsFail($record, g2ml_wizardAddressKey($record['key'], '198.51.100.99'), 'password', $now + 30);
+    assert_same($now + 30, $record['lockdown']);
+
+    $fresh = g2ml_wizardAddressKey($record['key'], '192.0.2.200');
+    assert_same('lockdown', g2ml_wizardAttemptsAllow($record, $fresh, 'password', $now + 40));
+    assert_same('ok', g2ml_wizardAttemptsAllow($record, $fresh, 'code', $now + 40), 'a code can still be typed to lift it');
+
+    // The lock does not end by itself, even after every wrong guess is forgotten.
+    $later = g2ml_wizardAttemptsPrune($record, $now + 7200);
+    assert_same(0, count($later['failures']));
+    assert_same('lockdown', g2ml_wizardAttemptsAllow($later, $fresh, 'password', $now + 7200));
+
+    $lifted = g2ml_wizardAttemptsLift($record);
+    assert_same(0, $lifted['lockdown']);
+    assert_same('ok', g2ml_wizardAttemptsAllow($lifted, $fresh, 'password', $now + 40));
+});
+
+test('W7a limits: old and future entries are forgotten; a damaged record is not trusted', function (): void
+{
+    $now    = 1800000000;
+    $record = g2ml_wizardAttemptsEmpty(str_repeat('c', 64));
+    $record['failures'] = array(
+        array('t' => $now - 4000, 'a' => 'x', 'k' => 'password'),
+        array('t' => $now + 4000, 'a' => 'x', 'k' => 'password'),
+        array('t' => $now - 10, 'a' => 'x', 'k' => 'password'),
+    );
+
+    assert_same(1, count(g2ml_wizardAttemptsPrune($record, $now)['failures']));
+    assert_same(null, g2ml_wizardAttemptsShape('nonsense'));
+    assert_same(null, g2ml_wizardAttemptsShape(array('key' => 'short', 'failures' => array(), 'lockdown' => 0)));
+    assert_same(null, g2ml_wizardAttemptsShape(array('key' => str_repeat('d', 64), 'failures' => array(array('t' => 'soon')), 'lockdown' => 0)));
+    assert_same(null, g2ml_wizardAttemptsShape(array('key' => str_repeat('d', 64), 'failures' => array(), 'lockdown' => '0')));
+    assert_true(is_array(g2ml_wizardAttemptsShape(array('key' => str_repeat('d', 64), 'failures' => array(), 'lockdown' => 0))));
+});
+
+test('W7a limits: the file counts a guess before it is checked, and a damaged file locks the sign-in', function (): void
+{
+    $folder = g2ml_swa_folder();
+    $file   = $folder . '/.setup_attempts';
+    $now    = time();
+
+    try
+    {
+        $record = g2ml_wizardAttemptsUpdate($file, null, $now);
+        assert_true(is_array($record), 'a new record is made');
+        assert_same(0600, fileperms($file) & 0777, 'the record is private');
+
+        $address = g2ml_wizardAddressKey($record['key'], '203.0.113.9');
+
+        for ($index = 0; $index < 5; $index++)
+        {
+            assert_same('ok', g2ml_wizardAttemptsReserve($file, $address, 'password', $now));
+        }
+
+        assert_same('address', g2ml_wizardAttemptsReserve($file, $address, 'password', $now), 'the sixth is not even checked');
+        assert_same(5, count(g2ml_wizardAttemptsUpdate($file, null, $now)['failures']), 'a refused guess is not counted again');
+
+        file_put_contents($file, '{"broken":');
+        $damaged = g2ml_wizardAttemptsUpdate($file, null, $now);
+        assert_true(is_array($damaged));
+        assert_true($damaged['lockdown'] > 0, 'nobody can tell what a damaged record held, so the sign-in is locked');
+
+        unlink($file);
+        mkdir($file);
+        assert_same(null, g2ml_wizardAttemptsUpdate($file, null, $now), 'a folder in its place refuses');
+        assert_same('error', g2ml_wizardAttemptsReserve($file, $address, 'code', $now));
+        rmdir($file);
+
+        symlink($folder . '/elsewhere', $file);
+        assert_same(null, g2ml_wizardAttemptsUpdate($file, null, $now), 'a planted link is never followed');
+        assert_false(file_exists($folder . '/elsewhere'));
+        unlink($file);
+
+        assert_same(null, g2ml_wizardAttemptsUpdate($folder . '/missing/.setup_attempts', null, $now), 'no folder refuses');
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+// ============================================================================
+// The install and recovery codes
+// ============================================================================
+
+test('W7a codes: the install code is made once, privately, and compared exactly', function (): void
+{
+    $folder = g2ml_swa_folder();
+    $file   = $folder . '/.install_token';
+
+    try
+    {
+        assert_false(g2ml_wizardInstallTokenMatches($file, str_repeat('a', 64)), 'no file, no match (and no file is made)');
+        assert_false(file_exists($file));
+
+        assert_true(g2ml_wizardInstallTokenEnsure($file));
+        assert_same(0600, fileperms($file) & 0777);
+        $code = trim((string) file_get_contents($file));
+        assert_true(g2ml_wizardCodeShapeOk($code));
+
+        assert_true(g2ml_wizardInstallTokenEnsure($file));
+        assert_same($code, trim((string) file_get_contents($file)), 'never replaced once made');
+
+        assert_true(g2ml_wizardInstallTokenMatches($file, $code));
+        assert_true(g2ml_wizardInstallTokenMatches($file, '  ' . strtoupper($code) . "\n"), 'spaces and capitals are forgiven');
+        assert_false(g2ml_wizardInstallTokenMatches($file, substr($code, 0, 63)));
+        assert_false(g2ml_wizardInstallTokenMatches($file, ''));
+        assert_false(g2ml_wizardInstallTokenMatches($file, array($code)));
+        assert_false(g2ml_wizardInstallTokenMatches($file, str_repeat('0', 64)));
+
+        file_put_contents($file, 'short');
+        assert_false(g2ml_wizardInstallTokenMatches($file, 'short'), 'a file that is not a code never matches');
+        assert_false(g2ml_wizardInstallTokenEnsure($file));
+        unlink($file);
+
+        symlink($folder . '/target', $file);
+        assert_false(g2ml_wizardInstallTokenEnsure($file), 'a planted link is never written through');
+        assert_false(file_exists($folder . '/target'));
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+test('W7a codes: a recovery code is made only when none is working, works once, for 60 minutes', function (): void
+{
+    $folder = g2ml_swa_folder();
+    $file   = $folder . '/.setup_recovery_token';
+    $now    = time();
+
+    try
+    {
+        assert_same('made', g2ml_wizardRecoveryMake($file, $now));
+        assert_same(0600, fileperms($file) & 0777);
+        $first = g2ml_wizardRecoveryParse((string) file_get_contents($file));
+        assert_true(is_array($first));
+
+        assert_same('exists', g2ml_wizardRecoveryMake($file, $now + 60), 'nobody can keep replacing it while the owner reads it');
+        assert_same($first['code'], g2ml_wizardRecoveryParse((string) file_get_contents($file))['code']);
+
+        assert_false(g2ml_wizardRecoveryUse($file, str_repeat('f', 64), $now), 'a wrong guess is refused...');
+        assert_true(file_exists($file), '...and does not destroy the code');
+        assert_false(g2ml_wizardRecoveryUse($file, 'not a code', $now));
+
+        assert_false(g2ml_wizardRecoveryUse($file, $first['code'], $now + 3601), 'too old');
+        assert_true(g2ml_wizardRecoveryUse($file, $first['code'], $now + 10));
+        assert_false(file_exists($file), 'used once, gone');
+        assert_false(g2ml_wizardRecoveryUse($file, $first['code'], $now + 11), 'never twice');
+        assert_same(array(), glob($folder . '/.setup_recovery_token.used-*'), 'the claimed copy is removed too');
+
+        assert_same('made', g2ml_wizardRecoveryMake($file, $now));
+        $second = g2ml_wizardRecoveryParse((string) file_get_contents($file));
+        assert_same('made', g2ml_wizardRecoveryMake($file, $now + 3601), 'an old one is replaced');
+        assert_not_same($second['code'], g2ml_wizardRecoveryParse((string) file_get_contents($file))['code']);
+
+        // A code from the future is not trusted, and is replaced.
+        file_put_contents($file, json_encode(array('code' => str_repeat('e', 64), 'made' => $now + 500)));
+        assert_false(g2ml_wizardRecoveryUse($file, str_repeat('e', 64), $now));
+        assert_same('made', g2ml_wizardRecoveryMake($file, $now));
+
+        unlink($file);
+        symlink($folder . '/target', $file);
+        assert_same('failed', g2ml_wizardRecoveryMake($file, $now), 'a planted link is never followed');
+        assert_false(file_exists($folder . '/target'));
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+test('W7a codes: a new private file is never written through something already there', function (): void
+{
+    $folder = g2ml_swa_folder();
+
+    try
+    {
+        assert_true(g2ml_wizardWriteNewFile($folder . '/one', 'x'));
+        assert_false(g2ml_wizardWriteNewFile($folder . '/one', 'y'));
+        assert_same('x', file_get_contents($folder . '/one'));
+        assert_false(g2ml_wizardWriteNewFile($folder . '/none/one', 'x'));
+        assert_same(null, g2ml_wizardReadFile($folder . '/missing'));
+        assert_same(null, g2ml_wizardReadFile($folder));
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+test('W7a database: no credentials file means nothing installed; a link or folder in its place is unreadable', function (): void
+{
+    $folder = g2ml_swa_folder();
+
+    try
+    {
+        assert_same('none', g2ml_wizardCredentials($folder . '/auth_creds.php')['state']);
+        mkdir($folder . '/auth_creds.php');
+        assert_same('unreadable', g2ml_wizardCredentials($folder . '/auth_creds.php')['state']);
+        rmdir($folder . '/auth_creds.php');
+        symlink($folder . '/elsewhere.php', $folder . '/auth_creds.php');
+        assert_same('unreadable', g2ml_wizardCredentials($folder . '/auth_creds.php')['state']);
+        assert_same(null, g2ml_wizardConnect(array('state' => 'unreadable')));
+        assert_same(null, g2ml_wizardConnect(array()));
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+// ============================================================================
+// The page's source: what a child process cannot show (headers)
+// ============================================================================
+
+test('W7a page: strict headers, no shorthand, and nothing on screen before the checks', function (): void
+{
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/Go2My.Link/_admin/public_html/setup/index.php');
+
+    assert_contains("frame-ancestors 'none'", $source);
+    assert_contains("default-src 'none'", $source);
+    assert_contains("form-action 'self'", $source);
+    assert_contains('Cache-Control: no-store, private', $source);
+    assert_contains('X-Robots-Tag: noindex, nofollow', $source);
+    assert_contains('Referrer-Policy: no-referrer', $source);
+    assert_same(0, preg_match('/(require|include)[^;]*(page_init|_includes)/', $source), 'the wizard must not load page_init.php: it must work while the database is broken');
+
+    // The folder's own .htaccess sends the same strict headers, because the dashboard's .htaccess one folder up
+    // sets a looser policy and SAMEORIGIN framing with "Header set", which can replace what the page sends.
+    $htaccess = (string) file_get_contents(dirname(__DIR__, 2) . '/web/Go2My.Link/_admin/public_html/setup/.htaccess');
+    assert_contains("Header set Content-Security-Policy \"default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\"", $htaccess);
+    assert_contains("header(\"Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\");", $source, 'the page and the folder send the same policy');
+    assert_contains('Header set X-Frame-Options "DENY"', $htaccess);
+    assert_contains('Header set Cache-Control "no-store, private"', $htaccess);
+    assert_false(strpos($htaccess, 'RewriteEngine') !== false, 'no rewrite rules here, so the dashboard\'s HTTPS redirect still applies');
+    assert_contains('<link rel="stylesheet" href="setup.css">', $source);
+    $sheet = (string) file_get_contents(dirname(__DIR__, 2) . '/web/Go2My.Link/_admin/public_html/setup/setup.css');
+    assert_contains('@media (prefers-color-scheme: dark)', $sheet, 'follows a dark device');
+    assert_contains('@media (prefers-contrast: more)', $sheet, 'follows a device asking for more contrast (#354)');
+    assert_contains('@media (forced-colors: active)', $sheet, 'keeps edges in a Windows high-contrast theme');
+    assert_contains('outline: 3px solid var(--accent);', $sheet, 'a visible focus outline');
+    assert_false(strpos($source, '<style') !== false, 'no inline style: the policy allows only the folder\'s own file');
+
+    // The refusal comes before the session starts, so a refused request gets no cookie.
+    assert_true(strpos($source, "if (\$g2mlSetupMode === 'refused')") < strpos($source, 'g2ml_wizardSessionStart('));
+
+    foreach (array($source, (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/setup/wizard_access.php')) as $code)
+    {
+        assert_false(strpos($code, '??') !== false, 'no ?? (D-053)');
+        assert_same(0, preg_match('/\bmatch\s*\(/', $code), 'no match (D-053)');
+        assert_same(0, preg_match('/<\?=/', $code), 'no short echo');
+    }
+});
+
+// ============================================================================
+// The page, run as a browser would use it
+// ============================================================================
+
+test('W7a page: plain HTTP, a test folder, a test address and an odd method are refused without a session', function (): void
+{
+    if (!g2ml_swh_available())
+    {
+        echo "  SKIPPED LOUDLY: shell_exec() is not available, so the page was not run\n";
+        return;
+    }
+
+    $copy = g2ml_swh_make();
+
+    try
+    {
+        $plain = g2ml_swh_request($copy, 'GET', array(), '', array('HTTPS' => 'off'));
+        assert_same(403, $plain['status']);
+        assert_contains('https://', $plain['body']);
+        assert_same('', $plain['session'], 'no session for a refused request');
+        assert_false(file_exists($copy['auth'] . '/.setup_attempts'), 'nothing is written over plain HTTP');
+        assert_false(file_exists($copy['auth'] . '/.install_token'));
+
+        $address = g2ml_swh_request($copy, 'GET', array(), '', array('HTTP_HOST' => 'admin.alpha.go2my.link'));
+        assert_same(403, $address['status']);
+        assert_contains('test copy', $address['body']);
+        assert_same('', $address['session']);
+        assert_false(file_exists($copy['auth'] . '/.install_token'), 'no install code is made on a test copy');
+
+        $method = g2ml_swh_request($copy, 'PUT');
+        assert_same(405, $method['status']);
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+
+    $alpha = g2ml_swh_make('alpha');
+
+    try
+    {
+        $refused = g2ml_swh_request($alpha);
+        assert_same(403, $refused['status']);
+        assert_contains('test copy', $refused['body']);
+        assert_false(file_exists($alpha['auth'] . '/.install_token'));
+
+        // The recovery route is refused on a test copy too.
+        file_put_contents($alpha['auth'] . '/.installed', "installed\n");
+        assert_same(403, g2ml_swh_request($alpha)['status']);
+    }
+    finally
+    {
+        g2ml_swh_remove($alpha['base']);
+    }
+});
+
+test('W7a page: files the check cannot use refuse the whole wizard', function (): void
+{
+    if (!g2ml_swh_available())
+    {
+        echo "  SKIPPED LOUDLY: shell_exec() is not available, so the page was not run\n";
+        return;
+    }
+
+    $copy = g2ml_swh_make();
+
+    try
+    {
+        mkdir($copy['auth'] . '/.setup_attempts');
+        $refused = g2ml_swh_request($copy);
+        assert_same(503, $refused['status']);
+        assert_false(strpos($refused['body'], '_auth_keys') !== false, 'the refusal names no file');
+        assert_contains('<h1>The setup wizard is not available</h1>', $refused['body']);
+        assert_same('', $refused['session']);
+        rmdir($copy['auth'] . '/.setup_attempts');
+
+        // A credentials file that cannot be loaded is "unreadable": recovery, never the install code.
+        file_put_contents($copy['auth'] . '/auth_creds.php', "<?php\nthrow new RuntimeException('broken');\n");
+        $broken = g2ml_swh_request($copy);
+        assert_same(200, $broken['status']);
+        assert_contains('Recover the setup wizard', $broken['body']);
+        assert_false(file_exists($copy['auth'] . '/.install_token'));
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+});
+
+test('W7a page: the install code lets a new site in; a wrong code, a missing CSRF code and too many tries do not', function (): void
+{
+    if (!g2ml_swh_available())
+    {
+        echo "  SKIPPED LOUDLY: shell_exec() is not available, so the page was not run\n";
+        return;
+    }
+
+    $copy = g2ml_swh_make();
+
+    try
+    {
+        $page = g2ml_swh_request($copy);
+        assert_same(200, $page['status']);
+        assert_contains('<h1>Install Go2My.Link</h1>', $page['body']);
+        assert_contains('autocomplete="one-time-code"', $page['body']);
+        assert_true(is_file($copy['auth'] . '/.install_token'), 'the code file is made for the owner to read');
+        assert_same(0600, fileperms($copy['auth'] . '/.install_token') & 0777);
+        $code = trim((string) file_get_contents($copy['auth'] . '/.install_token'));
+        assert_false(strpos($page['body'], $code) !== false, 'the code is never shown');
+
+        $noCsrf = g2ml_swh_request($copy, 'POST', array('action' => 'install_code', 'code' => $code), $page['session']);
+        assert_same(400, $noCsrf['status'], 'the right code without the CSRF code does nothing');
+        assert_false(strpos($noCsrf['body'], 'You are in') !== false);
+
+        $foreign = g2ml_swh_request($copy, 'POST', array('action' => 'install_code', 'code' => $code, '_csrf' => g2ml_swh_csrf($page['body'])), $page['session'], array('HTTP_ORIGIN' => 'https://evil.example'));
+        assert_same(400, $foreign['status'], 'a form from another site does nothing');
+
+        $wrongAction = g2ml_swh_submit($copy, $page['session'], array('action' => 'sign_in', 'login' => 'a', 'password' => 'b'));
+        assert_same(400, $wrongAction['status'], 'a new site has no sign-in');
+
+        $session = $page['session'];
+
+        for ($index = 0; $index < 10; $index++)
+        {
+            $wrong = g2ml_swh_submit($copy, $session, array('action' => 'install_code', 'code' => str_repeat('0', 64)));
+            assert_same(401, $wrong['status']);
+            $session = $wrong['session'];
+        }
+
+        $limited = g2ml_swh_submit($copy, $session, array('action' => 'install_code', 'code' => $code));
+        assert_same(429, $limited['status'], 'after ten wrong codes even the right one waits');
+
+        $other = g2ml_swh_submit($copy, '', array('action' => 'install_code', 'code' => $code), array('REMOTE_ADDR' => '203.0.113.77'));
+        assert_same(303, $other['status'], 'another connection is not held up');
+        assert_not_same('', $other['session']);
+
+        $inside = g2ml_swh_request($copy, 'GET', array(), $other['session'], array('REMOTE_ADDR' => '203.0.113.77'));
+        assert_same(200, $inside['status']);
+        assert_contains('You are in the setup wizard', $inside['body']);
+        assert_contains('install code', $inside['body']);
+
+        $twice = g2ml_swh_submit($copy, $other['session'], array('action' => 'install_code', 'code' => $code), array('REMOTE_ADDR' => '203.0.113.77'));
+        assert_same(400, $twice['status'], 'already in');
+
+        // Once installed (the lock file appears), the install session ends at once.
+        file_put_contents($copy['auth'] . '/.installed', "installed\n");
+        $after = g2ml_swh_request($copy, 'GET', array(), $other['session'], array('REMOTE_ADDR' => '203.0.113.77'));
+        assert_contains('Your setup session has ended', $after['body']);
+        assert_contains('Recover the setup wizard', $after['body']);
+
+        $out = g2ml_swh_submit($copy, $other['session'], array('action' => 'install_code', 'code' => $code), array('REMOTE_ADDR' => '203.0.113.77'));
+        assert_same(400, $out['status'], 'the install code does nothing on an installed site');
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+});
+
+test('W7a page: the session number changes when access is granted, and signing out ends it', function (): void
+{
+    if (!g2ml_swh_available())
+    {
+        echo "  SKIPPED LOUDLY: shell_exec() is not available, so the page was not run\n";
+        return;
+    }
+
+    $copy = g2ml_swh_make();
+
+    try
+    {
+        $page = g2ml_swh_request($copy);
+        $code = trim((string) file_get_contents($copy['auth'] . '/.install_token'));
+        $in   = g2ml_swh_request($copy, 'POST', array('action' => 'install_code', 'code' => $code, '_csrf' => g2ml_swh_csrf($page['body'])), $page['session']);
+
+        assert_same(303, $in['status']);
+        assert_not_same($page['session'], $in['session'], 'a number planted before is worthless after (session fixation)');
+
+        $old = g2ml_swh_request($copy, 'GET', array(), $page['session']);
+        assert_false(strpos($old['body'], 'You are in') !== false, 'the old number gives nothing');
+
+        $out = g2ml_swh_submit($copy, $in['session'], array('action' => 'sign_out'));
+        assert_same(303, $out['status']);
+        $after = g2ml_swh_request($copy, 'GET', array(), $out['session']);
+        assert_contains('You have left the setup wizard', $after['body']);
+        assert_contains('<h1>Install Go2My.Link</h1>', $after['body']);
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+});
+
+test('W7a page: an installed site nobody can sign in to is recovered with a one-time code', function (): void
+{
+    if (!g2ml_swh_available())
+    {
+        echo "  SKIPPED LOUDLY: shell_exec() is not available, so the page was not run\n";
+        return;
+    }
+
+    $copy = g2ml_swh_make();
+
+    try
+    {
+        file_put_contents($copy['auth'] . '/.installed', "installed\n");
+
+        $page = g2ml_swh_request($copy);
+        assert_same(200, $page['status']);
+        assert_contains('<h1>Recover the setup wizard</h1>', $page['body']);
+        assert_false(file_exists($copy['auth'] . '/.install_token'), 'an installed site never makes an install code');
+        assert_false(file_exists($copy['auth'] . '/.setup_recovery_token'), 'no code until somebody asks');
+
+        $noCsrf = g2ml_swh_request($copy, 'POST', array('action' => 'recovery_make'), $page['session']);
+        assert_same(400, $noCsrf['status']);
+        assert_false(file_exists($copy['auth'] . '/.setup_recovery_token'), 'nothing is made without the CSRF code');
+
+        $made = g2ml_swh_submit($copy, $page['session'], array('action' => 'recovery_make'));
+        assert_same(303, $made['status']);
+        $code = g2ml_wizardRecoveryParse((string) file_get_contents($copy['auth'] . '/.setup_recovery_token'))['code'];
+
+        $again = g2ml_swh_submit($copy, $made['session'], array('action' => 'recovery_make'));
+        $shown = g2ml_swh_request($copy, 'GET', array(), $again['session']);
+        assert_contains('still waiting on the server', $shown['body']);
+        assert_same($code, g2ml_wizardRecoveryParse((string) file_get_contents($copy['auth'] . '/.setup_recovery_token'))['code']);
+
+        $installCode = g2ml_swh_submit($copy, $again['session'], array('action' => 'install_code', 'code' => $code));
+        assert_same(400, $installCode['status'], 'the install form does nothing here');
+
+        $wrong = g2ml_swh_submit($copy, $again['session'], array('action' => 'recovery_use', 'code' => str_repeat('1', 64)));
+        assert_same(401, $wrong['status']);
+        assert_true(file_exists($copy['auth'] . '/.setup_recovery_token'), 'a wrong guess does not destroy the code');
+
+        $in = g2ml_swh_submit($copy, $wrong['session'], array('action' => 'recovery_use', 'code' => $code));
+        assert_same(303, $in['status']);
+        assert_false(file_exists($copy['auth'] . '/.setup_recovery_token'), 'used once');
+        $inside = g2ml_swh_request($copy, 'GET', array(), $in['session']);
+        assert_contains('You came in with a recovery code', $inside['body']);
+
+        $other = g2ml_swh_submit($copy, '', array('action' => 'recovery_use', 'code' => $code), array('REMOTE_ADDR' => '203.0.113.88'));
+        assert_same(401, $other['status'], 'the same code never works twice');
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+});

@@ -1,0 +1,43 @@
+# Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+# All rights reserved.
+#
+# This source code is proprietary and confidential.
+# Unauthorised copying, modification, or distribution is strictly prohibited.
+
+# =============================================================================
+# Go2My.Link — the setup wizard's folder (admin.go2my.link/setup/, #383 W7a)
+# =============================================================================
+#
+# The dashboard's own .htaccess (one folder up) sets a looser Content Security
+# Policy and "X-Frame-Options: SAMEORIGIN" with "Header set", which on Apache
+# can replace the headers the page sends itself. The headers below are set
+# again here, for this folder only, so the wizard is never framed by any page
+# (frame-ancestors 'none'), loads nothing from elsewhere, and is never stored.
+# Apache applies this file after the one above, and "Header set" here
+# replaces the same header set there, so these win. Where two policies still
+# arrive, a browser obeys both, so frame-ancestors 'none' holds either way. The
+# page sends the same headers itself for servers without mod_headers.
+#
+# The dashboard's HTTPS redirect still applies: this file has no rewrite rules
+# of its own, so the ones above are kept.
+#
+# https://httpd.apache.org/docs/2.4/mod/mod_headers.html
+# =============================================================================
+
+DirectoryIndex index.php
+
+<IfModule mod_headers.c>
+    # Only this folder's own style sheet; forms only to this site; never framed.
+    Header set Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    # Never inside another page (older browsers).
+    Header set X-Frame-Options "DENY"
+    # The address is never passed on.
+    Header set Referrer-Policy "no-referrer"
+    # Never kept by a browser or a proxy.
+    Header set Cache-Control "no-store, private"
+    # Never indexed.
+    Header set X-Robots-Tag "noindex, nofollow, noarchive"
+</IfModule>
+
+# No folder listing.
+Options -Indexes

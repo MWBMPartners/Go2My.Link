@@ -403,6 +403,13 @@ test('#357: every public PHP file is covered by the gate, so none can be missed'
             continue; // Covered.
         }
 
+        // The setup wizard (#383 W7a): on a test copy it offers only a global administrator's own sign-in, which is
+        // stricter than the gate (the gate lets global administrators in too), and refuses everything else.
+        if ($file === 'Go2My.Link/_admin/public_html/setup/index.php' && str_contains($text, 'g2ml_wizardIsTestCopy(') && str_contains($text, "\$g2mlSetupReason === 'test_copy'")) // The wizard's own test-copy rule.
+        {
+            continue; // Covered.
+        }
+
         if (isset($wrappers[$file]) && str_contains($text, basename(dirname($wrappers[$file]))) && preg_match("/require(_once)?[^;]*'page_init\\.php'/s", (string) file_get_contents($web . '/' . $wrappers[$file])) === 1) // Runs a covered entry point.
         {
             continue; // Covered.

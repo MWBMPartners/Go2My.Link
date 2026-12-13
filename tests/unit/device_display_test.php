@@ -286,6 +286,7 @@ test('device #354: every page with its own document is listed, with how it handl
         'G2My.Link/public_html_landing/index.php'     => '@media (prefers-contrast: more)', // Holding page.
         'Go2My.Link/public_html_landing/index.php'    => '@media (prefers-contrast: more)', // Holding page.
         'Go2My.Link/public_html/install/index.php'    => '@media (prefers-contrast: more)', // Installer.
+        'Go2My.Link/_admin/public_html/setup/index.php' => 'href="setup.css"', // The setup wizard (#383): its own file, checked in setup_wizard_access_test.php.
         'Go2My.Link/public_html/api/docs/index.php'   => 'api_docs_display.php', // Follows the Display page (redoc_theme_test.php).
         'Go2My.Link/public_html/api/create/response.xsl' => '@media (prefers-contrast: more)', // The create answer drawn as a page.
         'Go2My.Link/public_html/api/docs/swagger/index.php' => 'data-g2ml-', // Follows the Display page.

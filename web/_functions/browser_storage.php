@@ -300,6 +300,16 @@ function g2ml_browserStorageList(string $environment, int $consentDays, int $sig
             'set_by'   => ['Go2My.Link/public_html/install/index.php|session_start' => 1], // The installer.
             'note'     => 'Installer only.', // Why it is left out.
         ],
+        // Not public: only the person installing, upgrading or repairing the site
+        // receives it, on admin.go2my.link/setup/ (#383).
+        'setup_wizard' => [
+            'name'     => 'g2ml_setup', // The setup wizard's own session (G2ML_WIZARD_COOKIE).
+            'kind'     => 'cookie', // A cookie.
+            'category' => 'essential', // Needed to use the wizard.
+            'public'   => false, // Never sent to visitors; only to the wizard's own folder.
+            'set_by'   => ['_functions/setup/wizard_access.php|session_start' => 1], // g2ml_wizardSessionStart().
+            'note'     => 'Setup wizard only.', // Why it is left out.
+        ],
     ];
 }
 
