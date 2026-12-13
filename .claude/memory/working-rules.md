@@ -244,6 +244,10 @@ and they hold regardless of which of the plugin's skills is run:
 
 ## 6. 🔁 Cross-system code review, until a round comes back clean
 
+*(2026-12-13, [D-136](../../docs/decisions/D-136-codex-review-only-before-a-new-version.md): the Codex
+review is done when a new version is ready to upload and put in place. Until then a fresh Opus
+helper reviews each piece of work.)*
+
 *(Added 2026-11-29, from the owner's standing rules, A6.5: after 5 rounds that are still not clean,
 stop and ask the owner.)*
 

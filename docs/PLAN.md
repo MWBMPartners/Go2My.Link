@@ -23,6 +23,9 @@ The detailed plan, in 19 pieces with the tier for each, is
 | **B** Build | Sonnet or Haiku; Opus only if genuinely complex | Medium |
 | **R** Review | **A different AI system from the one that built it, for every change**: Claude Code's work by Codex, Codex's by a fresh Claude Opus helper; repeated until nothing blocks | High |
 
+Since 2026-12-13 ([D-136](decisions/D-136-codex-review-only-before-a-new-version.md)) the Codex review
+is done when a new version is ready to upload; until then **R** is a fresh Opus helper.
+
 Every item below is: **G**, **P**, **B**, **R**, then all tests, one commit, push, issue comment.
 A fresh Opus helper may also review Claude's work first, but does not replace the other system. If
 the other system cannot run, say so, use the most independent reviewer available, and review the

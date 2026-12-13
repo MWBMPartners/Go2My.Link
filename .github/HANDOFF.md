@@ -1,12 +1,12 @@
 # 🤝 HANDOFF — Go2My.Link
 
-**Updated:** 2026-12-09, written in a hurry before a system reboot. Current state only; overwrite it.
+**Updated:** 2026-12-13 (the section about the reboot still applies until the review lands). Current state only; overwrite it.
 Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-up-to-2026-11-29.md).
 
 ## Goal
 
 First version ready to install and launch, old data moved across. Ask the owner in plain words;
-search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-135) and #243 before asking.
+search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-136) and #243 before asking.
 Rules: `.llm-rules/`; at most 3 helper agents at once. Done means [docs/GOALS.md](../docs/GOALS.md);
 needs [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md); order [docs/PLAN.md](../docs/PLAN.md).
 Wizard and updater: [docs/plans/2026-12-01-install-upgrade-and-updater.md](../docs/plans/2026-12-01-install-upgrade-and-updater.md).
@@ -63,9 +63,9 @@ scan gaps (`MODIFY`/`CHANGE`, `KILL`), `VALUES()` deprecation, `stepID` collatio
 3. Codex (different-AI) review of all of this is **still owed**; only Opus reviews have been done.
 4. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them. `w383a` (W1) is now superseded by `28feab3`.
-5. Open issues from this work: #391, #392, #393, #394, #395, #396.
+5. Open issues from this work: #391 to #398.
 
-**Next free numbers:** decision D-136, migration 061.
+**Next free numbers:** decision D-137, migration 061.
 
 ## Not tested anywhere
 
@@ -75,12 +75,9 @@ real customer data: never print, copy or commit a row.
 
 ## Reviews owed
 
-- **Codex** (a different AI system must review Claude's work). Done: two catch-up reviews, and their
-  findings fixed. A third, of `cff6d78..496cd9a`, stopped at the usage allowance: resume session
-  `01a22fea-e6c1-7170-a36d-eb39f660b512` after 2026-12-01 14:23, from `.claude/worktrees/codex-rv`
-  (checked out at `496cd9a`), with `codex exec resume -c sandbox_mode="read-only"
-  -c model="gpt-6-astra" <session> "<prompt>"`. The first limit was about 04:47 that day; the
-  owner's rule allows resuming for 12 hours, after that ask the owner. Then review `496cd9a..HEAD`.
+- **Opus review of `28feab3..40503f2`** (review fixes and the plan engine): running on 2026-12-13.
+- **Codex:** only when a new version is ready to upload and put in place (D-136). It then covers
+  everything from `cff6d78`. Do not resume the old session.
 - Commit messages say where a change is not yet reviewed.
 
 ## Issues and records
