@@ -830,10 +830,8 @@ function g2ml_installBody(array $context): string
  */
 function g2ml_installFinishBody(): string
 {
-    // W8 (the old-data stage) goes here, above the finish button. It must call
-    // g2ml_oldImportAllowed() before EVERY import step it runs (D-134, D-135),
-    // and must not treat an 'unlocked' session as an account.
+    // The old-data stage (old_stage_screens.php) is shown above this by the page.
     return '<h2>Finish the installation</h2>' // The heading.
-        . '<p>The database is built and an administrator exists. Finishing writes the lock file, after which this site can no longer be installed again.</p>' // What it does.
+        . '<p>The database is built and an administrator exists. Finishing writes the lock file, after which this site can no longer be installed again. If you are leaving the old data for later, you can finish now.</p>' // What it does.
         . g2ml_setupForm('setup_finish', '', 'Finish the installation'); // The button.
 }

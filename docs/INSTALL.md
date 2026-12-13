@@ -406,7 +406,68 @@ them after a fresh import**, except `052` in step 50.
 - Catch-up migrations are only for a database built from **older** files:
   [DEPLOYMENT.md → Database Setup](DEPLOYMENT.md#️-database-setup).
 
-## 4️⃣ Part 4 — Move the old data in phpMyAdmin (path B only)
+## 4️⃣ Part 4 — Move the old data (path B only)
+
+There are two ways. Use **one** of them.
+
+- **A. In the setup wizard** (below). No SQL to paste. The wizard reads the old
+  database over the network, so it may be on another server.
+- **B. By hand in phpMyAdmin** (steps 27 onwards). The old database must be on
+  the same database host as the new one.
+
+Neither has been run on the real host or with the real old data yet. **Do the
+practice run (Part 2) first.**
+
+### 🧙 A. The old data stage of the setup wizard
+
+After step 21 the wizard shows "Old data from the old service" above "Finish the
+installation". Open "Bring the old data across". You may also leave it, finish the
+installation, and come back later: sign in at `https://admin.go2my.link/setup/`
+as a global administrator (D-134). It is not offered on a test copy.
+
+**Get ready in the hosting panel first:**
+
+- a **new, empty temporary database** on the new database's server, which the new
+  database user can use in full (it creates, fills and empties tables there). It
+  holds a copy of the old records, which are personal data, until you finish;
+- a user on the **old** database that may **only read** it (`SELECT`), with a new
+  password;
+- permission for the new web server to connect to the old database server. The
+  old server needs an IPv4 address.
+
+**Then, on the screen:**
+
+1. Enter the old server, port, database, user, password and the temporary
+   database's name. Leave encryption at the checked choice if you can; the other
+   two need a tick. Press "Test and check (changes nothing)". Nothing is changed. Read what was
+   found. If old columns are listed for you to accept, tick each one you have
+   read and agree to leave behind.
+2. Press "Copy the old records", then "Continue" until the copy is complete. Each
+   press does as many pieces of work as fit in about ten seconds (the history
+   goes about 10,000 rows at a time, so about 621,000 rows is at least 63 pieces;
+   how many presses that takes on the host is not known). The pages do not reload by
+   themselves. You can close the browser and carry on later.
+3. Press "Run the check before moving" and read every table. If it stops, put the
+   old data right, then press "Bring newer records".
+4. Choose who owns old links that belong to no organisation: **`Salem874`**
+   (D-028). Press "Move the records into the site", then "Continue" until done.
+5. Press "Check the result". Read the lists and the ten moved links, tick to
+   accept the link and history questions if you agree, and check again. The
+   overall result must be `PASS` or `PASS (accepted)`. **The lists are shown once
+   and not stored**; save the page if you want to keep them.
+6. Use "Bring newer records" (then the check, the move and the result again) just
+   before and just after `g2my.link` switches (steps 45 to 47).
+7. Press "Finish the old-data import". It empties the temporary database and forgets the old
+   connection details. Then delete the temporary database and the old read-only
+   user in the panel.
+
+**Things to know.** You must have typed your wizard password within the last 15
+minutes of work (the page asks again), and 8 hours at most. The old password is
+kept only encrypted, with the key in your browser; if you use another browser,
+type it again. There is still **no maintenance mode**, so the warning in "Path B:
+read this first" applies: run the move straight after installing.
+
+### 📋 B. By hand in phpMyAdmin
 
 Do this immediately after step 26. The move reads the old database where it is
 on the host (D-105) and changes nothing in it. Nothing is ever merged into, or
@@ -886,8 +947,18 @@ up a live site without it.
 The setup wizard (2026-12-13, #383): a whole first installation through the page,
 one step per request, is part of the database tests, against throwaway MySQL 8.4
 and MariaDB 11.4 databases. It has **not** been run on the real host or looked at
-in a browser. The list below is the earlier run of **the old installer, which has
-since been removed**.
+in a browser.
+
+The wizard's old data stage (2026-12-13, #389): a whole installation and import
+through the page, one piece of work per request, from a separate old MySQL 8.4
+server to a new one, with **invented** data (about 30,000 history rows), including
+a killed request, a closed browser, "Bring newer records", the refusals, finish,
+and starting it again on the finished site. That run used MySQL 8.4 on both sides
+only; it has not been run through the page with MariaDB, the real old data, the
+real host, or a browser.
+
+The list below is the earlier run of **the old installer, which has since been
+removed**.
 
 Run on 2026-11-30 against a throwaway MariaDB 11.4 database, with PHP 8.4 and
 **made-up old data** (`tests/fixtures/legacy_mwlink_fixture.sql`), using the

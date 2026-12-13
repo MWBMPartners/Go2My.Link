@@ -146,6 +146,7 @@ function g2ml_swh_make(string $copyFolder = 'web'): array
         . "\$_POST = \$spec['post'];\n"
         . "\$_COOKIE = \$spec['cookie'];\n"
         . "\$_GET = array();\n"
+        . "register_shutdown_function(function () { if (isset(\$_COOKIE['g2ml_old_source_key'])) { echo \"\\n[oldkey=\" . \$_COOKIE['g2ml_old_source_key'] . \"]\"; } });\n" // The old-data stage's key cookie.
         . "register_shutdown_function(function () { echo \"\\n[status=\" . (string) http_response_code() . \"][session=\" . session_id() . \"]\"; });\n"
         . "require \$spec['page'];\n"; // Sets the request, runs the page, prints what a test needs.
 
@@ -255,6 +256,11 @@ function g2ml_swh_command(array $copy, string $method, array $post, string $sess
         $cookie['g2ml_setup'] = $session; // Its cookie.
     }
 
+    if (isset($copy['cookie'])) // Other cookies the browser holds.
+    {
+        $cookie = array_merge($cookie, $copy['cookie']);
+    }
+
     $specFile = $copy['base'] . '/' . $specName; // The request, for the child.
     file_put_contents($specFile, json_encode(array('server' => $defaults, 'define' => (object) $define, 'post' => $post, 'cookie' => $cookie, 'page' => $copy['page']))); // Written.
 
@@ -280,7 +286,16 @@ function g2ml_swh_read(string $output): array
         $output = (string) preg_replace('/\n\[status=\d*\]\[session=[^\]]*\]$/', '', $output); // The page alone.
     }
 
-    return array('status' => $status, 'body' => $output, 'session' => $id); // What came back.
+    $key   = '';      // No old-data key cookie.
+    $match = array(); // The match.
+
+    if (preg_match('/\n\[oldkey=([0-9a-f]{64})\]/', $output, $match) === 1) // The page holds one.
+    {
+        $key    = $match[1];
+        $output = str_replace($match[0], '', $output);
+    }
+
+    return array('status' => $status, 'body' => $output, 'session' => $id, 'oldkey' => $key); // What came back.
 }
 
 /**

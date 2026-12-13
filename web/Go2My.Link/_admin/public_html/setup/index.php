@@ -91,6 +91,7 @@ if (file_exists($g2mlInputFile)) // Present.
 
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'wizard_access.php'; // The rules.
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'install_screens.php'; // The first installation.
+require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'old_stage_screens.php'; // The old-data stage (W8).
 
 $g2mlSetupNow      = time(); // The server's clock, once.
 $g2mlSetupAuthDir  = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_auth_keys'; // Private files.
@@ -446,6 +447,7 @@ function g2ml_setupDone(string $notice): never
 // ============================================================================
 
 $g2mlSetupStatus = 200; // The answer's status.
+$g2mlSetupOldExtra = ''; // Results from the old-data stage, shown once.
 
 // What the install screens work from.
 $g2mlSetupInstall = array( // The facts of this request.
@@ -459,6 +461,13 @@ $g2mlSetupInstall = array( // The facts of this request.
     'now'       => $g2mlSetupNow,
     'post'      => array(), // Filled in only for a form that was accepted as coming from this page.
 );
+
+// The old-data stage needs a little more. Its cookie goes to the wizard's own pages only.
+$g2mlSetupCookiePath = '/setup/'; // Where the wizard is.
+$g2mlSetupInstall['https']        = $g2mlSetupHttps;
+$g2mlSetupInstall['cookiePath']   = $g2mlSetupCookiePath;
+$g2mlSetupInstall['attemptsFile'] = $g2mlSetupFiles['attempts'];
+$g2mlSetupInstall['address']      = ''; // Filled in for a form.
 
 if ($g2mlSetupMethod === 'POST') // Something to do.
 {
@@ -494,6 +503,7 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
         }
 
         g2ml_installRunForget(); // Nothing more to carry on.
+        g2ml_oldStageWipePassword($g2mlSetupInstall); // The old database password goes too.
 
         g2ml_wizardSignOut(); // Ended.
         g2ml_setupDone(g2ml_wizardText('setup.signed_out', 'You have left the setup wizard.')); // Said.
@@ -536,6 +546,21 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
 
         $g2mlSetupStatus = $g2mlSetupResult['status']; // Its status.
         $g2mlSetupError  = $g2mlSetupResult['error'];  // And why.
+    }
+    elseif ($g2mlSetupGrant !== null && str_starts_with($g2mlSetupAction, 'old_')) // The old-data stage; it checks who may (D-134).
+    {
+        $g2mlSetupInstall['post']    = $_POST; // The form.
+        $g2mlSetupInstall['address'] = $g2mlSetupAddress; // For counting wrong passwords.
+        $g2mlSetupResult             = g2ml_oldStagePost($g2mlSetupInstall, $g2mlSetupAction);
+
+        if ($g2mlSetupResult['done'] !== '') // Worked: show the next screen afresh.
+        {
+            g2ml_setupDone($g2mlSetupResult['done']);
+        }
+
+        $g2mlSetupStatus   = $g2mlSetupResult['status']; // Its status.
+        $g2mlSetupError    = $g2mlSetupResult['error'];  // And why.
+        $g2mlSetupOldExtra = $g2mlSetupResult['extra'];  // Its lists.
     }
     elseif ($g2mlSetupGrant !== null) // Already in: the other forms are for coming in.
     {
@@ -800,14 +825,39 @@ if ($g2mlSetupGrant !== null) // In.
     {
         $g2mlSetupBody .= g2ml_installBody($g2mlSetupInstall);
     }
-    elseif (($g2mlSetupGrant['mode'] === 'signin' || $g2mlSetupGrant['mode'] === 'unlocked') && g2ml_installCanFinish($g2mlSetupInstall) === true) // Built, not yet locked.
+    elseif ($g2mlSetupGrant['mode'] === 'signin' || $g2mlSetupGrant['mode'] === 'unlocked') // A working or newly built site.
     {
-        $g2mlSetupBody .= g2ml_installFinishBody();
+        $g2mlSetupCanFinish = g2ml_installCanFinish($g2mlSetupInstall); // Built, not yet locked.
+        $g2mlSetupOld       = ''; // The old-data stage.
+
+        if ($g2mlSetupTestCopy === false && g2ml_oldStageSiteBuilt($g2mlSetupInstall)) // Never on a test copy.
+        {
+            if ($g2mlSetupGrant['mode'] === 'signin') // Only an account can run it.
+            {
+                $g2mlSetupOld = $g2mlSetupOldExtra . g2ml_oldStageBody($g2mlSetupInstall, $g2mlSetupCanFinish);
+            }
+            else // A recovery code has no account.
+            {
+                $g2mlSetupOld = '<p>' . g2ml_setupE(g2ml_wizardText('setup.old_needs_signin', 'To bring old data across, leave the wizard and sign in with a global administrator account.')) . '</p>';
+            }
+        }
+
+        $g2mlSetupBody .= $g2mlSetupOld;
+
+        if ($g2mlSetupCanFinish === true) // The lock file is still to be written.
+        {
+            $g2mlSetupBody .= g2ml_installFinishBody();
+        }
+        else
+        {
+            // The upgrade and repair screens (piece W7c of the plan) are added here.
+            $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_next', 'The upgrade and repair steps will appear on this page in the next version of the wizard.')) . '</p>'; // Plain about what is not built yet.
+        }
     }
     else
     {
-        // The upgrade and repair screens (piece W7c of the plan) are added here.
-        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_next', 'The upgrade and repair steps will appear on this page in the next version of the wizard. Nothing has been changed.')) . '</p>'; // Plain about what is not built yet.
+        // The repair screens (piece W7c of the plan) are added here.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_next', 'The upgrade and repair steps will appear on this page in the next version of the wizard.')) . '</p>'; // Plain about what is not built yet.
     }
 
     $g2mlSetupBody .= g2ml_setupForm('sign_out', '', g2ml_wizardText('setup.sign_out', 'Leave the setup wizard'), 'secondary'); // Leave.

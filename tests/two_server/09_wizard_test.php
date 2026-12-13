@@ -1,0 +1,547 @@
+<?php
+/**
+ * Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🧪 Two-server tests — the whole old-data import through the wizard's page
+ * (L7, #389 and #383)
+ * ============================================================================
+ *
+ * A new site is installed through admin.go2my.link/setup/, then the old data
+ * is brought across through the same page from the OLD server's container,
+ * ONE batch or file per request, as a browser with JavaScript off would do it.
+ * On the way: a wrong password, a killed request, a closed browser, a stopped
+ * check, newer records, every refused kind of request, finishing, and running
+ * it again later on the locked site. Every record is invented.
+ *
+ * @package    Go2My.Link
+ * @subpackage Tests
+ * @since      #383 (W8), #389 (L7)
+ * ============================================================================
+ */
+
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/setup_wizard_harness.php'; // Runs the page in a child process.
+
+/**
+ * Send a form as the browser would, keep its cookies, then follow a redirect.
+ *
+ * @param  array<string, string> $form
+ * @return array{posted: int, body: string}
+ */
+function g2ml_w9_send(array $form): array
+{
+    global $g2mlW9;
+
+    $posted              = g2ml_swh_submit($g2mlW9['copy'], $g2mlW9['session'], $form);
+    $g2mlW9['session']   = $posted['session'];
+    $g2mlW9['copy']['cookie'] = array();
+
+    if ($posted['oldkey'] !== '')
+    {
+        $g2mlW9['copy']['cookie'] = array('g2ml_old_source_key' => $posted['oldkey']);
+    }
+
+    $body = $posted['body'];
+
+    if ($posted['status'] === 303)
+    {
+        $page              = g2ml_swh_request($g2mlW9['copy'], 'GET', array(), $g2mlW9['session']);
+        $g2mlW9['session'] = $page['session'];
+        $body              = $page['body'];
+    }
+
+    return array('posted' => $posted['status'], 'body' => $body);
+}
+
+/**
+ * The page as it is now.
+ *
+ * @return string
+ */
+function g2ml_w9_page(): string
+{
+    global $g2mlW9;
+
+    $page              = g2ml_swh_request($g2mlW9['copy'], 'GET', array(), $g2mlW9['session']);
+    $g2mlW9['session'] = $page['session'];
+
+    return $page['body'];
+}
+
+/**
+ * The saved note of the run.
+ *
+ * @return array<string, mixed>
+ */
+function g2ml_w9_state(): array
+{
+    global $g2mlW9;
+
+    $file = $g2mlW9['copy']['auth'] . '/.old_import_state.json';
+
+    if (!is_file($file))
+    {
+        return array('phase' => 'none');
+    }
+
+    return (array) json_decode((string) file_get_contents($file), true);
+}
+
+/**
+ * Everything an import step could change: the site's counts, the temporary
+ * database (tables, rows and the copier's progress) and the private note.
+ *
+ * @return string
+ */
+function g2ml_w9_snapshot(): string
+{
+    global $g2mlW9;
+
+    $root  = g2ml_ts_root('new');
+    $parts = array((string) @file_get_contents($g2mlW9['copy']['auth'] . '/.old_import_state.json'));
+
+    foreach (array('tblOrganisations', 'tblUsers', 'tblCategories', 'tblShortURLs', 'tblActivityLog', 'tblSettings') as $table)
+    {
+        $parts[] = $table . '=' . g2ml_ts_value($root, 'SELECT COUNT(*) FROM `' . $g2mlW9['site'] . '`.`' . $table . '`');
+    }
+
+    foreach (g2ml_ts_rows($root, "SELECT `TABLE_NAME` AS `t` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['temp'] . "' ORDER BY `TABLE_NAME`") as $row)
+    {
+        $parts[] = $row['t'] . '=' . g2ml_ts_value($root, 'SELECT COUNT(*) FROM `' . $g2mlW9['temp'] . '`.`' . $row['t'] . '`');
+
+        if ($row['t'] === 'g2ml_copy_state')
+        {
+            $parts[] = json_encode(g2ml_ts_rows($root, 'SELECT * FROM `' . $g2mlW9['temp'] . '`.`g2ml_copy_state` ORDER BY 1'));
+        }
+    }
+
+    return implode('|', $parts);
+}
+
+/**
+ * Sign in to the wizard from a new browser.
+ *
+ * @return array{posted: int, body: string}
+ */
+function g2ml_w9_signin(): array
+{
+    global $g2mlW9;
+
+    $g2mlW9['session']        = '';
+    $g2mlW9['copy']['cookie'] = array();
+
+    return g2ml_w9_send(array('action' => 'sign_in', 'login' => 'Salem874', 'password' => $g2mlW9['adminPassword']));
+}
+
+/**
+ * The form that tests the old database.
+ *
+ * @param  array<string, string> $changes
+ * @return array<string, string>
+ */
+function g2ml_w9_testForm(array $changes = array()): array
+{
+    global $g2mlTs, $g2mlW9;
+
+    $server = g2ml_ts_server('old');
+
+    return array_merge(array(
+        'action'           => 'old_test',
+        'old_host'         => (string) $server['host'],
+        'old_port'         => (string) $server['port'],
+        'old_database'     => $g2mlW9['old'],
+        'old_user'         => $g2mlTs['roUser'],
+        'old_password'     => $g2mlTs['roPassword'],
+        'old_encryption'   => 'noverify',
+        'old_ack_noverify' => '1',
+        'old_private'      => '1',
+        'temp_db'          => $g2mlW9['temp'],
+    ), $changes);
+}
+
+/**
+ * Press a button until the note says the phase has changed.
+ *
+ * @param  array<string, string> $form
+ * @param  string                $while The phase that means "not finished".
+ * @return int How many presses it took.
+ */
+function g2ml_w9_until(array $form, string $while): int
+{
+    $presses = 0;
+
+    do
+    {
+        $page    = g2ml_w9_send($form);
+        $presses = $presses + 1;
+        assert_same(303, $page['posted'], $page['body']);
+        assert_true($presses < 100, 'It never finishes');
+    }
+    while (g2ml_w9_state()['phase'] === $while);
+
+    return $presses;
+}
+
+if (!g2ml_swh_available())
+{
+    echo 'SKIPPED (setup wizard old-data import): shell_exec is switched off here' . PHP_EOL;
+    return;
+}
+
+$g2mlW9 = array(
+    'copy'          => g2ml_swh_make('live'),
+    'session'       => '',
+    'site'          => 'g2ml_ts_w9site_' . $g2mlTs['suffix'],
+    'temp'          => 'g2ml_ts_w9tmp_' . $g2mlTs['suffix'],
+    'old'           => 'g2ml_ts_w9old_' . $g2mlTs['suffix'],
+    'adminPassword' => 'Wizard-Import-Password-1',
+);
+$g2mlW9['copy']['define'] = array('G2ML_SETUP_MAX_STEPS' => 1);
+
+test('L7 page set-up: the old database on the old server, with enough history for several batches', function () use (&$g2mlW9): void
+{
+    global $g2mlTs;
+
+    g2ml_ts_create_database('new', $g2mlW9['site']);
+    g2ml_ts_create_database('new', $g2mlW9['temp']);
+    g2ml_ts_create_database('old', $g2mlW9['old']);
+    g2ml_ts_load_fixture('old', $g2mlW9['old'], $g2mlTs['fixtureNew']);
+    g2ml_ts_exec(g2ml_ts_root('old'), 'GRANT SELECT ON `' . $g2mlW9['old'] . "`.* TO '" . $g2mlTs['roUser'] . "'@'%'");
+
+    // Enough history for several batches of 10,000.
+    $columns = array();
+
+    foreach (g2ml_ts_rows(g2ml_ts_root('old'), "SELECT `COLUMN_NAME` AS `c` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['old'] . "' AND `TABLE_NAME` = 'tblActivityLog' AND `COLUMN_NAME` <> 'logUID'") as $column)
+    {
+        $columns[] = '`' . $column['c'] . '`';
+    }
+
+    $digits = 'SELECT 0 AS `n` UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9';
+    $list   = implode(', ', $columns);
+    g2ml_ts_exec(g2ml_ts_root('old'), 'INSERT INTO `' . $g2mlW9['old'] . '`.`tblActivityLog` (`logUID`, ' . $list . ') SELECT 1000000 + `a`.`n` + 10 * `b`.`n` + 100 * `c`.`n` + 1000 * `d`.`n` + 10000 * `e`.`n`, ' . $list
+        . ' FROM (SELECT * FROM `' . $g2mlW9['old'] . '`.`tblActivityLog` ORDER BY `logUID` LIMIT 1) AS `h`, (' . $digits . ') `a`, (' . $digits . ') `b`, (' . $digits . ') `c`, (' . $digits . ') `d`, (SELECT 0 AS `n` UNION ALL SELECT 1) `e`');
+
+    assert_true((int) g2ml_ts_value(g2ml_ts_root('old'), 'SELECT COUNT(*) FROM `' . $g2mlW9['old'] . '`.`tblActivityLog`') > 20000);
+});
+
+test('L7 page: a new site is installed through the wizard, and the old-data stage is offered above Finish', function () use (&$g2mlW9): void
+{
+    $server = g2ml_ts_server('new');
+
+    g2ml_swh_request($g2mlW9['copy']);
+    $code = trim((string) file_get_contents($g2mlW9['copy']['auth'] . '/.install_token'));
+    g2ml_w9_send(array('action' => 'install_code', 'code' => $code));
+    $page = g2ml_w9_send(array('action' => 'setup_database', 'db_host' => (string) $server['host'], 'db_port' => (string) $server['port'], 'db_name' => $g2mlW9['site'], 'db_user' => 'root', 'db_password' => ''));
+    assert_same(303, $page['posted'], $page['body']);
+
+    // Before an administrator exists there is no old-data stage, and its buttons do nothing.
+    $early = g2ml_w9_send(g2ml_w9_testForm());
+    assert_same(403, $early['posted'], $early['body']);
+    assert_same('none', g2ml_w9_state()['phase']);
+
+    $tries = 0;
+
+    while (!str_contains($page['body'], 'name="admin_username"'))
+    {
+        $page = g2ml_w9_send(array('action' => 'setup_build'));
+        $tries++;
+        assert_same(303, $page['posted'], $page['body']);
+        assert_true($tries < 400, 'The build never finishes');
+    }
+
+    $page = g2ml_w9_send(array('action' => 'setup_admin', 'admin_username' => 'Salem874', 'admin_email' => 'owner@example.test', 'admin_first' => '', 'admin_last' => '', 'admin_password' => $g2mlW9['adminPassword'], 'admin_password_confirm' => $g2mlW9['adminPassword']));
+    assert_same(303, $page['posted'], $page['body']);
+    assert_contains('name="action" value="old_test"', $page['body']);
+    assert_contains('name="action" value="setup_finish"', $page['body']);
+});
+
+test('L7 page: a wrong old password is refused, never shown and not kept', function () use (&$g2mlW9): void
+{
+    $page = g2ml_w9_send(g2ml_w9_testForm(array('old_password' => 'Wrong-Old-Password-zzz')));
+    assert_same(422, $page['posted'], $page['body']);
+    assert_false(str_contains($page['body'], 'Wrong-Old-Password-zzz'));
+    assert_same('none', g2ml_w9_state()['phase']);
+    assert_true(!isset($g2mlW9['copy']['cookie']['g2ml_old_source_key']), 'no key cookie');
+});
+
+test('L7 page: test and check reads the old database, changes nothing, and holds the password only encrypted', function () use (&$g2mlW9): void
+{
+    global $g2mlTs;
+
+    $page = g2ml_w9_send(g2ml_w9_testForm());
+    assert_same(303, $page['posted'], $page['body']);
+    assert_contains('Rows to copy', $page['body']);
+    assert_contains('Copy the old records', $page['body']);
+    assert_false(str_contains($page['body'], $g2mlTs['roPassword']));
+    assert_true(isset($g2mlW9['copy']['cookie']['g2ml_old_source_key']), 'the key cookie is set');
+
+    $everything = (string) file_get_contents($g2mlW9['copy']['auth'] . '/.old_import_state.json');
+
+    foreach (glob($g2mlW9['copy']['root'] . '/_sessions/setup/*') as $file)
+    {
+        $everything .= (string) file_get_contents($file);
+    }
+
+    assert_false(str_contains($everything, $g2mlTs['roPassword']), 'the password is in a file');
+    assert_same('0', g2ml_ts_value(g2ml_ts_root('new'), "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['temp'] . "'"), 'the check wrote a table');
+});
+
+test('L7 page: the copy goes one batch a request, survives a killed request and a closed browser', function () use (&$g2mlW9): void
+{
+    global $g2mlTs;
+
+    $presses = 0;
+
+    do
+    {
+        $page = g2ml_w9_send(array('action' => 'old_copy'));
+        $presses++;
+        assert_same(303, $page['posted'], $page['body']);
+        $copied = (int) g2ml_ts_value(g2ml_ts_root('new'), "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['temp'] . "' AND `TABLE_NAME` = 'tblActivityLog'") === 1
+            ? (int) g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM `' . $g2mlW9['temp'] . '`.`tblActivityLog`') : 0;
+        assert_true($presses < 30, 'no history yet');
+    }
+    while ($copied === 0);
+
+    assert_same(10000, $copied, 'one batch per request');
+
+    // The host kills the next request after rows are written, before the progress is saved.
+    $file   = $g2mlW9['copy']['root'] . '/_functions/setup/old_source_copy.php';
+    $real   = (string) file_get_contents($file);
+    $broken = preg_replace('/^function g2ml_oldCopySaveState\(.*\n\{\n/m', "$0    shell_exec('kill -9 ' . getmypid());\n    sleep(5);\n", $real, 1, $found);
+    assert_same(1, $found);
+    $screen = g2ml_swh_request($g2mlW9['copy'], 'GET', array(), $g2mlW9['session']);
+    file_put_contents($file, $broken);
+    $dead = g2ml_swh_request($g2mlW9['copy'], 'POST', array('action' => 'old_copy', '_csrf' => g2ml_swh_csrf($screen['body'])), $screen['session']);
+    file_put_contents($file, $real);
+    $g2mlW9['session'] = $screen['session'];
+    assert_same(0, $dead['status'], 'the request was not killed');
+    assert_same('10000', g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM `' . $g2mlW9['temp'] . '`.`tblActivityLog`'), 'half a batch was kept');
+
+    // The browser is closed: a new one signs in and has to type the old password again.
+    $page = g2ml_w9_signin();
+    assert_contains('name="old_password"', $page['body']);
+    $page = g2ml_w9_send(array('action' => 'old_copy'));
+    assert_same(422, $page['posted'], 'carried on without the password');
+    $page = g2ml_w9_send(array('action' => 'old_copy', 'old_password' => $g2mlTs['roPassword']));
+    assert_same(303, $page['posted'], $page['body']);
+    assert_same('20000', g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM `' . $g2mlW9['temp'] . '`.`tblActivityLog`'));
+
+    $presses = g2ml_w9_until(array('action' => 'old_copy'), 'copy');
+    assert_true($presses >= 1);
+    assert_same('copied', g2ml_w9_state()['phase']);
+    assert_same(
+        g2ml_ts_value(g2ml_ts_root('old'), 'SELECT COUNT(*) FROM `' . $g2mlW9['old'] . '`.`tblActivityLog`'),
+        g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM `' . $g2mlW9['temp'] . '`.`tblActivityLog`')
+    );
+});
+
+test('L7 page: every kind of request that may not import is refused and changes nothing', function () use (&$g2mlW9): void
+{
+    $root   = g2ml_ts_root('new');
+    $site   = '`' . $g2mlW9['site'] . '`';
+    $screen = g2ml_swh_request($g2mlW9['copy'], 'GET', array(), $g2mlW9['session']);
+    $g2mlW9['session'] = $screen['session'];
+    $token  = g2ml_swh_csrf($screen['body']);
+    $file   = $g2mlW9['copy']['root'] . '/_sessions/setup/sess_' . $g2mlW9['session'];
+    $real   = (string) file_get_contents($file);
+    $before = g2ml_w9_snapshot();
+    $steps  = array('old_test', 'old_accept', 'old_copy', 'old_check', 'old_move', 'old_verify', 'old_newer', 'old_finish', 'old_discard', 'old_forget');
+
+    $try = function (string $who, array $server = array(), ?string $session = null) use (&$g2mlW9, $steps, $token, $before, $file): void
+    {
+        foreach ($steps as $action)
+        {
+            $copy = $g2mlW9['copy'];
+            $used = $g2mlW9['session'];
+
+            if ($session !== null)
+            {
+                $used = $session;
+            }
+
+            $sent = g2ml_swh_request($copy, 'POST', g2ml_w9_testForm(array('action' => $action, '_csrf' => $token, 'sure' => '1', 'links_owner' => 'Salem874')), $used, $server);
+            assert_true(in_array($sent['status'], array(400, 403), true), $who . ': ' . $action . ' answered ' . $sent['status']);
+            assert_same($before, g2ml_w9_snapshot(), $who . ': ' . $action . ' changed something');
+        }
+    };
+
+    $try('no session', array(), '');
+    $try('plain HTTP', array('HTTPS' => ''));
+    $try('a test copy address', array('HTTP_HOST' => 'admin.alpha.go2my.link'));
+
+    // A password typed 16 minutes ago, and one typed more than 8 hours ago but recently renewed.
+    foreach (array('stale' => array(time() - 961, time() - 961), 'past the cap' => array(time(), time() - 8 * 3600 - 60)) as $who => $times)
+    {
+        $aged = preg_replace('/(old_reauth_at";i:)\d+/', '${1}' . $times[0], $real);
+        $aged = preg_replace('/(old_typed_at";i:)\d+/', '${1}' . $times[1], (string) $aged);
+        $aged = preg_replace('/(password_typed_at";i:)\d+/', '${1}' . $times[1], (string) $aged);
+        assert_true($aged !== $real, 'the session was not aged');
+        file_put_contents($file, $aged);
+        $try($who);
+        file_put_contents($file, $real);
+    }
+
+    // The account stops being a usable global administrator: the wizard signs the person out.
+    foreach (array('suspended' => '`isSuspended` = 1', 'switched off' => '`isActive` = 0', 'two-step on' => '`twoFactorEnabled` = 1', 'password change due' => '`forcePasswordReset` = 1', 'ordinary' => "`role` = 'User'") as $who => $change)
+    {
+        g2ml_ts_exec($root, 'UPDATE ' . $site . '.`tblUsers` SET ' . $change . " WHERE `username` = 'Salem874'");
+        $before = g2ml_w9_snapshot();
+
+        foreach ($steps as $action)
+        {
+            file_put_contents($file, $real);
+            $sent = g2ml_swh_request($g2mlW9['copy'], 'POST', g2ml_w9_testForm(array('action' => $action, '_csrf' => $token, 'sure' => '1')), $g2mlW9['session']);
+            assert_true($sent['status'] !== 303, $who . ': ' . $action . ' succeeded');
+            assert_same($before, g2ml_w9_snapshot(), $who . ': ' . $action . ' changed something');
+        }
+
+        g2ml_ts_exec($root, 'UPDATE ' . $site . ".`tblUsers` SET `isSuspended` = 0, `isActive` = 1, `twoFactorEnabled` = 0, `forcePasswordReset` = 0, `role` = 'GlobalAdmin' WHERE `username` = 'Salem874'");
+    }
+
+    file_put_contents($file, $real);
+
+    // A stale password is cured by typing it again (and a wrong one is not).
+    $aged = preg_replace('/((old_reauth_at|old_typed_at|password_typed_at)";i:)\d+/', '${1}1000', $real);
+    file_put_contents($file, (string) $aged);
+    $page = g2ml_w9_page();
+    assert_contains('name="action" value="old_reauth"', $page);
+    assert_false(str_contains($page, 'name="action" value="old_check"'), 'an import screen without a fresh password');
+    $sent = g2ml_w9_send(array('action' => 'old_reauth', 'admin_password' => 'not-it-at-all-123'));
+    assert_same(401, $sent['posted']);
+    $sent = g2ml_w9_send(array('action' => 'old_reauth', 'admin_password' => $g2mlW9['adminPassword']));
+    assert_same(303, $sent['posted'], $sent['body']);
+    assert_contains('name="action" value="old_check"', $sent['body']);
+});
+
+test('L7 page: the check stops, newer records fix it, then the move runs a file or batch a request and passes', function () use (&$g2mlW9): void
+{
+    global $g2mlTs;
+
+    $root   = g2ml_ts_root('new');
+    $site   = '`' . $g2mlW9['site'] . '`';
+    $before = g2ml_ts_value($root, 'SELECT COUNT(*) FROM ' . $site . '.`tblShortURLs`');
+
+    $page = g2ml_w9_send(array('action' => 'old_check', 'accept_request_data' => '1'));
+    assert_same(200, $page['posted'], $page['body']);
+    assert_contains('The step stopped', $page['body']);
+    assert_same('copied', g2ml_w9_state()['phase']);
+    $early = g2ml_w9_send(array('action' => 'old_move', 'links_owner' => 'Salem874'));
+    assert_same(409, $early['posted'], 'moved without a passed check');
+
+    g2ml_ts_exec(g2ml_ts_root('old'), 'UPDATE `' . $g2mlW9['old'] . "`.`tblCustomerOrg` SET `custOrgHandle` = 'fx-fixed-w9' WHERE `custOrgHandle` IS NULL");
+    $page = g2ml_w9_send(array('action' => 'old_newer', 'old_password' => $g2mlTs['roPassword']));
+    assert_same(303, $page['posted'], $page['body']);
+
+    if (g2ml_w9_state()['phase'] === 'copy')
+    {
+        g2ml_w9_until(array('action' => 'old_copy'), 'copy');
+    }
+
+    $page = g2ml_w9_send(array('action' => 'old_check'));
+    assert_same(200, $page['posted'], $page['body']);
+    assert_same('checked', g2ml_w9_state()['phase'], $page['body']);
+    assert_contains('Move the records', $page['body']);
+    assert_same($before, g2ml_ts_value($root, 'SELECT COUNT(*) FROM ' . $site . '.`tblShortURLs`'), 'a check wrote');
+
+    foreach (array('', 'nobody-here') as $owner)
+    {
+        $page = g2ml_w9_send(array('action' => 'old_move', 'links_owner' => $owner));
+        assert_same(422, $page['posted'], 'moved with no owner');
+    }
+
+    $page = g2ml_w9_send(array('action' => 'old_move', 'links_owner' => 'Salem874'));
+    assert_same(303, $page['posted'], $page['body']);
+    assert_same(1, g2ml_w9_state()['move_index'], 'one file per request');
+    $presses = 1 + g2ml_w9_until(array('action' => 'old_move'), 'move');
+    assert_true($presses >= count(g2ml_move_files()) + 2, 'the history took several requests: ' . $presses);
+    assert_same('moved', g2ml_w9_state()['phase']);
+
+    $page = g2ml_w9_send(array('action' => 'old_finish'));
+    assert_same(409, $page['posted'], 'finished before the check of the result');
+
+    $page = g2ml_w9_send(array('action' => 'old_verify'));
+    assert_contains('Result of the check', $page['body']);
+    assert_contains('Ten moved links', $page['body']);
+    assert_contains('history rows newer than the copy', $page['body']);
+    $page = g2ml_w9_send(array('action' => 'old_verify', 'accept_links' => '1', 'accept_history' => '1'));
+    assert_true(in_array(g2ml_w9_state()['verdict'], array('PASS', 'PASS (accepted)'), true), $page['body']);
+    assert_same(
+        g2ml_ts_value(g2ml_ts_root('old'), 'SELECT COUNT(*) FROM `' . $g2mlW9['old'] . '`.`tblActivityLog`'),
+        g2ml_ts_value($root, "SELECT COUNT(*) FROM " . $site . ".`tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL")
+    );
+});
+
+test('L7 page: newer records after a move, then finish empties the temporary database and forgets the details', function () use (&$g2mlW9): void
+{
+    global $g2mlTs;
+
+    $root = g2ml_ts_root('new');
+    $old  = '`' . $g2mlW9['old'] . '`.`tblActivityLog`';
+
+    g2ml_ts_exec(g2ml_ts_root('old'), 'CREATE TEMPORARY TABLE `' . $g2mlW9['old'] . '`.`g2ml_one` LIKE ' . $old);
+    g2ml_ts_exec(g2ml_ts_root('old'), 'INSERT INTO `' . $g2mlW9['old'] . '`.`g2ml_one` SELECT * FROM ' . $old . ' ORDER BY `logUID` DESC LIMIT 1');
+    g2ml_ts_exec(g2ml_ts_root('old'), 'UPDATE `' . $g2mlW9['old'] . '`.`g2ml_one` SET `logUID` = `logUID` + 1');
+    g2ml_ts_exec(g2ml_ts_root('old'), 'INSERT INTO ' . $old . ' SELECT * FROM `' . $g2mlW9['old'] . '`.`g2ml_one`');
+
+    $page = g2ml_w9_send(array('action' => 'old_newer'));
+    assert_same(303, $page['posted'], $page['body']);
+
+    if (g2ml_w9_state()['phase'] === 'copy')
+    {
+        g2ml_w9_until(array('action' => 'old_copy'), 'copy');
+    }
+
+    assert_same('', g2ml_w9_state()['verdict'], 'the earlier result still counts');
+    g2ml_w9_send(array('action' => 'old_check'));
+    g2ml_w9_send(array('action' => 'old_move', 'links_owner' => 'Salem874'));
+
+    if (g2ml_w9_state()['phase'] === 'move')
+    {
+        g2ml_w9_until(array('action' => 'old_move'), 'move');
+    }
+
+    $page = g2ml_w9_send(array('action' => 'old_verify', 'accept_links' => '1', 'accept_history' => '1'));
+    assert_true(in_array(g2ml_w9_state()['verdict'], array('PASS', 'PASS (accepted)'), true), $page['body']);
+    assert_same(
+        g2ml_ts_value(g2ml_ts_root('old'), 'SELECT COUNT(*) FROM ' . $old),
+        g2ml_ts_value($root, 'SELECT COUNT(*) FROM `' . $g2mlW9['site'] . "`.`tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL")
+    );
+
+    $page = g2ml_w9_send(array('action' => 'old_finish'));
+    assert_same(303, $page['posted'], $page['body']);
+    assert_same('finished', g2ml_w9_state()['phase']);
+    assert_true(!isset(g2ml_w9_state()['settings']), 'the details are still there');
+    assert_same('0', g2ml_ts_value($root, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['temp'] . "'"));
+    assert_true(!isset($g2mlW9['copy']['cookie']['g2ml_old_source_key']), 'the key cookie is still set');
+});
+
+test('L7 page: after the installation is finished and locked, a signed-in global administrator can run it later', function () use (&$g2mlW9): void
+{
+    $page = g2ml_w9_send(array('action' => 'setup_finish'));
+    assert_same(303, $page['posted'], $page['body']);
+    assert_true(is_file($g2mlW9['copy']['auth'] . '/.installed'));
+
+    $page = g2ml_w9_signin();
+    assert_contains('name="action" value="old_test"', $page['body']);
+    assert_false(str_contains($page['body'], 'name="action" value="setup_finish"'));
+    $page = g2ml_w9_send(g2ml_w9_testForm());
+    assert_same(303, $page['posted'], $page['body']);
+    assert_contains('Copy the old records', $page['body']);
+    $page = g2ml_w9_send(array('action' => 'old_discard', 'sure' => '1'));
+    assert_same(303, $page['posted'], $page['body']);
+    assert_same('none', g2ml_w9_state()['phase']);
+});
+
+register_shutdown_function(function () use (&$g2mlW9): void
+{
+    g2ml_swh_remove($g2mlW9['copy']['base']);
+});

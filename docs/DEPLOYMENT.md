@@ -1985,6 +1985,17 @@ record as it was. `.setup_attempts.lock` is an empty file beside it that makes r
 cannot be counted it is not checked. If there is no record yet and one cannot be written, the wizard does not
 open. Both need PHP to be able to create and rename files in `_auth_keys/`.
 
+**Bringing the old data across (#389).** The same page has a stage that reads the old MWlink database over the
+network and moves it into the site ([INSTALL.md](INSTALL.md), Part 4A). It is shown only to a signed-in global
+administrator on the live site over HTTPS, and every step asks again who they are and that their password was typed
+recently (15 minutes, 8 hours at most; D-134, D-135). It needs a temporary database on the new server, which the new
+database user can use in full, and a read-only user on the old server. It keeps in `_auth_keys/`:
+`.old_import_state.json` (where the move has got to, with the old server's address and user name, never the password)
+and `.old_source_tries` (the times of recent connection tries). The temporary database holds personal data until "Finish the
+old-data import" empties it; delete it in the panel afterwards. Each request does as many batches or files as fit in about ten
+seconds (less where the host's own time limit is short); if the host cuts requests off in the middle of one batch or
+file, that has not been tested there.
+
 **How an installation is kept safe.** The database details are saved to `_auth_keys/auth_creds.php` (`0600`)
 as soon as they have been checked, with two new keys; changing them later keeps the keys and every line added
 by hand (#324), and leaves a copy of the old file (`auth_creds.before-…php`) beside it. The database must be

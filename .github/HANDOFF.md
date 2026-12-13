@@ -22,7 +22,10 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- **Being built:** W8 with L7, the old-data screens in the wizard (#389). Needs an Opus review after.
+- **Built, not committed, not reviewed:** W8 with L7, the old-data stage in the wizard (#389, #383):
+  `web/_functions/setup/old_stage.php`, `old_stage_screens.php`, test `tests/two_server/09_wizard_test.php`.
+  Left out of L7: dashboard banner, maintenance hold (needs W5), activity-log entries, "copy the history again
+  from the start". Needs an Opus review, and issues for those four.
 - Done and reviewed by Opus: plan engine (#383 W4), wizard access (W7a, D-137), first install through the
   wizard (W7b; `install/` removed), and the fixes that let the real export move (#402, #403, D-138).
 - Practice move of the 2026-12-08 export: all counts pass on MySQL 8.4 (not tried on MariaDB since the
@@ -34,7 +37,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## Next, in order
 
-1. Opus review of the old-data screens; fix what is serious.
+1. Opus review of the old-data stage; fix what is serious; commit.
 2. W5, W6, W7c, W9, W10, U1 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
 3. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
 4. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
@@ -44,7 +47,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## Not tested anywhere
 
-The real Dreamhost host; the real 2026-12-08 data and timings; any wizard screen; the hidden password
+The real Dreamhost host; the real 2026-12-08 data and timings; any wizard screen in a browser; the hidden password
 prompt; the full two-server matrix for the latest gate fixes on every pair. The dump on the owner's Desktop is
 real customer data: never print, copy or commit a row.
 

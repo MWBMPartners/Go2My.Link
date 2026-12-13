@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🚚 The setup wizard can bring the old data across (#389, #383)
+
+- ✨ `admin.go2my.link/setup/` has a stage that reads the old MWlink database live (read only), checks it, copies it
+  into a temporary database a batch at a time, checks, moves and verifies it, brings newer records, and empties the
+  temporary copy when finished. It can be run during the installation or later by a signed-in global administrator.
+  Every step checks who is asking again (D-134, D-135); the old password is kept only encrypted. New files:
+  `web/_functions/setup/old_stage.php` and `old_stage_screens.php`; new two-server test
+  `tests/two_server/09_wizard_test.php`; the new cookie `g2ml_old_source_key` is in the browser storage list.
+- 🚧 Not built yet: a banner on the dashboard while the move is unfinished, holding the site in maintenance during
+  it, entries in the activity log, and "copy the history again from the start". Not run with the real data, on the
+  real host or in a browser.
+
 ### 🗄️ The old data move now runs on the real export (#402, #403)
 
 - 🐛 The old history (`tblActivityLog`) holds short codes up to 157 characters and request methods up to 16,
@@ -36,8 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hand, and keeps a copy of the old file (#324).
 - 🐛 The server check now includes the `dom` extension and web requests from PHP (#381).
 - ⚠️ A database filled by hand (phpMyAdmin) has no record of its installation, so the wizard refuses it.
-- 🚧 Not built yet: bringing old data in during the installation (W8), and upgrade and repair (W7c). Not tried
-  on the real host or looked at in a browser.
+- 🚧 Not built yet: upgrade and repair (W7c). Not tried on the real host or looked at in a browser.
 - 🐛 From the review of the above: the recovery screen and the install guide no longer advise deleting
   `auth_creds.php` (it holds the only copy of the encryption keys); a double click on "Create the
   administrator" now ends on the success page; a build request killed by the host no longer makes the same

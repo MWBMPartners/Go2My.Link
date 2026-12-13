@@ -300,6 +300,16 @@ function g2ml_browserStorageList(string $environment, int $consentDays, int $sig
             'set_by'   => ['_functions/setup/wizard_access.php|session_start' => 1], // g2ml_wizardSessionStart().
             'note'     => 'Setup wizard only.', // Why it is left out.
         ],
+        // Not public: only the person bringing the old data across receives it,
+        // on admin.go2my.link/setup/ (#383, #389).
+        'setup_old_source' => [
+            'name'     => 'g2ml_old_source_key', // G2ML_OLD_SOURCE_COOKIE_NAME.
+            'kind'     => 'cookie', // A cookie.
+            'category' => 'essential', // Needed to use the old-data stage.
+            'public'   => false, // Never sent to visitors; only to the wizard's own folder.
+            'set_by'   => ['_functions/setup/old_stage.php|setcookie(G2ML_OLD_SOURCE_COOKIE_NAME)' => 2], // Sets and removes it.
+            'note'     => 'Setup wizard only.', // Why it is left out.
+        ],
     ];
 }
 
