@@ -24,14 +24,12 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- The Opus review of `28feab3..40503f2` found four faults in the plan engine (comment on #383). They are
-  fixed and committed; full run passed (1987 unit, 803 database, PHP 8.4 to 8.6, MySQL 8.4 and
-  MariaDB 11.4). **An Opus re-check of those fixes only is running.**
-- Smaller findings: #397, #398, #399.
+- Plan engine (#383 W4) and the earlier review fixes: reviewed by Opus, re-checked clean at `9ad2271`.
+  Smaller findings: #397, #398, #399.
+- Next being built: W7a, wizard access.
 
 ## Next, in order
 
-1. Finish the re-check of the four fixes.
 2. W7a (wizard access, Opus), W7b (install mode on the engine), then W8 with L7 (the old-data stage; call
    `g2ml_oldImportAllowed()` before every import step). Then W5, W6, W7c, W9, W10, U1–U8, docs (D1, L9).
 3. Codex (different-AI) review of all of this is **still owed**; only Opus reviews have been done.
@@ -49,7 +47,6 @@ real customer data: never print, copy or commit a row.
 
 ## Reviews owed
 
-- **Opus re-check** of the plan-engine fixes: running.
 - **Codex:** only when a new version is ready to upload and put in place (D-136). It then covers
   everything from `cff6d78`. Do not resume the old session.
 - Commit messages say where a change is not yet reviewed.
