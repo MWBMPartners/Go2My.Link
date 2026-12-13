@@ -16,28 +16,29 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 - **Branch:** `feat/2026-09-21-linkspage-and-sweep` (work here directly). Nothing is on `alpha`; one pull
   request later, only when the owner says.
-- **Last reviewed-and-pushed code commit:** `28feab3` (#383 W1 SQL runner, W2 `steps.json`, W3 ledger and
-  run lock). Old-data import libraries and the access gate (D-134, D-135, #389) are pushed and tested;
-  no wizard screen uses them yet.
+- **Last reviewed-and-pushed code commit:** `54dc54a`.
 - **The owner's overrides** (this feature, this branch only): commit with `G2ML_ALLOW_COMMIT=1`, push with
   `G2ML_ALLOW_PUSH=1`. Never push `alpha`, `beta`, `release-candidate` or `main`.
 
 ## In flight
 
-- Plan engine (#383 W4) and the earlier review fixes: reviewed by Opus, re-checked clean at `9ad2271`.
-  Smaller findings: #397, #398, #399.
-- W7a, wizard access (#383): built and committed, full run passed (2012 unit, 812 database). Opus review found a lockout
-  fault (D-137); **fixed, re-checked clean at `cfe1094`.** Smaller points: #400.
-- W7b (first install in the setup wizard; `install/` removed) is built and tested, not yet reviewed or committed.
+- **Being built:** W8 with L7, the old-data screens in the wizard (#389). Needs an Opus review after.
+- Done and reviewed by Opus: plan engine (#383 W4), wizard access (W7a, D-137), first install through the
+  wizard (W7b; `install/` removed), and the fixes that let the real export move (#402, #403, D-138).
+- Practice move of the 2026-12-08 export: all counts pass on MySQL 8.4 (not tried on MariaDB since the
+  fix). Never reuse a database moved by code older than `54dc54a`.
+- **Asked of the owner, unanswered:** who owns 45 moved links that have an organisation but no person
+  (#405). The builder's two cautious choices were put to the owner too: the old `[default]` administrator
+  comes across as an ordinary user, and its short web address becomes an extra address.
+- Smaller findings: #397, #398, #399, #400, #401, #404, #406.
 
 ## Next, in order
 
-2. W7a (wizard access, Opus), W7b (install mode on the engine), then W8 with L7 (the old-data stage; call
-   `g2ml_oldImportAllowed()` before every import step). Then W5, W6, W7c, W9, W10, U1–U8, docs (D1, L9).
-3. Codex (different-AI) review of all of this is **still owed**; only Opus reviews have been done.
+1. Opus review of the old-data screens; fix what is serious.
+2. W5, W6, W7c, W9, W10, U1 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
+3. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
 4. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
-   checks #384) are still there, unmerged, unreviewed. Do not remove or reset them. `w383a` (W1) is now superseded by `28feab3`.
-5. Open issues from this work: #391 to #398.
+   checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
 
 **Next free numbers:** decision D-139, migration 062.
 
@@ -46,12 +47,6 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 The real Dreamhost host; the real 2026-12-08 data and timings; any wizard screen; the hidden password
 prompt; the full two-server matrix for the latest gate fixes on every pair. The dump on the owner's Desktop is
 real customer data: never print, copy or commit a row.
-
-## Reviews owed
-
-- **Codex:** only when a new version is ready to upload and put in place (D-136). It then covers
-  everything from `cff6d78`. Do not resume the old session.
-- Commit messages say where a change is not yet reviewed.
 
 ## Issues and records
 
