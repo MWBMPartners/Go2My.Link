@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🏷️ The code now says which version and build it is (#384, piece U1)
+
+- ✨ The code carries a version number (`1.0.0-rc.1` for now) and a separate build number (starting at 1) that only
+  ever goes up. New file `web/_functions/version.php`.
+- ✨ Rules for the future update checker: which of two releases is newer, and which releases each copy of the site
+  takes (the live site only finished releases; an unrecognised copy none).
+- 🚧 Nothing uses this yet, no page shows it, and nothing raises the build number automatically.
+
 ### 🚧 Maintenance mode (W5, #383, #407)
 
 - ✨ The main site can be held closed while data is being changed. Pages still show, but forms and the API's changes

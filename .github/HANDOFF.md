@@ -6,7 +6,7 @@ Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-
 ## Goal
 
 First version ready to install and launch, old data moved across. Ask the owner in plain words;
-search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-138) and #243 before asking.
+search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-139) and #243 before asking.
 Rules: `.llm-rules/`; at most 3 helper agents at once. Done means [docs/GOALS.md](../docs/GOALS.md);
 needs [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md); order [docs/PLAN.md](../docs/PLAN.md).
 Wizard and updater: [docs/plans/2026-12-01-install-upgrade-and-updater.md](../docs/plans/2026-12-01-install-upgrade-and-updater.md).
@@ -22,8 +22,11 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- Nothing. W5 (maintenance mode, #383) is merged, reviewed by Opus (smaller points #409). Its worktree under
-  `.claude/worktrees/agent-a3962c19639879034` is left in place.
+- **Being built:** W6, database backups in pieces (D-126), in
+  `.claude/worktrees/agent-ab59943bb40330ae4`. Next: Opus review, then merge.
+- Done and reviewed by Opus: maintenance mode (W5, `d9a45bf`; smaller points #409) and the updater's version
+  handling (U1; points for U2 to U5 are on #384). Earlier unreviewed U2 work is saved on the local branch
+  `backup/384-u1u2-from-w384u`.
 - Done and reviewed by Opus: W8 with L7, the old-data stage in the wizard (`54f8524`; smaller points #407).
 - Done and reviewed by Opus: plan engine (#383 W4), wizard access (W7a, D-137), first install through the
   wizard (W7b; `install/` removed), and the fixes that let the real export move (#402, #403, D-138).
@@ -41,7 +44,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
 
-**Next free numbers:** decision D-139, migration 062.
+**Next free numbers:** decision D-140, migration 062.
 
 ## Not tested anywhere
 
