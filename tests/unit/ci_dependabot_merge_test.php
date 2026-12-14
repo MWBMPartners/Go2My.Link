@@ -893,7 +893,8 @@ test('security-scan.yml: weekly, all four branches, three checks, one report tha
         $job = _g2mlDependabotMergeTestJob($text, $key); // Its text.
         assert_true($job !== '', 'Job ' . $key . ' is missing'); // There.
         assert_contains('        branch: [main, alpha, beta, release-candidate]', $job, $key . ' must cover the four branches'); // Four branches.
-        assert_contains('ref: ${{ matrix.branch }}', $job, $key . ' must check out the branch it checks'); // The right code.
+        assert_contains('origin/${BRANCH}', $job, $key . ' must read the branch it checks'); // The right code.
+        assert_false(str_contains($job, 'ref: ${{ matrix.branch }}'), $key . ' must not check another branch out'); // Read as data only.
         assert_false(str_contains($job, 'continue-on-error'), $key . ' must not hide a failure'); // Fails loudly.
         assert_false(str_contains($job, 'permissions:'), $key . ' must not ask for more than the top-level read'); // Read only.
         assert_same(substr_count($job, 'actions/checkout@'), substr_count($job, 'persist-credentials: false'), $key . ': every checkout must not store a token'); // No stored token.
@@ -901,7 +902,7 @@ test('security-scan.yml: weekly, all four branches, three checks, one report tha
         assert_contains('      - ' . $key . "\n", $report, 'The report does not wait for ' . $key); // For each check.
     }
 
-    assert_contains('--log-opts=HEAD', _g2mlDependabotMergeTestJob($text, 'secret-search'), 'The secret search must read only the branch\'s own history'); // Per branch.
+    assert_contains('--log-opts="origin/${BRANCH}"', _g2mlDependabotMergeTestJob($text, 'secret-search'), 'The secret search must read only the branch\'s own history'); // Per branch.
     assert_contains('vulnerabilities', _g2mlDependabotMergeTestJob($text, 'copied-libraries'), 'The OSV question must be asked'); // OSV.
     assert_contains('semgrep', _g2mlDependabotMergeTestJob($text, 'code-scan'), 'Semgrep must run'); // Semgrep.
     assert_contains('    if: ${{ !cancelled() }}', $report, 'The report must run even when a check failed, but not after a cancel'); // Reports failures.
