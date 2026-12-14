@@ -29,6 +29,53 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/setup_wizard_harness.php'; // Runs the page in a child process.
+require_once dirname(__DIR__, 2) . '/web/_functions/maintenance.php'; // Reading and setting the hold (W5).
+
+/**
+ * Whether the site is held closed: the private file's reason ('' when off) and
+ * the database setting ('1', '0', or '' when there is none).
+ *
+ * @return array{file: string, setting: string}
+ */
+function g2ml_w9_hold(): array
+{
+    global $g2mlW9;
+
+    $flag = g2ml_maintenanceFlagState(g2ml_maintenanceFlagPath($g2mlW9['copy']['root']), time());
+    $file = '';
+
+    if ($flag['state'] === 'on')
+    {
+        $file = $flag['reason'];
+    }
+
+    $setting = (string) g2ml_ts_value(g2ml_ts_root('new'), 'SELECT `settingValue` FROM `' . $g2mlW9['site'] . "`.`tblSettings` WHERE `settingID` = 'maintenance.enabled' AND `settingScope` = 'System'");
+
+    return array('file' => $file, 'setting' => $setting);
+}
+
+/**
+ * The site is closed for this import.
+ *
+ * @param  string $when Said when it is not.
+ * @return void
+ */
+function g2ml_w9_assert_closed(string $when): void
+{
+    assert_same('old-import', g2ml_w9_hold()['file'], 'open ' . $when);
+}
+
+/**
+ * Both switches are off.
+ *
+ * @param  string $when Said when it is not.
+ * @return void
+ */
+function g2ml_w9_assert_open(string $when): void
+{
+    assert_same('', g2ml_w9_hold()['file'], 'closed ' . $when);
+    assert_true(g2ml_w9_hold()['setting'] !== '1', 'the setting is still on ' . $when);
+}
 
 /**
  * Send a form as the browser would, keep its cookies, then follow a redirect.
@@ -452,11 +499,13 @@ test('L7 page: a new site is installed through the wizard, and the old-data stag
     assert_same(403, $early['posted'], $early['body']);
     assert_same('none', g2ml_w9_state()['phase']);
 
+    // W5: the build screen offers to hold the site closed, ticked.
+    assert_contains('name="hold_site" value="1" checked="checked"', $page['body']);
     $tries = 0;
 
     while (!str_contains($page['body'], 'name="admin_username"'))
     {
-        $page = g2ml_w9_send(array('action' => 'setup_build'));
+        $page = g2ml_w9_send(array('action' => 'setup_build', 'hold_site' => '1'));
         $tries++;
         assert_same(303, $page['posted'], $page['body']);
         assert_true($tries < 400, 'The build never finishes');
@@ -466,6 +515,20 @@ test('L7 page: a new site is installed through the wizard, and the old-data stag
     assert_same(303, $page['posted'], $page['body']);
     assert_contains('name="action" value="old_test"', $page['body']);
     assert_contains('name="action" value="setup_finish"', $page['body']);
+
+    // W5: closed since the build, said plainly with the button; the old-data tick is on, and Finish says what it does.
+    g2ml_w9_assert_closed('after the build');
+    assert_contains('closed for maintenance', $page['body']);
+    assert_contains('name="action" value="maintenance_off"', $page['body']);
+    assert_contains('name="hold_site" value="1" checked="checked"', $page['body']);
+    assert_contains('so finishing now opens them', $page['body']);
+
+    // W5: the button opens the site, and the tick is not put back by itself.
+    $page = g2ml_w9_send(array('action' => 'maintenance_off'));
+    assert_same(303, $page['posted'], $page['body']);
+    g2ml_w9_assert_open('after the button');
+    assert_false(str_contains($page['body'], 'name="action" value="maintenance_off"'));
+    assert_contains('name="hold_site" value="1">', $page['body']);
 });
 
 test('L7 page: a wrong old password is refused, never shown and not kept', function () use (&$g2mlW9): void
@@ -481,8 +544,16 @@ test('L7 page: test and check reads the old database, changes nothing, and holds
 {
     global $g2mlTs;
 
+    // W5: unticked on an installation means open, even if something had closed it; ticked means closed.
+    assert_true(g2ml_maintenanceStart($g2mlW9['copy']['root'], null, 'old-import', 0, time()));
     $page = g2ml_w9_send(g2ml_w9_testForm());
     assert_same(303, $page['posted'], $page['body']);
+    g2ml_w9_assert_open('after a test with the box unticked');
+    $page = g2ml_w9_send(g2ml_w9_testForm(array('hold_site' => '1')));
+    assert_same(303, $page['posted'], $page['body']);
+    g2ml_w9_assert_closed('after a test with the box ticked');
+    assert_same('1', g2ml_w9_hold()['setting']);
+    assert_contains('This also opens the main site and dashboard to visitors again.', $page['body']);
     assert_contains('Rows to copy', $page['body']);
     assert_contains('Copy the old records', $page['body']);
     assert_false(str_contains($page['body'], $g2mlTs['roPassword']));
@@ -556,6 +627,7 @@ test('L7 page: the copy goes one batch a request, survives a killed request and 
     $presses = g2ml_w9_until(array('action' => 'old_copy'), 'copy');
     assert_true($presses >= 1);
     assert_same('copied', g2ml_w9_state()['phase']);
+    g2ml_w9_assert_closed('after the copy');
     assert_same(
         g2ml_ts_value(g2ml_ts_root('old'), 'SELECT COUNT(*) FROM `' . $g2mlW9['old'] . '`.`tblActivityLog`'),
         g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM `' . $g2mlW9['temp'] . '`.`tblActivityLog`')
@@ -685,6 +757,7 @@ test('L7 page: the check stops, newer records fix it, then the move runs a file 
     assert_same(200, $page['posted'], $page['body']);
     assert_same('checked', g2ml_w9_state()['phase'], $page['body']);
     assert_contains('Move the records', $page['body']);
+    g2ml_w9_assert_closed('after the check before moving');
     assert_same($before, g2ml_ts_value($root, 'SELECT COUNT(*) FROM ' . $site . '.`tblShortURLs`'), 'a check wrote');
 
     foreach (array('', 'nobody-here') as $owner)
@@ -750,6 +823,7 @@ test('L7 page: the check stops, newer records fix it, then the move runs a file 
     assert_true($presses >= 1, 'the history took several requests: ' . $presses);
     assert_same('moved', g2ml_w9_state()['phase']);
     assert_same('0', g2ml_w9_dupes(), 'an old record has two rows in the move\'s record');
+    g2ml_w9_assert_closed('after the move, before the check of the result');
 
     $page = g2ml_w9_send(array('action' => 'old_finish'));
     assert_same(409, $page['posted'], 'finished before the check of the result');
@@ -792,6 +866,10 @@ test('L7 page: the check stops, newer records fix it, then the move runs a file 
     assert_contains('Copy taken at', $page['body']);
     assert_contains('password is no longer held', $page['body'], 'the sign-in after the suspension forgot the old password, and the page says so');
 
+    // W5: a check that still needs a decision keeps the site closed.
+    assert_same('NEEDS YOUR DECISION', g2ml_w9_state()['verdict']);
+    g2ml_w9_assert_closed('after a check that needs a decision');
+
     // The lists stay on the page, read from the temporary database, every time it is opened.
     $again = g2ml_w9_page();
     assert_contains('5. Overall', $again);
@@ -818,6 +896,8 @@ test('L7 page: the check stops, newer records fix it, then the move runs a file 
     assert_same(303, $page['posted'], $page['body']);
     assert_true(in_array(g2ml_w9_state()['verdict'], array('PASS', 'PASS (accepted)'), true), $page['body']);
     assert_same($pieces, g2ml_w9_pieces(), 'accepting checked the pieces again');
+    g2ml_w9_assert_open('after the check passed');
+    assert_false(str_contains($page['body'], 'This also opens the main site'));
     assert_same(
         g2ml_ts_value(g2ml_ts_root('old'), 'SELECT COUNT(*) FROM `' . $g2mlW9['old'] . '`.`tblActivityLog`'),
         g2ml_ts_value($root, "SELECT COUNT(*) FROM " . $site . ".`tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL")
@@ -875,9 +955,11 @@ test('L7 page: newer records after a move, then finish empties the temporary dat
     assert_contains('name="action" value="old_finish"', $screen);
     assert_false(str_contains($screen, 'name="action" value="old_accept_lists"'), 'lists that are gone can be accepted');
 
+    assert_true(g2ml_maintenanceStart($g2mlW9['copy']['root'], null, 'old-import', 0, time())); // W5: held again, to see Finish open it.
     $page = g2ml_w9_send(array('action' => 'old_finish'));
     assert_same(303, $page['posted'], $page['body']);
     assert_same('finished', g2ml_w9_state()['phase']);
+    g2ml_w9_assert_open('after Finish');
     assert_true(!isset(g2ml_w9_state()['settings']), 'the details are still there');
     assert_same('0', g2ml_ts_value($root, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['temp'] . "'"));
     assert_true(!isset($g2mlW9['copy']['cookie']['g2ml_old_source_key']), 'the key cookie is still set');
@@ -885,15 +967,37 @@ test('L7 page: newer records after a move, then finish empties the temporary dat
 
 test('L7 page: after the installation is finished and locked, a signed-in global administrator can run it later', function () use (&$g2mlW9): void
 {
+    // W5: finishing while the old-data stage was never started skips it, and opens the site.
+    $note = $g2mlW9['copy']['auth'] . '/.old_import_state.json';
+    assert_true(rename($note, $note . '.aside'));
+    assert_true(g2ml_maintenanceStart($g2mlW9['copy']['root'], null, 'old-import', 0, time()));
+    $page = g2ml_w9_send(array('action' => 'setup_finish'));
+    assert_same(303, $page['posted'], $page['body']);
+    g2ml_w9_assert_open('after finishing with no old data started');
+    assert_contains('are now open to visitors', $page['body']);
+
+    // W5: finishing with the stage started and not passed leaves it closed, and says so with the button.
+    assert_true(unlink($g2mlW9['copy']['auth'] . '/.installed'));
+    assert_true(rename($note . '.aside', $note));
+    assert_true(g2ml_maintenanceStart($g2mlW9['copy']['root'], null, 'old-import', 0, time()));
     $page = g2ml_w9_send(array('action' => 'setup_finish'));
     assert_same(303, $page['posted'], $page['body']);
     assert_true(is_file($g2mlW9['copy']['auth'] . '/.installed'));
+    g2ml_w9_assert_closed('after finishing part way through the old data');
+    assert_contains('still closed to visitors', $page['body']);
+    assert_contains('name="action" value="maintenance_off"', $page['body']);
+    $page = g2ml_w9_send(array('action' => 'maintenance_off'));
+    assert_same(303, $page['posted'], $page['body']);
+    g2ml_w9_assert_open('after the button on the locked site');
 
+    // W5: a locked, working site is never offered the hold, and asking for it anyway does nothing.
     $page = g2ml_w9_signin();
     assert_contains('name="action" value="old_test"', $page['body']);
     assert_false(str_contains($page['body'], 'name="action" value="setup_finish"'));
-    $page = g2ml_w9_send(g2ml_w9_testForm());
+    assert_false(str_contains($page['body'], 'name="hold_site"'), 'the hold is offered on a locked site');
+    $page = g2ml_w9_send(g2ml_w9_testForm(array('hold_site' => '1')));
     assert_same(303, $page['posted'], $page['body']);
+    g2ml_w9_assert_open('after a forged tick on a locked site');
     assert_contains('Copy the old records', $page['body']);
     assert_false(str_contains($page['body'], 'name="fresh_copy"'), 'an empty temporary database was called an earlier copy');
 
@@ -928,9 +1032,13 @@ test('L7 page: after the installation is finished and locked, a signed-in global
     assert_true((int) g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM ' . $history) < 10000, 'the copy did not start again from nothing');
     assert_same('0', g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM ' . $history . " WHERE `logAction` = 'stale'"), 'rows of the earlier copy were kept');
 
+    // W5: with the site still held from the installation, Discard says it will open it, and does.
+    assert_true(g2ml_maintenanceStart($g2mlW9['copy']['root'], null, 'old-import', 0, time()));
+    assert_contains('This also opens the main site and dashboard to visitors again.', g2ml_w9_page());
     $page = g2ml_w9_send(array('action' => 'old_discard', 'sure' => '1'));
     assert_same(303, $page['posted'], $page['body']);
     assert_same('none', g2ml_w9_state()['phase']);
+    g2ml_w9_assert_open('after Discard');
 });
 
 register_shutdown_function(function () use (&$g2mlW9): void

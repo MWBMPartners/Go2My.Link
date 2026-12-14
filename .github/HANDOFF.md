@@ -16,14 +16,14 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 - **Branch:** `feat/2026-09-21-linkspage-and-sweep` (work here directly). Nothing is on `alpha`; one pull
   request later, only when the owner says.
-- **Last reviewed-and-pushed code commit:** `54f8524`.
+- **Last reviewed code:** W5, merged after `f6b75cc`.
 - **The owner's overrides** (this feature, this branch only): commit with `G2ML_ALLOW_COMMIT=1`, push with
   `G2ML_ALLOW_PUSH=1`. Never push `alpha`, `beta`, `release-candidate` or `main`.
 
 ## In flight
 
-- **Being built, not reviewed, not pushed:** W5, maintenance mode (#383), in its own worktree under
-  `.claude/worktrees/agent-a3962c19639879034`. Next: Opus review, then merge.
+- Nothing. W5 (maintenance mode, #383) is merged, reviewed by Opus (smaller points #409). Its worktree under
+  `.claude/worktrees/agent-a3962c19639879034` is left in place.
 - Done and reviewed by Opus: W8 with L7, the old-data stage in the wizard (`54f8524`; smaller points #407).
 - Done and reviewed by Opus: plan engine (#383 W4), wizard access (W7a, D-137), first install through the
   wizard (W7b; `install/` removed), and the fixes that let the real export move (#402, #403, D-138).
@@ -32,14 +32,13 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 - **Asked of the owner, unanswered:** who owns 45 moved links that have an organisation but no person
   (#405). The builder's two cautious choices were put to the owner too: the old `[default]` administrator
   comes across as an ordinary user, and its short web address becomes an extra address.
-- Smaller findings: #397, #398, #399, #400, #401, #404, #406, #407, #408 (one unit test failed once, cause unknown).
+- Smaller findings: #397, #398, #399, #400, #401, #404, #406, #407, #409, #408 (one unit test failed once, cause unknown).
 
 ## Next, in order
 
-1. Review and merge W5.
-2. W6, W7c, W9, W10, U1 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
-3. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
-4. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
+1. W6, W7c, W9, W10, U1 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
+2. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
+3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
 
 **Next free numbers:** decision D-139, migration 062.

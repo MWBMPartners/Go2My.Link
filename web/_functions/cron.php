@@ -2139,6 +2139,12 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
         return;
     }
 
+    // No clean-up while the site is paused for maintenance (#383 W5).
+    if (function_exists('g2ml_maintenanceSkipsBackgroundWork') && g2ml_maintenanceSkipsBackgroundWork())
+    {
+        return;
+    }
+
     $divisor = g2ml_cronClampInt(getSetting('retention.probabilistic_divisor', 500), 0, PHP_INT_MAX, 500);
 
     if ($divisor <= 0)

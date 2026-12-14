@@ -92,6 +92,7 @@ if (file_exists($g2mlInputFile)) // Present.
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'wizard_access.php'; // The rules.
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'install_screens.php'; // The first installation.
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'old_stage_screens.php'; // The old-data stage (W8).
+require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'maintenance.php'; // Closing and reopening the site (W5).
 
 $g2mlSetupNow      = time(); // The server's clock, once.
 $g2mlSetupAuthDir  = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_auth_keys'; // Private files.
@@ -562,6 +563,26 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
         $g2mlSetupError    = $g2mlSetupResult['error'];  // And why.
         $g2mlSetupOldExtra = $g2mlSetupResult['extra'];  // Its lists.
     }
+    elseif ($g2mlSetupGrant !== null && $g2mlSetupAction === 'maintenance_off' && $g2mlSetupTestCopy === false) // Reopen the site (W5).
+    {
+        $g2mlSetupOpenDb = null; // The database, if it can be reached.
+
+        if ($g2mlSetupDb instanceof mysqli) // Connected.
+        {
+            $g2mlSetupOpenDb = $g2mlSetupDb; // Use it.
+        }
+
+        if (g2ml_maintenanceEnd($g2mlWebRoot, $g2mlSetupOpenDb, $g2mlSetupDatabase !== 'none') === true) // Both switches off.
+        {
+            g2ml_wizardLog('maintenance mode was ended from the wizard'); // Logged.
+            $_SESSION[G2ML_MAINTENANCE_DECLINED_KEY] = true; // The next screen must not tick the box again by itself.
+            g2ml_setupDone(g2ml_wizardText('setup.maintenance_ended', 'The main site and dashboard are open again.')); // Said.
+        }
+
+        g2ml_wizardLog('maintenance mode could not be fully ended'); // Logged.
+        $g2mlSetupStatus = 503; // Not available.
+        $g2mlSetupError  = g2ml_wizardText('setup.maintenance_end_failed', 'The site may still be closed: the wizard could not switch maintenance mode off completely. Check that the database can be reached and that PHP may write in web/_auth_keys, then try again.'); // Said.
+    }
     elseif ($g2mlSetupGrant !== null) // Already in: the other forms are for coming in.
     {
         $g2mlSetupStatus = 400; // Refused.
@@ -819,6 +840,25 @@ if ($g2mlSetupGrant !== null) // In.
         $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_recovery', 'You came in with a recovery code because nobody can sign in right now. You will be let out after 30 minutes without an action.')) . '</p>'; // How.
     }
 
+    // Whether the site is closed to visitors, and the button that reopens it (W5).
+    $g2mlSetupFlag   = g2ml_maintenanceFlagState(g2ml_maintenanceFlagPath($g2mlWebRoot), $g2mlSetupNow); // The file.
+    $g2mlSetupClosed = ($g2mlSetupFlag['state'] === 'on'); // What it says.
+
+    if ($g2mlSetupDb instanceof mysqli && g2ml_maintenanceStoredOn($g2mlSetupDb, $g2mlSetupNow) === true) // The settings say so too, or instead.
+    {
+        $g2mlSetupClosed = true; // Closed.
+    }
+
+    if ($g2mlSetupClosed === true) // Said first, above the screens.
+    {
+        $g2mlSetupBody .= '<div class="notice" role="status"><p>' . g2ml_setupE(g2ml_wizardText('setup.maintenance_on', 'The main site and dashboard are closed for maintenance. Short links and lnks.page pages keep working, and this wizard stays open.')) . '</p></div>'; // What is happening.
+
+        if ($g2mlSetupTestCopy === false) // A test copy cannot change the live switch.
+        {
+            $g2mlSetupBody .= g2ml_setupForm('maintenance_off', '', g2ml_wizardText('setup.maintenance_open', 'Open the site to visitors now'), 'secondary'); // The way back.
+        }
+    }
+
     // The screens for what was let in to do. The plan engine changes the connection's session settings (#399), so it
     // is only ever used here, after the access checks above.
     if ($g2mlSetupGrant['mode'] === 'install') // A new installation.
@@ -846,7 +886,7 @@ if ($g2mlSetupGrant !== null) // In.
 
         if ($g2mlSetupCanFinish === true) // The lock file is still to be written.
         {
-            $g2mlSetupBody .= g2ml_installFinishBody();
+            $g2mlSetupBody .= g2ml_installFinishBody($g2mlSetupInstall);
         }
         else
         {

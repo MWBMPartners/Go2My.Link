@@ -534,12 +534,13 @@ paths:
             The public API has been switched off, OR the service could not
             check whether the organisation's plan includes API access
             (`Retry-After: 60`), OR the database cannot be reached
-            (`Retry-After: 120`), OR the link limit could not be checked
+            (`Retry-After: 120`), OR the service is in maintenance
+            (`Retry-After` 60 to 1800), OR the link limit could not be checked
             because other creates for the same person or organisation were in
             progress for too long. Try again.
           headers:
             Retry-After:
-              description: Sent when the plan could not be checked or the database cannot be reached. Seconds to wait before retrying.
+              description: Sent when the plan could not be checked, the database cannot be reached or the service is in maintenance. Seconds to wait before retrying.
               schema:
                 type: integer
           content:
@@ -1117,12 +1118,14 @@ components:
     ServiceUnavailable:
       description: |
         The public API has been switched off, the service could not check
-        whether the organisation's plan includes API access, or the database
-        cannot be reached. The second case sends `Retry-After: 60` and the
-        third `Retry-After: 120`.
+        whether the organisation's plan includes API access, the database
+        cannot be reached, or the service is in maintenance and the call would
+        change something (`POST`, `PUT`, `DELETE`; reads carry on). The second
+        case sends `Retry-After: 60`, the third `Retry-After: 120` and
+        maintenance sends between 60 and 1800.
       headers:
         Retry-After:
-          description: Sent when the plan could not be checked or the database cannot be reached. Seconds to wait before retrying.
+          description: Sent when the plan could not be checked, the database cannot be reached or the service is in maintenance. Seconds to wait before retrying.
           schema:
             type: integer
       content:

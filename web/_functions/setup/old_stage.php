@@ -71,6 +71,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'old_source_copy.php'; // The read-
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'old_import_gate.php'; // Who may run the import.
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_sql' . DIRECTORY_SEPARATOR . 'move_old_data.php'; // The check, move and verification.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'old_verify.php'; // The check after moving, in short pieces.
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'maintenance.php'; // Keeping the site closed meanwhile (W5).
 
 // The private note of how far the run has got.
 if (!defined('G2ML_OLD_STAGE_STATE_FILE'))
@@ -683,6 +684,25 @@ function g2ml_oldStageDoTest(array $context, mysqli $new, array $state): array
         }
 
         return g2ml_oldStageAnswer(422, $message); // Said.
+    }
+
+    // Only an installation may hold the site: a locked, working site is never closed from here.
+    $installing = (g2ml_oldImportLockState($context['lockFile']) === 'absent'); // No lock file yet.
+    $wantsHold  = (g2ml_installField($post, 'hold_site') === '1'); // The box.
+
+    if ($installing === true && $wantsHold === false) // Unticked: not to be held, also if the build screen closed it.
+    {
+        $_SESSION[G2ML_MAINTENANCE_DECLINED_KEY] = true; // Remembered.
+        g2ml_maintenanceEndImportHold($context['copyRoot'], $context['db']); // Opened.
+    }
+
+    // Asked for: close the site before any old record is brought across. The settings pause test copies too.
+    if ($installing === true && $wantsHold === true && g2ml_maintenanceStart($context['copyRoot'], $context['db'], 'old-import', 0, $context['now']) !== true) // Not done.
+    {
+        $old['link']->close(); // Done with the old server.
+        g2ml_oldStageWipePassword($context); // Nothing is kept.
+
+        return g2ml_oldStageAnswer(503, 'The wizard could not close the site, so nothing was started. Check that PHP may write in web/_auth_keys and that the database can be reached, then try again, or untick the box.'); // Said.
     }
 
     $state = array( // A new note.
@@ -1445,8 +1465,24 @@ function g2ml_oldStageVerifyEnd(array $context, mysqli $new, array $state): arra
     }
 
     g2ml_wizardLog('old-data import: verification result ' . preg_replace('/[^A-Za-z ()]/', '', $report['verdict'])); // Logged.
+    g2ml_oldStageReleaseHold($context, $report['verdict']); // A passing check, or an acceptance that makes it pass, reopens the site (W5).
 
     return g2ml_oldStageAnswer(200, '', 'The check is finished. Result: ' . $report['verdict'] . '. Read the lists below.'); // Said.
+}
+
+/**
+ * Reopen the site, if it was held for this import, once a check has passed.
+ *
+ * @param  array<string, mixed> $context Keys copyRoot, db.
+ * @param  string               $verdict The check's overall word.
+ * @return void
+ */
+function g2ml_oldStageReleaseHold(array $context, string $verdict): void
+{
+    if ($verdict === 'PASS' || $verdict === 'PASS (accepted)') // Passed.
+    {
+        g2ml_maintenanceEndImportHold($context['copyRoot'], $context['db']); // Open again.
+    }
 }
 
 /**
@@ -1547,6 +1583,7 @@ function g2ml_oldStageVerifyAccept(array $context, mysqli $new, array $state, bo
     }
 
     g2ml_wizardLog('old-data import: verification result ' . preg_replace('/[^A-Za-z ()]/', '', $report['verdict'])); // Logged.
+    g2ml_oldStageReleaseHold($context, $report['verdict']); // A passing check, or an acceptance that makes it pass, reopens the site (W5).
 
     return g2ml_oldStageAnswer(200, '', 'Result of the check: ' . $report['verdict'] . '.'); // Said.
 }
@@ -1654,6 +1691,7 @@ function g2ml_oldStageDoFinish(array $context, mysqli $new, array $state): array
     }
 
     g2ml_wizardLog('old-data import: finished, temporary database emptied'); // Logged.
+    g2ml_maintenanceEndImportHold($context['copyRoot'], $context['db']); // Open, if still held (W5).
 
     return g2ml_oldStageAnswer(200, '', 'The old data is in. Now: delete the temporary database in your hosting panel; delete or change the old read-only user and the old service\'s database user; remove this server from the old server\'s allowed hosts; and keep the old database for at least 30 days.'); // What is next.
 }
@@ -1693,6 +1731,8 @@ function g2ml_oldStageDoDiscard(array $context, mysqli $new, array $state): arra
     {
         @unlink($file); // Removed.
     }
+
+    g2ml_maintenanceEndImportHold($context['copyRoot'], $context['db']); // The stage is being skipped, so the site reopens (W5).
 
     return g2ml_oldStageAnswer(200, '', 'The old database details have been forgotten. Records already moved into the site stay there.' . $note); // Said.
 }

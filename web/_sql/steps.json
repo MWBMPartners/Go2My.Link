@@ -3435,6 +3435,39 @@
             "note": "Two strings for #382. INSERT IGNORE only: never changes a row that is already there, so a word edited by hand is kept."
         },
         {
+            "file": "seeds/127_maintenance_mode.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "setting",
+                    "key": "maintenance.until"
+                },
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "maintenance.title"
+                }
+            ],
+            "probeBecause": "The setting and wording checks name things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblSettings",
+                "tblTranslations"
+            ],
+            "after": [],
+            "note": "Maintenance mode (#383, W5): the end-time setting and the words of its page and e-mail. Only adds missing rows."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",

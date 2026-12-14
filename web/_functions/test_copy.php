@@ -75,7 +75,7 @@ const G2ML_TEST_COPY_KINDS = ['setting', 'wording', 'plan', 'plan_feature', 'fea
 // live value and cannot change it. auth. and org. values are stamped into shared
 // rows (expiry times, for example) that the live site then trusts. captcha.
 // holds the keys, which go in pairs, and the chosen service (D-107).
-const G2ML_TEST_COPY_SHARED_PREFIXES = ['cron.', 'retention.', 'gdpr.', 'security.', 'auth.', 'org.', 'compliance.', 'captcha.'];
+const G2ML_TEST_COPY_SHARED_PREFIXES = ['cron.', 'retention.', 'gdpr.', 'security.', 'auth.', 'org.', 'compliance.', 'captcha.', 'maintenance.'];
 
 // Single settings that decide what is written into shared records the live site
 // trusts, so they are always live's on a test copy (owner decision D-112):

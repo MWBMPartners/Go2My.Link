@@ -153,6 +153,17 @@ User → go2my.link → page_init.php → router.php → controller → response
                         └── Environment detection
 ```
 
+### 🚧 Maintenance mode
+
+`page_init.php` calls `g2ml_maintenanceEnforce()` (`web/_functions/maintenance.php`).
+It is on when the System setting `maintenance.enabled` is set, or while the copy
+holds the flag file `_auth_keys/.maintenance` (which carries an end time, or 0 for
+none). While on: the main site still shows pages but answers forms and the API's
+writes with 503 and `Retry-After`; the dashboard shows the maintenance page; short
+links and `lnks.page` are never paused; `/cron` and the occasional clean-ups skip.
+The setup wizard does not load `page_init.php`, so it stays reachable and can
+switch maintenance off.
+
 ### ↪️ Short URL Redirect (Component B)
 
 ```

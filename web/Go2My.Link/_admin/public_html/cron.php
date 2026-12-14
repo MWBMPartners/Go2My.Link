@@ -289,6 +289,17 @@ if ($jobName === null)
 // on the staff screen for each method; #178).
 $triggerSource = g2ml_timedJobsNormaliseSource($_GET['via'] ?? null);
 
+// Maintenance mode: this run is skipped, and the next one does the work (#383 W5).
+if (g2ml_maintenanceSkipsBackgroundWork())
+{
+    g2ml_timedJobsRecordRun(gmdate('Y-m-d H:i:s'), $jobName, $triggerSource, 'skipped', ['reason' => 'maintenance'], 0);
+
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['status' => 'skipped', 'reason' => 'maintenance']);
+    exit;
+}
+
 if (g2ml_cronAcquireLock() !== true)
 {
     g2ml_timedJobsRecordRun(gmdate('Y-m-d H:i:s'), $jobName, $triggerSource, 'skipped', ['reason' => 'already_running'], 0);

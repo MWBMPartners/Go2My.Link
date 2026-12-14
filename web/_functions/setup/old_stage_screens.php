@@ -261,6 +261,20 @@ function g2ml_oldStageDetailsForm(array $context, array $saved, string $tempDb):
         . '</fieldset>'
         . g2ml_installInput('temp_db', 'Temporary database (an empty one you made for this, on the new server)', 'text', $values['temp_db'], 'off');
 
+    // Offered only during an installation: a working, locked site is never held closed from here (D-127 allows no
+    // pause without a limit on a live site). Ticked to start with, unless this person has already said no.
+    if (g2ml_oldImportLockState($context['lockFile']) === 'absent') // Still installing.
+    {
+        $holdChecked = ' checked="checked"'; // Ticked.
+
+        if (isset($_SESSION[G2ML_MAINTENANCE_DECLINED_KEY])) // They said no.
+        {
+            $holdChecked = ''; // Left as they left it.
+        }
+
+        $fields .= '<label><input type="checkbox" name="hold_site" value="1"' . $holdChecked . '> ' . g2ml_setupE(g2ml_wizardText('setup.hold_in_stage', 'Keep the main site and dashboard closed until the old data has been checked (short links keep working).')) . '</label>';
+    }
+
     return '<p>The new database user must be added to the temporary database. The old server must allow this server to connect (the message will name the address if it does not).</p>'
         . g2ml_setupForm('old_test', $fields, 'Test and check (changes nothing)');
 }
@@ -597,7 +611,16 @@ function g2ml_oldStageScreen(array $context, bool $open): string
         $html .= g2ml_setupForm('old_forget', '', 'Forget the old database password', 'secondary');
     }
 
+    // Say so when throwing the copy away would also open a site held closed for this import.
+    $discardText = 'Empty the temporary database and forget the details. Records already moved stay in the site.';
+    $held        = g2ml_maintenanceFlagState(g2ml_maintenanceFlagPath($context['copyRoot']), time()); // The switch.
+
+    if ($held['state'] === 'on' && $held['reason'] === 'old-import') // Discard reopens it.
+    {
+        $discardText .= ' This also opens the main site and dashboard to visitors again.';
+    }
+
     return $html . '<details><summary>Throw away this copy and start again</summary>'
-        . g2ml_setupForm('old_discard', g2ml_oldStageTick('sure', '1', 'Empty the temporary database and forget the details. Records already moved stay in the site.'), 'Throw away the copy', 'secondary')
+        . g2ml_setupForm('old_discard', g2ml_oldStageTick('sure', '1', $discardText), 'Throw away the copy', 'secondary')
         . '</details>';
 }

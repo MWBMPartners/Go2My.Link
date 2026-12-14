@@ -60,6 +60,7 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 unset($g2mlGuardScriptPath); // Not needed again.
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'install_steps.php'; // What each screen does.
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'maintenance.php'; // Closing the site during an installation that brings old data (W5).
 
 // Seconds one request may spend starting database steps.
 if (!defined('G2ML_SETUP_BUDGET_SECONDS')) // Unless a test set it first.
@@ -420,6 +421,22 @@ function g2ml_installPostBuild(array $context, array $post): array
 
     ignore_user_abort(true); // Closing the page does not stop a step half way.
 
+    // Closed before the first table exists; the file needs no database.
+    if (g2ml_installField($post, 'hold_site') === '1' && g2ml_maintenanceStart($context['copyRoot'], null, 'old-import', 0, time()) !== true) // Asked for, and not done.
+    {
+        return g2ml_installAnswer(503, 'The wizard could not close the site, because it cannot write in web/_auth_keys. Nothing was run.'); // Said.
+    }
+
+    // The box was left unticked (or unticked on purpose): do not tick it again by itself on the next screen.
+    if (g2ml_installField($post, 'hold_site') === '1') // Ticked.
+    {
+        unset($_SESSION[G2ML_MAINTENANCE_DECLINED_KEY]); // Wanted.
+    }
+    elseif (g2ml_maintenanceFlagState(g2ml_maintenanceFlagPath($context['copyRoot']), time())['state'] !== 'on') // Offered and not ticked.
+    {
+        $_SESSION[G2ML_MAINTENANCE_DECLINED_KEY] = true; // Not wanted.
+    }
+
     $options = array( // What the engine is told.
         'budgetSeconds'        => $budget,
         'maxSteps'             => G2ML_SETUP_MAX_STEPS,
@@ -567,7 +584,37 @@ function g2ml_installPostFinish(array $context): array
 
     g2ml_wizardLog('the installation was finished'); // Logged.
 
+    // A site still held for old data: open it when that stage was never started (it is being skipped), or say it is closed.
+    $held = g2ml_maintenanceFlagState(g2ml_maintenanceFlagPath($context['copyRoot']), time()); // The switch.
+
+    if ($held['state'] === 'on' && $held['reason'] === 'old-import') // Held by this installation.
+    {
+        $closed = ' The main site and dashboard are still closed to visitors until the old data passes its check. To open them now, press "Open the site to visitors now".'; // The usual case.
+
+        if (g2ml_installOldImportStarted($context['copyRoot']) === false && g2ml_maintenanceEndImportHold($context['copyRoot'], $context['db']) === true) // Skipped, and opened.
+        {
+            $closed = ' No old data was being brought across, so the main site and dashboard are now open to visitors.'; // Said.
+        }
+
+        $files['notices'][] = trim($closed); // Shown with the rest.
+    }
+
     return g2ml_installAnswer(200, '', implode(' ', array_merge(array('Installation complete. Keep a private copy of web/_auth_keys/auth_creds.php on your own computer.'), $files['notices']))); // Said.
+}
+
+/**
+ * Whether the old-data stage has been started: it keeps a note once its first
+ * test has passed, and Discard removes it.
+ *
+ * @param  string $copyRoot The copy's web folder.
+ * @return bool
+ */
+function g2ml_installOldImportStarted(string $copyRoot): bool
+{
+    $note = $copyRoot . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . G2ML_OLD_STAGE_STATE_FILE; // The stage's note.
+    clearstatcache(true, $note); // Ask the disk.
+
+    return (file_exists($note) || is_link($note)); // There or not.
 }
 
 // ============================================================================
@@ -762,6 +809,19 @@ function g2ml_installBuildScreen(array $context): string
         $button = 'Continue';
     }
 
+    // An installation that brings old data keeps the site closed until the data is in (live-import plan, section 5).
+    if (g2ml_maintenanceFlagState(g2ml_maintenanceFlagPath($context['copyRoot']), time())['state'] !== 'on') // Not closed yet.
+    {
+        $checked = ' checked="checked"'; // Ticked to start with (live-import plan, section 12.7).
+
+        if (isset($_SESSION[G2ML_MAINTENANCE_DECLINED_KEY])) // This person said no already.
+        {
+            $checked = ''; // Left as they left it.
+        }
+
+        $fields = $fields . '<label><input type="checkbox" name="hold_site" value="1"' . $checked . '> ' . g2ml_setupE(g2ml_wizardText('setup.hold_at_build', 'Keep the main site and dashboard closed to visitors until the data from the old service is in. Untick this if you are bringing no old data. Short links are not affected.')) . '</label>'; // A tick.
+    }
+
     return $html . g2ml_setupForm('setup_build', $fields, $button); // The form.
 }
 
@@ -826,12 +886,29 @@ function g2ml_installBody(array $context): string
  * The last screen, for a signed-in (or unlocked) person on a built site with
  * no lock file yet.
  *
+ * @param  array<string, mixed> $context Keys copyRoot.
  * @return string
  */
-function g2ml_installFinishBody(): string
+function g2ml_installFinishBody(array $context): string
 {
+    $closed = ''; // What finishing does to a closed site.
+    $held   = g2ml_maintenanceFlagState(g2ml_maintenanceFlagPath($context['copyRoot']), time()); // The switch.
+
+    if ($held['state'] === 'on' && $held['reason'] === 'old-import') // Held for old data.
+    {
+        $sentence = 'The old data is not in yet, so finishing leaves the main site and dashboard closed to visitors until it passes its check, or until you press "Open the site to visitors now".'; // Started.
+
+        if (g2ml_installOldImportStarted($context['copyRoot']) === false) // Never started.
+        {
+            $sentence = 'The main site and dashboard are closed to visitors. You have not started bringing old data across, so finishing now opens them.'; // Skipped.
+        }
+
+        $closed = '<p>' . g2ml_setupE($sentence) . '</p>'; // A paragraph.
+    }
+
     // The old-data stage (old_stage_screens.php) is shown above this by the page.
     return '<h2>Finish the installation</h2>' // The heading.
         . '<p>The database is built and an administrator exists. Finishing writes the lock file, after which this site can no longer be installed again. If you are leaving the old data for later, you can finish now.</p>' // What it does.
+        . $closed // Whether the site opens.
         . g2ml_setupForm('setup_finish', '', 'Finish the installation'); // The button.
 }

@@ -29,6 +29,7 @@
  *   9. Detect and set locale
  *  10. Record start time/memory for debug panel
  *  9.5 (run last). Only named people may use a test copy (#357)
+ *  9.55 Maintenance mode (#383 W5)
  *
  * Dependencies: auth_creds.php constants must be defined before including this file.
  *               Component constants (G2ML_COMPONENT, etc.) must be defined before including.
@@ -341,6 +342,10 @@ set_exception_handler('g2ml_exceptionHandler');
 register_shutdown_function('g2ml_shutdownHandler');
 
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'settings.php';
+
+// Maintenance mode (#383 W5). Not guarded: a copy without this file must fail
+// rather than let changes through while the site is meant to be paused.
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'maintenance.php';
 
 // The CAPTCHA check (#334). Guarded: on a partly-deployed tree missing this
 // file the page still loads, and every form that uses it refuses.
@@ -697,6 +702,7 @@ if (isset($_SESSION['user_uid']) && getDB() !== null)
 // 📖 Reference: session.php → cleanExpiredSessions()
 if (
     function_exists('cleanExpiredSessions')
+    && !g2ml_maintenanceSkipsBackgroundWork() // Skipped during maintenance (#383 W5).
     && g2ml_cleanupAllowed()
     && mt_rand(1, 100) === 1
 )
@@ -788,6 +794,18 @@ if (function_exists('g2ml_displayTidyCookies'))
 // ============================================================================
 
 g2ml_testGateEnforce(); // Returns only when the request may carry on.
+
+// ============================================================================
+// 🚧 Step 9.55: Maintenance Mode (#383 W5)
+// ============================================================================
+// After the settings, the words and the test site gate are ready. Short links
+// and lnks.page are never paused; the main site still shows its pages; the
+// dashboard shows a maintenance page; changes get 503 with Retry-After. The
+// setup wizard does not load this file, so it stays open. The rules are in
+// _functions/maintenance.php.
+// ============================================================================
+
+g2ml_maintenanceEnforce(G2ML_ROOT, g2ml_getComponent()); // Returns only when the request may carry on.
 
 // ============================================================================
 // 📜 Step 9.6: Accounts That Never Accepted the Terms (#365, D-095)

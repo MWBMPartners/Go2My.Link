@@ -358,7 +358,7 @@ test('timed jobs: the address checks the hash, reads a POST token, and records e
     assert_contains("getSetting('cron.dispatch_token_hash', null)", $source);
     assert_contains('g2ml_timedJobsTokenMatches($providedToken, $storedHash, $storedToken)', $source);
     assert_false(str_contains($source, 'g2ml_cronVerifyToken($providedToken'), 'The older check alone must no longer decide');
-    assert_true(substr_count($source, 'g2ml_timedJobsRecordRun(') === 2, 'Both a run and a skipped call are recorded');
+    assert_true(substr_count($source, 'g2ml_timedJobsRecordRun(') === 3, 'A run, a call skipped because another runs, and one skipped for maintenance are recorded');
 
     // The refusal of other copies still comes before any cron setting is read.
     assert_true(strpos($source, 'if (!g2ml_cleanupAllowed())') < strpos($source, "getSetting('cron.enabled'"));

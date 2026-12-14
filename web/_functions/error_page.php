@@ -239,9 +239,10 @@ function g2ml_failureResponseKind(): string
  *
  * @param  int  $status       500 or 503.
  * @param  bool $useDatabase  False when the database is known to be unreachable.
+ * @param  array|null $words  For maintenance mode (#383 W5): 'title', 'message' and 'retryAfter' in place of the usual 503's.
  * @return void
  */
-function g2ml_sendFailureResponse(int $status, bool $useDatabase = true): void
+function g2ml_sendFailureResponse(int $status, bool $useDatabase = true, ?array $words = null): void
 {
     g2ml_discardOutput();
 
@@ -254,7 +255,7 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true): void
     {
         $status = 500;
     }
-    else
+    elseif ($words === null) // A 503 with no words of its own is a database fault.
     {
         $useDatabase = false;
     }
@@ -271,7 +272,14 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true): void
 
     if ($status === 503)
     {
-        header('Retry-After: ' . G2ML_UNAVAILABLE_RETRY_SECONDS);
+        $retryAfter = G2ML_UNAVAILABLE_RETRY_SECONDS; // The usual wait.
+
+        if ($words !== null) // Maintenance says how long.
+        {
+            $retryAfter = (int) $words['retryAfter']; // Its wait.
+        }
+
+        header('Retry-After: ' . $retryAfter);
     }
 
     $kind = g2ml_failureResponseKind();
@@ -280,7 +288,7 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true): void
     {
         header('Content-Type: text/html; charset=UTF-8');
         header('X-Robots-Tag: noindex, nofollow');
-        echo g2ml_buildFailurePage($status, $useDatabase);
+        echo g2ml_buildFailurePage($status, $useDatabase, $words);
         return;
     }
 
@@ -312,6 +320,11 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true): void
             $message = 'An unexpected error occurred.';
         }
 
+        if ($words !== null) // Maintenance.
+        {
+            $message = 'The service is in maintenance, so changes are refused. Reading still works. Please try again later.';
+        }
+
         $body = [
             'status' => 'error',
             'error'  => ['code' => $status, 'message' => $message, 'field' => null],
@@ -327,6 +340,11 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true): void
         else
         {
             $message = g2ml_errorPageText('errorpage.500_message', 'We could not finish this request. If you were saving something, check whether it was saved before you try again.', $useDatabase);
+        }
+
+        if ($words !== null) // Maintenance.
+        {
+            $message = (string) $words['message']; // Its sentence.
         }
 
         $body = ['success' => false, 'error' => $message];
@@ -406,9 +424,10 @@ function g2ml_errorPageDisplay(): array
  *
  * @param  int  $status       500 or 503.
  * @param  bool $useDatabase  False when the database is known to be unreachable.
+ * @param  array|null $words  'title' and 'message' to show instead (maintenance, #383 W5).
  * @return string             A complete HTML document.
  */
-function g2ml_buildFailurePage(int $status, bool $useDatabase): string
+function g2ml_buildFailurePage(int $status, bool $useDatabase, ?array $words = null): string
 {
     if ($status === 503)
     {
@@ -419,6 +438,12 @@ function g2ml_buildFailurePage(int $status, bool $useDatabase): string
     {
         $title   = g2ml_errorPageText('errorpage.500_title', 'Something went wrong', $useDatabase);
         $message = g2ml_errorPageText('errorpage.500_message', 'We could not finish this request. If you were saving something, check whether it was saved before you try again.', $useDatabase);
+    }
+
+    if ($words !== null) // Maintenance brings its own.
+    {
+        $title   = (string) $words['title']; // Heading.
+        $message = (string) $words['message']; // Sentence.
     }
 
     $retry = g2ml_errorPageText('errorpage.retry', 'Try again', $useDatabase);

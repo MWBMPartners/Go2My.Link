@@ -36,10 +36,12 @@ in the repository folder.
   It would wipe everything people have done since. Fix the cause and run the
   failed move file again; every file is safe to run again.
 - **Once `go2my.link` points at the new copy (step 14), the public can register
-  and make short links there, before the old data has arrived.** There is no
-  maintenance mode: a setting called `maintenance.enabled` exists, but no code
-  reads it. Whatever a visitor takes first stays theirs, and the old link or
-  account is left behind. **Run the move (Part 4) immediately after
+  and make short links there, before the old data has arrived.** Maintenance
+  mode can hold the site closed (the old data stage of the setup wizard starts
+  it, or set the System setting `maintenance.enabled` to 1 and back to 0), but
+  the move files run by hand in phpMyAdmin do not. While it is off, whatever a
+  visitor takes first stays theirs, and the old link or account is left behind.
+  **Run the move (Part 4) immediately after
   installing**, in the same sitting, then read the list of codes, user names and
   e-mail addresses already taken (step 38). Links made there before step 45 do
   not open, because `g2my.link` is still answered by the old service.
@@ -474,8 +476,19 @@ as a global administrator (D-134). It is not offered on a test copy.
 **Things to know.** You must have typed your wizard password within the last 15
 minutes of work (the page asks again), and 8 hours at most. The old password is
 kept only encrypted, with the key in your browser; if you use another browser,
-type it again. There is still **no maintenance mode**, so the warning in "Path B:
-read this first" applies: run the move straight after installing.
+type it again.
+
+**Holding the site closed (maintenance mode).** During an install the build screen
+has a box, ticked, that closes the main site and dashboard to sign-ups and new
+links from the database build on. **Untick it if you are bringing no old data.**
+The old data screen has the same box (only while installing: a finished, locked
+site is never closed from the wizard). The site reopens when the moved data first
+reads `PASS` or `PASS (accepted)`, when you finish or discard the import, or when
+you finish the installation without having started the import. It has no time
+limit: if you finish the installation part way through the import it stays closed
+until the check passes. To open it sooner, press "Open the site to visitors now"
+at the top of the wizard. Short links and `lnks.page` are never closed. Run the
+move straight after installing all the same.
 
 ### 📋 B. By hand in phpMyAdmin
 

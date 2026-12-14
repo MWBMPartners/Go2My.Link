@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🚧 Maintenance mode (W5, #383, #407)
+
+- ✨ The main site can be held closed while data is being changed. Pages still show, but forms and the API's changes
+  are answered "503, try again shortly" (with `Retry-After`), the dashboard shows the maintenance page, and timed
+  jobs wait. Short links and `lnks.page` are never paused, and the setup wizard stays reachable, with a button to
+  open the site again.
+- ✨ An installation holds the site closed from the database build, unless its box is unticked (for a site bringing
+  no old data). It reopens when the moved data first passes its check, when the import is finished or discarded, or
+  when the installation is finished without the import having been started. The wizard says when the site is closed
+  and has a button to open it. A finished, locked site is never offered this.
+- ✨ A timed pause that runs out reopens the site and e-mails the global administrators (D-127). Nothing starts one
+  yet: that comes with the upgrade screens.
+- 🗄️ Seed `127_maintenance_mode.sql` adds `maintenance.until` and the wording. New file
+  `web/_functions/maintenance.php`.
+- 🚧 Not tried in a browser or on the real host, and the e-mail has not been sent for real.
+
 ### 🚚 The setup wizard can bring the old data across (#389, #383)
 
 - ✨ `admin.go2my.link/setup/` has a stage that reads the old MWlink database live (read only), checks it, copies it
@@ -15,9 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Every step checks who is asking again (D-134, D-135); the old password is kept only encrypted. New files:
   `web/_functions/setup/old_stage.php` and `old_stage_screens.php`; new two-server test
   `tests/two_server/09_wizard_test.php`; the new cookie `g2ml_old_source_key` is in the browser storage list.
-- 🚧 Not built yet: a banner on the dashboard while the move is unfinished, holding the site in maintenance during
-  it, entries in the activity log, and "copy the history again from the start". Not run with the real data, on the
-  real host or in a browser.
+- 🚧 Not built yet: a banner on the dashboard while the move is unfinished, entries in the activity log, and "copy
+  the history again from the start". Not run with the real data, on the real host or in a browser.
 - 🐛 Review fixes (#389): "Check the result" no longer runs the whole of `verify_old_data_move.sql` in one request
   (16 seconds on 620,000 invented history rows, minutes on MariaDB with the real export, where the host may stop a
   request at 30 seconds). The file is now cut into named parts (`-- @@piece` lines, which are comments, so running
