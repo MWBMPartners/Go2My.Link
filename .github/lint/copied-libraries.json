@@ -1,5 +1,5 @@
 {
-  "about": "The third-party libraries copied into web/ on this branch (#341). Every file in a vendor/ or _libraries/ folder must be listed with its SHA-256. Update this list whenever a library is added, removed or changed. Checked by scripts/ci-check-libraries.php (the weekly scan, .github/workflows/security-scan.yml, and tests/unit/ci_dependabot_merge_test.php).",
+  "about": "The third-party libraries copied into web/ on this branch (#341). Every file in a vendor/ or _libraries/ folder must be listed with its SHA-256. Update this list whenever a library is added, removed or changed. Checked by the weekly security scan, using the checker kept on main.",
   "libraries": [
     {
       "name": "bootstrap",
@@ -77,7 +77,7 @@
       "name": "react",
       "ecosystem": "npm",
       "version": "18.3.1",
-      "note": "Inside the swagger-ui and redoc bundle."
+      "note": "Inside the redoc bundle."
     },
     {
       "name": "core-js",
