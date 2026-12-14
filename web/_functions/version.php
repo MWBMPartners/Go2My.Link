@@ -46,7 +46,9 @@
  * A release is offered as an update only when its build number is higher AND its
  * version is not older (g2ml_releaseIsNewer()). The first keeps a re-sent old
  * release out; the second stops an urgent fix to an older line, built later,
- * from taking a copy back to an older version.
+ * from taking a copy back to an older version. g2ml_releaseMayBeOffered()
+ * makes that check and the channel check below together; every caller that
+ * decides whether to offer or install a release uses it (#384 U2).
  *
  * ORDER
  *
@@ -350,17 +352,22 @@ function g2ml_currentBuild(): int
  * Whether a release is newer than what a copy runs, so it may be offered.
  *
  * It must have a higher build number AND a version that is the same or newer
- * (see the file header). This does not look at channels: ask
- * g2ml_copyFollowsChannel() about those as well.
+ * (see the file header). This does not look at channels; a caller deciding
+ * whether to offer or install a release uses g2ml_releaseMayBeOffered(),
+ * which checks both, so neither check can be forgotten.
+ *
+ * The build numbers are taken as they arrived, not as whole numbers, so that a
+ * caller cannot turn '5' or 5.7 into 5 by accident on the way in (#384 U2):
+ * anything other than a whole number of 1 or more gives null.
  *
  * @param  string $version         The release's version number.
- * @param  int    $build           The release's build number.
+ * @param  mixed  $build           The release's build number, as it arrived.
  * @param  string $currentVersion  The version the copy runs.
- * @param  int    $currentBuild    The build number the copy runs.
+ * @param  mixed  $currentBuild    The build number the copy runs.
  * @return bool|null  True when newer, false when not; null when any of the four
  *                    values is not valid. A caller must treat null as "refuse".
  */
-function g2ml_releaseIsNewer(string $version, int $build, string $currentVersion, int $currentBuild): ?bool
+function g2ml_releaseIsNewer(string $version, mixed $build, string $currentVersion, mixed $currentBuild): ?bool
 {
     $order = g2ml_versionCompare($version, $currentVersion); // How the two versions sort.
 
@@ -375,4 +382,85 @@ function g2ml_releaseIsNewer(string $version, int $build, string $currentVersion
     }
 
     return ($order >= 0); // A later build is taken only when the version does not go backwards.
+}
+
+/**
+ * Whether a release may be offered to (and installed on) a copy: the ONE
+ * question every caller asks, so the version, build and channel checks are
+ * always made together (#384 U2).
+ *
+ * The checks, in order:
+ *   1. the copy knows which copy it is (an "unknown" copy is offered nothing);
+ *   2. every value is valid: both version numbers, and both build numbers as
+ *      they arrived (text such as '5', or 5.7, is refused, never rounded);
+ *   3. the copy follows the release's channel (its version's stage);
+ *   4. the release is newer: a higher build, and a version that does not go
+ *      backwards (g2ml_releaseIsNewer()). The same version with a higher
+ *      build IS newer: that is a rebuild of the same version, and it is how a
+ *      fix ships without a new version number.
+ *
+ * @param  string $copyChannel     From g2ml_copyChannel(): 'live', 'rc',
+ *                                 'beta', 'alpha' or 'unknown'.
+ * @param  string $version         The release's version number.
+ * @param  mixed  $build           The release's build number, as it arrived.
+ * @param  string $currentVersion  The version the copy runs.
+ * @param  mixed  $currentBuild    The build number the copy runs.
+ * @return string  '' when it may be offered. Otherwise the reason, one of:
+ *                 'copy-channel-unknown', 'release-version-invalid',
+ *                 'release-build-invalid', 'current-version-invalid',
+ *                 'current-build-invalid', 'wrong-channel',
+ *                 'already-installed' (the same version and build),
+ *                 'build-not-newer' (the same or a lower build), or
+ *                 'older-version' (a higher build, but an older version).
+ */
+function g2ml_releaseMayBeOffered(string $copyChannel, string $version, mixed $build, string $currentVersion, mixed $currentBuild): string
+{
+    if (count(g2ml_copyFollowsChannels($copyChannel)) === 0) // A copy nothing identifies.
+    {
+        return 'copy-channel-unknown'; // Offered nothing.
+    }
+
+    $releaseChannel = g2ml_versionChannel($version); // The release's channel, or null when the version is not valid.
+
+    if ($releaseChannel === null) // Not a version number.
+    {
+        return 'release-version-invalid'; // Refused.
+    }
+
+    if (!g2ml_buildIsValid($build)) // Not a whole number of 1 or more.
+    {
+        return 'release-build-invalid'; // Refused.
+    }
+
+    if (!g2ml_versionIsValid($currentVersion)) // The copy's own version is broken.
+    {
+        return 'current-version-invalid'; // Refused.
+    }
+
+    if (!g2ml_buildIsValid($currentBuild)) // The copy's own build number is broken.
+    {
+        return 'current-build-invalid'; // Refused.
+    }
+
+    if (!g2ml_copyFollowsChannel($copyChannel, $releaseChannel)) // A channel this copy does not take.
+    {
+        return 'wrong-channel'; // Refused.
+    }
+
+    if ($build === $currentBuild && $version === $currentVersion) // Exactly what the copy runs.
+    {
+        return 'already-installed'; // Nothing to do.
+    }
+
+    if ($build <= $currentBuild) // The same build with another version, or an earlier build.
+    {
+        return 'build-not-newer'; // Refused: build numbers only go up.
+    }
+
+    if (g2ml_releaseIsNewer($version, $build, $currentVersion, $currentBuild) !== true) // A later build that takes the version backwards.
+    {
+        return 'older-version'; // Refused.
+    }
+
+    return ''; // May be offered.
 }

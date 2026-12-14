@@ -228,3 +228,56 @@ test('#384 U1: G2ML_BUILD is a valid build number, set in one place', function (
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/version.php'); // The file itself.
     assert_same(1, substr_count($source, "define('G2ML_BUILD'"), 'The build number is set in exactly one place'); // One source.
 });
+
+test('#384 U2: build numbers are checked as they arrived; text and decimals are never turned into whole numbers', function (): void
+{
+    // Each value a careless caller might pass for a build number.
+    foreach (['73', '73abc', 73.0, 73.7, true, null, [], '1e2'] as $raw) // Not whole numbers of 1 or more.
+    {
+        assert_same(null, g2ml_releaseIsNewer('1.1.0', $raw, '1.0.0', 72), 'release build ' . var_export($raw, true)); // No answer.
+        assert_same(null, g2ml_releaseIsNewer('1.1.0', 80, '1.0.0', $raw), 'current build ' . var_export($raw, true)); // No answer.
+        assert_same('release-build-invalid', g2ml_releaseMayBeOffered('live', '1.1.0', $raw, '1.0.0', 72), 'offer, release build ' . var_export($raw, true)); // Refused.
+        assert_same('current-build-invalid', g2ml_releaseMayBeOffered('live', '1.1.0', 80, '1.0.0', $raw), 'offer, current build ' . var_export($raw, true)); // Refused.
+    }
+});
+
+test('#384 U2: one function decides whether a release may be offered, joining the version, build and channel checks', function (): void
+{
+    // copy channel, release version, release build, current version, current build, expected answer.
+    $cases = [
+        ['live',    '1.1.0',         73, '1.0.0',         72, ''],                        // Newer stable on live.
+        ['live',    '1.0.0',         73, '1.0.0',         72, ''],                        // The same version rebuilt (agrees with g2ml_releaseIsNewer()).
+        ['live',    '1.0.0',         72, '1.0.0',         72, 'already-installed'],       // Exactly what runs.
+        ['live',    '1.1.0',         72, '1.0.0',         72, 'build-not-newer'],         // Newer version, same build.
+        ['live',    '1.1.0',         70, '1.0.0',         72, 'build-not-newer'],         // An old release sent again.
+        ['live',    '1.0.1',         80, '1.1.0',         75, 'older-version'],           // A later fix to an older line.
+        ['rc',      '1.0.0-rc.2',    80, '1.0.0',         75, 'older-version'],           // From finished back to a candidate.
+        ['live',    '1.1.0-rc.1',    80, '1.0.0',         72, 'wrong-channel'],           // A candidate on live.
+        ['rc',      '1.1.0-beta.1',  80, '1.0.0',         72, 'wrong-channel'],           // A beta on rc.
+        ['beta',    '1.1.0-rc.1',    80, '1.0.0',         72, ''],                        // A candidate on beta.
+        ['alpha',   '1.1.0-alpha.1', 80, '1.0.0',         72, ''],                        // An alpha on alpha.
+        ['unknown', '1.1.0',         80, '1.0.0',         72, 'copy-channel-unknown'],    // A copy nothing identifies.
+        ['staging', '1.1.0',         80, '1.0.0',         72, 'copy-channel-unknown'],    // A name that is not a copy.
+        ['live',    'v1.1.0',        80, '1.0.0',         72, 'release-version-invalid'], // A bad release version.
+        ['live',    '1.1.0',          0, '1.0.0',         72, 'release-build-invalid'],   // Build 0.
+        ['live',    '1.1.0',         80, '1.0',           72, 'current-version-invalid'], // A bad own version.
+        ['live',    '1.1.0',         80, '1.0.0',         -1, 'current-build-invalid'],   // A bad own build.
+        // Two releases with no order (#384 point 3): each is offerable on its own;
+        // which one U5 prefers is U5's rule.
+        ['rc',      '1.5.0-rc.1',    75, '1.4.0',         70, ''],                        // Candidate of the next version.
+        ['rc',      '1.4.1',         76, '1.4.0',         70, ''],                        // A fix to the current line, built later.
+        ['rc',      '1.5.0-rc.1',    75, '1.4.1',         76, 'build-not-newer'],         // After the fix, the earlier-built candidate is not newer.
+    ];
+
+    foreach ($cases as $case) // Each case.
+    {
+        $label = implode(' ', array_map('strval', $case)); // For messages.
+        assert_same($case[5], g2ml_releaseMayBeOffered($case[0], $case[1], $case[2], $case[3], $case[4]), $label); // The expected answer.
+
+        if ($case[5] === '') // Offered: the two lower-level checks must agree.
+        {
+            assert_true(g2ml_releaseIsNewer($case[1], $case[2], $case[3], $case[4]), $label . ' (newer)'); // Newer.
+            assert_true(g2ml_copyFollowsChannel($case[0], (string) g2ml_versionChannel($case[1])), $label . ' (channel)'); // Followed.
+        }
+    }
+});

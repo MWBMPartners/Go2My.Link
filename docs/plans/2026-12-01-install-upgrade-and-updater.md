@@ -190,15 +190,17 @@ These go in `patterns.md` and are enforced by tests:
 
 - Started by hand from `main` (stable) or `alpha` / `beta` / `release-candidate` (pre-release channels), whole platform only.
 - `scripts/build-release.sh` builds a zip from `web/` with **the same exclusion list as the upload**. A test fails if the two lists differ. Entries are sorted and file times fixed, so the same code gives the same zip.
-- `release-manifest.json` holds:
-  - schema version, product, version, channel, commit, time made
-  - the lowest version it can upgrade from, minimum PHP, extensions needed
-  - the archive: name, size, SHA-256
-  - every file: path, SHA-256, size, permissions
-  - a hash of the step list, and the key ID
-- `release-manifest.json.sig`.
+- `release-manifest.json` holds exactly these fields, written in one exact JSON form (`g2ml_updateCanonicalJson()` in `web/_functions/update_verify.php`, which U3 must use):
+  - `schema` (1), `product` (`go2mylink`), `version`, `build`, `channel` (must match the version's stage), `commit`, `created` (time made, UTC)
+  - `build` is the build number (D-139): a JSON whole number of 1 or more, **inside the signed file** so it cannot be raised in the middle (#384 review point 1)
+  - `minimumFromVersion` (the lowest version it can upgrade from; the same as the release's own version is allowed, for a rebuild), `minimumPhp`, `extensions` (needed)
+  - `archive`: `name` (must be `go2mylink-<version>-build<build>.zip`), `size`, `sha256`
+  - `files`: every file's `path`, `sha256`, `size`, `mode` (`0644` or `0755`), sorted, each once
+  - `stepsSha256` (a hash of the step list) and `keyIds` (the keys that sign it, one to four)
+- `release-manifest.json.sig`: one to four lines, each `ed25519 <key ID> <signature in base64>`.
+- Whether a release may be offered or installed is decided by one function, `g2ml_releaseMayBeOffered()` in `web/_functions/version.php`: the copy follows the release's channel, the build is higher, and the version does not go backwards (so the same version with a higher build is accepted). U5 and U8 must use it too.
 - A **check step that runs the site's own verify code** against the public key in the repository. If it fails, no release is published.
-- The files are attached to the release. A signed `channels.json` is attached to a fixed release, tag `update-index`, giving the newest version per channel. This avoids GitHub's API limit of 60 calls an hour, which on shared hosting is shared with every other site on the same address. The API is only a fallback.
+- The files are attached to the release. A signed `channels.json` is attached to a fixed release, tag `update-index`, giving the newest version and its build number per channel (each channel is empty or `{"version", "build", "released"}`). This avoids GitHub's API limit of 60 calls an hour, which on shared hosting is shared with every other site on the same address. The API is only a fallback.
 - Helper scripts, run on the owner's computer or a GitHub runner, never on the host: `scripts/release-keygen.php`, `scripts/release-sign.php`.
 
 ### Where updates come from

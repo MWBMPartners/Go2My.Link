@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔏 Checking that a release is genuine and may be installed (#384, piece U2)
+
+- ✨ New file `web/_functions/update_verify.php`: checks the signature on a release's list of contents (the
+  "manifest") and on the list of newest releases per channel, using Ed25519 through PHP's built-in sodium functions.
+  The signature is checked before the file is read. A file must be in one exact JSON form, with exactly the expected
+  fields, each of the right type; file paths that climb out of the folder, or that name the server's own files
+  (passwords, uploads, logs and the rest of the upload's "never touch" list), are refused.
+- 🔑 New file `web/_functions/update_keys.php`: the public keys a release may be signed with, each with a key ID and
+  optional start and end dates or a "revoked" mark, so the key can be changed later (D-125). **It is empty on purpose:
+  until the owner adds the first key, every release is refused.** The GitHub upload is not affected.
+- 🔢 The build number is now part of the signed manifest and of the signed channel list, and part of the archive's
+  name (`go2mylink-<version>-build<N>.zip`, D-139). It must be a whole number: text such as `"5"`, or `5.0`, is refused,
+  never converted. Changing it after signing breaks the signature, so an old release cannot be passed off as new.
+- ✨ One function, `g2ml_releaseMayBeOffered()` in `web/_functions/version.php`, now decides whether a release may be
+  offered to a copy: the copy follows its channel, its build is higher, and its version does not go backwards. The same
+  version with a higher build is accepted (a rebuild), here and in the U1 rules alike. `g2ml_releaseIsNewer()` now
+  takes build numbers as they arrived and answers "not valid" for anything that is not a whole number.
+- 🚧 Nothing calls this yet: no download, no install button, no screen. Not yet reviewed. Not tried on the real host
+  (whether its PHP has sodium is a checklist item).
+
 ### 🚧 Database backups in pieces (W6, #383)
 
 - ✨ New file `web/_functions/setup/backup.php`: a backup of the tables an upgrade is about to change, or of every

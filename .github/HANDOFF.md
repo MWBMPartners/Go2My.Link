@@ -22,8 +22,9 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- Nothing. W6, database backups in pieces (D-126), is merged and reviewed by Opus. The W7c screens must use it
-  with the same `web/` folder as cron, its own database connection, and after maintenance mode is on.
+- **Being built:** W7c, the upgrade and recovery screens (#383), in its own worktree. Next: Opus review, merge.
+- Merged and reviewed by Opus: database backups (W6) and release signature checks (U2; points for U3 to U6 on
+  #384). The release key file is empty until the owner makes a key (D-125), so every release is refused.
 - The wizard's guess limits could be beaten by guesses sent together; fixed in `1a2f65e` (#408).
 - Done and reviewed by Opus: maintenance mode (W5, `d9a45bf`; smaller points #409) and the updater's version
   handling (U1; points for U2 to U5 are on #384). Earlier unreviewed U2 work is saved on the local branch
