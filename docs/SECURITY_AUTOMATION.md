@@ -1,7 +1,7 @@
 # 🔐 Security automation: what runs by itself, and what only you can switch on
 
 Written 2026-12-14 for owner decisions **D-142** (the repository stays private; free tools are the lasting cover),
-**D-143** (Dependabot update pull requests merge themselves on all four branches once every check has passed; `beta` cannot yet, see below),
+**D-143** (Dependabot update pull requests merge themselves on all four branches once every check has passed),
 **D-145** (GitHub's paid security features on a 30-day trial) and **D-146** (one update pull request per branch).
 Those decisions, and D-147, are recorded in the decision register on the working branch; the register, and the
 extra checks on every pull request, reach `main` later with that branch.
@@ -16,7 +16,7 @@ extra checks on every pull request, reach `main` later with that branch.
 | Dependabot version updates | Every Monday, **one** pull request per branch (`main`, `alpha`, `beta`, `release-candidate`) that moves all the GitHub Actions the workflows use to their newest release. A new release is only offered once it is **7 days old** (the "cooldown"), so a release that turns out to be malicious is usually withdrawn before it reaches us. | `.github/dependabot.yml` |
 | Dependabot security updates | When an action the workflows use has a known security fault, Dependabot opens a pull request at once (no 7-day wait), with **all** such fixes in one pull request. GitHub only ever opens these against `main`. | Repository setting (on) and `.github/dependabot.yml` |
 | Dependabot alerts | GitHub lists known faults in the actions the workflows use, on the **Security** tab. | Repository setting (on) |
-| Merging themselves (D-143) | A Dependabot pull request into `main`, `alpha` or `release-candidate` merges itself once **all** its checks have run and passed (`beta` waits for a person for now). See "How the merge decides" below. | `.github/workflows/dependabot-auto-merge.yml` and `scripts/ci-dependabot-merge.php` |
+| Merging themselves (D-143) | A Dependabot pull request into any of the four branches merges itself once **all** its checks have run and passed. See "How the merge decides" below. | `.github/workflows/dependabot-auto-merge.yml` and `scripts/ci-dependabot-merge.php` |
 | Copying security fixes to the other branches | When a Dependabot **security** update (or a pull request a person labelled `security`) is merged into `main`, the same change is copied to `alpha`, `beta` and `release-candidate`, into **one** backport pull request per branch (a later fix is added to the one already open). Routine weekly updates are not copied: Dependabot already sends those to every branch. If a branch already has the change, it says so and does nothing. If the change does not fit, it opens an issue instead. | `.github/workflows/backport-dependencies.yml` |
 | Weekly security scan (D-142) | Every Monday morning, all four branches are checked as they are at that moment: a **secret search** (gitleaks, over that branch's history), a **code security scan** (Semgrep, over that branch's `web/` folder) and the **copied libraries** (the list compared with the files, then each version sent to the public OSV database). Any failure fails the run (GitHub e-mails you about a failed scheduled run) and opens, or adds to, one issue called "Weekly security scan found problems". A later clean run closes it. | `.github/workflows/security-scan.yml` |
 | Checks on every pull request | PHP, JavaScript and JSON syntax checks (`ci.yml`), and a check of the workflow files (`lint.yml`, when they change). `main`'s CI does **not** run the unit tests; they, the secret scan, the library check and the others come later with the working branch. | `ci.yml`, `lint.yml` |
@@ -51,7 +51,7 @@ The merge workflow starts each time a workflow that can run on a Dependabot comm
 | `main` | CI, Lint Workflows | `Frontend (ubuntu-latest)`, `Backend (ubuntu-latest)`, `actionlint` |
 | `alpha` | CI, Lint Workflows | the same, plus `Tests (Integration) (ubuntu-latest)` |
 | `release-candidate` | CI, Lint Workflows | the same, plus `Tests (Integration) (ubuntu-latest)` |
-| `beta` | no rules | waits for a person until `lint.yml` reaches `beta`, because nothing there examines the changed workflow files |
+| `beta` | CI, Lint Workflows | `Frontend (ubuntu-latest)`, `Backend (ubuntu-latest)`, `actionlint` |
 
 6. It already contains the newest commit of its branch. So when two update pull requests are open for one
    branch, the second can only merge after Dependabot has brought it up to date and its checks have run again.
@@ -91,7 +91,7 @@ GitHub reads `dependabot.yml`, the merge workflow's trigger and the weekly sched
 
 - **Nothing changes until these files are on `main`.**
 - Once these files are on `main` **and** `AUTOMERGE_TOKEN` is set (Steps 1 and 2 below), updates into `main`,
-  `alpha` and `release-candidate` can merge themselves. `beta` waits for a person.
+  `alpha`, `beta` and `release-candidate` can merge themselves.
 - When the working branch's bigger set of checks (the Standards and Quality workflows and others) reaches a
   branch, that branch's workflow files change, so **nothing merges into it** until the table on `main` is updated
   to the bigger list (rule 0).
@@ -315,7 +315,7 @@ The issue lists each failed check with its branch and a link to its log.
 ## 🙋 When a Dependabot pull request does not merge itself
 
 Open **Actions → Dependabot auto-merge**, the newest run for it, then its summary: it lists every reason. The
-usual ones: a check failed (fix it, or merge by hand after reading it), the pull request is into `beta`, the
+usual ones: a check failed (fix it, or merge by hand after reading it), the
 branch's workflow files are not the ones the rules were written for, a person added a commit, or it is behind its branch (the workflow then asks Dependabot to bring it
 up to date, or opens an issue when it cannot). Merging by hand is always allowed.
 
@@ -323,7 +323,7 @@ up to date, or opens an issue when it cannot). Merging by hand is always allowed
 
 | Tried | Result |
 |---|---|
-| Unit tests, `php tests/run.php` (PHP 8.6) | 206 passed, 0 failed, including the merge rules per branch (`main`, `alpha` and `release-candidate` merge on their own checks; `beta`, an unknown branch, extra or missing workflow files and unreadable answers are refused) and that `.github/lint/copied-libraries.json` matches `main`'s files. Removing rule 0 from the rules makes two tests fail, so they notice it. |
+| Unit tests, `php tests/run.php` (PHP 8.6) | 206 passed, 0 failed, including the merge rules per branch (each of the four branches merges on its own checks; an unknown branch, extra or missing workflow files and unreadable answers are refused) and that `.github/lint/copied-libraries.json` matches `main`'s files. Removing rule 0 from the rules makes two tests fail, so they notice it. |
 | `php -l` on the new PHP files | No syntax errors. |
 | actionlint 1.7.12 | Passes on every workflow at the setting `lint.yml` uses; the two new workflows also pass with ShellCheck's warnings on. |
 | gitleaks 8.30.1 with this `.gitleaks.toml`, each branch's own history | Nothing found on `main`, `alpha`, `beta` or `release-candidate`. |

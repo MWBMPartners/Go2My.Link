@@ -192,7 +192,7 @@ test('Dependabot merge rules: every unsafe case is refused (D-143)', function ()
         'a workflow file missing'       => function (array &$facts): void { array_pop($facts['workflow_files']); },
         'workflow files unreadable'     => function (array &$facts): void { $facts['workflow_files'] = null; },
         'workflow files an error answer' => function (array &$facts): void { $facts['workflow_files'] = array('message' => 'Not Found'); },
-        'into beta, all else good'      => function (array &$facts): void { $facts['pull']['base']['ref'] = 'beta'; },
+        "into beta with main's files"   => function (array &$facts): void { $facts['pull']['base']['ref'] = 'beta'; },
         'the branch unreadable'         => function (array &$facts): void { unset($facts['pull']['base']['ref']); },
     );
 
@@ -204,16 +204,11 @@ test('Dependabot merge rules: every unsafe case is refused (D-143)', function ()
     }
 });
 
-test('Dependabot merge rules: alpha and release-candidate merge on their own checks, beta never does (D-143)', function (): void
+test('Dependabot merge rules: alpha, beta and release-candidate merge on their own checks (D-143)', function (): void
 {
     assert_same(array(), g2mlDependabotMerge_reasons(_g2mlDependabotMergeTestFacts('alpha'))); // alpha may merge.
-    assert_same(array(), g2mlDependabotMerge_reasons(_g2mlDependabotMergeTestFacts('release-candidate'))); // So may release-candidate.
-
-    $beta = _g2mlDependabotMergeTestFacts(); // Every check passing...
-    $beta['pull']['base']['ref'] = 'beta'; // ...but into beta.
-    $reasons = implode(' ', g2mlDependabotMerge_reasons($beta)); // Why it is refused.
-    assert_contains('actionlint', $reasons, 'The beta refusal must say which check is missing'); // Says why.
-    assert_false(g2mlDependabotMerge_worthWaiting($beta), 'beta has no rules: nothing to wait for'); // No waiting.
+    assert_same(array(), g2mlDependabotMerge_reasons(_g2mlDependabotMergeTestFacts('beta'))); // So may beta.
+    assert_same(array(), g2mlDependabotMerge_reasons(_g2mlDependabotMergeTestFacts('release-candidate'))); // And release-candidate.
 
     $short = _g2mlDependabotMergeTestFacts('alpha'); // alpha, but...
     $mainChecks = _g2mlDependabotMergeTestFacts()['checks']; // ...with only main's checks.
@@ -225,7 +220,7 @@ test('Dependabot merge rules: every branch entry has at least the floor of check
 {
     $rules = g2mlDependabotMerge_branchRules(); // The table.
 
-    assert_false(array_key_exists('beta', $rules), 'beta must have no rules until lint.yml reaches it'); // Deliberate.
+    assert_same(g2mlDependabotMerge_branches(), array_values(array_intersect(g2mlDependabotMerge_branches(), array_keys($rules))), 'Every one of the four branches needs rules'); // All four.
 
     foreach ($rules as $branch => $entry) // Each branch.
     {
