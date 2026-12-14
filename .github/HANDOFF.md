@@ -6,7 +6,7 @@ Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-
 ## Goal
 
 First version ready to install and launch, old data moved across. Ask the owner in plain words;
-search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-141) and #243 before asking.
+search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-147) and #243 before asking.
 Rules: `.llm-rules/`; at most 3 helper agents at once. Done means [docs/GOALS.md](../docs/GOALS.md);
 needs [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md); order [docs/PLAN.md](../docs/PLAN.md).
 Wizard and updater: [docs/plans/2026-12-01-install-upgrade-and-updater.md](../docs/plans/2026-12-01-install-upgrade-and-updater.md).
@@ -22,10 +22,21 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- The backport workflow fix is on `main` (pull request #411, merged with the owner's approval); first run passed.
+- **Security pull requests #412 (`main`), #413 (`alpha`), #414 (`beta`), #415 (`release-candidate`): open, not
+  merged.** They fix the four code scanning alerts (brand kit page). GitHub starts no checks: the organisation's
+  payments failed or its Actions spending limit is reached. Owner's answer (2026-12-14): leave them open. Once
+  billing is fixed: re-run checks, merge when all green (the owner asked for that), watch what runs afterwards.
+  Branches are `fix/2026-12-14-security-alerts-<branch>`.
+- **Security automation** (self-merging Dependabot updates, weekly scan, `docs/SECURITY_AUTOMATION.md`) is on the
+  working branch only. **It has never run on GitHub.** Needs its own pull requests (ask the owner first) and an
+  access token the owner creates (steps in that document).
+- **A 30-day trial of GitHub's paid security features is on** (D-145, from 2026-12-14): CodeQL default setup,
+  secret scanning, push protection. What happens at the end is not decided.
+- The backport workflow fix is on `main` (pull request #411).
 - Merged and reviewed by Opus: CueRCode's requests #358 to #363 (migration 062, seed 128). #361's live set-up is
   not done: it needs the real site (steps in `docs/DEPLOYMENT.md`).
-- **Being built:** D-140, moved links with no person go to their organisation's administrator (#405).
+- Done: D-140 and D-144, moved links with no person go to their organisation's administrator (#405).
+  Reviewed by Opus; the delete-one-link fix in My Links has not had its own review.
 - Merged and reviewed by Opus: the upgraded-equals-fresh test (W10, #383; differences left on #410).
 - Merged and reviewed by Opus: upgrade screens (W7c; points on #409), database backups (W6), release
   signature checks and release scripts (U2, U3; points on #384). The release key file is empty until the owner
@@ -50,7 +61,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
 
-**Next free numbers:** decision D-142, migration 063.
+**Next free numbers:** decision D-148, migration 063.
 
 ## Not tested anywhere
 
@@ -83,12 +94,14 @@ real customer data: never print, copy or commit a row.
 
 ## Last verified
 
-On this Mac, at `48492dc` on 2026-12-01: 1678 unit tests (PHP 8.4, 8.5, 8.6) and 716 database tests (the same three, each with MySQL 8.4 and MariaDB 11.4): all passed. On GitHub only the lint and database-import checks run on pushes. No page has been
+On this Mac, 2026-12-14, at `3965845`: 2112 unit tests (PHP 8.4, 8.5, 8.6) and 857 database tests (the same
+three, each with MySQL 8.4 and MariaDB 11.4): all passed. The later one-line workflow fix (`7fa5656`) passed the
+unit tests only. On GitHub only the lint and database-import checks run on pushes. No page has been
 checked in the owner's browser, on a real server, or with real outside services.
 
 ## Waiting on the owner
 
-The old database export (D-010) · outgoing e-mail with SPF and DKIM · security@go2my.link receiving
+GitHub billing (blocks every check) · access token for self-merging updates · The old database export (D-010) · outgoing e-mail with SPF and DKIM · security@go2my.link receiving
 mail (D-059) · legal review (D-014, `docs/LEGAL_REVIEW.md`) · Dreamhost folder and GitHub
 environment (`docs/DEPLOYMENT.md`, "Owner set-up") · anti-robot keys (staff page
 `/staff/captcha`) · retiring the old database user, only at the end of the move (D-015) · the release
