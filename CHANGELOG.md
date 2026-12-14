@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔒 Brand kit preview page
+
+- The preview page now opens only plain file paths inside the kit (code scanning alerts, `js/xss-through-dom`).
+
 ### 🔒 Security & 🐛 Fixed — 2026-06-04 deployment-readiness audit remediation
 
 - 🔐 **`.gitignore` guards for plaintext credentials** — added `**/dbConfig.php` and `**/public_html_legacy/` so the legacy MWlink config (which held a plaintext production DB credential) can never be committed. The credential was verified never committed to git history; it must still be rotated out-of-band. (#93)
