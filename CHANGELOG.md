@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔒 Brand kit preview page
+
+- The preview page now opens only plain file paths inside the kit (code scanning alerts, `js/xss-through-dom`).
+
 ### 🚨 BREAKING — 2026-07 launch-prep cycle (API, Component C, CI/deploy hardening)
 
 - **BREAKING: per-component credential directory renamed `_auth_keys/` → `.auth/`.** Every
