@@ -16,16 +16,15 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 - **Branch:** `feat/2026-09-21-linkspage-and-sweep` (work here directly). Nothing is on `alpha`; one pull
   request later, only when the owner says.
-- **Last reviewed-and-pushed code commit:** `54dc54a`.
+- **Last reviewed-and-pushed code commit:** `54f8524`.
 - **The owner's overrides** (this feature, this branch only): commit with `G2ML_ALLOW_COMMIT=1`, push with
   `G2ML_ALLOW_PUSH=1`. Never push `alpha`, `beta`, `release-candidate` or `main`.
 
 ## In flight
 
-- **Being re-checked (Opus):** W8 with L7, the old-data stage in the wizard (#389, #383), with the review
-  fixes: checking runs in short pieces (`web/_functions/setup/old_verify.php`), result lists are stored and
-  must be shown before they can be accepted, a leftover copy is not reused without asking. Left out of L7
-  (#407): dashboard banner, maintenance hold (needs W5), activity-log entries, "copy the history again".
+- **Being built, not reviewed, not pushed:** W5, maintenance mode (#383), in its own worktree under
+  `.claude/worktrees/agent-a3962c19639879034`. Next: Opus review, then merge.
+- Done and reviewed by Opus: W8 with L7, the old-data stage in the wizard (`54f8524`; smaller points #407).
 - Done and reviewed by Opus: plan engine (#383 W4), wizard access (W7a, D-137), first install through the
   wizard (W7b; `install/` removed), and the fixes that let the real export move (#402, #403, D-138).
 - Practice move of the 2026-12-08 export: all counts pass on MySQL 8.4 (not tried on MariaDB since the
@@ -33,12 +32,12 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 - **Asked of the owner, unanswered:** who owns 45 moved links that have an organisation but no person
   (#405). The builder's two cautious choices were put to the owner too: the old `[default]` administrator
   comes across as an ordinary user, and its short web address becomes an extra address.
-- Smaller findings: #397, #398, #399, #400, #401, #404, #406, #407.
+- Smaller findings: #397, #398, #399, #400, #401, #404, #406, #407, #408 (one unit test failed once, cause unknown).
 
 ## Next, in order
 
-1. Opus re-check of the old-data stage fixes; fix only what is serious.
-2. W5, W6, W7c, W9, W10, U1 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
+1. Review and merge W5.
+2. W6, W7c, W9, W10, U1 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
 3. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
 4. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
