@@ -66,6 +66,23 @@
 -- links, roles or owners, and it cannot see a change made to an old row that
 -- was left behind (that row is simply listed again in section 2).
 --
+-- RUN WHOLE OR IN PIECES (#389). By hand and from the command line the file
+-- is run whole, in one go, as before. The setup wizard cannot do that: a web
+-- request on shared hosting may be stopped after 30 seconds, and on a large
+-- history the whole file takes minutes. So the file is cut into pieces by
+-- lines that start "-- @@piece NAME". The wizard runs the part before the
+-- first such line (the setup) and then ONE piece per step, saving each
+-- piece's answers as it goes. The history pieces can also be run on a range
+-- of numbers: the wizard sets @g2ml_verify_old_from and @g2ml_verify_old_to
+-- (old history numbers) or @g2ml_verify_new_from and @g2ml_verify_new_to
+-- (this site's history numbers), adds up the counts of every range, and puts
+-- the totals back into the same variables before it runs the last piece
+-- (overall). When those variables are empty (NULL), as they are by hand,
+-- every row is read. The wizard's result is therefore worked out by this
+-- same text, and both ways give the same result
+-- (web/_functions/setup/old_verify.php; tests/integration/
+-- legacy_data_move_test.php checks it, with planted faults of every kind).
+--
 -- @package    Go2My.Link
 -- @subpackage Database
 -- @since      #317
@@ -107,6 +124,23 @@ PREPARE g2ml_verify_statement FROM @g2ml_verify_sql;
 EXECUTE g2ml_verify_statement;
 DEALLOCATE PREPARE g2ml_verify_statement;
 
+-- The history clean-up's settings, which section 4 allows for (see there).
+SET @g2ml_verify_clean_days = LEAST(3650, CAST(COALESCE(
+    (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_anonymise_days' AND `settingScope` = 'System'),
+    (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_anonymise_days' AND `settingScope` = 'Default'),
+    '0') AS UNSIGNED));
+SET @g2ml_verify_purge_days = LEAST(3650, CAST(COALESCE(
+    (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_purge_days' AND `settingScope` = 'System'),
+    (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_purge_days' AND `settingScope` = 'Default'),
+    '0') AS UNSIGNED));
+SET @g2ml_verify_clean_up_on = CASE
+    WHEN LOWER(COALESCE(
+        (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.enforcement_enabled' AND `settingScope` = 'System'),
+        (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.enforcement_enabled' AND `settingScope` = 'Default'),
+        '0')) IN ('1', 'true', 'yes', 'on')
+    THEN 1 ELSE 0 END;
+
+-- @@piece counts
 -- ============================================================================
 -- 1. Counts: old rows against what happened to them
 -- ============================================================================
@@ -219,6 +253,7 @@ FROM (
             WHERE `m`.`legacyTable` = 'tblSettings')
 ) `t`;
 
+-- @@piece lists
 -- ============================================================================
 -- 2. Every old row left behind, and why (docs/MIGRATION_PLAN.md explains
 --    each reason)
@@ -288,6 +323,7 @@ FROM `tblLegacyImportSkipped` `s`
 WHERE `s`.`legacyTable` IN ('tblSettingsDictionary', 'tblSettings')
 ORDER BY `s`.`legacyTable`, `s`.`legacyKey`;
 
+-- @@piece look
 -- ============================================================================
 -- 3. Things to look at (nothing is missing)
 -- ============================================================================
@@ -585,35 +621,45 @@ WHERE `m`.`newKey` = '[default]';
 -- activity_log_purge_days, off by default) is on and the row is older than
 -- its limit; otherwise it makes the result NEEDS YOUR DECISION.
 
-SET @g2ml_verify_clean_days = LEAST(3650, CAST(COALESCE(
-    (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_anonymise_days' AND `settingScope` = 'System'),
-    (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_anonymise_days' AND `settingScope` = 'Default'),
-    '0') AS UNSIGNED));
-SET @g2ml_verify_purge_days = LEAST(3650, CAST(COALESCE(
-    (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_purge_days' AND `settingScope` = 'System'),
-    (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.activity_log_purge_days' AND `settingScope` = 'Default'),
-    '0') AS UNSIGNED));
-SET @g2ml_verify_clean_up_on = CASE
-    WHEN LOWER(COALESCE(
-        (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.enforcement_enabled' AND `settingScope` = 'System'),
-        (SELECT MIN(`settingValue`) FROM `tblSettings` WHERE `settingID` = 'retention.enforcement_enabled' AND `settingScope` = 'Default'),
-        '0')) IN ('1', 'true', 'yes', 'on')
-    THEN 1 ELSE 0 END;
-
+-- @@piece history_old
+-- The old history, by old number: how many rows, how many the move has
+-- recorded as copied, and how many recorded rows the purge would delete.
 SELECT COUNT(*),
        IFNULL(SUM(CASE WHEN EXISTS (
                 SELECT 1 FROM `tblLegacyImportMap` `m`
                 WHERE `m`.`legacyTable` = 'tblActivityLog'
                   AND `m`.`legacyKey` = CONVERT(`o`.`logUID` USING utf8mb4) COLLATE utf8mb4_bin) THEN 1 ELSE 0 END), 0)
 FROM `mwtools_mwlink`.`tblActivityLog` `o`
+WHERE (@g2ml_verify_old_from IS NULL OR `o`.`logUID` >= @g2ml_verify_old_from)
+  AND (@g2ml_verify_old_to IS NULL OR `o`.`logUID` <= @g2ml_verify_old_to)
 INTO @g2ml_verify_old_rows, @g2ml_verify_old_recorded;
 
+-- Recorded (copied once) old rows of an age the purge deletes.
+SELECT COUNT(*)
+FROM `mwtools_mwlink`.`tblActivityLog` `o`
+INNER JOIN `tblLegacyImportMap` `m`
+        ON `m`.`legacyTable` = 'tblActivityLog'
+       AND `m`.`legacyKey` = CONVERT(`o`.`logUID` USING utf8mb4) COLLATE utf8mb4_bin
+WHERE @g2ml_verify_purge_days > 0
+  AND (@g2ml_verify_old_from IS NULL OR `o`.`logUID` >= @g2ml_verify_old_from)
+  AND (@g2ml_verify_old_to IS NULL OR `o`.`logUID` <= @g2ml_verify_old_to)
+  AND IFNULL(NULLIF(NULLIF(CAST(`o`.`activityStart` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00'), '1970-01-01 00:00:00') < NOW() - INTERVAL @g2ml_verify_purge_days DAY
+INTO @g2ml_verify_recorded_past_purge;
+
+-- @@piece history_twice
+-- Copied rows, and how many different old rows they come from (a row
+-- copied twice shows as a difference). This reads the whole history once;
+-- it cannot be cut into ranges, as a second copy can be anywhere.
 SELECT COUNT(*),
        COUNT(DISTINCT JSON_UNQUOTE(JSON_EXTRACT(`logData`, '$.legacy_logUID')))
 FROM `tblActivityLog`
 WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL
 INTO @g2ml_verify_new_rows, @g2ml_verify_new_distinct;
 
+-- @@piece history_new
+-- Every copied row compared with its old row, by this site's history
+-- number, then the first rows that differ, then the count for the report
+-- on erased addresses.
 SELECT COUNT(*),
        IFNULL(SUM(CASE WHEN (`r`.`strictDiffers` = 1 OR NOT ((`r`.`ipSame` = 1 OR (`r`.`ipBlank` = 1 AND (`r`.`erased` = 1 OR `r`.`pastCleanUp` = 1))) AND (`r`.`agentSame` = 1 OR (`r`.`agentBlank` = 1 AND (`r`.`erased` = 1 OR `r`.`pastCleanUp` = 1))) AND (`r`.`refererSame` = 1 OR `r`.`refererScrubbed` = 1 OR (`r`.`refererBlank` = 1 AND (`r`.`erased` = 1 AND `r`.`isClick` = 0))) AND (`r`.`pathSame` = 1 OR `r`.`pathScrubbed` = 1 OR (`r`.`pathBlank` = 1 AND (`r`.`erased` = 1 AND `r`.`isClick` = 0))) AND (`r`.`destinationSame` = 1 OR (`r`.`destinationBlank` = 1 AND (`r`.`erased` = 1 AND `r`.`isClick` = 0))) AND (`r`.`userSame` = 1 OR `r`.`userScrubbed` = 1 OR (`r`.`userErased` = 1 AND `r`.`erased` = 1)) AND (`r`.`keySame` = 1 OR `r`.`keyScrubbed` = 1 OR (`r`.`keyErased` = 1 AND `r`.`erased` = 1)) AND (`r`.`errorTypeSame` = 1 OR `r`.`errorTypeScrubbed` = 1) AND (`r`.`errorDebugSame` = 1 OR `r`.`errorDebugScrubbed` = 1) AND (`r`.`toolIDSame` = 1 OR `r`.`toolIDScrubbed` = 1) AND (`r`.`toolVersionSame` = 1 OR `r`.`toolVersionScrubbed` = 1) AND (`r`.`toolDevStatusSame` = 1 OR `r`.`toolDevStatusScrubbed` = 1) AND (`r`.`toolVerBuildTimeSame` = 1) AND (`r`.`logReqIPHexSame` = 1 OR (`r`.`logReqIPHexErased` = 1 AND `r`.`erased` = 1)) AND (`r`.`logReqDataSame` = 1 OR `r`.`logReqDataScrubbed` = 1 OR (`r`.`logReqDataErased` = 1 AND `r`.`erased` = 1)) AND (`r`.`requestLastUpdateSame` = 1))) THEN 1 ELSE 0 END), 0),
        IFNULL(SUM(CASE WHEN NOT (`r`.`strictDiffers` = 1 OR NOT ((`r`.`ipSame` = 1 OR (`r`.`ipBlank` = 1 AND (`r`.`erased` = 1 OR `r`.`pastCleanUp` = 1))) AND (`r`.`agentSame` = 1 OR (`r`.`agentBlank` = 1 AND (`r`.`erased` = 1 OR `r`.`pastCleanUp` = 1))) AND (`r`.`refererSame` = 1 OR `r`.`refererScrubbed` = 1 OR (`r`.`refererBlank` = 1 AND (`r`.`erased` = 1 AND `r`.`isClick` = 0))) AND (`r`.`pathSame` = 1 OR `r`.`pathScrubbed` = 1 OR (`r`.`pathBlank` = 1 AND (`r`.`erased` = 1 AND `r`.`isClick` = 0))) AND (`r`.`destinationSame` = 1 OR (`r`.`destinationBlank` = 1 AND (`r`.`erased` = 1 AND `r`.`isClick` = 0))) AND (`r`.`userSame` = 1 OR `r`.`userScrubbed` = 1 OR (`r`.`userErased` = 1 AND `r`.`erased` = 1)) AND (`r`.`keySame` = 1 OR `r`.`keyScrubbed` = 1 OR (`r`.`keyErased` = 1 AND `r`.`erased` = 1)) AND (`r`.`errorTypeSame` = 1 OR `r`.`errorTypeScrubbed` = 1) AND (`r`.`errorDebugSame` = 1 OR `r`.`errorDebugScrubbed` = 1) AND (`r`.`toolIDSame` = 1 OR `r`.`toolIDScrubbed` = 1) AND (`r`.`toolVersionSame` = 1 OR `r`.`toolVersionScrubbed` = 1) AND (`r`.`toolDevStatusSame` = 1 OR `r`.`toolDevStatusScrubbed` = 1) AND (`r`.`toolVerBuildTimeSame` = 1) AND (`r`.`logReqIPHexSame` = 1 OR (`r`.`logReqIPHexErased` = 1 AND `r`.`erased` = 1)) AND (`r`.`logReqDataSame` = 1 OR `r`.`logReqDataScrubbed` = 1 OR (`r`.`logReqDataErased` = 1 AND `r`.`erased` = 1)) AND (`r`.`requestLastUpdateSame` = 1))) AND NOT (`r`.`ipSame` = 1 AND `r`.`agentSame` = 1 AND `r`.`refererSame` = 1 AND `r`.`pathSame` = 1 AND `r`.`destinationSame` = 1 AND `r`.`userSame` = 1 AND `r`.`keySame` = 1 AND `r`.`errorTypeSame` = 1 AND `r`.`errorDebugSame` = 1 AND `r`.`toolIDSame` = 1 AND `r`.`toolVersionSame` = 1 AND `r`.`toolDevStatusSame` = 1 AND `r`.`toolVerBuildTimeSame` = 1 AND `r`.`logReqIPHexSame` = 1 AND `r`.`logReqDataSame` = 1 AND `r`.`requestLastUpdateSame` = 1) AND `r`.`erased` = 1 THEN 1 ELSE 0 END), 0),
@@ -850,6 +896,8 @@ FROM (
                     CASE WHEN JSON_EXTRACT(`n`.`logData`, '$.requestLastUpdate') IS NULL OR JSON_TYPE(JSON_EXTRACT(`n`.`logData`, '$.requestLastUpdate')) = 'NULL' THEN NULL ELSE CAST(JSON_UNQUOTE(JSON_EXTRACT(`n`.`logData`, '$.requestLastUpdate')) AS CHAR) END AS `v_requestLastUpdate`
                 FROM `tblActivityLog` `n`
                 WHERE JSON_EXTRACT(`n`.`logData`, '$.legacy_logUID') IS NOT NULL
+                  AND (@g2ml_verify_new_from IS NULL OR `n`.`logUID` >= @g2ml_verify_new_from)
+                  AND (@g2ml_verify_new_to IS NULL OR `n`.`logUID` <= @g2ml_verify_new_to)
             ) `n`
             INNER JOIN `mwtools_mwlink`.`tblActivityLog` `o`
                     ON `o`.`logUID` = `n`.`oldNumber`
@@ -861,58 +909,6 @@ FROM (
 ) `r`
 INTO @g2ml_verify_matched, @g2ml_verify_different, @g2ml_verify_cleaned_erasure, @g2ml_verify_cleaned_other,
      @g2ml_verify_cleaned_by_clean_up, @g2ml_verify_matched_past_purge;
-
--- Recorded (copied once) old rows of an age the purge deletes.
-SELECT COUNT(*)
-FROM `mwtools_mwlink`.`tblActivityLog` `o`
-INNER JOIN `tblLegacyImportMap` `m`
-        ON `m`.`legacyTable` = 'tblActivityLog'
-       AND `m`.`legacyKey` = CONVERT(`o`.`logUID` USING utf8mb4) COLLATE utf8mb4_bin
-WHERE @g2ml_verify_purge_days > 0
-  AND IFNULL(NULLIF(NULLIF(CAST(`o`.`activityStart` AS CHAR), '0000-00-00 00:00:00'), '0000-00-00'), '1970-01-01 00:00:00') < NOW() - INTERVAL @g2ml_verify_purge_days DAY
-INTO @g2ml_verify_recorded_past_purge;
-
-SET @g2ml_verify_cleaned  = @g2ml_verify_cleaned_erasure + @g2ml_verify_cleaned_other;
--- copied once, gone now
-SET @g2ml_verify_gone     = @g2ml_verify_old_recorded - @g2ml_verify_matched;
-SET @g2ml_verify_purged   = CASE WHEN @g2ml_verify_clean_up_on = 1
-                                 THEN LEAST(@g2ml_verify_gone, @g2ml_verify_recorded_past_purge - @g2ml_verify_matched_past_purge)
-                                 ELSE 0 END;
-SET @g2ml_verify_not_copied = @g2ml_verify_old_rows - @g2ml_verify_old_recorded;
--- What a person must decide about the history: rows that look cleaned by a
--- clean-up that is switched off now, and copied rows that are gone for no
--- reason the move knows.
-SET @g2ml_verify_history_decisions =
-      CASE WHEN @g2ml_verify_clean_up_on = 1 THEN 0 ELSE @g2ml_verify_cleaned_by_clean_up END
-    + (@g2ml_verify_gone - @g2ml_verify_purged);
-
-SELECT '4. Activity history' AS `section`,
-       CAST(@g2ml_verify_old_rows AS UNSIGNED) AS `oldRows`,
-       CAST(@g2ml_verify_new_rows AS UNSIGNED) AS `copiedRows`,
-       CAST(@g2ml_verify_matched - @g2ml_verify_different - @g2ml_verify_cleaned AS SIGNED) AS `copiedExactly`,
-       CAST(@g2ml_verify_cleaned_erasure AS UNSIGNED) AS `cleanedByErasure`,
-       CAST(@g2ml_verify_cleaned_by_clean_up AS UNSIGNED) AS `cleanedByCleanUp`,
-       CAST(@g2ml_verify_cleaned AS UNSIGNED) AS `copiedThenCleaned`,
-       CAST(@g2ml_verify_different AS UNSIGNED) AS `different`,
-       CAST(@g2ml_verify_purged AS UNSIGNED) AS `deletedByCleanUp`,
-       CAST(@g2ml_verify_gone - @g2ml_verify_purged AS SIGNED) AS `goneForNoKnownReason`,
-       CAST(@g2ml_verify_not_copied AS SIGNED) AS `notCopied`,
-       CAST(@g2ml_verify_new_rows - @g2ml_verify_matched AS SIGNED) AS `copiedButNotInThisExport`,
-       CAST(@g2ml_verify_clean_days AS UNSIGNED) AS `cleanUpDays`,
-       CASE WHEN @g2ml_verify_clean_up_on = 1 THEN 'on' ELSE 'off' END AS `cleanUpSwitch`,
-       CASE
-           WHEN @g2ml_verify_new_rows <> @g2ml_verify_new_distinct
-           THEN 'FAIL: an old row was copied twice'
-           WHEN @g2ml_verify_different > 0
-           THEN 'FAIL: copied rows differ from the old rows (see the list below)'
-           WHEN @g2ml_verify_not_copied > 0
-           THEN 'FAIL: not all copied yet (run step 007 again)'
-           WHEN @g2ml_verify_matched < @g2ml_verify_new_rows
-           THEN 'FAIL: rows were copied that this export does not have (is it an older export?)'
-           WHEN @g2ml_verify_history_decisions > 0
-           THEN 'NEEDS YOUR DECISION: rows look cleaned by the clean-up while it is switched off, or copied rows are gone'
-           ELSE 'PASS'
-       END AS `status`;
 
 -- The first 20 rows that differ, by old number.
 SELECT '4. History rows that differ' AS `section`,
@@ -1166,6 +1162,8 @@ FROM (
                     CASE WHEN JSON_EXTRACT(`n`.`logData`, '$.requestLastUpdate') IS NULL OR JSON_TYPE(JSON_EXTRACT(`n`.`logData`, '$.requestLastUpdate')) = 'NULL' THEN NULL ELSE CAST(JSON_UNQUOTE(JSON_EXTRACT(`n`.`logData`, '$.requestLastUpdate')) AS CHAR) END AS `v_requestLastUpdate`
                 FROM `tblActivityLog` `n`
                 WHERE JSON_EXTRACT(`n`.`logData`, '$.legacy_logUID') IS NOT NULL
+                  AND (@g2ml_verify_new_from IS NULL OR `n`.`logUID` >= @g2ml_verify_new_from)
+                  AND (@g2ml_verify_new_to IS NULL OR `n`.`logUID` <= @g2ml_verify_new_to)
             ) `n`
             INNER JOIN `mwtools_mwlink`.`tblActivityLog` `o`
                     ON `o`.`logUID` = `n`.`oldNumber`
@@ -1187,11 +1185,11 @@ LIMIT 20;
 -- them so a person can decide whether to run the erasure's clean-up again.
 -- It may also count a near miss (jimbob@example.test for bob@example.test),
 -- which erasure rightly leaves alone. It does not change the result.
-SELECT '4. History rows still holding an erased person''s address' AS `section`,
-       CAST(COUNT(*) AS UNSIGNED) AS `rows`,
-       'Report only; see the comment in verify_old_data_move.sql' AS `note`
+SELECT COUNT(*)
 FROM `tblActivityLog` `n`
 WHERE JSON_EXTRACT(`n`.`logData`, '$.legacy_logUID') IS NOT NULL
+  AND (@g2ml_verify_new_from IS NULL OR `n`.`logUID` >= @g2ml_verify_new_from)
+  AND (@g2ml_verify_new_to IS NULL OR `n`.`logUID` <= @g2ml_verify_new_to)
   AND EXISTS (
         SELECT 1
         FROM `mwtools_mwlink`.`tblCustomers` `c`
@@ -1204,7 +1202,57 @@ WHERE JSON_EXTRACT(`n`.`logData`, '$.legacy_logUID') IS NOT NULL
           AND IFNULL(`c`.`custContactEmail`, '') <> ''
           AND (INSTR(LOWER(CONVERT(CONCAT_WS(' ', CAST(`n`.`logData` AS CHAR), `n`.`requestPath`, `n`.`requestReferer`) USING utf8mb4)) COLLATE utf8mb4_bin, LOWER(CONVERT(`c`.`custContactEmail` USING utf8mb4)) COLLATE utf8mb4_bin) > 0
                OR INSTR(LOWER(CONVERT(CONCAT_WS(' ', CAST(`n`.`logData` AS CHAR), `n`.`requestPath`, `n`.`requestReferer`) USING utf8mb4)) COLLATE utf8mb4_bin, REPLACE(LOWER(CONVERT(`c`.`custContactEmail` USING utf8mb4)) COLLATE utf8mb4_bin, '@', '%40')) > 0)
-  );
+  )
+INTO @g2ml_verify_erased_address_rows;
+
+-- @@piece overall
+SET @g2ml_verify_cleaned  = @g2ml_verify_cleaned_erasure + @g2ml_verify_cleaned_other;
+-- copied once, gone now
+SET @g2ml_verify_gone     = @g2ml_verify_old_recorded - @g2ml_verify_matched;
+SET @g2ml_verify_purged   = CASE WHEN @g2ml_verify_clean_up_on = 1
+                                 THEN LEAST(@g2ml_verify_gone, @g2ml_verify_recorded_past_purge - @g2ml_verify_matched_past_purge)
+                                 ELSE 0 END;
+SET @g2ml_verify_not_copied = @g2ml_verify_old_rows - @g2ml_verify_old_recorded;
+-- What a person must decide about the history: rows that look cleaned by a
+-- clean-up that is switched off now, and copied rows that are gone for no
+-- reason the move knows.
+SET @g2ml_verify_history_decisions =
+      CASE WHEN @g2ml_verify_clean_up_on = 1 THEN 0 ELSE @g2ml_verify_cleaned_by_clean_up END
+    + (@g2ml_verify_gone - @g2ml_verify_purged);
+
+SELECT '4. Activity history' AS `section`,
+       CAST(@g2ml_verify_old_rows AS UNSIGNED) AS `oldRows`,
+       CAST(@g2ml_verify_new_rows AS UNSIGNED) AS `copiedRows`,
+       CAST(@g2ml_verify_matched - @g2ml_verify_different - @g2ml_verify_cleaned AS SIGNED) AS `copiedExactly`,
+       CAST(@g2ml_verify_cleaned_erasure AS UNSIGNED) AS `cleanedByErasure`,
+       CAST(@g2ml_verify_cleaned_by_clean_up AS UNSIGNED) AS `cleanedByCleanUp`,
+       CAST(@g2ml_verify_cleaned AS UNSIGNED) AS `copiedThenCleaned`,
+       CAST(@g2ml_verify_different AS UNSIGNED) AS `different`,
+       CAST(@g2ml_verify_purged AS UNSIGNED) AS `deletedByCleanUp`,
+       CAST(@g2ml_verify_gone - @g2ml_verify_purged AS SIGNED) AS `goneForNoKnownReason`,
+       CAST(@g2ml_verify_not_copied AS SIGNED) AS `notCopied`,
+       CAST(@g2ml_verify_new_rows - @g2ml_verify_matched AS SIGNED) AS `copiedButNotInThisExport`,
+       CAST(@g2ml_verify_clean_days AS UNSIGNED) AS `cleanUpDays`,
+       CASE WHEN @g2ml_verify_clean_up_on = 1 THEN 'on' ELSE 'off' END AS `cleanUpSwitch`,
+       CASE
+           WHEN @g2ml_verify_new_rows <> @g2ml_verify_new_distinct
+           THEN 'FAIL: an old row was copied twice'
+           WHEN @g2ml_verify_different > 0
+           THEN 'FAIL: copied rows differ from the old rows (see the list below)'
+           WHEN @g2ml_verify_not_copied > 0
+           THEN 'FAIL: not all copied yet (run step 007 again)'
+           WHEN @g2ml_verify_matched < @g2ml_verify_new_rows
+           THEN 'FAIL: rows were copied that this export does not have (is it an older export?)'
+           WHEN @g2ml_verify_history_decisions > 0
+           THEN 'NEEDS YOUR DECISION: rows look cleaned by the clean-up while it is switched off, or copied rows are gone'
+           ELSE 'PASS'
+       END AS `status`;
+
+-- The count of copied history rows still holding an erased person's
+-- address (worked out in the history_new piece; report only).
+SELECT '4. History rows still holding an erased person''s address' AS `section`,
+       CAST(@g2ml_verify_erased_address_rows AS UNSIGNED) AS `rows`,
+       'Report only; see the comment in verify_old_data_move.sql' AS `note`;
 
 SET @g2ml_verify_activity_ok = (
     @g2ml_verify_new_rows = @g2ml_verify_new_distinct

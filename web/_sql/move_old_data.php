@@ -572,7 +572,11 @@ function g2ml_move_verify(mysqli $db, string $sqlDir, string $oldDatabase, bool 
         $acceptHistory = 1;
     }
 
-    mysqli_query($db, 'SET @g2ml_verify_accept_links = ' . $acceptLinks . ', @g2ml_verify_accept_history = ' . $acceptHistory);
+    // The whole file, every row: the ranges the setup wizard uses for its
+    // pieces (#389) are emptied, so a connection used for them before
+    // cannot cut this run short.
+    mysqli_query($db, 'SET @g2ml_verify_accept_links = ' . $acceptLinks . ', @g2ml_verify_accept_history = ' . $acceptHistory
+        . ', @g2ml_verify_old_from = NULL, @g2ml_verify_old_to = NULL, @g2ml_verify_new_from = NULL, @g2ml_verify_new_to = NULL');
 
     $result                  = g2ml_move_run_file($db, $sqlDir, 'verify_old_data_move.sql', $oldDatabase);
     $result['needsDecision'] = false;

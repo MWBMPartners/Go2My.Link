@@ -70,6 +70,7 @@ if (!defined('G2ML_MOVE_FUNCTIONS_ONLY')) // The move program must not run itsel
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'old_source_copy.php'; // The read-only doorway, the fit check and the copier.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'old_import_gate.php'; // Who may run the import.
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_sql' . DIRECTORY_SEPARATOR . 'move_old_data.php'; // The check, move and verification.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'old_verify.php'; // The check after moving, in short pieces.
 
 // The private note of how far the run has got.
 if (!defined('G2ML_OLD_STAGE_STATE_FILE'))
@@ -545,6 +546,7 @@ function g2ml_oldStagePost(array $context, string $action): array
         'old_check'   => 'g2ml_oldStageDoCheck',
         'old_move'    => 'g2ml_oldStageDoMove',
         'old_verify'  => 'g2ml_oldStageDoVerify',
+        'old_accept_lists' => 'g2ml_oldStageDoAcceptLists',
         'old_newer'   => 'g2ml_oldStageDoNewer',
         'old_finish'  => 'g2ml_oldStageDoFinish',
         'old_discard' => 'g2ml_oldStageDoDiscard',
@@ -775,12 +777,14 @@ function g2ml_oldStageRunTest(array $context, mysqli $new, array $old, array $st
     }
     elseif ($check['ok'] === true) // Is it safe to use?
     {
-        $owned = g2ml_oldCopyCheckOwned($new, $tempDb, $check['allow_list'], true); // Empty, or an earlier copy.
+        $earlier = g2ml_oldStageEarlierCopy($new, $tempDb, $check['allow_list']); // Empty, or an earlier copy, or something else.
 
-        if ($owned['ok'] !== true) // Holds something else.
+        if ($earlier['ok'] !== true) // Holds something else.
         {
-            $report['problems'][] = $owned['message']; // Said.
+            $report['problems'][] = $earlier['message']; // Said.
         }
+
+        $report['earlier_copy'] = $earlier['found']; // Offered to be thrown away before copying.
     }
 
     $link->close(); // Done with the old server for now.
@@ -859,6 +863,53 @@ function g2ml_oldStageDoAccept(array $context, mysqli $new, array $state): array
 }
 
 /**
+ * Whether the temporary database holds an earlier copy (any copied row, any
+ * saved progress, or answers of a check). An empty database, or tables made by
+ * a first press that copied nothing, is not one.
+ *
+ * @param  mysqli               $new
+ * @param  string               $tempDb
+ * @param  array<string, mixed> $allow
+ * @return array{ok: bool, message: string, found: bool}
+ */
+function g2ml_oldStageEarlierCopy(mysqli $new, string $tempDb, array $allow): array
+{
+    $owned = g2ml_oldCopyCheckOwned($new, $tempDb, $allow, true); // Only the copier's own tables, or nothing.
+
+    if ($owned['ok'] !== true) // Something else is there, or it could not be read.
+    {
+        return array('ok' => false, 'message' => $owned['message'], 'found' => false); // Why.
+    }
+
+    if ($owned['empty'] === true) // Nothing at all.
+    {
+        return array('ok' => true, 'message' => '', 'found' => false); // No copy.
+    }
+
+    if (in_array(G2ML_OLD_COPY_RESULTS_TABLE, $owned['tables'], true)) // A check ran on a copy here.
+    {
+        return array('ok' => true, 'message' => '', 'found' => true); // A copy.
+    }
+
+    $load = g2ml_oldCopyLoadStates($new, $tempDb); // The saved progress.
+
+    if ($load['ok'] !== true) // Not read.
+    {
+        return array('ok' => false, 'message' => $load['message'], 'found' => false); // Why.
+    }
+
+    foreach ($load['states'] as $row) // Each table's progress.
+    {
+        if ($row['rowsCopied'] > 0 || $row['phase'] !== 'pending' || $row['takenAt'] !== null) // Something was copied.
+        {
+            return array('ok' => true, 'message' => '', 'found' => true); // A copy.
+        }
+    }
+
+    return array('ok' => true, 'message' => '', 'found' => false); // Tables only, nothing in them.
+}
+
+/**
  * O4: copy the old tables into the temporary database, a few batches a request.
  *
  * @param  array<string, mixed> $context
@@ -880,6 +931,31 @@ function g2ml_oldStageDoCopy(array $context, mysqli $new, array $state): array
         if ($report['can_write'] === true && g2ml_installField($context['post'], 'ack_write') !== '1') // The warning was not accepted.
         {
             return g2ml_oldStageAnswer(422, 'Tick the box that says you know the old database user may do more than read.'); // Said.
+        }
+
+        // An earlier copy is never used again without being asked: it may be old, and a check run on it would describe old data.
+        $earlier = g2ml_oldStageEarlierCopy($new, $state['temp_db'], $state['allow_list']); // Looked at again now.
+
+        if ($earlier['ok'] !== true) // Holds something else, or could not be read.
+        {
+            return g2ml_oldStageAnswer(422, $earlier['message']); // Why; nothing was touched.
+        }
+
+        if ($earlier['found'] === true && g2ml_installField($context['post'], 'fresh_copy') !== '1') // Not agreed.
+        {
+            return g2ml_oldStageAnswer(409, 'The temporary database still holds an earlier copy of the old data. Tick the box to throw it away and copy again. Nothing was changed.'); // Said.
+        }
+
+        if ($earlier['found'] === true) // Agreed: emptied first, so the new copy starts from nothing.
+        {
+            $emptied = g2ml_oldCopyEmpty($new, $state['temp_db'], (string) $context['creds']['name'], $state['settings']['database'], $state['allow_list']); // Only this copier's tables.
+
+            if ($emptied['ok'] !== true) // Not emptied.
+            {
+                return g2ml_oldStageAnswer(503, $emptied['message']); // Why.
+            }
+
+            g2ml_wizardLog('old-data import: an earlier copy was thrown away before copying again'); // Logged.
         }
     }
     elseif ($state['phase'] !== 'copy') // Not copying.
@@ -938,9 +1014,14 @@ function g2ml_oldStageDoCopy(array $context, mysqli $new, array $state): array
             $progress             = g2ml_oldCopyProgress($new, $state['temp_db']); // When it was taken.
             $state['phase']       = 'copied';
             $state['copy_taken']  = $progress['taken_at'];
-            g2ml_oldStageSave($context, $state); // Kept.
-            g2ml_wizardLog('old-data import: the copy is complete'); // Logged.
             $old['link']->close(); // Done with the old server.
+
+            if (g2ml_oldStageSave($context, $state) !== true) // Not kept: the next press finds the copy complete and tries again.
+            {
+                return g2ml_oldStageAnswer(503, 'The copy is complete, but the wizard could not write its note in web/_auth_keys. Check that PHP may write there, then press "Continue".'); // Said.
+            }
+
+            g2ml_wizardLog('old-data import: the copy is complete'); // Logged.
 
             return g2ml_oldStageAnswer(200, '', 'The copy is complete.'); // Said.
         }
@@ -989,8 +1070,19 @@ function g2ml_oldStageDoCheck(array $context, mysqli $new, array $state): array
         $state['phase'] = 'checked';
     }
 
-    g2ml_oldStageSave($context, $state); // Kept.
-    g2ml_wizardLog('old-data import: the check before moving ' . (($result['ok'] === true) ? 'passed' : 'stopped')); // Logged.
+    if (g2ml_oldStageSave($context, $state) !== true) // Not kept.
+    {
+        return g2ml_oldStageAnswer(503, 'The wizard could not write its note in web/_auth_keys, so the result of the check was not kept. Check that PHP may write there, then run the check again.', '', $lists); // Said, with the lists.
+    }
+
+    $outcome = 'stopped'; // Unless it passed.
+
+    if ($result['ok'] === true) // It did.
+    {
+        $outcome = 'passed'; // Said.
+    }
+
+    g2ml_wizardLog('old-data import: the check before moving ' . $outcome); // Logged.
 
     if ($result['ok'] !== true) // Stopped.
     {
@@ -1065,7 +1157,11 @@ function g2ml_oldStageDoMove(array $context, mysqli $new, array $state): array
         if ($check['ok'] !== true) // Something changed.
         {
             $state['phase'] = 'copied';
-            g2ml_oldStageSave($context, $state); // Back to the check.
+
+            if (g2ml_oldStageSave($context, $state) !== true) // Not kept: nothing was moved, and the next press runs the check again anyway.
+            {
+                return g2ml_oldStageAnswer(503, g2ml_oldStageStopSentence($check['error']) . ' The wizard could not write its note in web/_auth_keys either.'); // Said.
+            }
 
             return g2ml_oldStageAnswer(409, g2ml_oldStageStopSentence($check['error'])); // Why.
         }
@@ -1078,10 +1174,13 @@ function g2ml_oldStageDoMove(array $context, mysqli $new, array $state): array
             return g2ml_oldStageAnswer(403, G2ML_OLD_IMPORT_REFUSAL); // Stopped here.
         }
 
-        $statement = $new->prepare('SET @g2ml_move_links_owner = ?'); // For migration 004; never part of the SQL text.
-        $statement->bind_param('s', $state['links_owner']);
-        $statement->execute();
-        $statement->close();
+        // For migration 004; never part of the SQL text.
+        $owner = g2ml_oldCopyNewQuery($new, 'SET @g2ml_move_links_owner = ?', array((string) $state['links_owner']));
+
+        if ($owner['ok'] !== true) // Not set: migration 004 would stop on it, so nothing is run.
+        {
+            return g2ml_oldStageAnswer(503, 'The database could not be told who owns the old links, so nothing more was moved. Press "Continue" to try again.'); // Said.
+        }
 
         $file   = $files[$state['move_index']]; // The next.
         $result = g2ml_move_run_file($new, $sqlDir, $file, $state['temp_db']); // One transaction.
@@ -1115,7 +1214,10 @@ function g2ml_oldStageDoMove(array $context, mysqli $new, array $state): array
             $state['move_index'] = $state['move_index'] + 1; // The next file.
         }
 
-        g2ml_oldStageSave($context, $state); // Kept after each.
+        if (g2ml_oldStageSave($context, $state) !== true) // Not kept: the file ran, and running it again is safe.
+        {
+            return g2ml_oldStageAnswer(503, 'The wizard could not write its note in web/_auth_keys after ' . basename($file) . '. That step is safe to run again: check that PHP may write there, then press "Continue".'); // Said.
+        }
 
         if ($state['move_index'] < count($files) && !g2ml_oldStageMore($started, $done)) // Enough for one request.
         {
@@ -1124,14 +1226,78 @@ function g2ml_oldStageDoMove(array $context, mysqli $new, array $state): array
     }
 
     $state['phase'] = 'moved';
-    g2ml_oldStageSave($context, $state); // Kept.
+
+    if (g2ml_oldStageSave($context, $state) !== true) // Not kept: the next press finds every file done and tries again.
+    {
+        return g2ml_oldStageAnswer(503, 'The records are moved, but the wizard could not write its note in web/_auth_keys. Check that PHP may write there, then press "Continue".'); // Said.
+    }
+
     g2ml_wizardLog('old-data import: the move finished'); // Logged.
 
     return g2ml_oldStageAnswer(200, '', 'The records are moved. Now check the result.'); // Said.
 }
 
 /**
- * O7: the verification, with the lists to read. Changes nothing in the site.
+ * The sentence for a stopped piece of the check: the library's own sentences
+ * as they are, a database's words only through g2ml_oldStageStopSentence().
+ *
+ * @param  array<string, mixed> $step The library's answer.
+ * @return string
+ */
+function g2ml_oldStageVerifySentence(array $step): string
+{
+    if (isset($step['databaseError']) && $step['databaseError'] === true) // The database's own words, which may quote a stored value.
+    {
+        return g2ml_oldStageStopSentence((string) $step['message']); // Only a "STOP:" line is shown.
+    }
+
+    return (string) $step['message']; // A sentence written by the library.
+}
+
+/**
+ * Start a new run of the check after moving, and keep its number in the note.
+ * A new run is never accepted: the lists must be read again first.
+ *
+ * @param  array<string, mixed> $context
+ * @param  mysqli               $new
+ * @param  array<string, mixed> $state
+ * @return array{ok: bool, message: string, state: array<string, mixed>}
+ */
+function g2ml_oldStageVerifyStart(array $context, mysqli $new, array $state): array
+{
+    $sqlDir = $context['copyRoot'] . DIRECTORY_SEPARATOR . '_sql'; // The files.
+    $start  = g2ml_oldVerifyStart($new, $sqlDir, $state['temp_db']); // A new run, with an empty results table.
+
+    if ($start['ok'] !== true) // Not started.
+    {
+        return array('ok' => false, 'message' => $start['message'], 'state' => $state); // Why.
+    }
+
+    $state['phase']        = 'verifying'; // Under way.
+    $state['verify_run']   = $start['runID']; // Its number.
+    $state['verdict']      = ''; // No result yet.
+    $state['verify_newer'] = ''; // Worked out at the end.
+
+    if (g2ml_oldStageSave($context, $state) !== true) // Not kept.
+    {
+        return array('ok' => false, 'message' => 'The wizard could not write its note in web/_auth_keys, so the check did not start. Check that PHP may write there.', 'state' => $state); // Said.
+    }
+
+    unset($_SESSION[G2ML_WIZARD_SESSION_KEY]['old_lists_shown']); // No list of the new run has been shown yet.
+
+    return array('ok' => true, 'message' => '', 'state' => $state); // Started.
+}
+
+/**
+ * O7: the check after moving (web/_sql/verify_old_data_move.sql), run in short
+ * pieces. Each press runs as many pieces as fit one request and saves their
+ * answers in the temporary database, so a stopped request loses at most one
+ * piece. When every piece is in, the result and the lists are shown on the
+ * page, from the saved answers, every time it is opened. Changes nothing in
+ * the site.
+ *
+ * On a finished check this starts a new run ("Check the result again").
+ * Accepting the lists is a separate button (g2ml_oldStageDoAcceptLists()).
  *
  * @param  array<string, mixed> $context
  * @param  mysqli               $new
@@ -1140,38 +1306,249 @@ function g2ml_oldStageDoMove(array $context, mysqli $new, array $state): array
  */
 function g2ml_oldStageDoVerify(array $context, mysqli $new, array $state): array
 {
-    if (!in_array($state['phase'], array('moved', 'verified'), true)) // Nothing moved.
+    if (!in_array($state['phase'], array('moved', 'verifying', 'verified'), true)) // Nothing moved.
+    {
+        return g2ml_oldStageNotNow(); // Refused.
+    }
+
+    $restarted = ''; // Said when a run had to start again.
+
+    if ($state['phase'] === 'verifying' && (!isset($state['verify_run']) || !is_string($state['verify_run']))) // A damaged note.
+    {
+        $state['phase'] = 'moved'; // Start again below.
+    }
+
+    if ($state['phase'] === 'verifying') // A run is under way: is it still about the same data?
+    {
+        $run = g2ml_oldVerifyLoad($new, $state['temp_db'], $state['verify_run']); // Its saved answers.
+
+        if ($run['ok'] !== true) // Gone or damaged.
+        {
+            $restarted = 'The saved part of the check could not be used, so the check started again. '; // Said.
+            $state['phase'] = 'moved'; // Start again below.
+        }
+        else
+        {
+            $same = g2ml_oldVerifySame($new, $state['temp_db'], $run['plan']); // The fingerprint.
+
+            if ($same['ok'] !== true && $same['changed'] === true) // The copy or the moved records changed.
+            {
+                $restarted = 'The copy or the moved records changed since the check started, so it started again from the beginning. '; // Said.
+                $state['phase'] = 'moved'; // Start again below.
+            }
+            elseif ($same['ok'] !== true) // Could not be read.
+            {
+                return g2ml_oldStageAnswer(503, $same['message']); // Why; nothing changed.
+            }
+        }
+    }
+
+    if ($state['phase'] !== 'verifying') // "Check the result", or "Check the result again".
+    {
+        $started = g2ml_oldStageVerifyStart($context, $new, $state); // A new run.
+
+        if ($started['ok'] !== true) // Not started.
+        {
+            return g2ml_oldStageAnswer(503, $started['message']); // Why.
+        }
+
+        $state = $started['state']; // With its number.
+        g2ml_wizardLog('old-data import: the check after moving started'); // Logged.
+    }
+
+    return g2ml_oldStageVerifyRun($context, $new, $state, $restarted); // As many pieces as fit.
+}
+
+/**
+ * Run pieces of the check until the request's time is used, then save the
+ * result when the last piece is in.
+ *
+ * @param  array<string, mixed> $context
+ * @param  mysqli               $new
+ * @param  array<string, mixed> $state     Phase 'verifying'.
+ * @param  string               $restarted A sentence to put first ('' for none).
+ * @return array{status: int, error: string, done: string, extra: string}
+ */
+function g2ml_oldStageVerifyRun(array $context, mysqli $new, array $state, string $restarted): array
+{
+    $sqlDir  = $context['copyRoot'] . DIRECTORY_SEPARATOR . '_sql'; // The files.
+    $started = microtime(true); // The request's clock.
+    $done    = 0; // Pieces run.
+
+    while (true)
+    {
+        if ($done > 0 && g2ml_oldStageAccess($context)['ok'] !== true) // Asked before every piece.
+        {
+            return g2ml_oldStageAnswer(403, G2ML_OLD_IMPORT_REFUSAL); // Stopped here; what was saved stays.
+        }
+
+        $step = g2ml_oldVerifyStep($new, $sqlDir, $state['temp_db'], $state['verify_run']); // One piece, saved at once.
+
+        if ($step['ok'] !== true && $step['changed'] === true) // The data changed under the run.
+        {
+            $again = g2ml_oldStageVerifyStart($context, $new, $state); // From the beginning.
+
+            if ($again['ok'] !== true) // Not started.
+            {
+                return g2ml_oldStageAnswer(503, $again['message']); // Why.
+            }
+
+            return g2ml_oldStageAnswer(200, '', 'The copy or the moved records changed while the check was running, so it started again from the beginning. Press "Continue checking" to carry on.'); // Said.
+        }
+
+        if ($step['ok'] !== true) // Stopped.
+        {
+            g2ml_wizardLog('old-data import: a piece of the check after moving stopped'); // Logged.
+
+            return g2ml_oldStageAnswer(500, $restarted . g2ml_oldStageVerifySentence($step) . ' The parts already checked are kept; press "Continue checking" to try again.'); // Said.
+        }
+
+        if ($step['done'] === true) // Every piece is in.
+        {
+            return g2ml_oldStageVerifyEnd($context, $new, $state); // The result.
+        }
+
+        $done = $done + 1; // Counted.
+
+        if (!g2ml_oldStageMore($started, $done)) // Enough for one request.
+        {
+            return g2ml_oldStageAnswer(200, '', $restarted . 'Part of the check is done. Press "Continue checking" to carry on.'); // Said.
+        }
+    }
+}
+
+/**
+ * The end of a run: keep the verdict and the "newer rows" sentence in the note.
+ * The lists stay in the temporary database and are shown from there.
+ *
+ * @param  array<string, mixed> $context
+ * @param  mysqli               $new
+ * @param  array<string, mixed> $state
+ * @return array{status: int, error: string, done: string, extra: string}
+ */
+function g2ml_oldStageVerifyEnd(array $context, mysqli $new, array $state): array
+{
+    $report = g2ml_oldVerifyReport($new, $state['temp_db'], $state['verify_run']); // Put together from the saved answers.
+
+    if ($report['ok'] !== true || $report['complete'] !== true) // Not whole.
+    {
+        return g2ml_oldStageAnswer(500, 'The answers of the check could not be put together. Press "Continue checking" to try again.'); // Said.
+    }
+
+    $state['phase']        = 'verified'; // Finished.
+    $state['verdict']      = $report['verdict']; // Only the word is kept in the note, never a row.
+    $state['verify_newer'] = g2ml_oldStageNewerSentence($context, $new, $state); // How far behind the copy is.
+
+    if (g2ml_oldStageSave($context, $state) !== true) // Not kept.
+    {
+        return g2ml_oldStageAnswer(503, 'The check finished, but the wizard could not write its note in web/_auth_keys. Press "Continue checking" to try again.'); // Said; the next press saves it again.
+    }
+
+    g2ml_wizardLog('old-data import: verification result ' . preg_replace('/[^A-Za-z ()]/', '', $report['verdict'])); // Logged.
+
+    return g2ml_oldStageAnswer(200, '', 'The check is finished. Result: ' . $report['verdict'] . '. Read the lists below.'); // Said.
+}
+
+/**
+ * The "Accept what is ticked" button of a finished check.
+ *
+ * @param  array<string, mixed> $context
+ * @param  mysqli               $new
+ * @param  array<string, mixed> $state
+ * @return array{status: int, error: string, done: string, extra: string}
+ */
+function g2ml_oldStageDoAcceptLists(array $context, mysqli $new, array $state): array
+{
+    if ($state['phase'] !== 'verified') // No finished check.
     {
         return g2ml_oldStageNotNow(); // Refused.
     }
 
     $acceptLinks   = (g2ml_installField($context['post'], 'accept_links') === '1'); // Read and accepted.
     $acceptHistory = (g2ml_installField($context['post'], 'accept_history') === '1'); // Read and accepted.
-    $result        = g2ml_move_verify($new, $context['copyRoot'] . DIRECTORY_SEPARATOR . '_sql', $state['temp_db'], $acceptLinks, $acceptHistory);
-    $overall       = g2ml_move_find($result['resultSets'], '5. Overall'); // The verdict.
-    $verdict       = 'FAIL'; // Unless it says otherwise.
-    $error         = ''; // Nothing wrong yet.
 
-    if ($overall !== null) // It printed one.
+    if ($acceptLinks !== true && $acceptHistory !== true) // Nothing ticked.
     {
-        $verdict = (string) $overall[0]['result'];
-    }
-    else
-    {
-        $error = g2ml_oldStageStopSentence($result['error']); // Why it did not finish.
+        return g2ml_oldStageAnswer(422, 'Tick what you have read and accept, then press the button. Nothing was changed.'); // Said.
     }
 
-    $state['phase']   = 'verified';
-    $state['verdict'] = $verdict;
-    g2ml_oldStageSave($context, $state); // Only the word is kept, never a row.
-    g2ml_wizardLog('old-data import: verification result ' . preg_replace('/[^A-Za-z ()]/', '', $verdict)); // Logged.
+    return g2ml_oldStageVerifyAccept($context, $new, $state, $acceptLinks, $acceptHistory); // Checked and worked out.
+}
 
-    $html  = '<h2>Result of the check: ' . g2ml_setupE($verdict) . '</h2>'; // The verdict.
-    $html .= '<p>' . g2ml_setupE(g2ml_oldStageNewerSentence($context, $new, $state)) . '</p>'; // How far behind the copy is.
-    $html .= g2ml_oldStageResultTables($result['resultSets']); // Sections 1 to 5, in full.
-    $html .= g2ml_oldStageTakenTables($new, $state['temp_db']); // What was already taken, and ten links.
+/**
+ * Accept the link lists or the history questions of a finished check, and
+ * work the overall line out again from the saved answers. Refused unless this
+ * person's page has shown the lists of that very run.
+ *
+ * @param  array<string, mixed> $context
+ * @param  mysqli               $new
+ * @param  array<string, mixed> $state         Phase 'verified'.
+ * @param  bool                 $acceptLinks
+ * @param  bool                 $acceptHistory
+ * @return array{status: int, error: string, done: string, extra: string}
+ */
+function g2ml_oldStageVerifyAccept(array $context, mysqli $new, array $state, bool $acceptLinks, bool $acceptHistory): array
+{
+    $runID = ''; // The run of the page that was read.
 
-    return g2ml_oldStageAnswer(200, $error, '', $html); // Shown.
+    if (isset($state['verify_run']) && is_string($state['verify_run'])) // There is one.
+    {
+        $runID = $state['verify_run']; // Its number.
+    }
+
+    $shown = ''; // The run whose lists this person's page showed.
+
+    if (isset($_SESSION[G2ML_WIZARD_SESSION_KEY]['old_lists_shown']) && is_string($_SESSION[G2ML_WIZARD_SESSION_KEY]['old_lists_shown'])) // Noted when the page showed them.
+    {
+        $shown = $_SESSION[G2ML_WIZARD_SESSION_KEY]['old_lists_shown']; // Its number.
+    }
+
+    // The form names the run its page showed; both must be this run.
+    if ($runID === '' || g2ml_installField($context['post'], 'verify_run') !== $runID || $shown !== $runID)
+    {
+        return g2ml_oldStageAnswer(409, 'The lists can be accepted only from the page that shows them. Reload this page, read the lists, then tick the boxes again. Nothing was changed.'); // Said.
+    }
+
+    $sqlDir = $context['copyRoot'] . DIRECTORY_SEPARATOR . '_sql'; // The files.
+    $accept = g2ml_oldVerifyAccept($new, $sqlDir, $state['temp_db'], $runID, $acceptLinks, $acceptHistory); // The overall line again.
+
+    if ($accept['ok'] !== true && $accept['changed'] === true) // The data changed since the lists were made.
+    {
+        $state['phase'] = 'moved'; // The lists no longer describe the data.
+        $again = g2ml_oldStageVerifyStart($context, $new, $state); // A new run.
+
+        if ($again['ok'] !== true) // Not started.
+        {
+            return g2ml_oldStageAnswer(503, $again['message']); // Why.
+        }
+
+        return g2ml_oldStageAnswer(409, 'The copy or the moved records changed after the lists were made, so nothing was accepted and the check started again. Press "Continue checking", then read the new lists.'); // Said.
+    }
+
+    if ($accept['ok'] !== true) // Not worked out.
+    {
+        return g2ml_oldStageAnswer(500, $accept['message'] . ' Nothing was accepted.'); // Said.
+    }
+
+    $report = g2ml_oldVerifyReport($new, $state['temp_db'], $runID); // The new overall line.
+
+    if ($report['ok'] !== true || $report['complete'] !== true) // Not whole.
+    {
+        return g2ml_oldStageAnswer(500, 'The answers of the check could not be put together. Nothing was accepted.'); // Said.
+    }
+
+    $state['verdict']        = $report['verdict']; // The new word.
+    $state['accept_links']   = $acceptLinks; // What was accepted.
+    $state['accept_history'] = $acceptHistory; // What was accepted.
+
+    if (g2ml_oldStageSave($context, $state) !== true) // Not kept.
+    {
+        return g2ml_oldStageAnswer(503, 'The wizard could not write its note in web/_auth_keys, so the acceptance was not kept. Try again.'); // Said.
+    }
+
+    g2ml_wizardLog('old-data import: verification result ' . preg_replace('/[^A-Za-z ()]/', '', $report['verdict'])); // Logged.
+
+    return g2ml_oldStageAnswer(200, '', 'Result of the check: ' . $report['verdict'] . '.'); // Said.
 }
 
 /**
@@ -1210,47 +1587,6 @@ function g2ml_oldStageNewerSentence(array $context, mysqli $new, array $state): 
 }
 
 /**
- * The "already taken" lists (INSTALL.md step 38) and ten moved links beside
- * their old values (step 39).
- *
- * @param  mysqli $new
- * @param  string $tempDb Already checked as a plain name.
- * @return string Escaped HTML.
- */
-function g2ml_oldStageTakenTables(mysqli $new, string $tempDb): string
-{
-    if (!g2ml_move_valid_name($tempDb)) // Never put an odd name into SQL.
-    {
-        return ''; // Nothing.
-    }
-
-    $temp    = '`' . $tempDb . '`'; // The copy.
-    $queries = array( // Heading => fixed statement.
-        'Old links left behind'    => 'SELECT `o`.`urlID` AS `oldCode`, `o`.`urlOrgID` AS `oldOrganisation`, `o`.`urlLong` AS `oldDestination`, `s`.`reason` FROM `tblLegacyImportSkipped` AS `s` INNER JOIN ' . $temp . '.`tblShortURLs` AS `o` ON CONVERT(`o`.`urlUID` USING utf8mb4) = `s`.`legacyKey` WHERE `s`.`legacyTable` = \'tblShortURLs\' LIMIT 2000',
-        'Old accounts left behind' => 'SELECT `o`.`custUsername`, `o`.`custContactEmail`, `s`.`reason`, `s`.`detail` FROM `tblLegacyImportSkipped` AS `s` INNER JOIN ' . $temp . '.`tblCustomers` AS `o` ON SHA2(CONVERT(IFNULL(`o`.`custUsername`, \'\') USING utf8mb4), 256) = `s`.`legacyKey` WHERE `s`.`legacyTable` = \'tblCustomers\' LIMIT 2000',
-        'Ten moved links, chosen at random: check they match the old service' => 'SELECT `n`.`shortCode`, `n`.`orgHandle`, `n`.`destinationURL`, `o`.`urlID` AS `oldCode`, `o`.`urlLong` AS `oldDestination` FROM `tblLegacyImportMap` AS `m` INNER JOIN `tblShortURLs` AS `n` ON CAST(`n`.`urlUID` AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin = `m`.`newKey` COLLATE utf8mb4_bin INNER JOIN ' . $temp . '.`tblShortURLs` AS `o` ON CONVERT(`o`.`urlUID` USING utf8mb4) COLLATE utf8mb4_bin = `m`.`legacyKey` WHERE `m`.`legacyTable` = \'tblShortURLs\' ORDER BY RAND() LIMIT 10',
-    );
-    $html    = ''; // The lists.
-
-    foreach ($queries as $heading => $sql) // Each.
-    {
-        $result = $new->query($sql); // Reads only.
-
-        if (!($result instanceof mysqli_result)) // Could not be read.
-        {
-            $html .= '<p>' . g2ml_setupE($heading . ': this list could not be read.') . '</p>'; // Said, not hidden.
-            continue;
-        }
-
-        $rows = $result->fetch_all(MYSQLI_ASSOC); // All.
-        $result->free(); // Freed.
-        $html .= g2ml_oldStageTable($heading, $rows); // Shown.
-    }
-
-    return $html; // Done.
-}
-
-/**
  * O8: bring newer records, then the check, move and verification run again.
  *
  * @param  array<string, mixed> $context
@@ -1260,7 +1596,7 @@ function g2ml_oldStageTakenTables(mysqli $new, string $tempDb): string
  */
 function g2ml_oldStageDoNewer(array $context, mysqli $new, array $state): array
 {
-    if (!in_array($state['phase'], array('copied', 'checked', 'move', 'moved', 'verified'), true)) // No finished copy.
+    if (!in_array($state['phase'], array('copied', 'checked', 'move', 'moved', 'verifying', 'verified'), true)) // No finished copy.
     {
         return g2ml_oldStageNotNow(); // Refused.
     }
@@ -1311,7 +1647,12 @@ function g2ml_oldStageDoFinish(array $context, mysqli $new, array $state): array
     }
 
     g2ml_oldStageWipePassword($context); // Gone.
-    g2ml_oldStageSave($context, array('phase' => 'finished', 'finished_at' => $context['now'])); // Only that it happened.
+
+    if (g2ml_oldStageSave($context, array('phase' => 'finished', 'finished_at' => $context['now'])) !== true) // Not kept: the note still says "checked", so Finish can be pressed again.
+    {
+        return g2ml_oldStageAnswer(503, 'The temporary database was emptied, but the wizard could not write its note in web/_auth_keys. Check that PHP may write there, then press "Finish" again.'); // Said.
+    }
+
     g2ml_wizardLog('old-data import: finished, temporary database emptied'); // Logged.
 
     return g2ml_oldStageAnswer(200, '', 'The old data is in. Now: delete the temporary database in your hosting panel; delete or change the old read-only user and the old service\'s database user; remove this server from the old server\'s allowed hosts; and keep the old database for at least 30 days.'); // What is next.

@@ -1,6 +1,6 @@
 # 🤝 HANDOFF — Go2My.Link
 
-**Updated:** 2026-12-13. Current state only; overwrite it.
+**Updated:** 2026-12-14. Current state only; overwrite it.
 Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-up-to-2026-11-29.md).
 
 ## Goal
@@ -22,10 +22,10 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- **Built, not committed, not reviewed:** W8 with L7, the old-data stage in the wizard (#389, #383):
-  `web/_functions/setup/old_stage.php`, `old_stage_screens.php`, test `tests/two_server/09_wizard_test.php`.
-  Left out of L7: dashboard banner, maintenance hold (needs W5), activity-log entries, "copy the history again
-  from the start". Needs an Opus review, and issues for those four.
+- **Being re-checked (Opus):** W8 with L7, the old-data stage in the wizard (#389, #383), with the review
+  fixes: checking runs in short pieces (`web/_functions/setup/old_verify.php`), result lists are stored and
+  must be shown before they can be accepted, a leftover copy is not reused without asking. Left out of L7
+  (#407): dashboard banner, maintenance hold (needs W5), activity-log entries, "copy the history again".
 - Done and reviewed by Opus: plan engine (#383 W4), wizard access (W7a, D-137), first install through the
   wizard (W7b; `install/` removed), and the fixes that let the real export move (#402, #403, D-138).
 - Practice move of the 2026-12-08 export: all counts pass on MySQL 8.4 (not tried on MariaDB since the
@@ -33,11 +33,11 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 - **Asked of the owner, unanswered:** who owns 45 moved links that have an organisation but no person
   (#405). The builder's two cautious choices were put to the owner too: the old `[default]` administrator
   comes across as an ordinary user, and its short web address becomes an extra address.
-- Smaller findings: #397, #398, #399, #400, #401, #404, #406.
+- Smaller findings: #397, #398, #399, #400, #401, #404, #406, #407.
 
 ## Next, in order
 
-1. Opus review of the old-data stage; fix what is serious; commit.
+1. Opus re-check of the old-data stage fixes; fix only what is serious.
 2. W5, W6, W7c, W9, W10, U1 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
 3. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
 4. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update

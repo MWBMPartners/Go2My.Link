@@ -113,13 +113,28 @@ function g2ml_w9_snapshot(): string
         $parts[] = $table . '=' . g2ml_ts_value($root, 'SELECT COUNT(*) FROM `' . $g2mlW9['site'] . '`.`' . $table . '`');
     }
 
+    // The move's own record of what it brought across and left behind: every row, not only how many (#389 review).
+    foreach (array('tblLegacyImportMap', 'tblLegacyImportSkipped') as $table)
+    {
+        $found = g2ml_ts_value($root, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['site'] . "' AND `TABLE_NAME` = '" . $table . "'");
+
+        if ($found === '1')
+        {
+            $parts[] = $table . '=' . json_encode(g2ml_ts_rows($root, 'SELECT * FROM `' . $g2mlW9['site'] . '`.`' . $table . '` ORDER BY 1, 2'));
+        }
+        else
+        {
+            $parts[] = $table . '=absent';
+        }
+    }
+
     foreach (g2ml_ts_rows($root, "SELECT `TABLE_NAME` AS `t` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['temp'] . "' ORDER BY `TABLE_NAME`") as $row)
     {
         $parts[] = $row['t'] . '=' . g2ml_ts_value($root, 'SELECT COUNT(*) FROM `' . $g2mlW9['temp'] . '`.`' . $row['t'] . '`');
 
-        if ($row['t'] === 'g2ml_copy_state')
+        if ($row['t'] === 'g2ml_copy_state' || $row['t'] === 'g2ml_verify_results')
         {
-            $parts[] = json_encode(g2ml_ts_rows($root, 'SELECT * FROM `' . $g2mlW9['temp'] . '`.`g2ml_copy_state` ORDER BY 1'));
+            $parts[] = json_encode(g2ml_ts_rows($root, 'SELECT * FROM `' . $g2mlW9['temp'] . '`.`' . $row['t'] . '` ORDER BY 1, 2, 3'));
         }
     }
 
@@ -190,6 +205,194 @@ function g2ml_w9_until(array $form, string $while): int
     return $presses;
 }
 
+/**
+ * Put the test probes into the copy's own stage files (#389 review). The real
+ * files are never changed. Each probe acts only while its flag file is in the
+ * copy's _auth_keys folder, and removes the flag when it acts:
+ *   - kill_004, kill_007, kill_verify, kill_finish: the host kills the request
+ *     after the work, just before the note is saved (move after 004, move after
+ *     a history batch, the end of the check after moving, finish);
+ *   - kill_piece: the host kills the request after a piece of the check has
+ *     run, before its answers are saved;
+ *   - suspend_after_piece: after the first piece of a copy, move or check
+ *     request, the account is suspended, as another administrator might do.
+ *
+ * @return void
+ */
+function g2ml_w9_probes(): void
+{
+    global $g2mlW9;
+
+    $stage = $g2mlW9['copy']['root'] . '/_functions/setup/old_stage.php';
+    $real  = (string) file_get_contents($stage);
+    $kill  = <<<'PROBE'
+$0    // TEST PROBE (09_wizard_test.php only).
+    $probeKill  = '';
+    $probePhase = '';
+
+    if (isset($state['phase']) && is_string($state['phase']))
+    {
+        $probePhase = $state['phase'];
+    }
+
+    if ($probePhase === 'move' && isset($state['move_index']) && $state['move_index'] === 5)
+    {
+        $probeKill = 'kill_004';
+    }
+
+    if ($probePhase === 'move' && isset($state['history_left']) && $state['history_left'] !== null)
+    {
+        $probeKill = 'kill_007';
+    }
+
+    if ($probePhase === 'verified')
+    {
+        $probeKill = 'kill_verify';
+    }
+
+    if ($probePhase === 'finished')
+    {
+        $probeKill = 'kill_finish';
+    }
+
+    if ($probeKill !== '' && is_file($context['copyRoot'] . '/_auth_keys/' . $probeKill))
+    {
+        unlink($context['copyRoot'] . '/_auth_keys/' . $probeKill);
+        shell_exec('kill -9 ' . getmypid());
+        sleep(5);
+    }
+
+PROBE;
+    $more = <<<'PROBE'
+$0    // TEST PROBE (09_wizard_test.php only).
+    $probeFlag = dirname(__DIR__, 2) . '/_auth_keys/suspend_after_piece';
+
+    if ($done === 1 && is_file($probeFlag))
+    {
+        unlink($probeFlag);
+        $GLOBALS['g2mlSetupDb']->query("UPDATE `tblUsers` SET `isSuspended` = 1 WHERE `username` = 'Salem874'");
+    }
+
+PROBE;
+    $patched = preg_replace('/^function g2ml_oldStageSave\(.*\n\{\n/m', $kill, $real, 1, $foundSave);
+    $patched = preg_replace('/^function g2ml_oldStageMore\(.*\n\{\n/m', $more, (string) $patched, 1, $foundMore);
+    assert_same(1, $foundSave, 'the note probe was put in');
+    assert_same(1, $foundMore, 'the loop probe was put in');
+    file_put_contents($stage, $patched);
+
+    $verify = $g2mlW9['copy']['root'] . '/_functions/setup/old_verify.php';
+    $piece  = <<<'PROBE'
+$0    // TEST PROBE (09_wizard_test.php only).
+    if ($kind === 'history_new' && is_file(dirname(__DIR__, 2) . '/_auth_keys/kill_piece'))
+    {
+        unlink(dirname(__DIR__, 2) . '/_auth_keys/kill_piece');
+        shell_exec('kill -9 ' . getmypid());
+        sleep(5);
+    }
+
+PROBE;
+    $patched = preg_replace('/^function g2ml_oldVerifySavePiece\(.*\n\{\n/m', $piece, (string) file_get_contents($verify), 1, $foundPiece);
+    assert_same(1, $foundPiece, 'the piece probe was put in');
+    file_put_contents($verify, $patched);
+}
+
+/**
+ * Raise a probe's flag and press a button until the request is killed by it.
+ *
+ * @param  string                $flag
+ * @param  array<string, string> $form
+ * @return int How many presses it took.
+ */
+function g2ml_w9_killpress(string $flag, array $form): int
+{
+    global $g2mlW9;
+
+    touch($g2mlW9['copy']['auth'] . '/' . $flag);
+
+    for ($press = 1; $press <= 40; $press = $press + 1)
+    {
+        $screen            = g2ml_swh_request($g2mlW9['copy'], 'GET', array(), $g2mlW9['session']);
+        $g2mlW9['session'] = $screen['session'];
+        $sent              = g2ml_swh_request($g2mlW9['copy'], 'POST', array_merge($form, array('_csrf' => g2ml_swh_csrf($screen['body']))), $screen['session']);
+
+        if ($sent['status'] === 0)
+        {
+            assert_false(is_file($g2mlW9['copy']['auth'] . '/' . $flag), 'the flag was left');
+
+            return $press;
+        }
+
+        $g2mlW9['session'] = $sent['session'];
+    }
+
+    throw new RuntimeException('The request was never killed: ' . $flag);
+}
+
+/**
+ * How many old records have two rows in the move's record (never allowed).
+ *
+ * @return string
+ */
+function g2ml_w9_dupes(): string
+{
+    global $g2mlW9;
+
+    return (string) g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM (SELECT `legacyTable`, `legacyKey` FROM `' . $g2mlW9['site'] . '`.`tblLegacyImportMap` GROUP BY `legacyTable`, `legacyKey` HAVING COUNT(*) > 1) `d`');
+}
+
+/**
+ * How many pieces of the check after moving are saved.
+ *
+ * @return int
+ */
+function g2ml_w9_pieces(): int
+{
+    global $g2mlW9;
+
+    $found = g2ml_ts_value(g2ml_ts_root('new'), "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['temp'] . "' AND `TABLE_NAME` = 'g2ml_verify_results'");
+
+    if ($found !== '1')
+    {
+        return 0;
+    }
+
+    return (int) g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM `' . $g2mlW9['temp'] . "`.`g2ml_verify_results` WHERE `pieceKind` <> 'plan'");
+}
+
+/**
+ * Press "Check the result" until the check is finished.
+ *
+ * @return int How many presses it took.
+ */
+function g2ml_w9_verify(): int
+{
+    $presses = 0;
+
+    do
+    {
+        $page    = g2ml_w9_send(array('action' => 'old_verify'));
+        $presses = $presses + 1;
+        assert_same(303, $page['posted'], $page['body']);
+        assert_true($presses < 100, 'The check never finishes');
+    }
+    while (g2ml_w9_state()['phase'] === 'verifying');
+
+    return $presses;
+}
+
+/**
+ * Accept both kinds of list on the finished check, from the page that shows them.
+ *
+ * @return array{posted: int, body: string}
+ */
+function g2ml_w9_accept(): array
+{
+    $page = g2ml_w9_page();
+    assert_contains('name="action" value="old_accept_lists"', $page);
+
+    return g2ml_w9_send(array('action' => 'old_accept_lists', 'verify_run' => (string) g2ml_w9_state()['verify_run'], 'accept_links' => '1', 'accept_history' => '1'));
+}
+
 if (!g2ml_swh_available())
 {
     echo 'SKIPPED (setup wizard old-data import): shell_exec is switched off here' . PHP_EOL;
@@ -210,13 +413,14 @@ test('L7 page set-up: the old database on the old server, with enough history fo
 {
     global $g2mlTs;
 
+    g2ml_w9_probes();
     g2ml_ts_create_database('new', $g2mlW9['site']);
     g2ml_ts_create_database('new', $g2mlW9['temp']);
     g2ml_ts_create_database('old', $g2mlW9['old']);
     g2ml_ts_load_fixture('old', $g2mlW9['old'], $g2mlTs['fixtureNew']);
     g2ml_ts_exec(g2ml_ts_root('old'), 'GRANT SELECT ON `' . $g2mlW9['old'] . "`.* TO '" . $g2mlTs['roUser'] . "'@'%'");
 
-    // Enough history for several batches of 10,000.
+    // Enough history for several batches of 10,000 (30,000 rows added).
     $columns = array();
 
     foreach (g2ml_ts_rows(g2ml_ts_root('old'), "SELECT `COLUMN_NAME` AS `c` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['old'] . "' AND `TABLE_NAME` = 'tblActivityLog' AND `COLUMN_NAME` <> 'logUID'") as $column)
@@ -227,9 +431,10 @@ test('L7 page set-up: the old database on the old server, with enough history fo
     $digits = 'SELECT 0 AS `n` UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9';
     $list   = implode(', ', $columns);
     g2ml_ts_exec(g2ml_ts_root('old'), 'INSERT INTO `' . $g2mlW9['old'] . '`.`tblActivityLog` (`logUID`, ' . $list . ') SELECT 1000000 + `a`.`n` + 10 * `b`.`n` + 100 * `c`.`n` + 1000 * `d`.`n` + 10000 * `e`.`n`, ' . $list
-        . ' FROM (SELECT * FROM `' . $g2mlW9['old'] . '`.`tblActivityLog` ORDER BY `logUID` LIMIT 1) AS `h`, (' . $digits . ') `a`, (' . $digits . ') `b`, (' . $digits . ') `c`, (' . $digits . ') `d`, (SELECT 0 AS `n` UNION ALL SELECT 1) `e`');
+        . ' FROM (SELECT * FROM `' . $g2mlW9['old'] . '`.`tblActivityLog` ORDER BY `logUID` LIMIT 1) AS `h`, (' . $digits . ') `a`, (' . $digits . ') `b`, (' . $digits . ') `c`, (' . $digits . ') `d`, (SELECT 0 AS `n` UNION ALL SELECT 1 UNION ALL SELECT 2) `e`');
 
-    assert_true((int) g2ml_ts_value(g2ml_ts_root('old'), 'SELECT COUNT(*) FROM `' . $g2mlW9['old'] . '`.`tblActivityLog`') > 20000);
+    // Three full batches and a few rows more: the tests below stop a request part way through the third.
+    assert_true((int) g2ml_ts_value(g2ml_ts_root('old'), 'SELECT COUNT(*) FROM `' . $g2mlW9['old'] . '`.`tblActivityLog`') > 30000);
 });
 
 test('L7 page: a new site is installed through the wizard, and the old-data stage is offered above Finish', function () use (&$g2mlW9): void
@@ -335,6 +540,19 @@ test('L7 page: the copy goes one batch a request, survives a killed request and 
     assert_same(303, $page['posted'], $page['body']);
     assert_same('20000', g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM `' . $g2mlW9['temp'] . '`.`tblActivityLog`'));
 
+    // #389 review: with several batches allowed in one request, the account is suspended after the first one.
+    // The gate is asked again before the second batch, so the request stops there.
+    $g2mlW9['copy']['define']['G2ML_SETUP_MAX_STEPS'] = 5;
+    touch($g2mlW9['copy']['auth'] . '/suspend_after_piece');
+    $page = g2ml_w9_send(array('action' => 'old_copy'));
+    $g2mlW9['copy']['define']['G2ML_SETUP_MAX_STEPS'] = 1;
+    g2ml_ts_exec(g2ml_ts_root('new'), 'UPDATE `' . $g2mlW9['site'] . "`.`tblUsers` SET `isSuspended` = 0 WHERE `username` = 'Salem874'");
+    assert_same(403, $page['posted'], 'the copy carried on after the account was suspended');
+    assert_same('30000', g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM `' . $g2mlW9['temp'] . '`.`tblActivityLog`'), 'only the batch before the suspension was copied');
+    g2ml_w9_signin();
+    $page = g2ml_w9_send(array('action' => 'old_copy', 'old_password' => $g2mlTs['roPassword']));
+    assert_same(303, $page['posted'], $page['body']);
+
     $presses = g2ml_w9_until(array('action' => 'old_copy'), 'copy');
     assert_true($presses >= 1);
     assert_same('copied', g2ml_w9_state()['phase']);
@@ -354,7 +572,7 @@ test('L7 page: every kind of request that may not import is refused and changes 
     $file   = $g2mlW9['copy']['root'] . '/_sessions/setup/sess_' . $g2mlW9['session'];
     $real   = (string) file_get_contents($file);
     $before = g2ml_w9_snapshot();
-    $steps  = array('old_test', 'old_accept', 'old_copy', 'old_check', 'old_move', 'old_verify', 'old_newer', 'old_finish', 'old_discard', 'old_forget');
+    $steps  = array('old_test', 'old_accept', 'old_copy', 'old_check', 'old_move', 'old_verify', 'old_accept_lists', 'old_newer', 'old_finish', 'old_discard', 'old_forget');
 
     $try = function (string $who, array $server = array(), ?string $session = null) use (&$g2mlW9, $steps, $token, $before, $file): void
     {
@@ -377,6 +595,23 @@ test('L7 page: every kind of request that may not import is refused and changes 
     $try('no session', array(), '');
     $try('plain HTTP', array('HTTPS' => ''));
     $try('a test copy address', array('HTTP_HOST' => 'admin.alpha.go2my.link'));
+
+    // #389 review: the stage's own HTTPS check, on its own. The page is made to tell the stage the request is
+    // not secure while everything else about it is; the stage must refuse by itself.
+    $index = $g2mlW9['copy']['page'];
+    $page  = (string) file_get_contents($index);
+    $plain = str_replace("\$g2mlSetupInstall['https']        = \$g2mlSetupHttps;", "\$g2mlSetupInstall['https']        = false;", $page);
+    assert_true($plain !== $page, 'the page was not changed for the HTTPS test');
+    file_put_contents($index, $plain);
+
+    try
+    {
+        $try('the stage told the request is not secure');
+    }
+    finally
+    {
+        file_put_contents($index, $page);
+    }
 
     // A password typed 16 minutes ago, and one typed more than 8 hours ago but recently renewed.
     foreach (array('stale' => array(time() - 961, time() - 961), 'past the cap' => array(time(), time() - 8 * 3600 - 60)) as $who => $times)
@@ -461,19 +696,128 @@ test('L7 page: the check stops, newer records fix it, then the move runs a file 
     $page = g2ml_w9_send(array('action' => 'old_move', 'links_owner' => 'Salem874'));
     assert_same(303, $page['posted'], $page['body']);
     assert_same(1, g2ml_w9_state()['move_index'], 'one file per request');
-    $presses = 1 + g2ml_w9_until(array('action' => 'old_move'), 'move');
-    assert_true($presses >= count(g2ml_move_files()) + 2, 'the history took several requests: ' . $presses);
+
+    // #389 review: another request holds the import lock (a double click): refused, nothing changes.
+    $server = g2ml_ts_server('new');
+    $holder = g2ml_test_connect(false, (string) $server['host'], (int) $server['port'], '', 'root', (string) $server['password']);
+    assert_true($holder instanceof mysqli, 'a second connection opens');
+    $lock   = mysqli_query($holder, "SELECT GET_LOCK('g2ml_oi_" . substr(sha1($g2mlW9['site']), 0, 40) . "', 0)");
+    assert_same('1', (string) $lock->fetch_row()[0]);
+    $before = g2ml_w9_snapshot();
+    $page   = g2ml_w9_send(array('action' => 'old_move'));
+    assert_same(409, $page['posted'], 'ran while another step held the lock');
+    assert_same($before, g2ml_w9_snapshot(), 'a refused press changed something');
+    mysqli_close($holder);
+
+    // #389 review: the host kills the request after 004 has committed, before the note is saved. Running it again adds nothing.
+    while (g2ml_w9_state()['move_index'] < 4)
+    {
+        $page = g2ml_w9_send(array('action' => 'old_move'));
+        assert_same(303, $page['posted'], $page['body']);
+    }
+
+    g2ml_w9_killpress('kill_004', array('action' => 'old_move'));
+    assert_same(4, g2ml_w9_state()['move_index'], 'the note was saved although the request was killed');
+    $links = g2ml_ts_value($root, 'SELECT COUNT(*) FROM ' . $site . '.`tblShortURLs`');
+    $page  = g2ml_w9_send(array('action' => 'old_move'));
+    assert_same(303, $page['posted'], $page['body']);
+    assert_same(5, g2ml_w9_state()['move_index']);
+    assert_same($links, g2ml_ts_value($root, 'SELECT COUNT(*) FROM ' . $site . '.`tblShortURLs`'), '004 run again added links');
+    assert_same('0', g2ml_w9_dupes(), 'an old record has two rows in the move\'s record');
+
+    // #389 review: the host kills a request after a history batch has committed, before the note is saved.
+    g2ml_w9_killpress('kill_007', array('action' => 'old_move'));
+    $moved = (int) g2ml_ts_value($root, 'SELECT COUNT(*) FROM ' . $site . ".`tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL");
+    assert_true($moved > 0, 'the killed batch was not kept');
+
+    // #389 review: several steps allowed in one request, the account suspended after the first: the gate stops the second.
+    $index = g2ml_w9_state()['move_index'];
+    $g2mlW9['copy']['define']['G2ML_SETUP_MAX_STEPS'] = 5;
+    touch($g2mlW9['copy']['auth'] . '/suspend_after_piece');
+    $page = g2ml_w9_send(array('action' => 'old_move'));
+    $g2mlW9['copy']['define']['G2ML_SETUP_MAX_STEPS'] = 1;
+    g2ml_ts_exec($root, 'UPDATE ' . $site . ".`tblUsers` SET `isSuspended` = 0 WHERE `username` = 'Salem874'");
+    assert_same(403, $page['posted'], 'the move carried on after the account was suspended');
+    assert_same(
+        $moved + 10000,
+        (int) g2ml_ts_value($root, 'SELECT COUNT(*) FROM ' . $site . ".`tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL"),
+        'only the batch before the suspension was moved'
+    );
+    assert_same($index, g2ml_w9_state()['move_index']);
+    g2ml_w9_signin();
+
+    $presses = g2ml_w9_until(array('action' => 'old_move'), 'move');
+    assert_true($presses >= 1, 'the history took several requests: ' . $presses);
     assert_same('moved', g2ml_w9_state()['phase']);
+    assert_same('0', g2ml_w9_dupes(), 'an old record has two rows in the move\'s record');
 
     $page = g2ml_w9_send(array('action' => 'old_finish'));
     assert_same(409, $page['posted'], 'finished before the check of the result');
 
+    // #389: the check after moving runs one piece a request here, and keeps every piece as it goes.
     $page = g2ml_w9_send(array('action' => 'old_verify'));
+    assert_same(303, $page['posted'], $page['body']);
+    assert_same('verifying', g2ml_w9_state()['phase'], $page['body']);
+    assert_contains('Continue checking', $page['body']);
+    $runID = (string) g2ml_w9_state()['verify_run'];
+
+    // The host kills a request after a piece of the history has been checked, before its answers are saved.
+    g2ml_w9_killpress('kill_piece', array('action' => 'old_verify'));
+    assert_same('verifying', g2ml_w9_state()['phase']);
+    assert_same($runID, g2ml_w9_state()['verify_run'], 'a killed piece started the run again');
+
+    // #389 review: several pieces allowed in one request, the account suspended after the first: the gate stops the second.
+    $pieces = g2ml_w9_pieces();
+    $g2mlW9['copy']['define']['G2ML_SETUP_MAX_STEPS'] = 5;
+    touch($g2mlW9['copy']['auth'] . '/suspend_after_piece');
+    $page = g2ml_w9_send(array('action' => 'old_verify'));
+    $g2mlW9['copy']['define']['G2ML_SETUP_MAX_STEPS'] = 1;
+    g2ml_ts_exec($root, 'UPDATE ' . $site . ".`tblUsers` SET `isSuspended` = 0 WHERE `username` = 'Salem874'");
+    assert_same(403, $page['posted'], 'the check carried on after the account was suspended');
+    assert_same($pieces + 1, g2ml_w9_pieces(), 'only the piece before the suspension was checked');
+    g2ml_w9_signin();
+
+    // The host kills the request that finished the check, before the note is saved: the next press only saves the result.
+    g2ml_w9_killpress('kill_verify', array('action' => 'old_verify'));
+    assert_same('verifying', g2ml_w9_state()['phase'], 'the note was saved although the request was killed');
+    $pieces = g2ml_w9_pieces();
+    $page   = g2ml_w9_send(array('action' => 'old_verify'));
+    assert_same(303, $page['posted'], $page['body']);
+    assert_same('verified', g2ml_w9_state()['phase']);
+    assert_same($pieces, g2ml_w9_pieces(), 'pieces were checked again');
+    assert_same($runID, g2ml_w9_state()['verify_run']);
     assert_contains('Result of the check', $page['body']);
+    assert_contains('5. Overall', $page['body']);
     assert_contains('Ten moved links', $page['body']);
-    assert_contains('history rows newer than the copy', $page['body']);
-    $page = g2ml_w9_send(array('action' => 'old_verify', 'accept_links' => '1', 'accept_history' => '1'));
+    assert_contains('Copy taken at', $page['body']);
+    assert_contains('password is no longer held', $page['body'], 'the sign-in after the suspension forgot the old password, and the page says so');
+
+    // The lists stay on the page, read from the temporary database, every time it is opened.
+    $again = g2ml_w9_page();
+    assert_contains('5. Overall', $again);
+    assert_contains('Old links left behind', $again);
+    assert_contains('value="' . $runID . '"', $again);
+
+    // Accepting is refused for another run's lists, and for lists this person's page has not shown.
+    $wrong = g2ml_w9_send(array('action' => 'old_accept_lists', 'verify_run' => str_repeat('0', 32), 'accept_links' => '1', 'accept_history' => '1'));
+    assert_same(409, $wrong['posted'], 'accepted the lists of another run');
+    $file   = $g2mlW9['copy']['root'] . '/_sessions/setup/sess_' . $g2mlW9['session'];
+    $real   = (string) file_get_contents($file);
+    $token  = g2ml_swh_csrf($again);
+    $unseen = str_replace('old_lists_shown";s:32:"' . $runID . '"', 'old_lists_shown";s:32:"' . str_repeat('f', 32) . '"', $real);
+    assert_true($unseen !== $real, 'the session does not say the lists were shown');
+    file_put_contents($file, $unseen);
+    $before = g2ml_w9_snapshot();
+    $blind  = g2ml_swh_request($g2mlW9['copy'], 'POST', array('action' => 'old_accept_lists', '_csrf' => $token, 'verify_run' => $runID, 'accept_links' => '1', 'accept_history' => '1'), $g2mlW9['session']);
+    assert_same(409, $blind['status'], 'accepted lists that were not shown');
+    assert_same($before, g2ml_w9_snapshot(), 'a refused acceptance changed something');
+    $nothing = g2ml_w9_send(array('action' => 'old_accept_lists', 'verify_run' => $runID));
+    assert_same(422, $nothing['posted'], 'accepted with nothing ticked');
+
+    $page = g2ml_w9_accept();
+    assert_same(303, $page['posted'], $page['body']);
     assert_true(in_array(g2ml_w9_state()['verdict'], array('PASS', 'PASS (accepted)'), true), $page['body']);
+    assert_same($pieces, g2ml_w9_pieces(), 'accepting checked the pieces again');
     assert_same(
         g2ml_ts_value(g2ml_ts_root('old'), 'SELECT COUNT(*) FROM `' . $g2mlW9['old'] . '`.`tblActivityLog`'),
         g2ml_ts_value($root, "SELECT COUNT(*) FROM " . $site . ".`tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL")
@@ -492,7 +836,7 @@ test('L7 page: newer records after a move, then finish empties the temporary dat
     g2ml_ts_exec(g2ml_ts_root('old'), 'UPDATE `' . $g2mlW9['old'] . '`.`g2ml_one` SET `logUID` = `logUID` + 1');
     g2ml_ts_exec(g2ml_ts_root('old'), 'INSERT INTO ' . $old . ' SELECT * FROM `' . $g2mlW9['old'] . '`.`g2ml_one`');
 
-    $page = g2ml_w9_send(array('action' => 'old_newer'));
+    $page = g2ml_w9_send(array('action' => 'old_newer', 'old_password' => $g2mlTs['roPassword'])); // The earlier sign-in (after the suspension) forgot it.
     assert_same(303, $page['posted'], $page['body']);
 
     if (g2ml_w9_state()['phase'] === 'copy')
@@ -509,12 +853,27 @@ test('L7 page: newer records after a move, then finish empties the temporary dat
         g2ml_w9_until(array('action' => 'old_move'), 'move');
     }
 
-    $page = g2ml_w9_send(array('action' => 'old_verify', 'accept_links' => '1', 'accept_history' => '1'));
+    $page = g2ml_w9_send(array('action' => 'old_verify'));
+    assert_same('verifying', g2ml_w9_state()['phase'], $page['body']);
+    g2ml_w9_verify();
+    assert_same('verified', g2ml_w9_state()['phase']);
+    assert_contains('history rows newer than the copy', g2ml_w9_page(), 'the password typed for newer records is held, so the old server was asked');
+    $page = g2ml_w9_accept();
     assert_true(in_array(g2ml_w9_state()['verdict'], array('PASS', 'PASS (accepted)'), true), $page['body']);
     assert_same(
         g2ml_ts_value(g2ml_ts_root('old'), 'SELECT COUNT(*) FROM ' . $old),
         g2ml_ts_value($root, 'SELECT COUNT(*) FROM `' . $g2mlW9['site'] . "`.`tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL")
     );
+
+    // #389 review: the host kills finishing after the temporary database is emptied, before the note is saved.
+    // The page still offers Finish (saying the lists are gone), and pressing it again finishes.
+    g2ml_w9_killpress('kill_finish', array('action' => 'old_finish'));
+    assert_same('verified', g2ml_w9_state()['phase'], 'the note was saved although the request was killed');
+    assert_same('0', g2ml_ts_value($root, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['temp'] . "'"));
+    $screen = g2ml_w9_page();
+    assert_contains('no longer in the temporary database', $screen);
+    assert_contains('name="action" value="old_finish"', $screen);
+    assert_false(str_contains($screen, 'name="action" value="old_accept_lists"'), 'lists that are gone can be accepted');
 
     $page = g2ml_w9_send(array('action' => 'old_finish'));
     assert_same(303, $page['posted'], $page['body']);
@@ -536,6 +895,39 @@ test('L7 page: after the installation is finished and locked, a signed-in global
     $page = g2ml_w9_send(g2ml_w9_testForm());
     assert_same(303, $page['posted'], $page['body']);
     assert_contains('Copy the old records', $page['body']);
+    assert_false(str_contains($page['body'], 'name="fresh_copy"'), 'an empty temporary database was called an earlier copy');
+
+    // #389 review: a copy left in the temporary database is never used again without being asked.
+    $history = '`' . $g2mlW9['temp'] . '`.`tblActivityLog`';
+    $presses = 0;
+
+    do
+    {
+        $page    = g2ml_w9_send(array('action' => 'old_copy'));
+        $presses = $presses + 1;
+        assert_same(303, $page['posted'], $page['body']);
+        assert_true($presses < 30, 'no history copied');
+    }
+    while (g2ml_ts_value(g2ml_ts_root('new'), "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = '" . $g2mlW9['temp'] . "' AND `TABLE_NAME` = 'tblActivityLog'") !== '1'
+        || g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM ' . $history) === '0');
+
+    assert_same('10000', g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM ' . $history));
+    unlink($g2mlW9['copy']['auth'] . '/.old_import_state.json'); // The note is lost; the copy stays.
+    $page = g2ml_w9_send(g2ml_w9_testForm());
+    assert_same(303, $page['posted'], $page['body']);
+    assert_contains('still holds a copy from an earlier run', $page['body']);
+    assert_contains('name="fresh_copy"', $page['body']);
+    $before = g2ml_w9_snapshot();
+    $page   = g2ml_w9_send(array('action' => 'old_copy'));
+    assert_same(409, $page['posted'], 'an earlier copy was used again');
+    assert_same($before, g2ml_w9_snapshot(), 'a refused copy changed something');
+    g2ml_ts_exec(g2ml_ts_root('new'), 'UPDATE ' . $history . ' SET `logAction` = \'stale\' LIMIT 5'); // Marks rows of the earlier copy.
+    $page = g2ml_w9_send(array('action' => 'old_copy', 'fresh_copy' => '1'));
+    assert_same(303, $page['posted'], $page['body']);
+    assert_same('copy', g2ml_w9_state()['phase']);
+    assert_true((int) g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM ' . $history) < 10000, 'the copy did not start again from nothing');
+    assert_same('0', g2ml_ts_value(g2ml_ts_root('new'), 'SELECT COUNT(*) FROM ' . $history . " WHERE `logAction` = 'stale'"), 'rows of the earlier copy were kept');
+
     $page = g2ml_w9_send(array('action' => 'old_discard', 'sure' => '1'));
     assert_same(303, $page['posted'], $page['body']);
     assert_same('none', g2ml_w9_state()['phase']);

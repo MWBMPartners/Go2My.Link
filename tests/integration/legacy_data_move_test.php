@@ -59,6 +59,7 @@ if (!defined('G2ML_MOVE_FUNCTIONS_ONLY'))
 }
 
 require_once dirname(__DIR__, 2) . '/web/_sql/move_old_data.php';
+require_once dirname(__DIR__, 2) . '/web/_functions/setup/old_verify.php';
 require_once dirname(__DIR__, 2) . '/web/_functions/setup/install_steps.php';
 require_once dirname(__DIR__) . '/install_support.php';
 
@@ -82,7 +83,112 @@ $g2mlLdm        = [
     'password' => $password,
     'conn'     => null,
     'before'   => [],
+    'pieced'   => 0,
+    'kinds'    => [],
 ];
+
+/**
+ * Run the check after moving both ways and insist they agree (#389): the file
+ * run whole, as by hand or from the command line, and the setup wizard's way,
+ * in pieces (the history in several ranges of numbers). Every list and the
+ * overall line must be the same. Returns the whole-file answer, so every test
+ * that checks a planted fault checks it on both ways at once.
+ *
+ * @param  bool $acceptLinks
+ * @param  bool $acceptHistory
+ * @param  int  $firstSize     The first history range of the pieced run.
+ * @return array<string, mixed>
+ */
+function g2ml_ldm_verify(bool $acceptLinks = false, bool $acceptHistory = false, int $firstSize = 700): array
+{
+    global $g2mlLdm;
+
+    $whole  = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], $acceptLinks, $acceptHistory);
+    $pieced = g2ml_oldVerifyRunAll(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], ['firstSize' => $firstSize, 'acceptLinks' => $acceptLinks, 'acceptHistory' => $acceptHistory]);
+
+    // The answers table is the wizard's; the old database is left as it was.
+    g2ml_ldm_exec('DROP TABLE IF EXISTS `' . $g2mlLdm['old'] . '`.`g2ml_verify_results`');
+    $g2mlLdm['pieced'] = $g2mlLdm['pieced'] + 1;
+
+    if (g2ml_move_find($whole['resultSets'], '5. Overall') === null)
+    {
+        assert_false($pieced['ok'], 'The file stopped when run whole, so it stops in pieces too');
+
+        return $whole;
+    }
+
+    assert_true($pieced['ok'], 'The check in pieces ran to the end: ' . $pieced['message']);
+    assert_true($pieced['report']['complete'], 'Every piece was saved');
+    $first = '';
+
+    foreach ($whole['resultSets'] as $index => $set)
+    {
+        $other = null;
+
+        if (isset($pieced['report']['resultSets'][$index]))
+        {
+            $other = $pieced['report']['resultSets'][$index];
+        }
+
+        if ($first === '' && $other !== $set)
+        {
+            $first = 'list ' . $index . ': whole ' . json_encode($set) . ' | in pieces ' . json_encode($other);
+        }
+    }
+
+    assert_same($whole['resultSets'], $pieced['report']['resultSets'], 'The check in pieces lists exactly what the file run whole lists, overall line included. First difference: ' . $first);
+    g2ml_ldm_note_kinds($whole['resultSets']);
+
+    return $whole;
+}
+
+/**
+ * Note which kinds of fault a whole-file answer reported, so the last #389
+ * test can insist both ways were compared on every kind the file finds.
+ *
+ * @param  array<int, array<int, array<string, mixed>>> $resultSets
+ * @return void
+ */
+function g2ml_ldm_note_kinds(array $resultSets): void
+{
+    global $g2mlLdm;
+
+    $history = g2ml_move_find($resultSets, '4. Activity history');
+    $overall = g2ml_move_find($resultSets, '5. Overall');
+    $erased  = g2ml_move_find($resultSets, '4. History rows still holding an erased person');
+
+    if ($history !== null)
+    {
+        foreach (['different', 'notCopied', 'copiedButNotInThisExport', 'goneForNoKnownReason', 'cleanedByErasure', 'cleanedByCleanUp', 'deletedByCleanUp'] as $column)
+        {
+            if ((int) $history[0][$column] > 0)
+            {
+                $g2mlLdm['kinds'][$column] = true;
+            }
+        }
+
+        if (str_contains((string) $history[0]['status'], 'copied twice'))
+        {
+            $g2mlLdm['kinds']['copiedTwice'] = true;
+        }
+    }
+
+    if ($overall !== null)
+    {
+        foreach (['oldRowsNeitherBroughtNorListed', 'linkQuestions', 'historyQuestions'] as $column)
+        {
+            if ((int) $overall[0][$column] > 0)
+            {
+                $g2mlLdm['kinds'][$column] = true;
+            }
+        }
+    }
+
+    if ($erased !== null && (int) $erased[0]['rows'] > 0)
+    {
+        $g2mlLdm['kinds']['erasedAddress'] = true;
+    }
+}
 
 /**
  * The test's own connection, with the new database selected (opened the
@@ -518,7 +624,7 @@ test('#317 the move runs in the documented order and copies the history in two b
 test('#317 the verification lists every old row left behind, says NEEDS YOUR DECISION for live links that do not work, and PASS once accepted', function () use (&$g2mlLdm): void
 {
     g2ml_ldm_use_new();
-    $undecided = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old']);
+    $undecided = g2ml_ldm_verify();
     assert_false($undecided['ok'], 'Old links that worked and do not work here need a decision');
     assert_true($undecided['needsDecision']);
     $overall = g2ml_move_find($undecided['resultSets'], '5. Overall');
@@ -527,7 +633,7 @@ test('#317 the verification lists every old row left behind, says NEEDS YOUR DEC
     // 106 (left off g2my.link); 108 and 109 never worked, so they do not count.
     assert_same('4', (string) $overall[0]['itemsNeedingDecision']);
 
-    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+    $verify = g2ml_ldm_verify(true);
     assert_true($verify['ok'], $verify['error']);
     assert_same('PASS (accepted)', g2ml_move_find($verify['resultSets'], '5. Overall')[0]['result']);
 
@@ -911,7 +1017,7 @@ test('#317 L2 history: the four old columns toolVerBuildTime, logReqIPHex, logRe
     assert_same('STRING', strtoupper((string) g2ml_ldm_value("SELECT JSON_TYPE(JSON_EXTRACT(`logData`, '$.logReqIPHex')) FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 1")));
 
     // The verification compares all four and passes.
-    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+    $verify = g2ml_ldm_verify(true, true);
     assert_true($verify['ok'], $verify['error']);
     $activity = g2ml_move_find($verify['resultSets'], '4. Activity history');
     assert_same('0', (string) $activity[0]['different']);
@@ -942,7 +1048,7 @@ test('#317 L2 the verification names each of the four copied values when one has
         foreach (['toolVerBuildTime', 'logReqIPHex', 'logReqData', 'requestLastUpdate'] as $key)
         {
             g2ml_ldm_exec("UPDATE `tblActivityLog` SET `logData` = JSON_SET(`logData`, '$." . $key . "', 'changed') WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 1");
-            $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+            $verify = g2ml_ldm_verify(true, true);
             assert_false($verify['ok'], 'A changed ' . $key . ' makes the verification fail');
             $listed = g2ml_move_find($verify['resultSets'], '4. History rows that differ');
             assert_same('1', (string) $listed[0]['oldNumber']);
@@ -952,7 +1058,7 @@ test('#317 L2 the verification names each of the four copied values when one has
 
         // A value that is missing altogether (a history copied before these columns were added) is a difference too.
         g2ml_ldm_exec("UPDATE `tblActivityLog` SET `logData` = JSON_REMOVE(`logData`, '$.logReqData') WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 1");
-        $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+        $verify = g2ml_ldm_verify(true, true);
         assert_false($verify['ok'], 'A missing logReqData makes the verification fail');
     }
     finally
@@ -960,7 +1066,7 @@ test('#317 L2 the verification names each of the four copied values when one has
         $restore();
     }
 
-    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+    $verify = g2ml_ldm_verify(true, true);
     assert_true($verify['ok'], 'Put back as it was: ' . $verify['error']);
 });
 
@@ -1053,7 +1159,7 @@ test('#317 L2 a later run copies the hex IP address and request data of an erase
         assert_same(null, $other['toolVerBuildTime']);
         assert_same('page=3', $other['logReqData'], 'Another account\'s request data is copied exactly');
 
-        $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+        $verify = g2ml_ldm_verify(true, true);
         assert_true($verify['ok'], $verify['error']);
         assert_same('0', (string) g2ml_move_find($verify['resultSets'], '4. Activity history')[0]['different']);
     }
@@ -1076,7 +1182,7 @@ test('#317 the verification notices a copied value that has changed', function (
 
     try
     {
-        $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+        $verify = g2ml_ldm_verify(true);
         assert_false($verify['ok'], 'One changed value makes the verification fail, even with the link lists accepted');
         $activity = g2ml_move_find($verify['resultSets'], '4. Activity history');
         assert_same('FAIL: copied rows differ from the old rows (see the list below)', $activity[0]['status']);
@@ -1107,7 +1213,7 @@ test('#317 running the whole move again changes nothing', function () use (&$g2m
     assert_same($before, g2ml_ldm_counts(), 'Not one row more or fewer anywhere');
     assert_same($map, g2ml_ldm_rows("SELECT `legacyTable`, `legacyKey`, `newKey` FROM `tblLegacyImportMap` WHERE `legacyTable` <> 'tblActivityLog' ORDER BY `legacyTable`, `legacyKey`"));
 
-    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+    $verify = g2ml_ldm_verify(true);
     assert_true($verify['ok'], $verify['error']);
 });
 
@@ -1137,7 +1243,7 @@ test('#317 an updated export: new old rows come across, changed ones are listed,
     assert_same('0', g2ml_ldm_value('SELECT COUNT(*) FROM `tblShortURLs` WHERE `urlUID` = 104'), 'A link deleted in the new site is not brought back');
     assert_same('10057', g2ml_ldm_value("SELECT COUNT(*) FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL"), 'Only the two new history rows were added');
 
-    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+    $verify = g2ml_ldm_verify(true);
     assert_true($verify['ok'], $verify['error']);
     $differ = g2ml_move_find($verify['resultSets'], '3a. Links that now differ');
     assert_same(1, count($differ), 'The changed link is listed for a person to decide');
@@ -1356,7 +1462,7 @@ test('#317 review: a row brought on an earlier run wins even when its old row is
     assert_same('duplicate-in-old', g2ml_ldm_reason('tblShortURLs', '118'));
     assert_same('https://example.test/home', g2ml_ldm_value('SELECT `destinationURL` FROM `tblShortURLs` WHERE `urlUID` = 101'), 'The link brought first is untouched');
 
-    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+    $verify = g2ml_ldm_verify(true);
     assert_true($verify['ok'], $verify['error']);
 });
 
@@ -1374,7 +1480,7 @@ test('#317 review: a later run with --links-owner gives owners to unchanged owne
     $moved = g2ml_move_move(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], null);
     assert_true($moved['ok'], $moved['error']);
     assert_same(null, g2ml_ldm_value('SELECT `createdByUserUID` FROM `tblShortURLs` WHERE `urlUID` = 119'));
-    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old']);
+    $verify = g2ml_ldm_verify();
     assert_true($verify['needsDecision'], 'A link with no organisation and no owner needs a decision (D-028)');
 
     // Someone edits 120 in the new site; a link of the old site whose owner was
@@ -1425,7 +1531,7 @@ test('#317 review: an old history row numbered below the last copied one is stil
     assert_true($moved['ok'], $moved['error']);
     assert_same('198.51.100.50', g2ml_ldm_value("SELECT `ipAddress` FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') = 500"));
 
-    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+    $verify = g2ml_ldm_verify(true);
     assert_true($verify['ok'], $verify['error']);
 });
 
@@ -1448,7 +1554,7 @@ test('#317 review: the overall result counts the short web addresses too', funct
 
     try
     {
-        $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+        $verify = g2ml_ldm_verify(true);
         assert_false($verify['ok']);
         assert_same('FAIL', g2ml_move_find($verify['resultSets'], '5. Overall')[0]['result'], 'A short web address neither brought nor listed fails the move');
     }
@@ -1520,7 +1626,7 @@ test('#317 review 3: the history check allows the deliberate clean-ups only on t
 
     $history = function () use (&$g2mlLdm): array
     {
-        $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+        $verify = g2ml_ldm_verify(true, true);
 
         return ['verify' => $verify, 'row' => g2ml_move_find($verify['resultSets'], '4. Activity history')[0]];
     };
@@ -1563,7 +1669,7 @@ test('#317 review 3: the history check allows the deliberate clean-ups only on t
         assert_true($result['verify']['ok'], 'Accepted: ' . $result['verify']['error']);
         assert_same('1', (string) $result['row']['cleanedByCleanUp']);
         assert_contains('NEEDS YOUR DECISION', (string) $result['row']['status'], 'The switch is off, so a person decides');
-        $linksOnly = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+        $linksOnly = g2ml_ldm_verify(true);
         assert_true($linksOnly['needsDecision'], 'Accepting the link questions does not accept the history question');
         $overall = g2ml_move_find($linksOnly['resultSets'], '5. Overall')[0];
         assert_same('1', (string) $overall['historyQuestions']);
@@ -1605,7 +1711,7 @@ test('#317 review 3: the history check allows the deliberate clean-ups only on t
         g2ml_ldm_exec("UPDATE `tblUsers` SET `isActive` = 1 WHERE `username` = 'fx_acme_admin'");
     }
 
-    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+    $verify = g2ml_ldm_verify(true);
     assert_true($verify['ok'], 'Put back as it was: ' . $verify['error']);
 });
 
@@ -1615,7 +1721,7 @@ test('#317 review 4: erasure as #247 does it — clicks keep their referring pag
     $saved = g2ml_ldm_rows("SELECT `logUID`, `ipAddress`, `requestUserAgent`, `requestReferer`, `requestPath`, `logData` FROM `tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IN (1, 3)");
     $history = function () use (&$g2mlLdm): array
     {
-        $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+        $verify = g2ml_ldm_verify(true, true);
 
         return ['verify' => $verify, 'row' => g2ml_move_find($verify['resultSets'], '4. Activity history')[0]];
     };
@@ -1685,7 +1791,7 @@ test('#317 review 4: erasure as #247 does it — clicks keep their referring pag
         g2ml_ldm_use_new();
     }
 
-    $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+    $verify = g2ml_ldm_verify(true);
     assert_true($verify['ok'], 'Put back as it was: ' . $verify['error']);
 });
 
@@ -1728,7 +1834,7 @@ test('#317 review 2: a history record from the first version of step 007 stops t
         assert_false($copy['ok']);
         assert_contains('STOP: the history record is in the old format (see 007)', $copy['error']);
 
-        $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true);
+        $verify = g2ml_ldm_verify(true);
         assert_false($verify['ok']);
         assert_contains('old format', $verify['error']);
     }
@@ -1773,7 +1879,7 @@ test('#317 review 5: the verification counts copied history rows that still hold
         g2ml_ldm_use_new();
         $moved = g2ml_move_move(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], 'Salem874');
         assert_true($moved['ok'], $moved['error']);
-        $verify = g2ml_move_verify(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], true, true);
+        $verify = g2ml_ldm_verify(true, true);
         $still  = g2ml_move_find($verify['resultSets'], '4. History rows still holding an erased person');
         assert_same('1', (string) $still[0]['rows'], 'The copied mention is counted');
         assert_same('0', (string) g2ml_move_find($verify['resultSets'], '4. Activity history')[0]['different'], 'and it is not a difference (it is the old value)');
@@ -1788,6 +1894,205 @@ test('#317 review 5: the verification counts copied history rows that still hold
         g2ml_ldm_exec('DELETE FROM `tblActivityLog` WHERE `logUID` = 30001');
         g2ml_ldm_use_new();
     }
+});
+
+test('#389 every history fault the check finds is found the same way whole and in pieces', function () use (&$g2mlLdm): void
+{
+    g2ml_ldm_use_new();
+    $old      = '`' . $g2mlLdm['old'] . '`.`tblActivityLog`';
+    $where    = "JSON_EXTRACT(`logData`, '$.legacy_logUID') = 1001";
+    $settings = g2ml_ldm_rows("SELECT `settingUID`, `settingValue` FROM `tblSettings` WHERE `settingID` IN ('retention.activity_log_purge_days', 'retention.enforcement_enabled') AND `settingScope` = 'System'");
+    $columns  = [];
+
+    foreach (g2ml_ldm_rows("SELECT `COLUMN_NAME` AS `c` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = '" . $g2mlLdm['new'] . "' AND `TABLE_NAME` = 'tblActivityLog' AND `COLUMN_NAME` <> 'logUID' ORDER BY `ORDINAL_POSITION`") as $row)
+    {
+        $columns[] = '`' . $row['c'] . '`';
+    }
+
+    $list = implode(', ', $columns);
+    g2ml_ldm_exec('CREATE TEMPORARY TABLE `g2ml_ldm_keep_new` AS SELECT * FROM `tblActivityLog` WHERE ' . $where);
+    g2ml_ldm_exec('CREATE TEMPORARY TABLE `g2ml_ldm_keep_old` AS SELECT * FROM ' . $old . ' WHERE `logUID` = 1001');
+    $status = function (array $verify): array
+    {
+        return g2ml_move_find($verify['resultSets'], '4. Activity history')[0];
+    };
+
+    try
+    {
+        // Copied twice: a second new row for the same old row.
+        g2ml_ldm_exec('INSERT INTO `tblActivityLog` (' . $list . ') SELECT ' . $list . ' FROM `g2ml_ldm_keep_new`');
+        assert_contains('copied twice', (string) $status(g2ml_ldm_verify(true, true))['status']);
+        g2ml_ldm_exec('DELETE FROM `tblActivityLog` WHERE ' . $where . ' AND `logUID` NOT IN (SELECT `logUID` FROM `g2ml_ldm_keep_new`)');
+
+        // Not copied: an old row the move has not brought yet.
+        g2ml_ldm_exec('INSERT INTO ' . $old . " (`logUID`, `logAction`, `logStatus`, `activityStart`) VALUES (40001, 'api', 'success', '2024-08-02 00:00:00')");
+        assert_same('1', (string) $status(g2ml_ldm_verify(true, true))['notCopied']);
+        g2ml_ldm_exec('DELETE FROM ' . $old . ' WHERE `logUID` = 40001');
+
+        // Gone: the copied row was deleted here. With the clean-up off nobody knows why; with it on and the row old enough, the clean-up did it.
+        g2ml_ldm_exec('DELETE FROM `tblActivityLog` WHERE ' . $where);
+        assert_same('1', (string) $status(g2ml_ldm_verify(true, true))['goneForNoKnownReason']);
+        g2ml_ldm_exec("UPDATE `tblSettings` SET `settingValue` = '90' WHERE `settingID` = 'retention.activity_log_purge_days' AND `settingScope` = 'System'");
+        g2ml_ldm_exec("UPDATE `tblSettings` SET `settingValue` = '1' WHERE `settingID` = 'retention.enforcement_enabled' AND `settingScope` = 'System'");
+        assert_same('1', (string) $status(g2ml_ldm_verify(true, true))['deletedByCleanUp']);
+        g2ml_ldm_exec('INSERT INTO `tblActivityLog` SELECT * FROM `g2ml_ldm_keep_new`');
+
+        // Copied, but this export does not have it (an older export).
+        g2ml_ldm_exec('DELETE FROM ' . $old . ' WHERE `logUID` = 1001');
+        assert_same('1', (string) $status(g2ml_ldm_verify(true, true))['copiedButNotInThisExport']);
+    }
+    finally
+    {
+        g2ml_ldm_exec('DELETE FROM ' . $old . ' WHERE `logUID` IN (1001, 40001)');
+        g2ml_ldm_exec('INSERT INTO ' . $old . ' SELECT * FROM `g2ml_ldm_keep_old`');
+        g2ml_ldm_exec('DELETE FROM `tblActivityLog` WHERE ' . $where);
+        g2ml_ldm_exec('INSERT INTO `tblActivityLog` SELECT * FROM `g2ml_ldm_keep_new`');
+        g2ml_ldm_exec('DROP TEMPORARY TABLE IF EXISTS `g2ml_ldm_keep_new`');
+        g2ml_ldm_exec('DROP TEMPORARY TABLE IF EXISTS `g2ml_ldm_keep_old`');
+
+        foreach ($settings as $row)
+        {
+            $statement = mysqli_prepare(g2ml_ldm_db(), 'UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingUID` = ?');
+            mysqli_stmt_bind_param($statement, 'si', $row['settingValue'], $row['settingUID']);
+            mysqli_stmt_execute($statement);
+            mysqli_stmt_close($statement);
+        }
+    }
+
+    $verify = g2ml_ldm_verify(true);
+    assert_true($verify['ok'], 'Put back as it was: ' . $verify['error']);
+});
+
+test('#389 the check in pieces: tiny ranges, a stop part way, a missing piece and a change under the run never give a wrong answer', function () use (&$g2mlLdm): void
+{
+    g2ml_ldm_use_new();
+    $site    = g2ml_ldm_db();
+    $old     = $g2mlLdm['old'];
+    $sqlDir  = $g2mlLdm['sqlDir'];
+    $results = '`' . $old . '`.`g2ml_verify_results`';
+    $whole   = g2ml_move_verify($site, $sqlDir, $old, true, true);
+    $line    = g2ml_move_find($whole['resultSets'], '5. Overall');
+    assert_true($line !== null, 'The file run whole gives an overall line');
+
+    try
+    {
+        // A run in ranges of 100 history numbers, stopped after a few pieces as a killed request would be.
+        $start = g2ml_oldVerifyStart($site, $sqlDir, $old);
+        assert_true($start['ok'], $start['message']);
+        $options = ['firstSize' => 100, 'targetSeconds' => 0.000001, 'acceptLinks' => true, 'acceptHistory' => true];
+
+        for ($index = 0; $index < 6; $index = $index + 1)
+        {
+            $step = g2ml_oldVerifyStep($site, $sqlDir, $old, $start['runID'], $options);
+            assert_true($step['ok'], $step['message']);
+        }
+
+        // A fresh connection carries on: nothing kept in the old one is needed, and nothing done is done again.
+        $saved = (int) g2ml_ldm_value('SELECT COUNT(*) FROM ' . $results);
+        $other = g2ml_test_connect($g2mlLdm['socket'], $g2mlLdm['host'], $g2mlLdm['port'], $g2mlLdm['new'], $g2mlLdm['user'], $g2mlLdm['password']);
+        assert_true($other instanceof mysqli, 'A second connection opens');
+        mysqli_set_charset($other, 'utf8mb4');
+        $step = g2ml_oldVerifyStep($other, $sqlDir, $old, $start['runID'], $options);
+        assert_true($step['ok'], $step['message']);
+        assert_same($saved + 1, (int) g2ml_ldm_value('SELECT COUNT(*) FROM ' . $results), 'One more piece, none repeated');
+
+        $steps = 0;
+
+        while (true)
+        {
+            $step = g2ml_oldVerifyStep($other, $sqlDir, $old, $start['runID'], $options);
+            assert_true($step['ok'], $step['message']);
+
+            if ($step['done'] === true)
+            {
+                break;
+            }
+
+            $steps = $steps + 1;
+        }
+
+        $other->close();
+        assert_true($steps > 100, 'Ranges of 100 numbers make many pieces (' . $steps . ')');
+        assert_true((int) g2ml_ldm_value('SELECT MAX(`rangeTo` - `rangeFrom` + 1) FROM ' . $results . " WHERE `pieceKind` LIKE 'history%'") <= 100, 'No range is larger than asked');
+        $report = g2ml_oldVerifyReport($site, $old, $start['runID']);
+        assert_true($report['complete'], 'Every piece is in');
+        assert_same($whole['resultSets'], $report['resultSets'], 'The same lists and overall line as the file run whole');
+        assert_same((string) $line[0]['result'], $report['verdict']);
+
+        // Pressing again after the end changes nothing.
+        $after = g2ml_oldVerifyStep($site, $sqlDir, $old, $start['runID'], $options);
+        assert_true($after['ok'] && $after['done'], 'Done stays done');
+
+        // Accepting nothing, then everything, works the overall line out again from the saved answers.
+        $none = g2ml_oldVerifyAccept($site, $sqlDir, $old, $start['runID'], false, false);
+        assert_true($none['ok'], $none['message']);
+        $wholeNone = g2ml_move_verify($site, $sqlDir, $old);
+        $reportNone = g2ml_oldVerifyReport($site, $old, $start['runID']);
+        assert_same(g2ml_move_find($wholeNone['resultSets'], '5. Overall')[0], $reportNone['overall'], 'Not accepted: the same overall line as the file run whole without acceptance');
+        $all = g2ml_oldVerifyAccept($site, $sqlDir, $old, $start['runID'], true, true);
+        assert_true($all['ok'], $all['message']);
+        assert_same((string) $line[0]['result'], g2ml_oldVerifyReport($site, $old, $start['runID'])['verdict'], 'Accepted again: the same as the file run whole');
+
+        // A missing piece: the overall line is refused, never worked out from part of the history.
+        $second = g2ml_oldVerifyStart($site, $sqlDir, $old);
+        assert_true($second['ok'], $second['message']);
+        assert_same('0', g2ml_ldm_value('SELECT COUNT(*) FROM ' . $results . " WHERE `runID` = '" . $start['runID'] . "'"), 'A new run forgets the old one');
+
+        while (true)
+        {
+            $step = g2ml_oldVerifyStep($site, $sqlDir, $old, $second['runID'], ['firstSize' => 2000]);
+            assert_true($step['ok'], $step['message']);
+
+            if ($step['kind'] === 'taken')
+            {
+                break;
+            }
+        }
+
+        g2ml_ldm_exec('DELETE FROM ' . $results . " WHERE `pieceKind` = 'history_new' ORDER BY `rangeFrom` LIMIT 1");
+        $refused = g2ml_oldVerifyStep($site, $sqlDir, $old, $second['runID']);
+        assert_false($refused['ok'], 'A missing range stops the overall line');
+        assert_same('0', g2ml_ldm_value('SELECT COUNT(*) FROM ' . $results . " WHERE `pieceKind` = 'overall'"), 'No overall line was saved');
+
+        // A change under the run: the overall line is refused and the caller is told the data changed.
+        $third = g2ml_oldVerifyStart($site, $sqlDir, $old);
+        assert_true($third['ok'], $third['message']);
+        g2ml_ldm_exec("INSERT INTO `tblLegacyImportSkipped` (`legacyTable`, `legacyKey`, `reason`) VALUES ('tblTestOnly', 'x', 'test-only')");
+        $changed = null;
+
+        while (true)
+        {
+            $step = g2ml_oldVerifyStep($site, $sqlDir, $old, $third['runID'], ['firstSize' => 5000]);
+
+            if ($step['ok'] !== true || $step['done'] === true)
+            {
+                $changed = $step;
+                break;
+            }
+        }
+
+        assert_false($changed['ok'], 'A run is never finished across a change');
+        assert_true($changed['changed'], 'and says the data changed');
+    }
+    finally
+    {
+        g2ml_ldm_use_new();
+        g2ml_ldm_exec("DELETE FROM `tblLegacyImportSkipped` WHERE `legacyTable` = 'tblTestOnly'");
+        g2ml_ldm_exec('DROP TABLE IF EXISTS ' . $results);
+    }
+
+    assert_true($g2mlLdm['pieced'] >= 20, 'Every check in this file also ran in pieces (' . $g2mlLdm['pieced'] . ')');
+    $missing = [];
+
+    foreach (['different', 'notCopied', 'copiedButNotInThisExport', 'goneForNoKnownReason', 'cleanedByErasure', 'cleanedByCleanUp', 'deletedByCleanUp', 'copiedTwice', 'oldRowsNeitherBroughtNorListed', 'linkQuestions', 'historyQuestions', 'erasedAddress'] as $kind)
+    {
+        if (!isset($g2mlLdm['kinds'][$kind]))
+        {
+            $missing[] = $kind;
+        }
+    }
+
+    assert_same('', implode(', ', $missing), 'Both ways were compared on a planted fault of every kind the file finds; not planted');
 });
 
 test('#317 clean-up: both made-up databases are removed', function () use (&$g2mlLdm): void

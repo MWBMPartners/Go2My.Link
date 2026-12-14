@@ -94,6 +94,11 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'old_source_fit.php'; // Names, typ
 /** The progress table the copier keeps inside the temporary database. */
 const G2ML_OLD_COPY_STATE_TABLE = 'g2ml_copy_state';
 
+// The table, in the temporary database, where the check after moving keeps its
+// answers (old_verify.php, #389). It belongs to the copy like the progress table:
+// it is allowed there, and emptying the copy drops it.
+const G2ML_OLD_COPY_RESULTS_TABLE = 'g2ml_verify_results';
+
 /** The one big table, copied in batches. */
 const G2ML_OLD_COPY_HISTORY_TABLE = 'tblActivityLog';
 
@@ -1854,7 +1859,7 @@ function g2ml_oldCopyPrepareTargetInner(mysqli $new, string $tempDb, string $pro
         return $failure;
     }
 
-    $ours = [strtolower(G2ML_OLD_COPY_STATE_TABLE) => true];
+    $ours = [strtolower(G2ML_OLD_COPY_STATE_TABLE) => true, strtolower(G2ML_OLD_COPY_RESULTS_TABLE) => true];
 
     foreach ($allow as $table => $columns)
     {
@@ -2829,7 +2834,7 @@ function g2ml_oldCopyCheckOwned(mysqli $new, string $tempDb, array $allow, bool 
         return $failure;
     }
 
-    $ours = [strtolower(G2ML_OLD_COPY_STATE_TABLE) => G2ML_OLD_COPY_STATE_TABLE];
+    $ours = [strtolower(G2ML_OLD_COPY_STATE_TABLE) => G2ML_OLD_COPY_STATE_TABLE, strtolower(G2ML_OLD_COPY_RESULTS_TABLE) => G2ML_OLD_COPY_RESULTS_TABLE];
 
     foreach ($allow as $table => $columns)
     {
@@ -2882,7 +2887,7 @@ function g2ml_oldCopyCheckOwned(mysqli $new, string $tempDb, array $allow, bool 
     {
         $name = $ours[$lowerName];
 
-        if ($name !== G2ML_OLD_COPY_STATE_TABLE && !isset($load['states'][$name]))
+        if ($name !== G2ML_OLD_COPY_STATE_TABLE && $name !== G2ML_OLD_COPY_RESULTS_TABLE && !isset($load['states'][$name]))
         {
             $failure['message'] = 'The copied table ' . $name . ' has no row in the progress table, so that database was not touched.';
 
@@ -3183,17 +3188,18 @@ function g2ml_oldCopyEmpty(mysqli $new, string $tempDb, string $protectedDb, str
 
     $dropped = [];
 
-    // The copied tables first and the progress table last, so a stop part way still leaves a database the checks recognise.
+    // The copied tables first, then the check's answers, and the progress table last, so a stop part way still leaves a database the checks recognise.
     $names = [];
 
     foreach ($owned['tables'] as $name)
     {
-        if ($name !== G2ML_OLD_COPY_STATE_TABLE)
+        if ($name !== G2ML_OLD_COPY_STATE_TABLE && $name !== G2ML_OLD_COPY_RESULTS_TABLE)
         {
             $names[] = $name;
         }
     }
 
+    $names[] = G2ML_OLD_COPY_RESULTS_TABLE;
     $names[] = G2ML_OLD_COPY_STATE_TABLE;
 
     foreach ($names as $name)

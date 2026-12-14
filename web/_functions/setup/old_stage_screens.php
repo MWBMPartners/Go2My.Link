@@ -349,10 +349,111 @@ function g2ml_oldStageReport(array $context, array $state): string
             $fields .= g2ml_oldStageTick('ack_write', '1', 'Carry on with this user all the same.');
         }
 
+        if (isset($report['earlier_copy']) && $report['earlier_copy'] === true) // A copy from an earlier run is still there.
+        {
+            $html   .= '<div class="problem"><p>The temporary database still holds a copy from an earlier run. It may be out of date, so it is not used: copying starts again from nothing.</p></div>';
+            $fields .= g2ml_oldStageTick('fresh_copy', '1', 'Throw away the earlier copy and copy again.');
+        }
+
         $html .= g2ml_setupForm('old_copy', $fields . g2ml_oldStagePasswordField($context, 'old-password-copy'), 'Copy the old records');
     }
 
     return $html . '<details><summary>Change the old database details</summary>' . g2ml_oldStageDetailsForm($context, $state['settings'], (string) $state['temp_db']) . '</details>';
+}
+
+/**
+ * The check after moving, part way: how far it has got, and the button that
+ * carries on.
+ *
+ * @param  array<string, mixed> $context
+ * @param  array<string, mixed> $state
+ * @return string Escaped HTML.
+ */
+function g2ml_oldStageVerifyingScreen(array $context, array $state): string
+{
+    $html = '<h3>Checking the result</h3>'; // The heading.
+
+    if ($context['db'] instanceof mysqli && isset($state['verify_run']) && is_string($state['verify_run'])) // The saved answers can be counted.
+    {
+        $report = g2ml_oldVerifyReport($context['db'], $state['temp_db'], $state['verify_run']); // Reads only.
+
+        if ($report['ok'] === true) // Read.
+        {
+            $html .= '<p>' . g2ml_setupE($report['done'] . ' parts of the check are done.') . '</p>'; // How far.
+        }
+    }
+
+    return $html . '<p>Each press checks as much as fits in one request, and keeps what it found. You can close this page and carry on later.</p>'
+        . g2ml_setupForm('old_verify', '', 'Continue checking');
+}
+
+/**
+ * The finished check after moving: the result, every list (read from the
+ * temporary database each time the page is shown), the boxes that accept the
+ * lists, and the buttons that finish or check again.
+ *
+ * @param  array<string, mixed> $context
+ * @param  array<string, mixed> $state
+ * @return string Escaped HTML.
+ */
+function g2ml_oldStageVerifiedScreen(array $context, array $state): string
+{
+    $verdict = (string) $state['verdict']; // The word kept in the note.
+    $runID   = ''; // The run shown.
+    $html    = '<h3>' . g2ml_setupE('Result of the check: ' . $verdict) . '</h3>'; // The verdict.
+
+    if (isset($state['verify_run']) && is_string($state['verify_run'])) // There is one.
+    {
+        $runID = $state['verify_run']; // Its number.
+    }
+
+    if (isset($state['verify_newer']) && is_string($state['verify_newer']) && $state['verify_newer'] !== '') // How far behind the copy was.
+    {
+        $html .= '<p>' . g2ml_setupE($state['verify_newer']) . '</p>'; // Said.
+    }
+
+    $report = array('ok' => false, 'complete' => false); // Until it is read.
+
+    if ($context['db'] instanceof mysqli && $runID !== '') // The saved answers can be read.
+    {
+        $report = g2ml_oldVerifyReport($context['db'], $state['temp_db'], $runID); // Reads only.
+    }
+
+    $shown = false; // Whether the lists are on this page.
+
+    if ($report['ok'] === true && $report['complete'] === true) // Every list is there.
+    {
+        $html .= g2ml_oldStageResultTables($report['resultSets']); // Sections 1 to 5, in full.
+
+        foreach ($report['taken'] as $list) // What was left behind, and ten links.
+        {
+            $html .= g2ml_oldStageTable((string) $list['heading'], $list['rows']); // Shown.
+        }
+
+        $_SESSION[G2ML_WIZARD_SESSION_KEY]['old_lists_shown'] = $runID; // This person has been shown this run's lists.
+        $shown = true; // On the page.
+    }
+    else
+    {
+        unset($_SESSION[G2ML_WIZARD_SESSION_KEY]['old_lists_shown']); // Nothing shown, so nothing can be accepted.
+        $html .= '<div class="problem" role="status"><p>The lists of this check are no longer in the temporary database, so they cannot be shown or accepted. Press "Check the result again" to make them again.</p></div>';
+    }
+
+    if ($verdict === 'PASS' || $verdict === 'PASS (accepted)')
+    {
+        $html .= '<p>Finishing empties the temporary database and forgets the old database details. If g2my.link has not switched yet, bring newer records after it does, before finishing.</p>'
+            . g2ml_setupForm('old_finish', '', 'Finish the old-data import');
+    }
+
+    if ($shown === true) // The lists can be accepted.
+    {
+        $fields = '<input type="hidden" name="verify_run" value="' . g2ml_setupE($runID) . '">' // The run whose lists were read.
+            . g2ml_oldStageTick('accept_links', '1', 'I have read the link lists above (sections 2 and 3) and accept them as they are.')
+            . g2ml_oldStageTick('accept_history', '1', 'I have read the history questions above (section 4) and accept them as they are.');
+        $html  .= g2ml_setupForm('old_accept_lists', $fields, 'Accept what is ticked');
+    }
+
+    return $html . g2ml_setupForm('old_verify', '', 'Check the result again', 'secondary'); // A new run, from the beginning.
 }
 
 /**
@@ -477,23 +578,16 @@ function g2ml_oldStageScreen(array $context, bool $open): string
     {
         $html .= '<h3>Check the result</h3><p>The records are moved.</p>' . g2ml_setupForm('old_verify', '', 'Check the result');
     }
+    elseif ($phase === 'verifying')
+    {
+        $html .= g2ml_oldStageVerifyingScreen($context, $state);
+    }
     elseif ($phase === 'verified')
     {
-        $verdict = (string) $state['verdict'];
-        $html   .= '<p><strong>' . g2ml_setupE('Latest check: ' . $verdict) . '</strong></p>';
-        $fields  = g2ml_oldStageTick('accept_links', '1', 'I have read the link lists (sections 2 and 3) and accept them as they are.')
-            . g2ml_oldStageTick('accept_history', '1', 'I have read the history questions (section 4) and accept them as they are.');
-
-        if ($verdict === 'PASS' || $verdict === 'PASS (accepted)')
-        {
-            $html .= '<p>Finishing empties the temporary database and forgets the old database details. If g2my.link has not switched yet, bring newer records after it does, before finishing.</p>'
-                . g2ml_setupForm('old_finish', '', 'Finish the old-data import');
-        }
-
-        $html .= g2ml_setupForm('old_verify', $fields, 'Check the result again', 'secondary');
+        $html .= g2ml_oldStageVerifiedScreen($context, $state);
     }
 
-    if (in_array($phase, array('copied', 'checked', 'move', 'moved', 'verified'), true))
+    if (in_array($phase, array('copied', 'checked', 'move', 'moved', 'verifying', 'verified'), true))
     {
         $html .= g2ml_setupForm('old_newer', g2ml_oldStagePasswordField($context, 'old-password-newer'), 'Bring newer records', 'secondary');
     }

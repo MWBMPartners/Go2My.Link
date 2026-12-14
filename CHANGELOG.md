@@ -18,6 +18,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🚧 Not built yet: a banner on the dashboard while the move is unfinished, holding the site in maintenance during
   it, entries in the activity log, and "copy the history again from the start". Not run with the real data, on the
   real host or in a browser.
+- 🐛 Review fixes (#389): "Check the result" no longer runs the whole of `verify_old_data_move.sql` in one request
+  (16 seconds on 620,000 invented history rows, minutes on MariaDB with the real export, where the host may stop a
+  request at 30 seconds). The file is now cut into named parts (`-- @@piece` lines, which are comments, so running
+  it whole by hand works as before), and the wizard runs it a part at a time, the history in ranges of numbers
+  sized to take about two seconds each. Each part's answers are saved at once in the temporary database (table
+  `g2ml_verify_results`), so a stopped request loses at most one part, and the result is worked out by the file's
+  own last part from the saved counts. A run notes a fingerprint of the copy and the move's records and starts
+  again by itself if they change, so a result never mixes two states of the data. The lists stay viewable on the
+  page until Finish, and accepting them is a separate button that is refused unless that person's page has shown
+  that run's lists. New file `web/_functions/setup/old_verify.php`.
+- 🐛 A copy left in the temporary database by an earlier run is no longer used again without asking: the report
+  says so, and the copy starts again from nothing only when the person ticks the box.
+- 🐛 Every save of the wizard's note, and the statement that names the owner of old links before each move file,
+  is now checked: a failure is reported and never shown as success.
+- 🧪 The database tests run every check after moving both ways (whole and in parts) and insist on the same lists
+  and overall line, including planted faults; a new test covers tiny ranges, a stop part way, a missing part and
+  data changing under a run. The wizard's two-server test now also covers: the gate asked again inside the copy,
+  move and check loops (several steps a request), the stage's own HTTPS check, the move's record tables in the
+  "refused requests change nothing" comparison, a held lock, requests killed after 004, after a history batch,
+  after a part of the check, at the end of the check and during Finish, and an earlier copy left behind.
 
 ### 🗄️ The old data move now runs on the real export (#402, #403)
 

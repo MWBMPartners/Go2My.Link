@@ -446,15 +446,25 @@ as a global administrator (D-134). It is not offered on a test copy.
    press does as many pieces of work as fit in about ten seconds (the history
    goes about 10,000 rows at a time, so about 621,000 rows is at least 63 pieces;
    how many presses that takes on the host is not known). The pages do not reload by
-   themselves. You can close the browser and carry on later.
+   themselves. You can close the browser and carry on later. If the temporary
+   database still holds a copy from an earlier run, the page says so, and the
+   copy starts again from nothing only once you tick the box that allows it.
 3. Press "Run the check before moving" and read every table. If it stops, put the
    old data right, then press "Bring newer records".
 4. Choose who owns old links that belong to no organisation: **`Salem874`**
    (D-028). Press "Move the records into the site", then "Continue" until done.
-5. Press "Check the result". Read the lists and the ten moved links, tick to
-   accept the link and history questions if you agree, and check again. The
-   overall result must be `PASS` or `PASS (accepted)`. **The lists are shown once
-   and not stored**; save the page if you want to keep them.
+5. Press "Check the result", then "Continue checking" until the result shows.
+   The check is the same file as step 37, run in short parts: each press checks
+   as much as fits in about ten seconds and keeps what it found in the temporary
+   database, so a request the host stops loses at most one part. If the copy or
+   the moved records change while it runs, it starts again from the beginning by
+   itself, so a result never mixes two states of the data. The result, every
+   list and ten moved links then stay on the page (read again each time it is
+   opened) until you finish. Read them; tick what you accept and press "Accept
+   what is ticked". The overall result must be `PASS` or `PASS (accepted)`.
+   "Check the result again" starts from the beginning, and anything accepted
+   must then be accepted again. Finishing deletes the lists with the temporary
+   database: save the page first if you want to keep them.
 6. Use "Bring newer records" (then the check, the move and the result again) just
    before and just after `g2my.link` switches (steps 45 to 47).
 7. Press "Finish the old-data import". It empties the temporary database and forgets the old
