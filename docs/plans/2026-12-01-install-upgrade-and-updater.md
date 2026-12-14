@@ -105,7 +105,7 @@ Adoption: create the ledger, run each probe, and record what is found as `adopte
 ### Backups within shared-hosting limits
 
 - PHP writes the backup in chunks, by key ranges, to `<copy>/_backups/upgrade/<run>/`. There is one gzip file per table, split at about 20 MB so that phpMyAdmin can import each one.
-- The required backup covers only the tables that the pending non-additive steps touch. A full backup is offered, and recommended before the first upgrade.
+- The required backup covers the tables that the pending non-additive steps touch, plus every table the database changes by itself because of them: any table with a foreign key set to CASCADE, SET NULL or SET DEFAULT (on delete or on update) that points at a table already in the backup, repeated until none is left. A full backup is offered, and recommended before the first upgrade.
 - The other route: the administrator ticks "I exported in phpMyAdmin".
 - After a password, the backup can be downloaded. It is deleted after N days (owner question 2).
 - It is not one consistent snapshot, because short links keep writing. The guide says so.

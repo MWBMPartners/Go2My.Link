@@ -22,8 +22,9 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- **Being built:** W6, database backups in pieces (D-126), in
-  `.claude/worktrees/agent-ab59943bb40330ae4`. Next: Opus review, then merge.
+- Nothing. W6, database backups in pieces (D-126), is merged and reviewed by Opus. The W7c screens must use it
+  with the same `web/` folder as cron, its own database connection, and after maintenance mode is on.
+- The wizard's guess limits could be beaten by guesses sent together; fixed in `1a2f65e` (#408).
 - Done and reviewed by Opus: maintenance mode (W5, `d9a45bf`; smaller points #409) and the updater's version
   handling (U1; points for U2 to U5 are on #384). Earlier unreviewed U2 work is saved on the local branch
   `backup/384-u1u2-from-w384u`.
@@ -35,11 +36,11 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 - **Asked of the owner, unanswered:** who owns 45 moved links that have an organisation but no person
   (#405). The builder's two cautious choices were put to the owner too: the old `[default]` administrator
   comes across as an ordinary user, and its short web address becomes an extra address.
-- Smaller findings: #397, #398, #399, #400, #401, #404, #406, #407, #409, #408 (one unit test failed once, cause unknown).
+- Smaller findings: #397, #398, #399, #400, #401, #404, #406, #407, #409.
 
 ## Next, in order
 
-1. W6, W7c, W9, W10, U1 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
+1. W7c, W9, W10, U1 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
 2. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.

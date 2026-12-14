@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🚧 Database backups in pieces (W6, #383)
+
+- ✨ New file `web/_functions/setup/backup.php`: a backup of the tables an upgrade is about to change, or of every
+  table (a partial one also takes the tables that foreign keys would change with them), written a few seconds at a time to `_backups/upgrade/<run>/`, one gzip file per table, split at about 20 MB
+  of SQL. A request that is cut off is carried on by the next one. A backup says "complete" only when every table is
+  done and every file is there.
+- 🔒 The folders and files are private, only the live copy can make or download one, and a download needs a password typed
+  in the last 10 minutes. The timed clean-up removes backups after seven days (D-126), whether or not retention is
+  switched on.
+- 🚧 No screen calls it yet (that is W7c). Not tried with phpMyAdmin or on the real host. It is not one single
+  snapshot: the site keeps running while it is made. Stored procedures are not included (they come from the site's
+  files).
+
 ### 🔒 The setup wizard's guess limits can no longer be beaten by sending guesses at once (#408)
 
 - 🐛 Each request reads the clock when it starts, then waits its turn to update the record of wrong guesses. A

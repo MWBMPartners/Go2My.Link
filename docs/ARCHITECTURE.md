@@ -66,7 +66,7 @@ web/
 ├── _functions/          ← Server-wide shared functions (DB, security, i18n)
 ├── _libraries/          ← Server-wide master copies of libraries (Bootstrap, Font Awesome, etc.)
 ├── _uploads/            ← Server-wide uploads (not web-accessible)
-├── _backups/            ← Server-wide backups (not web-accessible)
+├── _backups/            ← Server-wide backups (not web-accessible); upgrade backups in upgrade/, kept 7 days
 ├── _sql/                ← Database schema, migrations, seeds, procedures
 │   ├── schema/          ← Table definitions
 │   ├── migrations/      ← Data migration scripts

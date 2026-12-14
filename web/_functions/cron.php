@@ -85,6 +85,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
 // How retention settings are limited, shared with the Privacy Policy (#253).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'retention_numbers.php';
+// Upgrade backups are deleted after seven days (#383 W6, D-126).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'backup.php';
 
 // How old a half-written export file, or one no request row points at, must be
 // before the clean-up removes it (#366). Far longer than any export takes.
@@ -766,6 +768,9 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
     // says: it is not a clean-up of old data (#382).
     $rolesReport = g2ml_retentionSyncExpiredRoles(); // Only lowers roles.
 
+    // Upgrade backups past their seven days go whatever the switch says (D-126).
+    $backupsReport = g2ml_retentionPurgeUpgradeBackups(); // This copy's own folder.
+
     $enforcementEnabled = getSetting('retention.enforcement_enabled', false);
 
     if ($enforcementEnabled !== true)
@@ -783,10 +788,11 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
             'testHandOvers' => $handOversReport, // The test sites' hand-overs (#357).
             'expiredRoles'  => $rolesReport, // Stored roles written back (#382).
             'strayExports'  => $strayReport, // Stray export files (#366).
+            'upgradeBackups' => $backupsReport, // Old upgrade backups (#383 W6).
         ];
 
         // A failed delete is counted here too (#342).
-        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport, $strayReport, $rolesReport]);
+        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport, $strayReport, $rolesReport, $backupsReport]);
     }
 
     // 0 means never, which is the default: nothing is removed by age (D-065).
@@ -871,11 +877,33 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         'testHandOvers' => $handOversReport, // What was deleted.
         // Stored roles whose grant had run out (#382).
         'expiredRoles'    => $rolesReport, // How many were written back.
+        // Upgrade backups past their seven days (#383 W6).
+        'upgradeBackups'  => $backupsReport, // How many were removed.
     ];
 
     // Count every sweep that could not do its work, so that the run's record
     // and the address's answer say so (#342).
-    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport, $handOversReport, $rolesReport]); // A failed delete or write is counted.
+    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport, $handOversReport, $rolesReport, $backupsReport]); // A failed delete or write is counted.
+}
+
+/**
+ * Delete this copy's upgrade backups that are past their seven days (#383 W6,
+ * D-126). 'error' is set only when one could not be removed.
+ *
+ * @return array  {removed, error?}
+ */
+function g2ml_retentionPurgeUpgradeBackups(): array
+{
+    // The copy's top folder is the one above _functions/.
+    $outcome = g2ml_backupDeleteExpired(dirname(__DIR__)); // Old backups only.
+    $report  = ['removed' => $outcome['removed']]; // How many went.
+
+    if ($outcome['failed'] > 0) // One would not go.
+    {
+        $report['error'] = 'could not remove ' . $outcome['failed'] . ' old backup folder(s)'; // Counted as a failure.
+    }
+
+    return $report;
 }
 
 /**
@@ -2173,6 +2201,7 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
         g2ml_retentionSyncExpiredRoles(); // Stored roles whose grant has run out (#382).
         g2ml_retentionErasureFollowUps($offDeadline);
         g2ml_retentionSweepStrayExportFiles($offDeadline); // Half-written or unrecorded export files (#366).
+        g2ml_retentionPurgeUpgradeBackups(); // Upgrade backups past seven days (D-126).
 
         return;
     }

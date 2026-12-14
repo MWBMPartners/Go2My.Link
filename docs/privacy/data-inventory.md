@@ -150,7 +150,8 @@ Since #337 ([D-093](../decisions/D-093-forms-and-sign-in-last-24-hours.md)) the 
 | Analytics CSV and API results | Totals, referrers, countries | Downloaded by the user; not saved on the server | User's copy | Not reachable |
 | Breach tool log | Admin account, **IP**, reason, counts | `web/_logs/breach_response.log` and server error log | **Nothing** | Not touched |
 | Server PHP error log and web access logs | IPs, addresses (can include one-off tokens and `?token=`); the application's own lines mask e-mails (#347) | Host | Host settings: **not checked** | Not touched |
-| Backups | Everything | I found no backup code; `web/_backups/` is only a folder | **Unknown** | Unknown |
+| Upgrade backups (`web/_functions/setup/backup.php`, #383; no screen makes one yet) | Every row of the tables chosen (and of tables that foreign keys would change with them), or of all tables; live copy only | `_backups/upgrade/<run>/` in the copy, outside web roots, private files; download needs a password typed in the last 10 minutes | Seven days (D-126); removed by the next clean-up run after that, so later if no clean-up runs | **Not reached**: the person stays in a backup until it is deleted, and restoring one brings them back |
+| Other backups (host's own, hand exports) | Everything | Host and owner | **Unknown** | Unknown |
 
 ### 5.1 What the data download holds and leaves out (#366, [D-096](../decisions/D-096-data-download-gains-the-missing-items.md))
 
