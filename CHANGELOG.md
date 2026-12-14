@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🤖 Dependabot updates merge themselves on main, alpha and release-candidate; weekly security scan of all four branches
+
+- 🤖 A Dependabot update pull request merges itself only when that branch's own checks all ran and passed. `beta` has no rules yet, so its updates wait for a person.
+- 🧷 The branch's workflow files must be exactly the ones its rules were written for; otherwise nothing merges into it until the rules on `main` are updated.
+- ⏳ New releases of actions wait 7 days before being offered, and each branch gets one update pull request (D-146).
+- 🔁 Security fixes merged into `main` are copied to the other branches.
+- 🔎 A weekly scan of all four branches (secrets, code, copied libraries) fails loudly and keeps one issue up to date.
+- 🔐 `.github/SECURITY.md` is now the published security policy.
+- 📚 `main` now has a list of its copied libraries (`.github/lint/copied-libraries.json`).
+- ⚠️ Merging and copying do not work until the owner adds `AUTOMERGE_TOKEN` and `BACKPORT_TOKEN`; see `docs/SECURITY_AUTOMATION.md`. Not yet run on GitHub.
+
 ### 🔒 Brand kit preview page
 
 - The preview page now opens only plain file paths inside the kit (code scanning alerts, `js/xss-through-dom`).
