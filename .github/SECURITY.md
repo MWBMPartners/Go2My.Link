@@ -1,0 +1,90 @@
+# 🔒 Security policy
+
+## ✅ Supported versions
+
+Go2My.Link is a live web service, not a library people install a particular
+version of. A report is welcome against anything you can reach on:
+
+- the production sites — **go2my.link**, **g2my.link** and **lnks.page**;
+- the code on the repository's **default branch**.
+
+The pre-release branches (`alpha`, `beta`, `release-candidate`) carry work on
+its way to the default branch and are not separately supported releases. A
+problem you find only on one of them is still welcome through the same route
+below — just say which branch it is on — so it can be fixed before it ever
+reaches the live sites.
+
+## 📮 How to report a vulnerability
+
+**Please do not open a public GitHub issue for a security problem** — that
+would tell everyone about it, including anyone who might misuse it, before it
+can be fixed.
+
+**Use the contact page at <https://go2my.link/contact> and start the subject
+with "Security".** A separate security report form is coming; until it is
+live, the contact page is the way to reach us.
+<!-- SR-01 (issue #268) replaces this interim wording with the form link once it ships. -->
+
+If you would like to be credited by name, or would rather stay anonymous, tell
+us in your report.
+
+## 📝 What to include
+
+A report is far more useful with:
+
+- what you did, step by step, so it can be reproduced;
+- what you expected to happen, and what happened instead;
+- which of the three sites or which part of the code it affects;
+- how serious you think it is, and why — what an attacker could actually do
+  with it;
+- your account's own username or ID, if the problem needs a logged-in
+  account to show (see the safe harbour below for what "your own account"
+  means).
+
+## 🔁 What happens next
+
+These are **targets we aim for, not promises with a guaranteed time**:
+
+- **Acknowledgement within 5 working days** — a person has seen the report
+  and is looking at it.
+- **A fix, or at least a plan and a timeline, within 30 days** of that
+  acknowledgement. Some problems are quick; others need a bigger piece of
+  work, and if so we will say so and give a realistic timeline instead of
+  going quiet.
+
+## 🛡️ Safe harbour for good-faith research
+
+Testing for a vulnerability is welcome, and treated as authorised, as long as
+it stays inside these limits:
+
+- test only against **your own account and your own data** — never try to
+  read, change or delete another person's or organisation's data;
+- never run anything that could disrupt the service for other people, such
+  as a denial-of-service attempt, load testing, or spamming;
+- never use social engineering against staff, support, or other users;
+- tell us as soon as you find something, rather than continuing to explore
+  once you have proved it is real.
+
+Research that stays inside these limits will not lead to a legal claim from
+us, even where it technically involves accessing a system without prior
+permission for that specific test.
+
+## 🚫 Out of scope
+
+The following are not treated as security reports here:
+
+- problems in **third-party services** we merely use or link to (the payment
+  provider, DNS providers, and so on) — please report those to the service
+  itself;
+- a finding that only works on a **rooted or jailbroken device**, or with
+  browser protections deliberately turned off;
+- a report that only says "there is a rate limit" or "the rate limit could be
+  higher/lower" — rate limits are a deliberate design choice, not a fault, and
+  are handled as ordinary feature requests instead.
+
+<!--
+  Maintainer note, not part of the published policy: an older file with the
+  same name (SECURITY.md) at the repository root is a record of a past
+  internal security audit, not a way to report anything. GitHub shows this
+  file (.github/SECURITY.md) as the security policy in preference to it.
+-->
