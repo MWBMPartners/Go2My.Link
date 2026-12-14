@@ -25,9 +25,12 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 - **Code scanning alerts fixed on all four branches** (#412 to #415, merged 2026-12-14 with the owner's approval,
   after billing was fixed). Checks after the merges all passed; no open code, secret or Dependabot alerts.
   The temporary folders and branches used for those fixes were removed with the owner's approval.
-- **Security automation** (self-merging Dependabot updates, weekly scan, `docs/SECURITY_AUTOMATION.md`) is on the
-  working branch only. **It has never run on GitHub.** Owner said yes (D-148): main first, then alpha, beta, release-candidate. Needs an
-  access token the owner creates (steps in that document).
+- **Security automation is on `main`** (#418, merged 2026-12-14, D-148). The weekly scan has run once on GitHub:
+  secret search clean on all four branches; code scan and library lists fail as expected (#420, #417). Pull
+  requests adding the library list: #422 (alpha), #423 (beta), #424 (release-candidate), each needing the
+  owner's approval to merge. The owner has the steps for the access key (D-149); not yet saved. `beta` updates
+  still wait for a person (it has no `lint.yml`). Also open: #419 (small points), #421 (DOMPurify faults in the
+  API documentation viewers, fix before launch).
 - **A 30-day trial of GitHub's paid security features is on** (D-145, from 2026-12-14): CodeQL default setup,
   secret scanning, push protection. What happens at the end is not decided.
 - The backport workflow fix is on `main` (pull request #411).
