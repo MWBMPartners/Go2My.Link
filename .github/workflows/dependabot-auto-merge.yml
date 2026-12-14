@@ -331,6 +331,7 @@ jobs:
       group: dependabot-rebase-${{ needs.decide.outputs.number }}
       cancel-in-progress: false
     permissions:
+      contents: read        # To read the date of the commit (the repository is private).
       pull-requests: write
       issues: write
     steps:

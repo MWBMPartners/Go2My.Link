@@ -594,9 +594,9 @@ function _g2mlDependabotMergeTestWorkflowProblems(string $text): array
     {
         $problems[] = 'the "rebase" job merges, checks out code or may write contents'; // It only comments.
     }
-    if (preg_match('/^    permissions:\n      pull-requests: write\n      issues: write\n(?!      )/m', $rebase) !== 1) // Exactly these two.
+    if (preg_match('/^    permissions:\n      contents: read[^\n]*\n      pull-requests: write\n      issues: write\n(?!      )/m', $rebase) !== 1) // Exactly these two.
     {
-        $problems[] = 'the "rebase" job\'s permissions are not exactly pull-requests and issues write'; // Least permission.
+        $problems[] = 'the "rebase" job\'s permissions are not exactly contents read, pull-requests and issues write'; // Least permission.
     }
 
     if (count(_g2mlDependabotMergeTestExpressionsInScripts($text)) > 0) // An expression pasted into a script.
@@ -667,7 +667,8 @@ test('dependabot-auto-merge.yml rules: each way of breaking the design is notice
         array('rebase asked every time',       ".created_at >= \\\"\${written}\\\"", "true"),
         array('rebase with own token',         "GH_TOKEN=\"\${AUTOMERGE_TOKEN}\" gh pr comment", "gh pr comment"),
         array('no issue when it cannot ask',   "gh issue create", "echo"),
-        array('rebase job may write code',     "      pull-requests: write\n      issues: write\n", "      contents: write\n      pull-requests: write\n      issues: write\n"),
+        array('rebase job may write code',     "      pull-requests: write\n      issues: write\n", "      actions: write\n      pull-requests: write\n      issues: write\n"),
+        array('rebase job cannot read commits', "      contents: read        # To read the date of the commit (the repository is private).\n", ''),
         array('rebase job runs after failure', "      !cancelled() &&\n", "      always() &&\n"),
         array('rule only in a comment',        "      github.event.workflow_run.conclusion == 'success' &&\n", "      # github.event.workflow_run.conclusion == 'success' &&\n"),
     );
