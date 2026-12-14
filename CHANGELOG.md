@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The list of third-party libraries copied into `web/` (`.github/lint/copied-libraries.json`), so the weekly security scan can check them (#341, #420).
+
 ### 🔒 Brand kit preview page
 
 - The preview page now opens only plain file paths inside the kit (code scanning alerts, `js/xss-through-dom`).
