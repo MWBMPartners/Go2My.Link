@@ -252,7 +252,9 @@ jobs:
   # repository's "default setup" (docs/CI_CHECKS.md).
   php-security-scan:
     name: PHP security scan (warning only)
-    runs-on: ubuntu-latest
+    # Semgrep 1.99.0 needs pkg_resources, which setuptools 81 and later no
+    # longer ship, and it does not start on Python 3.14. ubuntu-24.04 has 3.12.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     continue-on-error: true
     steps:
@@ -267,7 +269,7 @@ jobs:
         run: |
           set -eu
           python3 -m venv "${RUNNER_TEMP}/semgrep"
-          "${RUNNER_TEMP}/semgrep/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
+          "${RUNNER_TEMP}/semgrep/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}" "setuptools<81"
 
       - name: Scan
         run: |
