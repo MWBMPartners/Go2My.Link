@@ -20,7 +20,9 @@
 # Dependabot reads this file ONLY from the default branch (main), but each
 # `updates` entry can point at a different branch via `target-branch`. We
 # therefore declare one entry per tier so scheduled VERSION-update PRs are
-# opened against ALL FOUR branches, not just main. This closes the drift gap
+# opened against ALL FOUR branches, not just main. The main entry has no
+# `target-branch` at all (it means the default branch, main): see the note on
+# that entry for why. This closes the drift gap
 # where alpha / beta / release-candidate (which may be deployed for testing)
 # would otherwise fall behind main on action pins.
 #
@@ -41,7 +43,10 @@
 # dependabot-auto-merge.yml merges one pull request per branch at a time, and
 # only one that already contains the branch's newest commit.
 # The group's name, "weekly-action-updates", appears in the branch name of
-# every routine pull request. backport-dependencies.yml relies on that to tell
+# every routine pull request, after a slash: for example
+# "dependabot/github_actions/weekly-action-updates-<hash>" on main and
+# "dependabot/github_actions/alpha/weekly-action-updates-<hash>" on the other
+# branches. backport-dependencies.yml relies on that to tell
 # a routine update (already sent to every branch by this file) from a
 # security update, and scripts/ci-dependabot-merge-lib.php names it too: change
 # all three together. Security updates have their own group,
@@ -59,7 +64,8 @@
 # SECURITY UPDATES (see .github/workflows/backport-dependencies.yml)
 #   Dependabot *security* updates (the automatic CVE-patch PRs) and GitHub's
 #   security fixes ALWAYS target the default branch (main) — `target-branch`
-#   CANNOT retarget them. So a CVE patch merged on main would leave alpha /
+#   CANNOT retarget them, and an entry that sets `target-branch` stops
+#   applying its options (such as a security group) to security updates. So a CVE patch merged on main would leave alpha /
 #   beta / release-candidate exposed. The `backport-dependencies.yml` workflow
 #   closes this: when a Dependabot security PR merges into main it opens
 #   cherry-pick PRs onto every other tier. Together, these two mechanisms
@@ -81,9 +87,15 @@ updates:
   # ---------------------------------------------------------------------------
   # main — production tier (default branch)
   # ---------------------------------------------------------------------------
+  # This entry deliberately has NO `target-branch`. Without one, Dependabot
+  # uses the default branch (main) for version updates, and this entry's
+  # options (labels, commit prefix and the security-action-fixes group) also
+  # apply to security updates. GitHub's documentation says that once an entry
+  # sets `target-branch`, its options no longer apply to security updates, so
+  # writing `target-branch: "main"` here would silently switch the security
+  # group off. tests/unit/ci_dependabot_merge_test.php checks this.
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "main"
     schedule:
       interval: "weekly"
       day: "monday"

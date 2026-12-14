@@ -643,10 +643,40 @@ function g2mlDependabotMerge_compareReasons(mixed $compare): array
 
     if ($behind > 0) // The branch moved on since the checks ran.
     {
-        return array('The branch has ' . $behind . ' newer commit(s) that this pull request does not contain; Dependabot must bring it up to date first (comment "@dependabot rebase" on it if it does not).'); // Wait for a rebase.
+        return array('The branch has ' . $behind . ' newer commit(s) that this pull request does not contain; Dependabot must bring it up to date first (when this is the only reason, the workflow asks it to with "@dependabot rebase").'); // Wait for a rebase.
     }
 
     return array(); // Up to date.
+}
+
+/**
+ * Whether being behind its branch is the ONLY thing stopping the merge: the
+ * branch has newer commits, and with those set aside every other rule holds.
+ * Dependabot does not always bring such a pull request up to date by itself,
+ * so the workflow then asks it to, once ("@dependabot rebase"), or raises an
+ * issue when it cannot ask.
+ *
+ * @param  array<string, mixed> $facts The same facts g2mlDependabotMerge_reasons() reads.
+ * @return bool
+ */
+function g2mlDependabotMerge_onlyBehind(array $facts): bool
+{
+    $behind = g2mlDependabotMerge_get($facts, array('compare', 'behind_by')); // Commits the pull request lacks.
+
+    if (!is_int($behind)) // Unreadable.
+    {
+        return false; // Not known to be behind.
+    }
+
+    if ($behind <= 0) // Up to date.
+    {
+        return false; // Something else, or nothing, stands in the way.
+    }
+
+    $upToDate            = $facts;                       // The same facts...
+    $upToDate['compare'] = array('behind_by' => 0);      // ...as if it were up to date.
+
+    return (count(g2mlDependabotMerge_reasons($upToDate)) === 0); // Nothing else is wrong.
 }
 
 /**

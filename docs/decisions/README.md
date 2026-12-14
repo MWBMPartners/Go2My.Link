@@ -164,3 +164,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-141](D-141-site-stays-closed-until-the-import-check-passes.md) | 2026-12-14 | Finishing set-up does not open the site while an import has not passed its check | In force |
 | [D-142](D-142-private-repository-free-security-tools-only.md) | 2026-12-14 | The repository stays private and uses free security tools only | In force |
 | [D-143](D-143-dependabot-pull-requests-merge-themselves.md) | 2026-12-14 | Dependabot update pull requests merge themselves on all four branches once every check has passed | In force |
+| [D-147](D-147-upload-workflow-updates-merge-themselves-too.md) | 2026-12-14 | Dependabot updates that touch the upload workflow merge themselves like any other | In force |

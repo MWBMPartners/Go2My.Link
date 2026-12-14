@@ -43,7 +43,16 @@ The merge workflow starts each time a workflow that can run on a Dependabot comm
    not made by GitHub Actions (CodeQL's summary, for example) passed.
 6. It already contains the newest commit of its branch. So when two update pull requests are open for one
    branch, the second can only merge after Dependabot has brought it up to date and its checks have run again.
-   Merges into one branch also happen one at a time.
+   Merges into one branch happen one at a time, and each checks this rule **again** just before merging,
+   because another pull request may have merged in the meantime. (Nothing else enforces it: no branch
+   protection here requires pull requests to be up to date.)
+
+When being behind its branch is the **only** reason not to merge, the workflow asks Dependabot to bring the pull
+request up to date by commenting `@dependabot rebase` on it, **once** for each commit, using `AUTOMERGE_TOKEN`
+(Dependabot may ignore a request written by the workflow's own token). Dependabot does not always do this by
+itself. The updated pull request gets fresh checks and a fresh decision. If the workflow cannot ask (no
+`AUTOMERGE_TOKEN`, or GitHub refused the comment), it opens, or adds to, the issue **"Dependabot update pull
+request needs bringing up to date"**, which says what to do.
 
 If the only obstacle is something still running, it asks again every minute for up to 20 minutes. Checks
 marked "warning only" may show red without stopping the merge, the same as for a person merging. GitHub is told
@@ -56,8 +65,7 @@ Dependabot puts all version updates for a branch into one pull request, and all 
 GitHub cannot do better than this:
 
 - **Version updates and security updates never share a pull request.** On `main` there can be one of each at
-  the same time. The merge workflow then merges one, and the other waits until Dependabot has brought it up to
-  date (rule 6). If Dependabot does not do that by itself, comment `@dependabot rebase` on it.
+  the same time. The merge workflow then merges one, and asks Dependabot to bring the other up to date (rule 6).
 - **Security updates only ever go to `main`.** Their copies to the other branches arrive as one backport pull
   request per branch, which is separate from that branch's Dependabot pull request (GitHub has no way to add our
   copy to Dependabot's pull request).
@@ -197,8 +205,11 @@ Repository → **Settings** → **Advanced Security** (called **Code security** 
 2. **Dependabot alerts:** Enabled (it is).
 3. **Dependabot security updates:** Enabled (it is).
 4. **Grouped security updates:** either setting works. `dependabot.yml` already puts all security updates for
-   `main` into one pull request (the group `security-action-fixes`). The copying workflow recognises a security
-   update by its branch name not containing the routine group's name, which is true either way.
+   `main` into one pull request (the group `security-action-fixes`). That group only works because the `main`
+   entry in `dependabot.yml` has **no** `target-branch` line: GitHub ignores an entry's settings for security
+   updates once it names a target branch, so never add `target-branch: "main"` there (a unit test stops it). The
+   copying workflow recognises a security update by its branch name not containing the routine group's name,
+   which is true either way.
 
 **Check:** **Insights → Dependency graph → Dependabot** lists the four update entries from `dependabot.yml`,
 after the file is on `main`.
@@ -248,13 +259,14 @@ people's pull requests; it does not change the merge workflow.
   here.
 - The merge workflow trusts GitHub's own record of who wrote and signed each commit. Somebody who can already
   push to the repository could imitate a Dependabot commit, but such a person can merge by hand anyway.
-- A pull request that is behind its branch waits for Dependabot to bring it up to date (rule 6). If Dependabot
-  does not, it stays open until somebody comments `@dependabot rebase` or merges it by hand.
+- A pull request that is behind its branch is not merged (rule 6). The workflow asks Dependabot once per
+  commit to bring it up to date. If Dependabot does not answer that request, nothing asks again until the pull
+  request changes; it then stays open until somebody comments `@dependabot rebase` or merges it by hand.
 - **Uploads (once `SFTP_ENABLED` is `true`).** A merge made with `AUTOMERGE_TOKEN` counts as a push, so a
   Dependabot update that changes `sftp-deploy.yml` on `main`, `alpha` or `beta` starts that file's upload run,
-  which re-uploads the same `web/` files (on `main`, to the live site). Upload is off today. Before switching it
-  on, decide whether that is acceptable; if not, the upload can be made to skip when only workflow files
-  changed.
+  which re-uploads the same `web/` files (on `main`, to the live site). Upload is off today. **The owner decided
+  on 2026-12-14 that such updates merge themselves like any other (D-147)**, so this re-upload of unchanged
+  files is expected and accepted.
 - If you add another kind of dependency to `dependabot.yml` later, its pull requests will **not** merge
   themselves: rule 3 only allows workflow files. Change `scripts/ci-dependabot-merge-lib.php` (and its tests) if
   that is wanted.
@@ -285,7 +297,8 @@ The issue lists each failed check with its branch and a link to its log.
 
 Open **Actions → Dependabot auto-merge**, the newest run for it, then its summary: it lists every reason. The
 usual ones: a check failed (fix it, or merge by hand after reading it), the branch does not have all four
-workflows yet, a person added a commit, or it is behind its branch. Merging by hand is always allowed.
+workflows yet, a person added a commit, or it is behind its branch (the workflow then asks Dependabot to bring it
+up to date, or opens an issue when it cannot). Merging by hand is always allowed.
 
 ## 🧪 What was tested (2026-12-14, on the owner's Mac)
 

@@ -12,6 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deleting a link in My Links now switches off only that link.** Someone who owned the same short code in two
   organisations would have switched off both, and the edit page could open the wrong one.
 ### 🤖 Dependabot updates merge themselves, and a weekly security scan covers all four branches (D-142, D-143)
+### 🔁 Dependabot merges: second up-to-date check, rebase requests, security group fixed (D-147)
+
+- 🐛 The merge now checks again, just before merging and while it is the only merge running for that branch,
+  that the pull request still contains the branch's newest commit. Before, this was checked only when deciding,
+  so a pull request could merge on checks that never saw another update merged a moment earlier. No branch
+  protection here requires this, so the workflow must.
+- 🐛 A pull request whose only problem is being behind its branch was refused without telling anybody, and
+  Dependabot does not always update it by itself. The workflow now comments `@dependabot rebase` on it once per
+  commit (with `AUTOMERGE_TOKEN`), and when it cannot, opens or adds to the issue "Dependabot update pull request
+  needs bringing up to date". The decision script answers 4 for "only behind".
+- 🐛 The group that puts all of `main`'s security updates into one pull request was ignored by GitHub, because
+  the `main` entry named its target branch. That line is removed (the default branch is `main` anyway), and a
+  unit test now fails if it comes back or a security group is put on another branch's entry.
+- 📄 Owner decision D-147: Dependabot updates that change the upload workflow merge themselves like any other.
+
 ### 🔒 Secret scan, backport pull requests and the security policy
 
 - ✅ The secret scan no longer reports eight made-up test values and wording names. Each is allowed by exact value

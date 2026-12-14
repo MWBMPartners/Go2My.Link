@@ -23,8 +23,11 @@
  *
  * Exit status: 0 go ahead, 1 do not merge (the reasons are printed), 2 the
  * command was wrong, 3 do not merge YET: something is still running and
- * nothing has failed, so it is worth asking again in a minute. Nothing here talks to GitHub or changes anything; the
- * rules are in scripts/ci-dependabot-merge-lib.php.
+ * nothing has failed, so it is worth asking again in a minute, 4 do not merge
+ * because the pull request is behind its branch and that is the ONLY reason,
+ * so Dependabot should be asked to bring it up to date. Nothing here talks to
+ * GitHub or changes anything; the rules are in
+ * scripts/ci-dependabot-merge-lib.php.
  *
  * @package    Go2My.Link
  * @since      D-143
@@ -102,6 +105,11 @@ if ($mode === 'decide') // May it merge.
         foreach ($reasons as $reason) // Each reason.
         {
             echo '- ' . $reason . PHP_EOL; // One per line.
+        }
+
+        if (g2mlDependabotMerge_onlyBehind($facts)) // Only being behind its branch stands in the way.
+        {
+            exit(4); // Ask Dependabot to bring it up to date.
         }
 
         if (g2mlDependabotMerge_worthWaiting($facts)) // Only things still running stand in the way.

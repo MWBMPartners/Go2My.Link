@@ -66,7 +66,7 @@ The runner's Chrome may also contact its maker's services on its own.
 | Rule (B11 point 6) | State |
 |---|---|
 | Actions pinned to a full commit SHA | All were already pinned; a unit test now fails if one is not. Whether each SHA matches the version in its comment was not checked against GitHub. |
-| Least permissions | Every workflow states them (now tested). `release.yml`, `backport-dependencies.yml`, the "Merge" job of `dependabot-auto-merge.yml` and the "Report" job of `security-scan.yml` (issues only) can write, which they need; `quality.yml` only reads. |
+| Least permissions | Every workflow states them (now tested). `release.yml`, `backport-dependencies.yml`, the "Merge" and "Ask for a rebase" jobs of `dependabot-auto-merge.yml` (the second may only comment and open an issue) and the "Report" job of `security-scan.yml` (issues only) can write, which they need; `quality.yml` only reads. |
 | Secrets only in GitHub's secret store | No check uses a secret. `dependabot-auto-merge.yml` and `backport-dependencies.yml` use `AUTOMERGE_TOKEN` and `BACKPORT_TOKEN` when the owner adds them. |
 | No self-hosted runner | Every job uses `ubuntu-latest`. |
 

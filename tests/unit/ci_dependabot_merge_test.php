@@ -221,6 +221,29 @@ test('Dependabot merge rules: it waits only while something is still running and
     assert_false(g2mlDependabotMerge_worthWaiting($unreadable), 'Unreadable answers are not waited on'); // Give up.
 });
 
+test('Dependabot merge rules: "only behind its branch" is told apart from every other refusal', function (): void
+{
+    $facts = _g2mlDependabotMergeTestFacts(); // A good set.
+    assert_false(g2mlDependabotMerge_onlyBehind($facts), 'Up to date: nothing to ask for'); // Merges instead.
+
+    $behind = $facts; // A copy...
+    $behind['compare'] = array('behind_by' => 3); // ...that lacks three commits.
+    assert_true(count(g2mlDependabotMerge_reasons($behind)) > 0, 'Behind must still refuse the merge'); // Never merged.
+    assert_true(g2mlDependabotMerge_onlyBehind($behind), 'Behind and nothing else: ask for a rebase'); // Ask.
+
+    $alsoFailed = $behind; // Behind, and...
+    $alsoFailed['checks']['check_runs'][0]['conclusion'] = 'failure'; // ...a check failed.
+    assert_false(g2mlDependabotMerge_onlyBehind($alsoFailed), 'A failed check is a real reason; a rebase must not hide it'); // No request.
+
+    $alsoPerson = $behind; // Behind, and...
+    $alsoPerson['pull']['user']['login'] = 'someone'; // ...not opened by Dependabot.
+    assert_false(g2mlDependabotMerge_onlyBehind($alsoPerson), 'Not from Dependabot: never ask'); // No request.
+
+    $unreadable = $facts; // The comparison...
+    $unreadable['compare'] = null; // ...could not be read.
+    assert_false(g2mlDependabotMerge_onlyBehind($unreadable), 'Unknown is not "behind"'); // No request.
+});
+
 test('Dependabot merge rules: picking the pull request refuses none, several, closed and forks (D-143)', function (): void
 {
     $sha  = str_repeat('a', 40); // The commit.
@@ -244,7 +267,7 @@ test('Dependabot merge rules: picking the pull request refuses none, several, cl
     assert_same(0, g2mlDependabotMerge_pick(array('message' => 'Not Found'), $repo, $sha)[0], 'An error answer'); // Nothing.
 });
 
-test('Dependabot merge script: exit 0 only for a safe pull request, 1 otherwise (D-143)', function (): void
+test('Dependabot merge script: exit 0 only for a safe pull request, 3 not yet, 4 only behind, 1 otherwise (D-143)', function (): void
 {
     $folder = sys_get_temp_dir() . '/g2ml-merge-' . bin2hex(random_bytes(8)); // A throwaway folder.
     mkdir($folder); // Make it.
@@ -272,6 +295,26 @@ test('Dependabot merge script: exit 0 only for a safe pull request, 1 otherwise 
         exec($script . ' decide ' . escapeshellarg($folder) . ' ' . $tail . ' 2>&1', $output, $status); // Run it.
         assert_same(3, $status, 'Still running and nothing failed: "not yet"'); // Ask again later.
         file_put_contents($folder . '/runs.json', json_encode($facts['runs'])); // Put the finished runs back.
+
+        file_put_contents($folder . '/compare.json', json_encode(array('behind_by' => 2))); // The branch moved on.
+        $output = array(); // Reset.
+        exec($script . ' decide ' . escapeshellarg($folder) . ' ' . $tail . ' 2>&1', $output, $status); // Run it.
+        assert_same(4, $status, 'Only behind its branch: ask for a rebase'); // Ask Dependabot.
+
+        file_put_contents($folder . '/runs.json', json_encode($running)); // Behind AND still running.
+        $output = array(); // Reset.
+        exec($script . ' decide ' . escapeshellarg($folder) . ' ' . $tail . ' 2>&1', $output, $status); // Run it.
+        assert_same(3, $status, 'Behind while something still runs: wait first, ask for a rebase only once it has all finished'); // Not 4 yet.
+
+        $failedChecks = $facts['checks']; // The checks, with...
+        $failedChecks['check_runs'][0]['conclusion'] = 'failure'; // ...one failed.
+        file_put_contents($folder . '/runs.json', json_encode($facts['runs'])); // Finished runs.
+        file_put_contents($folder . '/checks.json', json_encode($failedChecks)); // Behind AND a failed check.
+        $output = array(); // Reset.
+        exec($script . ' decide ' . escapeshellarg($folder) . ' ' . $tail . ' 2>&1', $output, $status); // Run it.
+        assert_same(1, $status, 'Behind with a failed check is not "only behind"'); // Not 4.
+        file_put_contents($folder . '/checks.json', json_encode($facts['checks'])); // Put the passed checks back.
+        file_put_contents($folder . '/compare.json', json_encode($facts['compare'])); // Up to date again.
 
         unlink($folder . '/checks.json'); // A missing answer.
         $output = array(); // Reset.
@@ -414,6 +457,7 @@ function _g2mlDependabotMergeTestWorkflowProblems(string $text): array
     $text     = _g2mlDependabotMergeTestStrip($text); // Comments cannot count.
     $decide   = _g2mlDependabotMergeTestJob($text, 'decide'); // The deciding job.
     $merge    = _g2mlDependabotMergeTestJob($text, 'merge'); // The merging job.
+    $rebase   = _g2mlDependabotMergeTestJob($text, 'rebase'); // The job that asks for a rebase.
 
     if (preg_match('/^on:\n  workflow_run:\n    workflows:\n/m', $text) !== 1) // Not started by workflow_run.
     {
@@ -438,9 +482,9 @@ function _g2mlDependabotMergeTestWorkflowProblems(string $text): array
         $problems[] = 'its top-level permissions are not exactly "contents: read"'; // Least permission.
     }
 
-    if ($decide === '' || $merge === '') // A job is missing.
+    if ($decide === '' || $merge === '' || $rebase === '') // A job is missing.
     {
-        $problems[] = 'the "decide" or "merge" job is missing'; // Cannot check the rest.
+        $problems[] = 'the "decide", "merge" or "rebase" job is missing'; // Cannot check the rest.
         return $problems; // Stop here.
     }
 
@@ -502,9 +546,57 @@ function _g2mlDependabotMergeTestWorkflowProblems(string $text): array
         $problems[] = 'the merge does not insist on the commit that was checked'; // A late commit must stop it.
     }
 
-    if (preg_match('/(always|failure|cancelled)\(/', $text) === 1) // A status function could run a job after a failure.
+    if (preg_match('/(always|failure|cancelled)\(/', $decide . $merge) === 1) // A status function could run a job after a failure.
     {
-        $problems[] = 'it uses always(), failure() or cancelled()'; // Never here.
+        $problems[] = 'the "decide" or "merge" job uses always(), failure() or cancelled()'; // Never there.
+    }
+
+    // Rule 6 again inside the one-at-a-time merge queue, before merging.
+    $recheckAt = strpos($merge, 'gh api "repos/${REPOSITORY}/compare/${BASE}...${HEAD_SHA}" --jq .behind_by'); // The second look.
+    $mergeAt   = strpos($merge, 'gh pr merge'); // The merge itself.
+    if ($recheckAt === false || $mergeAt === false || $recheckAt > $mergeAt) // Missing, or after the merge.
+    {
+        $problems[] = 'the "merge" job does not check again, just before merging, that the pull request is up to date'; // Another merge may have moved the branch.
+    }
+    if (!str_contains($merge, 'if [ "${behind}" != "0" ]')) // Only exactly 0 may go on.
+    {
+        $problems[] = 'the "merge" job does not stop unless the pull request is behind by exactly 0'; // Unreadable must stop too.
+    }
+
+    // The rebase request: asked by the decision, at most once per commit.
+    $rebaseNeeds = array(
+        'echo "rebase=false" >> "${GITHUB_OUTPUT}"'                => array($decide, 'the "decide" job does not answer "rebase=false" first'),
+        'if [ "${decided}" -eq 4 ]'                                 => array($decide, 'the "decide" job does not act on "only behind" (exit 4)'),
+        'echo "behind=true" >> "${GITHUB_OUTPUT}"'                  => array($merge, 'the "merge" job does not hand a pull request that fell behind to the "rebase" job'),
+        "needs.decide.outputs.rebase == 'true'"                     => array($rebase, 'the "rebase" job is not gated on the decision'),
+        "needs.merge.outputs.behind == 'true'"                      => array($rebase, 'the "rebase" job does not cover a pull request that fell behind at merge time'),
+        '      group: dependabot-rebase-${{ needs.decide.outputs.number }}' => array($rebase, 'rebase requests for one pull request are not taken one at a time'),
+        'startswith(\"@dependabot rebase\")'                       => array($rebase, 'the "rebase" job does not look for an earlier request'),
+        '.created_at >= \"${written}\"'                            => array($rebase, 'the "rebase" job does not limit itself to one request per commit'),
+        'GH_TOKEN="${AUTOMERGE_TOKEN}" gh pr comment'               => array($rebase, 'the rebase request is not written with AUTOMERGE_TOKEN'),
+        '--body "@dependabot rebase"'                               => array($rebase, 'the rebase request is not the exact command'),
+        'gh issue create'                                           => array($rebase, 'the "rebase" job raises no issue when it cannot ask'),
+        'contains(\"Commit: ${HEAD_SHA}\")'                        => array($rebase, 'the "rebase" job can repeat the same commit on the issue'),
+        '"OPEN ${HEAD_SHA}"'                                        => array($rebase, 'the "rebase" job does not check the pull request is still open at the checked commit'),
+    );
+    foreach ($rebaseNeeds as $needle => $where) // Each must-have.
+    {
+        if (!str_contains($where[0], $needle)) // Missing.
+        {
+            $problems[] = $where[1]; // Say which.
+        }
+    }
+    if (preg_match('/(always|failure)\(/', $rebase) === 1) // Could run after a failed decision.
+    {
+        $problems[] = 'the "rebase" job uses always() or failure()'; // Only !cancelled() is allowed, with the gates above.
+    }
+    if (str_contains($rebase, 'gh pr merge') || str_contains($rebase, 'actions/checkout') || str_contains($rebase, 'contents: write')) // More than it needs.
+    {
+        $problems[] = 'the "rebase" job merges, checks out code or may write contents'; // It only comments.
+    }
+    if (preg_match('/^    permissions:\n      pull-requests: write\n      issues: write\n(?!      )/m', $rebase) !== 1) // Exactly these two.
+    {
+        $problems[] = 'the "rebase" job\'s permissions are not exactly pull-requests and issues write'; // Least permission.
     }
 
     if (count(_g2mlDependabotMergeTestExpressionsInScripts($text)) > 0) // An expression pasted into a script.
@@ -566,6 +658,17 @@ test('dependabot-auto-merge.yml rules: each way of breaking the design is notice
         array('any commit merged',             " --match-head-commit \"\${HEAD_SHA}\"", ""),
         array('expression pasted in a script', "          echo \"Started because", "          echo \"\${{ github.event.workflow_run.head_branch }}\"\n          echo \"Started because"),
         array('decisions overlap',             "  cancel-in-progress: false\n", "  cancel-in-progress: true\n"),
+        array('no second up-to-date look',     "behind=\"\$(gh api \"repos/\${REPOSITORY}/compare/\${BASE}...\${HEAD_SHA}\" --jq .behind_by)\"", "behind=0"),
+        array('behind merged anyway',          "if [ \"\${behind}\" != \"0\" ]", "if false"),
+        array('decide uses always()',          "    if: >-\n      github.event.workflow_run.conclusion", "    if: >-\n      always() &&\n      github.event.workflow_run.conclusion"),
+        array('exit 4 ignored',                "if [ \"\${decided}\" -eq 4 ]", "if false"),
+        array('rebase job dropped',            "  rebase:\n    name: Ask for a rebase", "  other:\n    name: Ask for a rebase"),
+        array('rebase not gated',              "needs.decide.outputs.rebase == 'true'", "true"),
+        array('rebase asked every time',       ".created_at >= \\\"\${written}\\\"", "true"),
+        array('rebase with own token',         "GH_TOKEN=\"\${AUTOMERGE_TOKEN}\" gh pr comment", "gh pr comment"),
+        array('no issue when it cannot ask',   "gh issue create", "echo"),
+        array('rebase job may write code',     "      pull-requests: write\n      issues: write\n", "      contents: write\n      pull-requests: write\n      issues: write\n"),
+        array('rebase job runs after failure', "      !cancelled() &&\n", "      always() &&\n"),
         array('rule only in a comment',        "      github.event.workflow_run.conclusion == 'success' &&\n", "      # github.event.workflow_run.conclusion == 'success' &&\n"),
     );
 
@@ -636,39 +739,126 @@ test('the names the merge rules rely on match the real workflows (D-143)', funct
     }
 });
 
-test('dependabot.yml: four branches, a 7-day cooldown, one group per branch, and the names the other files use (D-143)', function (): void
+/**
+ * Lists what is wrong with a dependabot.yml text (comments already removed).
+ *
+ * The rules: one github-actions entry per branch; the entry for main (the
+ * default branch) has NO target-branch, because GitHub's documentation says an
+ * entry that sets target-branch stops applying its options to security
+ * updates, so a security group there would be silently ignored; the other three
+ * name alpha, beta and release-candidate; every entry has a 7-day cooldown and
+ * puts every version update into the routine group; only the main entry has a
+ * security group.
+ *
+ * @param  string $text The file without comments.
+ * @return array<int,string> One sentence per problem; empty when it is right.
+ */
+function _g2mlDependabotMergeTestConfigProblems(string $text): array
 {
-    $text    = _g2mlDependabotMergeTestStrip(_g2mlDependabotMergeTestRead('.github/dependabot.yml')); // Without comments.
-    $entries = preg_split('/^  - package-ecosystem:/m', $text); // One piece per entry.
+    $problems = array(); // Nothing wrong yet.
+    $entries  = preg_split('/^  - package-ecosystem:/m', $text); // One piece per entry.
     array_shift($entries); // The part before the first entry.
-    $group   = g2mlDependabotMerge_routineGroup(); // The routine group's name.
-    $targets = array(); // Branches seen.
+    $group    = g2mlDependabotMerge_routineGroup(); // The routine group's name.
+    $targets  = array(); // Branches seen.
+    $security = '/^      security-action-fixes:\n        applies-to: security-updates\n        patterns:\n          - "\*"\s*$/m'; // The security group.
 
-    assert_same(4, count($entries), 'There must be one entry per branch'); // Four.
+    if (count($entries) !== 4) // One per branch.
+    {
+        $problems[] = 'There must be one entry per branch, found ' . count($entries); // Wrong count.
+    }
 
     foreach ($entries as $entry) // Each entry.
     {
-        $match = array(); // Its branch.
-        assert_true(preg_match('/^    target-branch: "([^"]+)"\s*$/m', $entry, $match) === 1, 'An entry has no target-branch'); // Named.
-        $targets[] = $match[1]; // Keep it.
-        assert_contains('"github-actions"', $entry); // The only ecosystem.
-        assert_true(preg_match('/^    cooldown:\n      default-days: 7\s*$/m', $entry) === 1, $match[1] . ' has no 7-day cooldown'); // Cooldown.
-        assert_true(preg_match('/^    groups:\n      ' . preg_quote($group, '/') . ':\n        applies-to: version-updates\n        patterns:\n          - "\*"\s*$/m', $entry) === 1, $match[1] . ' does not put every version update into the one group "' . $group . '"'); // One pull request per branch.
-
-        if ($match[1] === 'main') // Security updates only ever go to main.
+        $match  = array(); // Its branch.
+        $branch = 'main'; // No target-branch means the default branch.
+        if (preg_match('/^    target-branch:/m', $entry) === 1) // It names one.
         {
-            assert_true(preg_match('/^      security-action-fixes:\n        applies-to: security-updates\n        patterns:\n          - "\*"\s*$/m', $entry) === 1, 'main does not put every security update into one group'); // One security pull request.
+            if (preg_match('/^    target-branch: "([^"]+)"\s*$/m', $entry, $match) === 1) // In the usual form.
+            {
+                $branch = $match[1]; // Keep the name.
+                if ($branch === 'main') // Named although it is the default.
+                {
+                    $problems[] = 'The main entry must not set target-branch, or its security group stops applying'; // Fault seen in review.
+                }
+            }
+            else
+            {
+                $problems[] = 'A target-branch is not written as target-branch: "name"'; // Cannot read it.
+            }
+        }
+        $targets[] = $branch; // Keep it.
+
+        if (str_contains($entry, '"github-actions"') === false) // The only ecosystem.
+        {
+            $problems[] = $branch . ' is not a github-actions entry'; // Wrong ecosystem.
+        }
+        if (preg_match('/^    cooldown:\n      default-days: 7\s*$/m', $entry) !== 1) // Cooldown.
+        {
+            $problems[] = $branch . ' has no 7-day cooldown'; // Missing.
+        }
+        if (preg_match('/^    groups:\n      ' . preg_quote($group, '/') . ':\n        applies-to: version-updates\n        patterns:\n          - "\*"\s*$/m', $entry) !== 1) // One pull request per branch.
+        {
+            $problems[] = $branch . ' does not put every version update into the one group "' . $group . '"'; // Missing.
+        }
+
+        $hasSecurity = (preg_match('/applies-to: security-updates/', $entry) === 1); // Any security group.
+        if ($branch === 'main') // Security updates only ever go to main.
+        {
+            if (preg_match($security, $entry) !== 1) // The one security group.
+            {
+                $problems[] = 'main does not put every security update into one group'; // Missing.
+            }
+        }
+        else
+        {
+            if ($hasSecurity === true) // Would be ignored by GitHub.
+            {
+                $problems[] = $branch . ' has a security group, which GitHub ignores on an entry with target-branch'; // Misleading.
+            }
         }
     }
 
     sort($targets); // Any order.
     $expected = g2mlDependabotMerge_branches(); // The four.
     sort($expected); // Same order.
-    assert_same($expected, $targets); // Exactly the four.
+    if ($expected !== $targets) // Exactly the four, once each.
+    {
+        $problems[] = 'The entries cover ' . implode(', ', $targets) . ' instead of ' . implode(', ', $expected); // Wrong set.
+    }
+
+    return $problems; // Everything found.
+}
+
+test('dependabot.yml: four branches, a 7-day cooldown, one group per branch, and the names the other files use (D-143)', function (): void
+{
+    $text  = _g2mlDependabotMergeTestStrip(_g2mlDependabotMergeTestRead('.github/dependabot.yml')); // Without comments.
+    $group = g2mlDependabotMerge_routineGroup(); // The routine group's name.
+
+    assert_same(array(), _g2mlDependabotMergeTestConfigProblems($text)); // The real file is right.
 
     $backport = _g2mlDependabotMergeTestStrip(_g2mlDependabotMergeTestRead('.github/workflows/backport-dependencies.yml')); // The backport workflow.
     assert_contains('contains("/' . $group . '-")', $backport, 'The backport workflow must skip the routine group by the same name'); // Same name.
     assert_false(str_contains('security-action-fixes', $group), 'The security group\'s name must not contain the routine one, or security fixes would not be copied'); // Kept apart.
+});
+
+test('dependabot.yml checker: catches a security group that GitHub would ignore', function (): void
+{
+    $text = _g2mlDependabotMergeTestStrip(_g2mlDependabotMergeTestRead('.github/dependabot.yml')); // Without comments.
+
+    // Give the main entry target-branch: "main" (the fault found in review).
+    $named = preg_replace('/^(  - package-ecosystem: "github-actions"\n    directory: "\/"\n)(    schedule:)/m', '$1    target-branch: "main"' . "\n" . '$2', $text, 1); // First entry only.
+    assert_true($named !== $text, 'The mutation did not apply'); // It changed something.
+    assert_true(count(_g2mlDependabotMergeTestConfigProblems($named)) > 0, 'target-branch on the main entry was not caught'); // Caught.
+
+    // Move the security group to the alpha entry.
+    $alpha = str_replace('    target-branch: "alpha"', '    target-branch: "alpha"' . "\n" . '    groups:' . "\n" . '      security-action-fixes:' . "\n" . '        applies-to: security-updates' . "\n" . '        patterns:' . "\n" . '          - "*"', $text); // Extra group.
+    assert_true($alpha !== $text, 'The second mutation did not apply'); // It changed something.
+    assert_true(count(_g2mlDependabotMergeTestConfigProblems($alpha)) > 0, 'A security group on alpha was not caught'); // Caught.
+
+    // Drop the security group from main.
+    $none = preg_replace('/^      security-action-fixes:\n        applies-to: security-updates\n        patterns:\n          - "\*"\n/m', '', $text); // Removed.
+    assert_true($none !== $text, 'The third mutation did not apply'); // It changed something.
+    assert_true(count(_g2mlDependabotMergeTestConfigProblems($none)) > 0, 'A missing security group was not caught'); // Caught.
 });
 
 test('backport-dependencies.yml: can be asked by number, copies only security fixes, and an empty pick is not a conflict (D-143)', function (): void
