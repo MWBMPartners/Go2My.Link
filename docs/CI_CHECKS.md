@@ -2,7 +2,8 @@
 
 What the standing rules ask for (`.llm-rules/standards/B11-automated-checks.md`, with B4, B12 and
 B14) and what this repository has (#341, owner decision D-054). Written 2026-11-30, last changed
-2026-12-01.
+2026-12-14. Dependabot, the automatic merging of its pull requests and the weekly security scan of all four
+branches are described in [SECURITY_AUTOMATION.md](SECURITY_AUTOMATION.md) (D-142, D-143).
 
 **Status words:** *present* = existed before and does the job; *partial* = does part of it;
 *added now* = added by #341; *not added* = missing, with the reason. "Added 2026-12-01" marks the second round
@@ -28,9 +29,9 @@ B14) and what this repository has (#341, owner decision D-054). Written 2026-11-
 | HTML validity | partial; warning only | `standards.yml` runs html-validate on the two plain `.html` files. Added 2026-12-01: `quality.yml` "Rendered pages" runs it on pages the site builds (public, signed-in and staff pages listed in `scripts/ci-rendered-pages.php`, first state only; not g2my.link or lnks.page; a redirecting page is reported and skipped). It is not the W3C Nu checker the rule names: that needs an image fingerprint or download that could not be checked here. Never run. |
 | Accessibility scan | added 2026-12-01, warning only | `quality.yml` "Rendered pages": pa11y-ci with axe's WCAG A and AA rules on the same pages, in the runner's own Chrome. It does not claim WCAG 2.2 (that work is #337), does not try other display modes, and no scan replaces a person checking. Never run. |
 | Performance (Lighthouse CI) | added 2026-12-01, warning only | Same job: home, sign-in and pricing pages, one run each, on the test web server. Only ever a warning (D-117): a GitHub warning note appears below a performance score of 0.9, above 2.5 s for the main content, or above 0.1 layout shift. Interaction delay is not measured. Nothing is uploaded; figures are in the job log. Never run. |
-| Dependency vulnerabilities | added 2026-12-01 | Dependabot covers GitHub Actions only. The copied libraries are now listed with file fingerprints in `.github/lint/copied-libraries.json`. "Copied libraries listed" fails when a file under a `vendor/` or `_libraries/` folder changes or appears without the list being updated (the unit tests check this too). "Copied library vulnerabilities" (warning only on pull requests and pushes; also weekly once the file is on `main`, where a finding or no answer fails the run so that it is noticed) asks the public OSV database (osv.dev) about each version. Downloaded files git ignores there (`*.mmdb`) are skipped. Libraries inside the Swagger UI and Redoc bundles are listed **only in part**. Versions come from the files' own headers or code comments. The question to OSV has never been sent. Dependabot alerts remain an owner setting. |
-| Code security scanning | partial: PHP added 2026-12-01, warning only | `quality.yml` "PHP security scan": Semgrep with its `p/php` and `p/javascript` rule sets, fetched from semgrep.dev when it runs (not fixed). Never run, so the number of findings is unknown. **CodeQL is not added**: no file here holds a checked full commit SHA for `github/codeql-action`. See "Owner". |
-| Leaked secrets | added now | `standards.yml`, gitleaks over the whole history. GitHub's own secret scanning and push protection are owner settings. |
+| Dependency vulnerabilities | added 2026-12-01 | Dependabot covers GitHub Actions only. The copied libraries are now listed with file fingerprints in `.github/lint/copied-libraries.json`. "Copied libraries listed" fails when a file under a `vendor/` or `_libraries/` folder changes or appears without the list being updated (the unit tests check this too). "Copied library vulnerabilities" (warning only on pull requests and pushes; also weekly for each of the four branches in `security-scan.yml` once that file is on `main`, where a finding or no answer fails the run and opens an issue, D-142) asks the public OSV database (osv.dev) about each version. Downloaded files git ignores there (`*.mmdb`) are skipped. Libraries inside the Swagger UI and Redoc bundles are listed **only in part**. Versions come from the files' own headers or code comments. The question to OSV has never been sent. Dependabot alerts and security updates are on (they look at `main` only). |
+| Code security scanning | partial: PHP added 2026-12-01, warning only | `quality.yml` "PHP security scan": Semgrep with its `p/php` and `p/javascript` rule sets, fetched from semgrep.dev when it runs (not fixed). Also weekly on each of the four branches (`security-scan.yml`, D-142), where a finding fails the run. Never run, so the number of findings is unknown. **CodeQL is not used** (D-142): on this private repository it is part of a paid add-on, and it does not read PHP. |
+| Leaked secrets | added now | `standards.yml`, gitleaks over the whole history; weekly per branch in `security-scan.yml` (D-142). GitHub's own secret scanning and push protection are a paid add-on on this private repository and are not used (D-142). **Today gitleaks finds 8 things on this branch** (see [SECURITY_AUTOMATION.md](SECURITY_AUTOMATION.md), "Known findings"), so this check fails until they are looked at. |
 | Licences | partial; added now, warning only | There is nothing for `composer licenses` or an npm licence tool to read. The new check only looks for `THIRD-PARTY-NOTICES.md`, which **does not exist**, so it fails today. |
 | Commit message format | added now | `scripts/ci-check-commits.sh`, on pull requests. A script, not commitlint. Warning only into `main`. Lets through a `backport/` branch only when `github-actions[bot]` opened the pull request. |
 | Changelog updated | added now | `scripts/ci-check-changelog.sh`, on pull requests. Let through only when the branch and the author match: `dependabot/` by `dependabot[bot]`, `backport/` by `github-actions[bot]`. A backport pull request opened with `BACKPORT_TOKEN` has a different author, so it is checked. |
@@ -65,8 +66,8 @@ The runner's Chrome may also contact its maker's services on its own.
 | Rule (B11 point 6) | State |
 |---|---|
 | Actions pinned to a full commit SHA | All were already pinned; a unit test now fails if one is not. Whether each SHA matches the version in its comment was not checked against GitHub. |
-| Least permissions | Every workflow states them (now tested). `release.yml` and `backport-dependencies.yml` can write, which their jobs need; `quality.yml` only reads. |
-| Secrets only in GitHub's secret store | No new check uses a secret. |
+| Least permissions | Every workflow states them (now tested). `release.yml`, `backport-dependencies.yml`, the "Merge" job of `dependabot-auto-merge.yml` and the "Report" job of `security-scan.yml` (issues only) can write, which they need; `quality.yml` only reads. |
+| Secrets only in GitHub's secret store | No check uses a secret. `dependabot-auto-merge.yml` and `backport-dependencies.yml` use `AUTOMERGE_TOKEN` and `BACKPORT_TOKEN` when the owner adds them. |
 | No self-hosted runner | Every job uses `ubuntu-latest`. |
 
 **Not pinned to a fixed fingerprint:** the `mysql:8` and `mariadb:11.4` database images; the packages
@@ -121,15 +122,13 @@ database password that decision D-015 deals with.
    would block the pull request. Require it on `alpha`, `beta` and `release-candidate`; add it to
    `main` only once those two no longer appear in a pull request's commits and the warning-only
    setting in `standards.yml` is removed.
-2. **Secret scanning** and **Push protection** (Settings → Code security).
-3. **Dependabot alerts** and **security updates** (same page).
-4. **Code scanning:** switch on CodeQL "default setup" (same page; no file change). It reads
-   JavaScript and the workflow files, **not PHP**; PHP is covered by the Semgrep job. Or supply the
-   full commit SHA of `github/codeql-action` and a workflow can be written instead.
-5. **Plan:** as far as is known, a public repository gets all of the above, and the Actions
-   minutes these jobs use, on GitHub's free plan (not checked against GitHub). If the repository
-   were made private, code scanning and secret scanning would need a paid add-on. If a setting is
-   not offered, say so, so it can be recorded.
+2. **Secret scanning, push protection and CodeQL:** not used. The repository is private, where they
+   are a paid add-on, and the owner chose free tools only (D-142).
+3. **Dependabot alerts** and **security updates:** on (checked 2026-12-14).
+4. **The robots' token, notifications and the other settings** for Dependabot and the weekly scan:
+   numbered steps in [SECURITY_AUTOMATION.md](SECURITY_AUTOMATION.md).
+5. **Plan:** the repository is private on the organisation's "team" plan. Actions minutes come from
+   the organisation's monthly allowance (check GitHub's pricing page).
 6. **After the first runs (D-117):** have each new check's findings fixed. After its first clean
    run, remove its `continue-on-error` line and add it to the required checks. The speed check stays
    a warning. The coverage job still carries on when tests fail while recording; that is acceptable

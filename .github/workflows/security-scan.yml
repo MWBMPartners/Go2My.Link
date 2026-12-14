@@ -1,0 +1,265 @@
+# Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+# All rights reserved.
+#
+# This source code is proprietary and confidential.
+# Unauthorised copying, modification, or distribution is strictly prohibited.
+
+# =============================================================================
+# Go2My.Link — Weekly security scan of all four branches
+# =============================================================================
+#
+# Once a week, and whenever started by hand, this checks main, alpha, beta and
+# release-candidate, each as it is at that moment, even when nothing changed:
+#
+#   Secret search             gitleaks over that branch's own history.
+#   Code security scan        Semgrep (its php and javascript rule sets) over
+#                             that branch's web/ folder.
+#   Copied libraries          that branch's .github/lint/copied-libraries.json
+#                             compared with its files, then each listed version
+#                             sent to the public OSV database (D-118).
+#
+# The tools and settings come from main (this file, .gitleaks.toml and
+# scripts/ci-check-libraries*.php); the code checked comes from each branch.
+#
+# REPORTING. Each check on each branch is its own job, so a failure names the
+# branch. The "Report" job then fails the run (GitHub e-mails the repository's
+# watchers about a failed scheduled run) AND opens, or adds to, one issue
+# titled "Weekly security scan found problems", labelled "security". When a
+# later run is clean, it says so on that issue and closes it.
+#
+# A branch without the checks' files yet (for example no library list) fails
+# its check with a plain message: the files reach each branch by pull request.
+#
+# FREE TOOLS ONLY (D-142): the repository is private, so GitHub's own secret
+# scanning and CodeQL code scanning would cost extra; this uses free tools on
+# GitHub's runners instead. Scheduled workflows only run from the default
+# branch, so this does nothing until this file is on main.
+# Plain-English guide: docs/SECURITY_AUTOMATION.md.
+#
+# @package    Go2My.Link
+# @author     MWBM Partners Ltd (MWservices)
+# @since      D-142
+# =============================================================================
+
+name: Weekly security scan
+
+on:
+  schedule:
+    # Mondays 05:41 UTC, away from the busy start of the hour.
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-security-scan
+  cancel-in-progress: false
+
+jobs:
+  # Looks for committed passwords, keys and tokens in the history of one
+  # branch. Findings are printed with the value hidden.
+  secret-search:
+    name: Secret search (${{ matrix.branch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, alpha, beta, release-candidate]
+    steps:
+      - name: Checkout the tools from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: tools
+          persist-credentials: false
+
+      - name: Checkout the branch to check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ matrix.branch }}
+          path: target
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: "v8.30.1"
+        run: go install "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}"
+
+      # --log-opts=HEAD limits the search to this branch's own history (by
+      # default gitleaks reads every branch the checkout fetched).
+      - name: Search the branch's history
+        env:
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          set -eu
+          if [ ! -s tools/.gitleaks.toml ]
+          then
+              echo "main has no .gitleaks.toml yet, so the secret search cannot run with the project's settings."
+              exit 1
+          fi
+          echo "Searching the history of ${BRANCH} for secrets."
+          "$(go env GOPATH)/bin/gitleaks" git target --config tools/.gitleaks.toml --log-opts=HEAD --redact --no-banner --verbose
+
+  # A security scanner that reads PHP (CodeQL does not).
+  code-scan:
+    name: Code security scan (${{ matrix.branch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, alpha, beta, release-candidate]
+    steps:
+      - name: Checkout the branch to check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ matrix.branch }}
+          path: target
+          persist-credentials: false
+
+      - name: Install Semgrep
+        env:
+          SEMGREP_VERSION: "1.99.0"
+        run: |
+          set -eu
+          python3 -m venv "${RUNNER_TEMP}/semgrep"
+          "${RUNNER_TEMP}/semgrep/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
+
+      - name: Scan the branch's web folder
+        working-directory: target
+        run: |
+          "${RUNNER_TEMP}/semgrep/bin/semgrep" scan --config p/php --config p/javascript \
+            --metrics=off --disable-version-check --error \
+            --exclude _libraries --exclude vendor --exclude '*.min.js' web/
+
+  # The libraries copied into web/ (Dependabot cannot see them).
+  copied-libraries:
+    name: Copied libraries (${{ matrix.branch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, alpha, beta, release-candidate]
+    steps:
+      - name: Checkout the tools from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: tools
+          persist-credentials: false
+
+      - name: Checkout the branch to check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ matrix.branch }}
+          path: target
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+          extensions: openssl
+
+      # main's copy of the check reads the branch's own list and files.
+      - name: Put main's library check into the branch's copy
+        id: prepare
+        env:
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          set -eu
+          if [ ! -s tools/scripts/ci-check-libraries.php ] || [ ! -s tools/scripts/ci-check-libraries-lib.php ]
+          then
+              echo "main has no copied-library check yet (scripts/ci-check-libraries.php), so nothing can be checked."
+              exit 1
+          fi
+          if [ ! -s target/.github/lint/copied-libraries.json ]
+          then
+              echo "${BRANCH} has no list of copied libraries yet (.github/lint/copied-libraries.json), so its copied libraries could not be checked. The list reaches ${BRANCH} with the pull request that brings these checks to it."
+              exit 1
+          fi
+          mkdir -p target/scripts
+          cp tools/scripts/ci-check-libraries.php tools/scripts/ci-check-libraries-lib.php target/scripts/
+
+      - name: Compare the library list with the files
+        run: php target/scripts/ci-check-libraries.php files
+
+      # Runs even when the comparison above found a problem, but not when
+      # there was nothing to check.
+      - name: Ask the OSV database about each listed version
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: php target/scripts/ci-check-libraries.php vulnerabilities
+
+  # Collects the results, keeps one issue up to date, and fails the run when
+  # anything failed.
+  report:
+    name: Report
+    needs:
+      - secret-search
+      - code-scan
+      - copied-libraries
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Report the results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="Weekly security scan found problems"
+          EXPECTED=12
+          gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100" > "${RUNNER_TEMP}/jobs.json"
+
+          # Every job but this one, and those that did not pass.
+          CHECKED="$(jq '[.jobs[] | select(.name != "Report")] | length' "${RUNNER_TEMP}/jobs.json")"
+          jq -r '.jobs[] | select(.name != "Report") | select(.conclusion != "success") | "- **\(.name)**: \(.conclusion // "did not finish") ([log](\(.html_url)))"' "${RUNNER_TEMP}/jobs.json" > "${RUNNER_TEMP}/failed.md"
+
+          if [ "${CHECKED}" -ne "${EXPECTED}" ]
+          then
+              echo "- Only ${CHECKED} of the ${EXPECTED} checks were found, so some did not run." >> "${RUNNER_TEMP}/failed.md"
+          fi
+
+          OPEN_ISSUE="$(gh issue list --repo "${REPOSITORY}" --state open --search "\"${TITLE}\" in:title" --json number,title --jq "[.[] | select(.title == \"${TITLE}\")] | first | .number // empty")"
+
+          if [ ! -s "${RUNNER_TEMP}/failed.md" ]
+          then
+              echo "All ${EXPECTED} checks passed on main, alpha, beta and release-candidate."
+              echo "All ${EXPECTED} checks passed on main, alpha, beta and release-candidate." >> "${GITHUB_STEP_SUMMARY}"
+              if [ -n "${OPEN_ISSUE}" ]
+              then
+                  gh issue close "${OPEN_ISSUE}" --repo "${REPOSITORY}" --comment "The weekly security scan on $(date -u +%Y-%m-%d) found nothing wrong on any of the four branches, so this is closed. Run: ${RUN_URL}"
+              fi
+              exit 0
+          fi
+
+          {
+              echo "The weekly security scan on $(date -u +%Y-%m-%d) found problems. Each line names the check and the branch; open its log to see what was found (secret values are hidden)."
+              echo
+              cat "${RUNNER_TEMP}/failed.md"
+              echo
+              echo "What each check means, and what to do: docs/SECURITY_AUTOMATION.md, \"When the weekly scan reports a problem\"."
+              echo "Run: ${RUN_URL}"
+          } > "${RUNNER_TEMP}/body.md"
+          cat "${RUNNER_TEMP}/body.md" >> "${GITHUB_STEP_SUMMARY}"
+
+          if [ -n "${OPEN_ISSUE}" ]
+          then
+              gh issue comment "${OPEN_ISSUE}" --repo "${REPOSITORY}" --body-file "${RUNNER_TEMP}/body.md" || echo "::warning::Could not add to issue #${OPEN_ISSUE}."
+          else
+              gh issue create --repo "${REPOSITORY}" --title "${TITLE}" --label security --body-file "${RUNNER_TEMP}/body.md" \
+                  || gh issue create --repo "${REPOSITORY}" --title "${TITLE}" --body-file "${RUNNER_TEMP}/body.md" \
+                  || echo "::warning::Could not open an issue."
+          fi
+
+          echo "::error::The weekly security scan found problems; see the list in this run's summary."
+          exit 1

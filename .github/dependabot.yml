@@ -11,6 +11,9 @@
 # Monitors GitHub Actions for dependency updates.
 # No Composer/npm dependencies to monitor (Dreamhost has no CLI), so the only
 # ecosystem tracked is "github-actions" (the workflow action pins themselves).
+# The libraries copied into web/ are NOT seen by Dependabot; the weekly
+# security scan (.github/workflows/security-scan.yml) asks the OSV database
+# about them instead. Plain-English guide: docs/SECURITY_AUTOMATION.md.
 #
 # FOUR-TIER COVERAGE (alpha > beta > release-candidate > main)
 # -----------------------------------------------------------------------------
@@ -24,20 +27,34 @@
 # GROUPING: each entry groups every github-actions bump into ONE pull request
 # per branch (a "grouped update"), so a week's action bumps arrive as a single
 # mergeable PR per tier instead of several racing PRs (see #168/#169/#171).
+# The group's name, "weekly-action-updates", appears in the branch name of
+# every routine pull request. backport-dependencies.yml relies on that to tell
+# a routine update (already sent to every branch by this file) from a
+# security update, and scripts/ci-dependabot-merge-lib.php names it too: change
+# all three together. Never set `applies-to: security-updates` on this group.
 #
-# SECURITY UPDATES (the important part — see .github/workflows/backport-dependencies.yml)
+# COOLDOWN (supply-chain safety): Dependabot waits until a new release of an
+# action has existed for 7 days before offering it. A release that turns out
+# to be malicious is usually found and pulled within days, so it never reaches
+# a pull request that merges itself. Security updates are NOT delayed by this.
+#
+# MERGING THEMSELVES (owner decision D-143): every pull request these entries
+# open, on any of the four branches, merges itself once all its checks have
+# run and passed (.github/workflows/dependabot-auto-merge.yml).
+#
+# SECURITY UPDATES (see .github/workflows/backport-dependencies.yml)
 #   Dependabot *security* updates (the automatic CVE-patch PRs) and GitHub's
 #   security fixes ALWAYS target the default branch (main) — `target-branch`
 #   CANNOT retarget them. So a CVE patch merged on main would leave alpha /
 #   beta / release-candidate exposed. The `backport-dependencies.yml` workflow
-#   closes this: when a dependency/security PR merges into main it automatically
-#   opens cherry-pick PRs onto every other tier. Together, these two mechanisms
+#   closes this: when a Dependabot security PR merges into main it opens
+#   cherry-pick PRs onto every other tier. Together, these two mechanisms
 #   keep all four tiers patched — the scheduled version updates below, plus the
 #   backport of security updates.
 #
-# NOTE: `release-candidate` may not exist yet. Dependabot simply skips an entry
-# whose target-branch is absent; the entry activates the moment the branch is
-# created. (The backport workflow likewise skips a missing target branch.)
+# NOTE: Dependabot simply skips an entry whose target-branch is absent; the
+# entry activates the moment the branch is created. (The backport workflow
+# likewise skips a missing target branch.)
 #
 # @package    Go2My.Link
 # @author     MWBM Partners Ltd (MWservices)
@@ -61,8 +78,12 @@ updates:
     commit-message:
       prefix: "ci"
     open-pull-requests-limit: 10
+    # Offer a new release only once it is 7 days old (security updates are
+    # not delayed).
+    cooldown:
+      default-days: 7
     groups:
-      github-actions:
+      weekly-action-updates:
         patterns:
           - "*"
 
@@ -80,8 +101,12 @@ updates:
     commit-message:
       prefix: "ci"
     open-pull-requests-limit: 10
+    # Offer a new release only once it is 7 days old (security updates are
+    # not delayed).
+    cooldown:
+      default-days: 7
     groups:
-      github-actions:
+      weekly-action-updates:
         patterns:
           - "*"
 
@@ -99,13 +124,17 @@ updates:
     commit-message:
       prefix: "ci"
     open-pull-requests-limit: 10
+    # Offer a new release only once it is 7 days old (security updates are
+    # not delayed).
+    cooldown:
+      default-days: 7
     groups:
-      github-actions:
+      weekly-action-updates:
         patterns:
           - "*"
 
   # ---------------------------------------------------------------------------
-  # release-candidate — pre-production tier (activates once the branch exists)
+  # release-candidate — pre-production tier
   # ---------------------------------------------------------------------------
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -118,7 +147,11 @@ updates:
     commit-message:
       prefix: "ci"
     open-pull-requests-limit: 10
+    # Offer a new release only once it is 7 days old (security updates are
+    # not delayed).
+    cooldown:
+      default-days: 7
     groups:
-      github-actions:
+      weekly-action-updates:
         patterns:
           - "*"

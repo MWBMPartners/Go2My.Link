@@ -5,7 +5,7 @@
 # Unauthorised copying, modification, or distribution is strictly prohibited.
 
 # =============================================================================
-# Go2My.Link — Backport dependency & security fixes off the default branch
+# Go2My.Link — Backport security fixes off the default branch
 # =============================================================================
 #
 # WHY THIS EXISTS
@@ -14,35 +14,49 @@
 #   dependabot.yml cannot retarget them. So a security fix merged into main
 #   would leave the alpha / beta / release-candidate tiers exposed.
 #
-#   This workflow closes that gap: when a dependency/security PR is MERGED into
-#   main, it opens a cherry-pick PR of that fix onto every other tier, so the
-#   fix flows to all deployed branches instead of only production.
+#   This workflow closes that gap: when a security fix is MERGED into main, it
+#   opens a cherry-pick PR of that fix onto every other tier, so the fix flows
+#   to all deployed branches instead of only production.
 #
-#   (Scheduled *version* updates are handled separately, per-branch, by
-#   .github/dependabot.yml — this workflow is specifically the SECURITY-update
-#   propagation the target-branch mechanism cannot do.)
+#   Routine weekly updates are NOT copied: dependabot.yml already opens them on
+#   every branch, and copying them only produced false "conflict" issues (the
+#   other branch already had the change). Plain-English guide:
+#   docs/SECURITY_AUTOMATION.md.
+#
+# WHAT IS COPIED (the "find" job decides, and says why in its log)
+#   A pull request merged into main is copied when:
+#     (a) Dependabot opened it and its branch does not carry the routine group
+#         name "weekly-action-updates" (so it is a security update), or
+#     (b) a person gave it the `security` label.
+#   Anything else is left alone. To copy something else, add the `security`
+#   label to its pull request and run this workflow by hand with its number.
+#
+# HOW IT STARTS
+#   - A push to main: it looks up the pull request that the pushed commit
+#     merged. A direct push with no pull request does nothing.
+#   - By hand or from dependabot-auto-merge.yml, with a pull request number
+#     (workflow_dispatch). A merge made with the workflow's own token starts no
+#     push run, so the auto-merge workflow asks for this run by name.
+#   It does NOT use `pull_request_target`: GitHub blocks that trigger unless an
+#   Actions policy allows it, and the run then fails before any job starts.
 #
 # SAFETY
-#   - Starts on a push to main, then looks up the pull request that the pushed
-#     commit merged. It goes on only for a merged pull request into main that
-#     carries a dependencies/security/infrastructure label (Dependabot labels
-#     its pull requests "dependencies"). A direct push with no pull request does
-#     nothing.
-#   - It does NOT use `pull_request_target`: GitHub blocks that trigger unless
-#     an Actions policy allows it, and the run then fails before any job starts.
 #   - Never runs any code from the merged change — it only cherry-picks the
 #     commit and opens pull requests.
 #   - A target branch that does not exist yet is skipped cleanly.
+#   - A branch that already has the change is skipped with a note, not an
+#     issue.
 #   - On a cherry-pick CONFLICT it pushes NOTHING; it opens a tracking issue so
 #     a human can backport by hand. It can never leave a branch half-modified.
 #
-# CI ON THE BACKPORT PRs (owner action)
-#   PRs opened with the default GITHUB_TOKEN do NOT trigger further workflows
-#   (GitHub's recursion guard), so their CI checks will not auto-run. To have
-#   the backport PRs run CI automatically, add a repo secret `BACKPORT_TOKEN`
-#   (a fine-grained PAT / GitHub App token with contents:write + pull-requests:
-#   write). This workflow uses it when present and falls back to GITHUB_TOKEN
-#   otherwise (PR still created; re-run its checks manually).
+# TOKEN (owner action, docs/SECURITY_AUTOMATION.md)
+#   Pushes made with the default GITHUB_TOKEN do NOT start further workflows,
+#   so the backport PR's checks would not run; and GitHub refuses to let that
+#   token push a change to a workflow file, which is what every GitHub Actions
+#   update is. Add a repo secret `BACKPORT_TOKEN` (a fine-grained token with
+#   Contents, Pull requests, Issues and Workflows read/write). This workflow
+#   uses it when present and falls back to GITHUB_TOKEN otherwise; a refused
+#   push then fails the run with a plain message.
 #
 # @package    Go2My.Link
 # @author     MWBM Partners Ltd (MWservices)
@@ -55,12 +69,18 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Number of the pull request merged into main to copy to the other branches"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: "backport-${{ github.sha }}"
+  group: "backport-${{ inputs.pr_number || github.sha }}"
   cancel-in-progress: false
 
 jobs:
@@ -72,21 +92,76 @@ jobs:
       pull-requests: read
     outputs:
       number: ${{ steps.look.outputs.number }}
+      merge_sha: ${{ steps.look.outputs.merge_sha }}
     steps:
-      - name: Look up the pull request this push merged
+      - name: Look up the pull request and decide whether to copy it
         id: look
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
           PUSHED_SHA: ${{ github.sha }}
+          INPUT_NUMBER: ${{ inputs.pr_number }}
         run: |
           set -euo pipefail
 
-          # Only a merged pull request into main, whose merge commit is the
-          # pushed commit, and which carries one of the three labels.
-          NUMBER="$(gh api "repos/${REPOSITORY}/commits/${PUSHED_SHA}/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main" and .merge_commit_sha == env.PUSHED_SHA and ([.labels[].name] | any(. == "dependencies" or . == "security" or . == "infrastructure"))) | .number] | first // empty')"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]
+          then
+              # Only digits are accepted as a pull request number.
+              case "${INPUT_NUMBER}" in
+                  ''|*[!0-9]*)
+                      echo "::error::\"${INPUT_NUMBER}\" is not a pull request number."
+                      exit 1
+                      ;;
+              esac
+              NUMBER="${INPUT_NUMBER}"
+          else
+              # The merged pull request into main whose merge commit is the
+              # pushed commit.
+              NUMBER="$(gh api "repos/${REPOSITORY}/commits/${PUSHED_SHA}/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main" and .merge_commit_sha == env.PUSHED_SHA) | .number] | first // empty')"
+              if [ -z "${NUMBER}" ]
+              then
+                  echo "This push did not merge a pull request, so there is nothing to copy."
+                  exit 0
+              fi
+          fi
 
+          PR_JSON="$(gh api "repos/${REPOSITORY}/pulls/${NUMBER}")"
+
+          # It must have been merged into main.
+          if [ "$(jq -r '.merged_at != null and .base.ref == "main"' <<< "${PR_JSON}")" != "true" ]
+          then
+              echo "::warning::Pull request #${NUMBER} was not merged into main, so it is not copied."
+              exit 0
+          fi
+
+          # (a) Dependabot's own security update: opened by Dependabot, and its
+          #     branch does not carry the routine weekly group's name.
+          # (b) Or a person gave it the security label.
+          WHY="$(jq -r '
+            if (.user.login == "dependabot[bot]" and (.head.ref | startswith("dependabot/")) and ((.head.ref | contains("/weekly-action-updates-")) | not))
+            then "it is a Dependabot security update"
+            elif ([.labels[].name] | any(. == "security"))
+            then "it has the security label"
+            else ""
+            end' <<< "${PR_JSON}")"
+
+          if [ -z "${WHY}" ]
+          then
+              echo "Pull request #${NUMBER} is not a security fix (routine updates reach every branch on their own), so it is not copied. To copy it anyway, add the security label and run this workflow by hand with its number."
+              exit 0
+          fi
+
+          MERGE_SHA="$(jq -r '.merge_commit_sha // empty' <<< "${PR_JSON}")"
+          if [ -z "${MERGE_SHA}" ]
+          then
+              echo "::error::GitHub did not say which commit merged pull request #${NUMBER}."
+              exit 1
+          fi
+
+          echo "Copying pull request #${NUMBER} to the other branches because ${WHY}."
           echo "number=${NUMBER}" >> "${GITHUB_OUTPUT}"
+          echo "merge_sha=${MERGE_SHA}" >> "${GITHUB_OUTPUT}"
 
   backport:
     name: "Backport to ${{ matrix.target }}"
@@ -116,7 +191,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.BACKPORT_TOKEN || secrets.GITHUB_TOKEN }}
           TARGET: ${{ matrix.target }}
-          MERGE_SHA: ${{ github.sha }}
+          MERGE_SHA: ${{ needs.find.outputs.merge_sha }}
           PR_NUMBER: ${{ needs.find.outputs.number }}
           REPOSITORY: ${{ github.repository }}
         run: |
@@ -150,38 +225,53 @@ jobs:
           git checkout -B "${BACKPORT_BRANCH}" "origin/${TARGET}"
 
           # ---- Cherry-pick the merged change. -------------------------------
-          # This repo merges PRs with merge commits, so MERGE_SHA is a merge
-          # commit and needs `-m 1` (its diff against the first parent is the
-          # PR's net change). A squash/rebase merge is a single-parent commit,
-          # so fall back to a plain cherry-pick.
+          # A merge commit (two parents) needs `-m 1`: its change against the
+          # first parent is the pull request's change. A squash merge (what the
+          # auto-merge workflow makes) has one parent and is picked as it is.
+          PARENTS="$(git rev-list --parents -n 1 "${MERGE_SHA}" | wc -w)"
           CHERRY_OK="no"
+          ALREADY_THERE="no"
 
           set +e
-          git cherry-pick -m 1 "${MERGE_SHA}"
-          if [ "$?" -eq 0 ]
+          if [ "${PARENTS}" -gt 2 ]
+          then
+            git cherry-pick -m 1 "${MERGE_SHA}"
+            PICKED="$?"
+          else
+            git cherry-pick "${MERGE_SHA}"
+            PICKED="$?"
+          fi
+          if [ "${PICKED}" -eq 0 ]
           then
             CHERRY_OK="yes"
           else
-            git cherry-pick --abort 2>/dev/null
-            git cherry-pick "${MERGE_SHA}"
-            if [ "$?" -eq 0 ]
+            # Stopped with nothing changed and nothing in conflict: the branch
+            # already has this change, so the pick came out empty.
+            git diff --quiet && git diff --cached --quiet
+            UNCHANGED="$?"
+            if [ "${UNCHANGED}" -eq 0 ]
             then
-              CHERRY_OK="yes"
+              ALREADY_THERE="yes"
             fi
+            git cherry-pick --abort 2>/dev/null
           fi
           set -e
+
+          if [ "${ALREADY_THERE}" = "yes" ]
+          then
+            echo "::notice::'${TARGET}' already has the change from #${PR_NUMBER}; nothing to copy."
+            exit 0
+          fi
 
           # ---- Conflict path: push NOTHING, open a tracking issue. ----------
           if [ "${CHERRY_OK}" != "yes" ]
           then
-            git cherry-pick --abort 2>/dev/null || true
-
-            ISSUE_BODY="$(printf 'The automated backport of #%s ("%s") onto `%s` hit a merge conflict, so it was NOT pushed.\n\nThis is a dependency/security fix that landed on `main` and must also reach the `%s` tier. Please cherry-pick it by hand:\n\n```\ngit fetch origin\ngit checkout -B backport/pr-%s/%s origin/%s\ngit cherry-pick -m 1 %s   # resolve conflicts\ngit push -u origin backport/pr-%s/%s\n```\n\nOpened automatically by .github/workflows/backport-dependencies.yml.' \
+            ISSUE_BODY="$(printf 'The automated backport of #%s ("%s") onto `%s` hit a merge conflict, so it was NOT pushed.\n\nThis is a security fix that landed on `main` and must also reach the `%s` tier. Please cherry-pick it by hand:\n\n```\ngit fetch origin\ngit checkout -B backport/pr-%s/%s origin/%s\ngit cherry-pick %s   # add -m 1 if it is a merge commit; resolve conflicts\ngit push -u origin backport/pr-%s/%s\n```\n\nOpened automatically by .github/workflows/backport-dependencies.yml.' \
               "${PR_NUMBER}" "${PR_TITLE}" "${TARGET}" "${TARGET}" "${PR_NUMBER}" "${TARGET}" "${TARGET}" "${MERGE_SHA}" "${PR_NUMBER}" "${TARGET}")"
 
             gh issue create \
               --title "Manual backport needed: #${PR_NUMBER} → ${TARGET}" \
-              --label "infrastructure" \
+              --label "security" \
               --body "${ISSUE_BODY}" || echo "::warning::Could not open the tracking issue for ${TARGET}."
 
             echo "::warning::Backport onto ${TARGET} conflicted; opened a tracking issue instead of pushing."
@@ -189,7 +279,15 @@ jobs:
           fi
 
           # ---- Clean path: push the branch + open the backport PR. ----------
+          set +e
           git push -u origin "${BACKPORT_BRANCH}"
+          PUSHED="$?"
+          set -e
+          if [ "${PUSHED}" -ne 0 ]
+          then
+            echo "::error::GitHub refused the push of ${BACKPORT_BRANCH}. A change to a workflow file can only be pushed with a token that has the Workflows permission: add the BACKPORT_TOKEN secret (docs/SECURITY_AUTOMATION.md), then run this workflow by hand with pull request number ${PR_NUMBER}."
+            exit 1
+          fi
 
           PR_BODY="$(printf 'Automated backport of #%s onto `%s`.\n\nDependabot *security* updates and GitHub security fixes only target the default branch (`main`), so this propagates the fix to the `%s` tier to keep it patched. Review and merge.\n\nOpened by .github/workflows/backport-dependencies.yml.' \
             "${PR_NUMBER}" "${TARGET}" "${TARGET}")"
@@ -198,5 +296,5 @@ jobs:
             --base "${TARGET}" \
             --head "${BACKPORT_BRANCH}" \
             --title "[Backport ${TARGET}] ${PR_TITLE}" \
-            --label "infrastructure" \
+            --label "security" \
             --body "${PR_BODY}" || echo "::warning::Branch pushed but PR create failed for ${TARGET} (open it manually)."

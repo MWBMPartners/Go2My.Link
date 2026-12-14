@@ -15,11 +15,14 @@
 # tried on a developer's machine. A job only blocks a merge once the owner adds
 # it to a ruleset as a required check.
 #
-# WARNING ONLY (job-level continue-on-error): "Copied library vulnerabilities"
-# (except on the weekly run, where a finding, or no answer, fails the run),
+# WARNING ONLY (job-level continue-on-error): "Copied library vulnerabilities",
 # "Changed code coverage", "Rendered pages" and "PHP security scan". NONE of
 # these four has ever run as a whole. Decision D-117: each new check becomes
 # blocking after its first clean run on GitHub; the speed check stays a warning.
+#
+# WEEKLY. The weekly look at the copied libraries, the secret search and the
+# code security scan now run for all four branches in security-scan.yml
+# (D-142), so this file no longer has a schedule of its own.
 #
 # TOOLS. Only actions already pinned elsewhere in this repository are used. The
 # npm tools and Semgrep are installed at one version each; those version numbers
@@ -56,10 +59,6 @@ on:
       - beta
       - release-candidate
   pull_request:
-  # Once a week, so that a newly published fault in a library is noticed even
-  # when nothing changes. GitHub runs this from the default branch only.
-  schedule:
-    - cron: '23 5 * * 1'
 
 permissions:
   contents: read
@@ -87,13 +86,13 @@ jobs:
       - name: Compare the library list with the files
         run: php scripts/ci-check-libraries.php files
 
-  # On a pull request or push a finding only warns. On the weekly run it fails
-  # the run, so that GitHub tells the repository's watchers about it.
+  # On a pull request or push a finding only warns. The weekly scan in
+  # security-scan.yml fails its run on a finding, so that it is noticed.
   library-vulnerabilities:
     name: Copied library vulnerabilities
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: ${{ github.event_name != 'schedule' }}
+    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

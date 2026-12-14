@@ -11,6 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Deleting a link in My Links now switches off only that link.** Someone who owned the same short code in two
   organisations would have switched off both, and the edit page could open the wrong one.
+### 🤖 Dependabot updates merge themselves, and a weekly security scan covers all four branches (D-142, D-143)
+
+- ✅ A Dependabot update pull request into `main`, `alpha`, `beta` or `release-candidate` now merges itself, but
+  only when it is Dependabot's own (no commit from anybody else), changes nothing but the action pins in workflow
+  files, and all its checks have run and passed. No checks, a check still running or a failed check stops it.
+  New workflow `dependabot-auto-merge.yml`, rules in `scripts/ci-dependabot-merge.php`, tests in
+  `tests/unit/ci_dependabot_merge_test.php`.
+- ✅ Dependabot now offers a new action release only once it is 7 days old (security updates are not delayed).
+  Its weekly group is renamed `weekly-action-updates`.
+- ✅ New weekly security scan (`security-scan.yml`): a secret search, a Semgrep code scan and the copied-library
+  check on each of the four branches. A failure fails the run and opens or updates one issue. `quality.yml` no
+  longer has its own weekly run.
+- 🔧 The workflow that copies fixes from `main` to the other branches now copies only security fixes (Dependabot
+  security updates, or a pull request labelled `security`), not routine updates that already reach every branch.
+  It can be started with a pull request number, treats a branch that already has the change as done instead of
+  opening a "conflict" issue, and explains a refused push.
+- 📄 New `docs/SECURITY_AUTOMATION.md`: what is automatic, the steps only the owner can take in GitHub (a token
+  saved as `AUTOMERGE_TOKEN` and `BACKPORT_TOKEN`), what is paid and not used, and the limits.
+- ⚠️ **Takes effect only once these files are on `main`**, and a branch's Dependabot pull requests merge
+  themselves only once that branch has all the checks. Nothing has run on GitHub yet.
 
 ### 🔧 Security fixes are copied to the other branches again
 
