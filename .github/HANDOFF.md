@@ -62,7 +62,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
 
-**Next free numbers:** decision D-151, migration 063.
+**Next free numbers:** decision D-152, migration 063.
 
 ## Not tested anywhere
 

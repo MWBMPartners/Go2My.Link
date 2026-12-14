@@ -171,3 +171,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-148](D-148-security-automation-reaches-main-then-the-other-three.md) | 2026-12-14 | The security automation goes to main first, then to the other three branches | In force |
 | [D-149](D-149-owner-creates-the-access-key-for-self-merging.md) | 2026-12-14 | The owner creates the access key for self-merging updates | In force |
 | [D-150](D-150-beta-gets-the-workflow-check.md) | 2026-12-14 | beta gets the workflow-file check so its updates can merge themselves | In force |
+| [D-151](D-151-the-api-manual-is-rebuilt-on-redoc-3.md) | 2026-12-14 | The API reference manual is rebuilt on Redoc 3 | In force |

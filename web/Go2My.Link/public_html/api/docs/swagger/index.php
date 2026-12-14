@@ -91,7 +91,7 @@
  *     - OpenAPI spec:   web/Go2My.Link/public_html/api/openapi.yaml
  *     - Redoc page:     web/Go2My.Link/public_html/api/docs/index.php
  *     - Swagger UI:     https://github.com/swagger-api/swagger-ui (Apache-2.0)
- *     - Vendored build: vendor/swagger-ui-bundle.js (v5.32.15)
+ *     - Vendored build: vendor/swagger-ui-bundle.js (v5.36.0)
  *     - Scoped CSP:     web/Go2My.Link/public_html/api/docs/swagger/.htaccess
  * ============================================================================
  */

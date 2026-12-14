@@ -47,12 +47,12 @@
         {
             "name": "swagger-ui-dist",
             "ecosystem": "npm",
-            "version": "5.32.15",
+            "version": "5.36.0",
             "note": "Version taken from the comment in api/docs/swagger/index.php.",
             "files": {
-                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js": "a7e344f2770b2f07527ce828e0951626983b8f2dcdb7a826689c0232023f995b",
+                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js": "b164c5a22535e40dae08c00271674a67e437ec195098c55fcedf8ffac7ac3c88",
                 "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui.LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui.css": "d7f39f764aa18c7b47dd05b9af5613e373e4ac0f3557c2693d52d0abc2464d76"
+                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui.css": "7eb9f5a125e4bc9b3f0b71869b66d1a3d7c501f972f53d44ef91c2ae6c5bda5e"
             }
         },
         {
@@ -82,7 +82,7 @@
         {
             "name": "dompurify",
             "ecosystem": "npm",
-            "version": "3.4.13",
+            "version": "3.4.17",
             "note": "Inside the swagger-ui bundle."
         },
         {
