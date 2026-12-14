@@ -27,9 +27,9 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
   The temporary folders and branches used for those fixes were removed with the owner's approval.
 - **Security automation is on `main`** (#418, merged 2026-12-14, D-148). The weekly scan has run once on GitHub:
   secret search clean on all four branches; code scan and library lists fail as expected (#420, #417). Pull
-  requests adding the library list: #422 (alpha), #423 (beta), #424 (release-candidate), each needing the
+  requests adding the library list (#422 to #424) are merged. Now open: two to let `beta` merge its own updates (D-150), each needing the
   owner's approval to merge. The owner has the steps for the access key (D-149); not yet saved. `beta` updates
-  still wait for a person (it has no `lint.yml`). Also open: #419 (small points), #421 (DOMPurify faults in the
+  wait for a person until those two are merged. Also open: #419 (small points), #421 (DOMPurify faults in the
   API documentation viewers, fix before launch).
 - **A 30-day trial of GitHub's paid security features is on** (D-145, from 2026-12-14): CodeQL default setup,
   secret scanning, push protection. What happens at the end is not decided.
@@ -62,7 +62,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
 
-**Next free numbers:** decision D-150, migration 063.
+**Next free numbers:** decision D-151, migration 063.
 
 ## Not tested anywhere
 
