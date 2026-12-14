@@ -22,7 +22,7 @@
  *   0. There are merge rules for the branch the pull request goes into, and
  *      that branch's workflow files are exactly the ones those rules were
  *      written for (the table in g2mlDependabotMerge_branchRules()). A branch
- *      with no entry (beta, today) always waits for a person.
+ *      with no entry always waits for a person.
  *   1. The pull request is open, not a draft, opened by Dependabot itself,
  *      from a branch of this repository named dependabot/github_actions/...,
  *      into main, alpha, beta or release-candidate, and its newest commit is
@@ -74,9 +74,7 @@ function g2mlDependabotMerge_branches(): array
  * than the branch really has. Every entry must contain at least
  * "Frontend (ubuntu-latest)", "Backend (ubuntu-latest)" and "actionlint".
  *
- * beta is deliberately NOT here: it has no lint.yml, so nothing there examines
- * the workflow files a Dependabot update changes. Updates into beta wait for a
- * person; add an entry once lint.yml reaches beta.
+ * A branch with no entry here always waits for a person.
  *
  * @return array<string, array{workflowFiles: array<int, string>, workflows: array<int, string>, checks: array<int, string>}>
  */
@@ -99,6 +97,15 @@ function g2mlDependabotMerge_branchRules(): array
                 'Frontend (ubuntu-latest)',                         // ci.yml.
                 'Backend (ubuntu-latest)',                          // ci.yml.
                 'Tests (Integration) (ubuntu-latest)',              // ci.yml, the database tests (stricter than the branch asks).
+                'actionlint',                                       // lint.yml.
+            ),
+        ),
+        'beta' => array(
+            'workflowFiles' => array('ci.yml', 'lint.yml', 'php-lint.yml', 'release.yml', 'sftp-deploy.yml'), // Sorted by name.
+            'workflows'     => array('CI', 'Lint Workflows'),       // ci.yml and lint.yml.
+            'checks'        => array(
+                'Frontend (ubuntu-latest)',                         // ci.yml.
+                'Backend (ubuntu-latest)',                          // ci.yml.
                 'actionlint',                                       // lint.yml.
             ),
         ),

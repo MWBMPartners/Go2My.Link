@@ -32,7 +32,7 @@
 #     - the branch's own rules hold. Each branch's required workflows and
 #       checks are listed in scripts/ci-dependabot-merge-lib.php, and the
 #       branch's workflow files must be exactly the ones that list was written
-#       for. beta has no rules yet, so nothing merges into beta;
+#       for;
 #     - those workflows ran on the newest commit as a pull request and passed,
 #       those checks each passed, and EVERY other run and check on that commit
 #       (push runs, CodeQL while it is switched on, any other app) has finished
