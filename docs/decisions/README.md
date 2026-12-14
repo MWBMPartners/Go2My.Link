@@ -160,3 +160,5 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-137](D-137-wizard-lockout-never-keeps-the-owner-out.md) | 2026-12-13 | Wrong guesses by a stranger never keep the owner out of the setup wizard | In force |
 | [D-138](D-138-old-default-organisation-joins-the-new-one.md) | 2026-12-13 | The old system's [default] organisation joins the new [default] organisation | In force |
 | [D-139](D-139-build-numbers-count-up-for-ever.md) | 2026-12-14 | Build numbers count up for ever and are never reset | In force |
+| [D-140](D-140-ownerless-organisation-links-go-to-its-administrator.md) | 2026-12-14 | Moved links with an organisation but no person go to that organisation's administrator | In force |
+| [D-141](D-141-site-stays-closed-until-the-import-check-passes.md) | 2026-12-14 | Finishing set-up does not open the site while an import has not passed its check | In force |

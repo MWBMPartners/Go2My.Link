@@ -6,7 +6,7 @@ Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-
 ## Goal
 
 First version ready to install and launch, old data moved across. Ask the owner in plain words;
-search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-139) and #243 before asking.
+search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-141) and #243 before asking.
 Rules: `.llm-rules/`; at most 3 helper agents at once. Done means [docs/GOALS.md](../docs/GOALS.md);
 needs [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md); order [docs/PLAN.md](../docs/PLAN.md).
 Wizard and updater: [docs/plans/2026-12-01-install-upgrade-and-updater.md](../docs/plans/2026-12-01-install-upgrade-and-updater.md).
@@ -22,6 +22,9 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
+- **Built, being reviewed, not merged:** CueRCode's requests #358 to #363, in
+  `.claude/worktrees/agent-af76b8b152a882929` (migration 062, seed 128).
+- **Being built:** D-140, moved links with no person go to their organisation's administrator (#405).
 - Merged and reviewed by Opus: the upgraded-equals-fresh test (W10, #383; differences left on #410).
 - Merged and reviewed by Opus: upgrade screens (W7c; points on #409), database backups (W6), release
   signature checks and release scripts (U2, U3; points on #384). The release key file is empty until the owner
@@ -35,9 +38,8 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
   wizard (W7b; `install/` removed), and the fixes that let the real export move (#402, #403, D-138).
 - Practice move of the 2026-12-08 export: all counts pass on MySQL 8.4 (not tried on MariaDB since the
   fix). Never reuse a database moved by code older than `54dc54a`.
-- **Asked of the owner, unanswered:** who owns 45 moved links that have an organisation but no person
-  (#405). The builder's two cautious choices were put to the owner too: the old `[default]` administrator
-  comes across as an ordinary user, and its short web address becomes an extra address.
+- Answered 2026-12-14: D-140 (45 links) and D-141 (site stays closed). The two cautious data-move choices
+  (old `[default]` administrator becomes an ordinary user; its short address becomes an extra one) still stand.
 - Smaller findings: #397, #398, #399, #400, #401, #404, #406, #407, #409.
 
 ## Next, in order
@@ -47,7 +49,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
 
-**Next free numbers:** decision D-140, migration 062.
+**Next free numbers:** decision D-142, migration 063 (062 is used on the CueRCode branch).
 
 ## Not tested anywhere
 
