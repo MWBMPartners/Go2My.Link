@@ -90,6 +90,38 @@ function _g2ml_apiDailyLimitForOrg(string $orgHandle): int
 }
 
 /**
+ * The requests each minute one key has been given of its own (#359), or null
+ * when it has none or the database has no column for it yet (migration 062 not
+ * run). The whole row is read so that a missing column is not an error.
+ *
+ * @param  int $apiKeyUID
+ * @return int|null
+ */
+function g2ml_apiKeyMinuteLimit(int $apiKeyUID): ?int
+{
+    $row = dbSelectOne('SELECT * FROM `tblAPIKeys` WHERE `apiKeyUID` = ? LIMIT 1', 'i', [$apiKeyUID]); // The key's row.
+
+    if (!is_array($row)) // Unreadable or gone.
+    {
+        return null; // The shared limit.
+    }
+
+    if (!isset($row['perMinuteLimitOverride'])) // No column, or no number.
+    {
+        return null; // The shared limit.
+    }
+
+    $limit = (int) $row['perMinuteLimitOverride']; // The number.
+
+    if ($limit < 1) // Nothing usable (zero would stop the key altogether).
+    {
+        return null; // The shared limit.
+    }
+
+    return $limit; // The key's own.
+}
+
+/**
  * Check a verified key against its daily and per-minute (burst) rate limits.
  *
  * The daily limit is resolved in this priority order (#146):
@@ -116,7 +148,8 @@ function _g2ml_apiDailyLimitForOrg(string $orgHandle): int
  * org pool would mean one heavily-used override key could exhaust every
  * OTHER regular key's shared budget.
  *
- * The burst limit is always `api.default_per_minute`, counted PER-KEY
+ * The burst limit is `api.default_per_minute`, or the key's own
+ * `perMinuteLimitOverride` when staff set one (#359), counted PER-KEY
  * (unaffected by #146/#149.1 — tiers do not model a burst rate, and the
  * burst window exists specifically to stop one key from hogging the
  * connection in a short window, which a per-org count would defeat).
@@ -173,7 +206,13 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         }
     }
 
-    $burstLimit = (int) getSetting('api.default_per_minute', 60);
+    $burstLimit    = (int) getSetting('api.default_per_minute', 60); // The limit every key shares.
+    $ownBurstLimit = g2ml_apiKeyMinuteLimit($apiKeyUID); // This key's own number, if staff set one (#359).
+
+    if ($ownBurstLimit !== null) // It has one.
+    {
+        $burstLimit = $ownBurstLimit; // It replaces the shared limit, for this key only.
+    }
 
     if ($dailyLimitIsPerKeyOverride)
     {
@@ -250,12 +289,16 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
             'remaining'  => 0,
             'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + 86400),
             'retryAfter' => 86400,
+            'window'     => 'daily', // Which limit refused (#360).
         ];
     }
 
     if ($burstExceeded)
     {
-        g2ml_testCopyNoteSettingRefusal('api.default_per_minute', $burstCount); // A test copy says when live refused (D-086).
+        if ($ownBurstLimit === null) // The shared setting refused, not the key's own number.
+        {
+            g2ml_testCopyNoteSettingRefusal('api.default_per_minute', $burstCount); // A test copy says when live refused (D-086).
+        }
 
         return [
             'allowed'    => false,
@@ -263,6 +306,7 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
             'remaining'  => 0,
             'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + 60),
             'retryAfter' => 60,
+            'window'     => 'minute', // Which limit refused (#360).
         ];
     }
 

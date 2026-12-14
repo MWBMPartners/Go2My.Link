@@ -807,6 +807,30 @@ function validateDestination(string $url, int $timeout = 5): array
 }
 
 // ============================================================================
+// 🚫 g2ml_shortlinkNoStoreHeaders — nothing about a short link is kept (#363)
+// ============================================================================
+// A browser or proxy that keeps a redirect goes on sending visitors to the old
+// address after the destination has changed, or after the link was switched off.
+// "noindex" keeps search engines from listing a short address as a page of its
+// own. Used for every redirect and for every page shown at a short address.
+//
+// 📖 Reference: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control
+// 📖 Reference: https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag
+//
+// @return void
+// ============================================================================
+function g2ml_shortlinkNoStoreHeaders(): void
+{
+    if (headers_sent()) // Too late to add any.
+    {
+        return; // Nothing to do.
+    }
+
+    header('Cache-Control: no-store, private'); // Never kept.
+    header('X-Robots-Tag: noindex'); // Never indexed.
+}
+
+// ============================================================================
 // 🚀 buildRedirectResponse — Issue the HTTP redirect and exit
 // ============================================================================
 // Sends the Location header with the appropriate status code and terminates
@@ -850,6 +874,7 @@ function buildRedirectResponse(string $destination, int $statusCode = 302): void
         return;
     }
 
+    g2ml_shortlinkNoStoreHeaders(); // A redirect is never kept or indexed (#363).
     header('Location: ' . $destination, true, $statusCode);
     exit;
 }

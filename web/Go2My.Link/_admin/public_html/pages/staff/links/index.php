@@ -339,7 +339,7 @@ $statusLabels = [
                 <input type="text" class="form-control mb-2" id="staff-link-search" name="q" maxlength="2048" required="required"
                        autocomplete="off" spellcheck="false" aria-describedby="staff-link-search-help"
                        value="<?php echo g2ml_sanitiseOutput($searchText); ?>">
-                <div id="staff-link-search-help" class="form-text mb-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.search_help', 'For example abc123 or https://g2my.link/abc123.')); ?></div>
+                <div id="staff-link-search-help" class="form-text mb-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.search_help', 'For example abc123 or https://g2my.link/abc123.') . ' ' . g2ml_staffText('staff_qr.search_help', 'You can also enter the id of a QR code made with CueRCode.')); ?></div>
                 <button type="submit" class="btn btn-primary">
                     <i class="fas fa-search" aria-hidden="true"></i>
                     <?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.search_button', 'Find link')); ?>
@@ -416,6 +416,10 @@ $statusLabels = [
                     <dt class="col-sm-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.label_organisation', 'Organisation')); ?></dt>
                     <dd class="col-sm-9 text-break"><?php echo g2ml_sanitiseOutput($organisationText); ?></dd>
 
+                    <?php if (isset($link['qrCodeExternalUUID']) && (string) $link['qrCodeExternalUUID'] !== '') { // A link with a QR code (#362). ?>
+                    <dt class="col-sm-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_qr.label_id', 'QR code id')); // The name. ?></dt>
+                    <dd class="col-sm-9 text-break font-monospace"><?php echo g2ml_sanitiseOutput((string) $link['qrCodeExternalUUID']); // The id. ?></dd>
+                    <?php } // End of the QR code row. ?>
                     <dt class="col-sm-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.label_clicks', 'Clicks')); ?></dt>
                     <dd class="col-sm-9"><?php echo number_format((int) $link['clickCount']); ?></dd>
 

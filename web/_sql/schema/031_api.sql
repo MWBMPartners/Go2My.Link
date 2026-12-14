@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS `tblAPIKeys` (
     `rateLimitOverride`     INT UNSIGNED        DEFAULT NULL
         COMMENT 'Custom rate limit for this key (NULL = use tier default)',
 
+    `perMinuteLimitOverride` INT UNSIGNED       DEFAULT NULL
+        COMMENT 'Requests each minute for this key only (NULL = the setting api.default_per_minute), set by a global administrator (#359)',
+
     `lastUsedAt`            DATETIME            DEFAULT NULL
         COMMENT 'When this key was last used',
 

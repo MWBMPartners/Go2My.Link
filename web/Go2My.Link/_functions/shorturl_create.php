@@ -810,6 +810,7 @@ function createShortURL(string $longURL, array $options = []): array
                 'shortURL'  => null,
                 'error'     => 'Custom alias must be 3 to 50 characters using only letters, numbers, hyphens, and underscores.',
                 'field'     => 'custom_code',
+                'apiCode'   => 'alias_invalid', // The API's stable name (#360).
             ];
         }
 
@@ -821,6 +822,7 @@ function createShortURL(string $longURL, array $options = []): array
                 'shortURL'  => null,
                 'error'     => 'That alias is reserved and cannot be used. Please choose another.',
                 'field'     => 'custom_code',
+                'apiCode'   => 'alias_reserved', // The API's stable name (#360).
             ];
         }
     }
@@ -1170,6 +1172,7 @@ function createShortURL(string $longURL, array $options = []): array
             'shortURL'  => null,
             'error'     => 'That alias is already taken. Please choose another.',
             'field'     => 'custom_code',
+            'apiCode'   => 'alias_taken', // The API's stable name (#360).
         ];
     }
 

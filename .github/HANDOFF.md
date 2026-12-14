@@ -22,8 +22,8 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- **Built, being reviewed, not merged:** CueRCode's requests #358 to #363, in
-  `.claude/worktrees/agent-af76b8b152a882929` (migration 062, seed 128).
+- Merged and reviewed by Opus: CueRCode's requests #358 to #363 (migration 062, seed 128). #361's live set-up is
+  not done: it needs the real site (steps in `docs/DEPLOYMENT.md`).
 - **Being built:** D-140, moved links with no person go to their organisation's administrator (#405).
 - Merged and reviewed by Opus: the upgraded-equals-fresh test (W10, #383; differences left on #410).
 - Merged and reviewed by Opus: upgrade screens (W7c; points on #409), database backups (W6), release
@@ -49,7 +49,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
 
-**Next free numbers:** decision D-142, migration 063 (062 is used on the CueRCode branch).
+**Next free numbers:** decision D-142, migration 063.
 
 ## Not tested anywhere
 

@@ -2099,7 +2099,7 @@ function g2ml_testGateRespond(string $verdict, string $copy, string $error, stri
 
         if ($kind === 'api-v1') // The public API's shape.
         {
-            $body = ['status' => 'error', 'error' => ['code' => $status, 'message' => $message, 'field' => null]]; // As every API error.
+            $body = ['status' => 'error', 'error' => ['code' => $status, 'message' => $message, 'field' => null, 'error_code' => 'test_site_private']]; // As every API error.
         }
         else
         {

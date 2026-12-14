@@ -61,7 +61,7 @@ if (!defined('G2ML_API_BULK_MAX_ITEMS'))
  *
  * @param  array $keyRow   The verified API key row.
  * @param  array $context  Request context; 'body' carries the decoded JSON.
- * @return array            {results: array<int, array{input_index:int, success:bool, short_code?:string, short_url?:string, error?:string}>}
+ * @return array            {results: array<int, array{input_index:int, success:bool, short_code?:string, short_url?:string, error?:string, error_code?:string}>}
  *
  * @throws G2mlApiHandlerException  422 when 'items' is missing/malformed,
  *                                   empty, or over the per-request cap. A
@@ -132,6 +132,7 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
             'input_index' => $inputIndex,
             'success'     => false,
             'error'       => 'Each item must be an object.',
+            'error_code'  => 'validation_failed', // Stable name (#360).
         ];
     }
 
@@ -141,6 +142,7 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
             'input_index' => $inputIndex,
             'success'     => false,
             'error'       => 'destination_url is required and must be a non-empty string.',
+            'error_code'  => 'validation_failed', // Stable name (#360).
         ];
     }
 
@@ -154,6 +156,7 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
                 'input_index' => $inputIndex,
                 'success'     => false,
                 'error'       => 'title must be a string.',
+                'error_code'  => 'validation_failed', // Stable name (#360).
             ];
         }
 
@@ -175,6 +178,7 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
                 'input_index' => $inputIndex,
                 'success'     => false,
                 'error'       => 'custom_code must be a string.',
+                'error_code'  => 'validation_failed', // Stable name (#360).
             ];
         }
 
@@ -191,6 +195,7 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
                 'input_index' => $inputIndex,
                 'success'     => false,
                 'error'       => 'tags must be a string or an array of strings.',
+                'error_code'  => 'validation_failed', // Stable name (#360).
             ];
         }
 
@@ -234,9 +239,23 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
         $errorMessage = $created['error'];
     }
 
+    // The same stable names as a single create (#360).
+    $errorCode = g2ml_apiCreateErrorCode($created);
+
+    if (isset($created['limitReached']) && $created['limitReached'] === true) // The switched-on link limit.
+    {
+        $errorCode = 'link_limit_reached'; // Its name.
+    }
+
+    if (isset($created['limitBusy']) && $created['limitBusy'] === true) // The limit could not be checked just then.
+    {
+        $errorCode = 'link_limit_busy'; // Its name.
+    }
+
     return [
         'input_index' => $inputIndex,
         'success'     => false,
         'error'       => $errorMessage,
+        'error_code'  => $errorCode, // Stable name (#360).
     ];
 }

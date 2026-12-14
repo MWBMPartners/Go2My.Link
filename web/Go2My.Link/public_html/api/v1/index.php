@@ -230,7 +230,7 @@ $g2mlApiIsSecure = ($g2mlApiHttpsValue !== '' && $g2mlApiHttpsValue !== 'off');
 if (!$g2mlApiIsSecure && g2ml_getEnvironment() !== 'local')
 {
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(403, 'HTTPS is required.'),
+        g2ml_apiErrorBody(403, 'HTTPS is required.', null, 'https_required'),
         403,
         null,
         $g2mlApiEndpointForLog,
@@ -248,7 +248,7 @@ $g2mlApiPublicEnabled = getSetting('api.public_enabled', true);
 if ($g2mlApiPublicEnabled === false)
 {
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(503, 'The public API is temporarily unavailable.' . g2ml_testCopyLiveNote('api.public_enabled')),
+        g2ml_apiErrorBody(503, 'The public API is temporarily unavailable.' . g2ml_testCopyLiveNote('api.public_enabled'), null, 'api_disabled'),
         503,
         null,
         $g2mlApiEndpointForLog,
@@ -274,7 +274,7 @@ $g2mlApiPreAuthBackoff = g2ml_apiCheckPreAuthBackoff($g2mlApiClientIP);
 if ($g2mlApiPreAuthBackoff['allowed'] === false)
 {
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(429, 'Too many failed authentication attempts from this address. Try again shortly.' . g2ml_testCopyLiveNote('api.preauth_fail_per_minute')),
+        g2ml_apiErrorBody(429, 'Too many failed authentication attempts from this address. Try again shortly.' . g2ml_testCopyLiveNote('api.preauth_fail_per_minute'), null, 'too_many_failed_attempts'),
         429,
         null,
         $g2mlApiEndpointForLog,
@@ -313,7 +313,7 @@ $g2mlApiPresentedKey = g2ml_apiExtractBearerToken($g2mlApiAuthorizationHeader, $
 if ($g2mlApiPresentedKey === null)
 {
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(401, 'An API key is required (Authorization: Bearer <key> or X-API-Key).'),
+        g2ml_apiErrorBody(401, 'An API key is required (Authorization: Bearer <key> or X-API-Key).', null, 'key_missing'),
         401,
         null,
         $g2mlApiEndpointForLog,
@@ -338,9 +338,15 @@ if ($g2mlApiKeyRow === null)
     // Every refusal says the same, apart from a paused key.
     $g2mlApiRefusalMessage = 'Invalid or expired API key.';
 
+    // The stable name of the refusal (#360).
+    $g2mlApiRefusalCode = 'key_invalid';
+
     // A key paused for an unconfirmed address says so (#350).
     if ($g2mlApiRefusalReason === 'email_unconfirmed')
     {
+        // Its stable name.
+        $g2mlApiRefusalCode = 'key_paused_email_unconfirmed';
+
         // The sentence about confirming.
         $g2mlApiRefusalMessage = g2ml_apiKeyUnconfirmedMessage();
     }
@@ -348,6 +354,9 @@ if ($g2mlApiKeyRow === null)
     // A paused key says what has to happen for it to work again.
     if ($g2mlApiRefusalReason === 'password_reset')
     {
+        // Its stable name.
+        $g2mlApiRefusalCode = 'key_paused_password_reset';
+
         // The sentence about the pause.
         $g2mlApiRefusalMessage = g2ml_apiKeyPausedMessage();
     }
@@ -355,6 +364,9 @@ if ($g2mlApiKeyRow === null)
     // A key paused until its owner accepts the Terms says so (#365, D-095).
     if ($g2mlApiRefusalReason === 'terms_pending')
     {
+        // Its stable name.
+        $g2mlApiRefusalCode = 'key_paused_terms_pending';
+
         // The sentence about accepting the Terms.
         $g2mlApiRefusalMessage = g2ml_apiKeyTermsMessage();
     }
@@ -362,13 +374,16 @@ if ($g2mlApiKeyRow === null)
     // A key whose owner may not use this test copy says so (#357).
     if ($g2mlApiRefusalReason === 'test_copy')
     {
+        // Its stable name.
+        $g2mlApiRefusalCode = 'key_not_allowed_on_test_site';
+
         // The sentence about the test copy.
         $g2mlApiRefusalMessage = g2ml_testGateText('api.error_key_test_copy', 'This API key cannot be used on this test site. Its owner is not named for it.');
     }
 
     // Answer 401, which also counts towards the failed-attempt guard.
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(401, $g2mlApiRefusalMessage),
+        g2ml_apiErrorBody(401, $g2mlApiRefusalMessage, null, $g2mlApiRefusalCode),
         401,
         $g2mlApiRefusedKeyUID,
         $g2mlApiEndpointForLog,
@@ -387,8 +402,16 @@ $g2mlApiRateLimit = g2ml_apiCheckRateLimit($g2mlApiKeyRow);
 
 if ($g2mlApiRateLimit['allowed'] === false)
 {
+    // Which of the two limits was reached, as a stable name (#360).
+    $g2mlApiRateCode = 'rate_limit_minute';
+
+    if (isset($g2mlApiRateLimit['window']) && $g2mlApiRateLimit['window'] === 'daily') // The 24-hour limit.
+    {
+        $g2mlApiRateCode = 'rate_limit_daily'; // Its own name.
+    }
+
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(429, 'Rate limit exceeded.' . g2ml_testCopyLiveNote('api_daily', 'api.default_per_minute')),
+        g2ml_apiErrorBody(429, 'Rate limit exceeded.' . g2ml_testCopyLiveNote('api_daily', 'api.default_per_minute'), null, $g2mlApiRateCode),
         429,
         $g2mlApiKeyUID,
         $g2mlApiEndpointForLog,
@@ -416,15 +439,17 @@ if ($g2mlApiPlanAccess !== 'allowed')
     {
         $g2mlApiPlanStatus  = 403;
         $g2mlApiPlanHeaders = null;
+        $g2mlApiPlanCode    = 'plan_no_api_access'; // Stable name (#360).
     }
     else
     {
         $g2mlApiPlanStatus  = 503;
         $g2mlApiPlanHeaders = ['Retry-After' => '60'];
+        $g2mlApiPlanCode    = 'plan_check_failed'; // Stable name (#360).
     }
 
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody($g2mlApiPlanStatus, g2ml_apiPlanMessage($g2mlApiPlanAccess)),
+        g2ml_apiErrorBody($g2mlApiPlanStatus, g2ml_apiPlanMessage($g2mlApiPlanAccess), null, $g2mlApiPlanCode),
         $g2mlApiPlanStatus,
         $g2mlApiKeyUID,
         $g2mlApiEndpointForLog,
@@ -537,7 +562,7 @@ else
 if ($g2mlApiRoute === null)
 {
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(404, 'The requested endpoint does not exist.'),
+        g2ml_apiErrorBody(404, 'The requested endpoint does not exist.', null, 'unknown_endpoint'),
         404,
         $g2mlApiKeyUID,
         $g2mlApiEndpointForLog,
@@ -550,7 +575,7 @@ if ($g2mlApiRoute === null)
 if ($g2mlApiRoute['scope'] !== null && !g2ml_apiKeyHasScope($g2mlApiKeyRow, $g2mlApiRoute['scope']))
 {
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(403, 'This API key does not have the required scope.'),
+        g2ml_apiErrorBody(403, 'This API key does not have the required scope.', null, 'scope_missing'),
         403,
         $g2mlApiKeyUID,
         $g2mlApiEndpointForLog,
@@ -606,7 +631,7 @@ if ($g2mlApiMethod === 'POST' || $g2mlApiMethod === 'PUT')
         else
         {
             g2mlApiV1FinishRequest(
-                g2ml_apiErrorBody(400, 'Request body must be valid JSON.'),
+                g2ml_apiErrorBody(400, 'Request body must be valid JSON.', null, 'invalid_json'),
                 400,
                 $g2mlApiKeyUID,
                 $g2mlApiEndpointForLog,
@@ -669,7 +694,9 @@ catch (G2mlApiHandlerException $g2mlApiHandlerException)
         g2ml_apiErrorBody(
             $g2mlApiHandlerException->getHttpStatusCode(),
             $g2mlApiHandlerException->getMessage(),
-            $g2mlApiHandlerException->getField()
+            $g2mlApiHandlerException->getField(),
+            $g2mlApiHandlerException->getErrorCode(),
+            $g2mlApiHandlerException->getDetails()
         ),
         $g2mlApiHandlerException->getHttpStatusCode(),
         $g2mlApiKeyUID,
@@ -685,7 +712,7 @@ catch (Throwable $g2mlApiHandlerError)
     g2ml_serverLog('[Go2My.Link] API v1 handler exception on ' . $g2mlApiEndpointForLog . ': ' . g2ml_redactLogText($g2mlApiHandlerError->getMessage()));
 
     g2mlApiV1FinishRequest(
-        g2ml_apiErrorBody(500, 'An unexpected error occurred.'),
+        g2ml_apiErrorBody(500, 'An unexpected error occurred.', null, 'internal_error'),
         500,
         $g2mlApiKeyUID,
         $g2mlApiEndpointForLog,

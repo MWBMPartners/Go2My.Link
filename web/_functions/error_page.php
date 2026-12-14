@@ -325,9 +325,22 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true, ?array 
             $message = 'The service is in maintenance, so changes are refused. Reading still works. Please try again later.';
         }
 
+        // The stable name (#360). Written out: api_response.php may not be loaded.
+        $errorCode = 'internal_error';
+
+        if ($status === 503) // The service cannot answer just now.
+        {
+            $errorCode = 'service_unavailable'; // Its name.
+        }
+
+        if ($words !== null) // Maintenance.
+        {
+            $errorCode = 'maintenance'; // Its name.
+        }
+
         $body = [
             'status' => 'error',
-            'error'  => ['code' => $status, 'message' => $message, 'field' => null],
+            'error'  => ['code' => $status, 'message' => $message, 'field' => null, 'error_code' => $errorCode],
         ];
     }
     else

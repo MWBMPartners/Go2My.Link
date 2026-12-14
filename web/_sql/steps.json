@@ -3461,6 +3461,39 @@
             "note": "Maintenance mode (#383, W5): the end-time setting and the words of its page and e-mail. Only adds missing rows."
         },
         {
+            "file": "seeds/128_cuercode_staff_words.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "key_limit.title"
+                },
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "key_limit.label_start"
+                }
+            ],
+            "probeBecause": "The wording checks name things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblTranslations"
+            ],
+            "after": [],
+            "note": "The words of the staff page for one API key's per-minute limit (#359). Only adds missing rows. Goes with migration 062."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",
@@ -4706,6 +4739,34 @@
             ],
             "after": [],
             "note": "Widens tblActivityLog.shortCode and requestMethod to 255 characters (#402) so the old MWlink history fits exactly. Needed before the old data move on an existing database; the code works with either size. Its undo file (migrations_undo/061_activity_log_old_lengths.sql) is not a step."
+        },
+        {
+            "file": "migrations/062_api_key_minute_limit.sql",
+            "kind": "migration",
+            "when": "upgrade",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "column",
+                    "table": "tblAPIKeys",
+                    "column": "perMinuteLimitOverride"
+                }
+            ],
+            "probeBecause": "The column check names the thing this file adds; when it is there, the file has run.",
+            "touches": [
+                "tblAPIKeys"
+            ],
+            "after": [],
+            "note": "Adds tblAPIKeys.perMinuteLimitOverride (#359), only when missing. Before or after the code. Apply seed 128 with it. Its undo file (migrations_undo/062_api_key_minute_limit.sql) is not a step."
         },
         {
             "file": "dry_run.sql",

@@ -380,21 +380,60 @@ function g2ml_apiEnvelope(mixed $data, array $meta = []): array
  * @param  int         $httpCode  The HTTP status code being returned (echoed into error.code).
  * @param  string      $message   A generic, non-leaking human-readable message.
  * @param  string|null $field     Optional offending field name, for validation errors.
- * @return array<string, mixed>    {"status":"error","error":{"code":...,"message":...,"field":...}}
+ * @param  string|null $errorCode A stable name for the refusal (#360). Programs compare this, never the
+ *                                 message. Without one, the name for the HTTP status is used.
+ * @param  array<string, mixed> $details  Extra fields added to "error" (#358). They never replace the four above.
+ * @return array<string, mixed>    {"status":"error","error":{"code":...,"message":...,"field":...,"error_code":...}}
  *
  * Usage example:
  *   g2ml_apiRespond(g2ml_apiErrorBody(401, 'Invalid or expired API key.'), 401);
  */
-function g2ml_apiErrorBody(int $httpCode, string $message, ?string $field = null): array
+function g2ml_apiErrorBody(int $httpCode, string $message, ?string $field = null, ?string $errorCode = null, array $details = []): array
 {
-    return [
-        'status' => 'error',
-        'error'  => [
-            'code'    => $httpCode,
-            'message' => $message,
-            'field'   => $field,
-        ],
+    if ($errorCode === null) // The caller gave no name of its own.
+    {
+        $errorCode = g2ml_apiDefaultErrorCode($httpCode); // Every refusal still carries one.
+    }
+
+    $error = [
+        'code'       => $httpCode,  // The HTTP status, as before.
+        'message'    => $message,   // For people to read; the wording may change.
+        'field'      => $field,     // The field at fault, or null.
+        'error_code' => $errorCode, // For programs to compare; it does not change (#360).
     ];
+
+    return [
+        'status' => 'error',           // Always 'error' here.
+        'error'  => $error + $details, // "+" keeps the four above if a detail has the same name.
+    ];
+}
+
+/**
+ * The stable name used when a refusal has no more exact one (#360). Pure.
+ *
+ * @param  int    $httpCode  The HTTP status.
+ * @return string            A lower-case name with underscores.
+ */
+function g2ml_apiDefaultErrorCode(int $httpCode): string
+{
+    $codes = [
+        400 => 'bad_request',         // The request could not be read.
+        401 => 'unauthorised',        // No usable key.
+        403 => 'forbidden',           // Not allowed.
+        404 => 'not_found',           // Nothing there.
+        409 => 'conflict',            // Already in use.
+        422 => 'validation_failed',   // A field is missing or wrong.
+        429 => 'rate_limited',        // Too many requests.
+        500 => 'internal_error',      // A fault on our side.
+        503 => 'service_unavailable', // Try again later.
+    ];
+
+    if (isset($codes[$httpCode])) // A status in the list.
+    {
+        return $codes[$httpCode]; // Its name.
+    }
+
+    return 'error'; // Any other status.
 }
 
 // ============================================================================
@@ -428,18 +467,41 @@ class G2mlApiHandlerException extends RuntimeException
 {
     private int $httpStatusCode;
     private ?string $field;
+    private ?string $errorCode; // The stable name (#360), or null for the status's own.
+    /** @var array<string, mixed> */
+    private array $details; // Extra fields for the error body (#358).
 
     /**
      * @param int         $httpStatusCode  The HTTP status code to send (e.g. 404, 409, 422).
      * @param string      $message         A generic, non-leaking human-readable message.
      * @param string|null $field           Optional offending field name, for validation errors.
+     * @param string|null $errorCode       Optional stable name for the refusal (#360).
+     * @param array<string, mixed> $details  Optional extra fields for the error body (#358).
      */
-    public function __construct(int $httpStatusCode, string $message, ?string $field = null)
+    public function __construct(int $httpStatusCode, string $message, ?string $field = null, ?string $errorCode = null, array $details = [])
     {
         parent::__construct($message);
 
         $this->httpStatusCode = $httpStatusCode;
         $this->field           = $field;
+        $this->errorCode       = $errorCode; // Kept for the front controller.
+        $this->details         = $details;   // Kept for the front controller.
+    }
+
+    /**
+     * @return string|null  The stable name, or null for the status's own.
+     */
+    public function getErrorCode(): ?string
+    {
+        return $this->errorCode; // As given.
+    }
+
+    /**
+     * @return array<string, mixed>  Extra fields for the error body.
+     */
+    public function getDetails(): array
+    {
+        return $this->details; // As given.
     }
 
     /**

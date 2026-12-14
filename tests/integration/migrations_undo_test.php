@@ -335,10 +335,10 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     assert_true($import['ok'], $last['file']);
 });
 
-test('undo (#340) 042, 043, 045 to 061: undo and run again, newest first', function (): void
+test('undo (#340) 042, 043, 045 to 062: undo and run again, newest first', function (): void
 {
     // Empty tables and untouched columns.
-    foreach (['061', '060', '059', '058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
+    foreach (['062', '061', '060', '059', '058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
     {
         // The full circle.
         g2ml_undo_round_trip($number);
@@ -414,6 +414,10 @@ test('undo (#340): an undo refuses, and changes nothing, when information would 
     g2ml_undo_refuses('043', "INSERT INTO `tblFormAttempts` (`formKey`, `ipHash`) VALUES ('contact', REPEAT('a', 64))", 'SELECT COUNT(*) FROM `tblFormAttempts`', 'DELETE FROM `tblFormAttempts`');
     // A daily total.
     g2ml_undo_refuses('050', "INSERT INTO `tblDailyClickCounts` (`orgHandle`, `shortCode`, `statDate`) VALUES ('[default]', 'undo-test', '2026-01-01')", 'SELECT COUNT(*) FROM `tblDailyClickCounts`', 'DELETE FROM `tblDailyClickCounts`');
+    // A key's own per-minute limit (#359).
+    g2ml_undo_query("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`) VALUES ('[default]', 'undo-062', 'undo-062@example.invalid', 'x')");
+    g2ml_undo_refuses('062', "INSERT INTO `tblAPIKeys` (`userUID`, `orgHandle`, `apiKey`, `apiKeyPrefix`, `perMinuteLimitOverride`) SELECT `userUID`, '[default]', REPEAT('d', 64), 'undo0062', 300 FROM `tblUsers` WHERE `username` = 'undo-062'", "SELECT COUNT(`perMinuteLimitOverride`) FROM `tblAPIKeys` WHERE `apiKeyPrefix` = 'undo0062'", "DELETE FROM `tblAPIKeys` WHERE `apiKeyPrefix` = 'undo0062'");
+    g2ml_undo_query("DELETE FROM `tblUsers` WHERE `username` = 'undo-062'");
     // A recorded run.
     g2ml_undo_refuses('051', "INSERT INTO `tblScheduledJobRuns` (`startedAt`, `jobName`, `runResult`) VALUES (NOW(), 'all', 'ok')", 'SELECT COUNT(*) FROM `tblScheduledJobRuns`', 'DELETE FROM `tblScheduledJobRuns`');
     // A saved contact message.

@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📄 How to set up CueRCode's organisation (#361)
+
+- ✅ New section in `docs/DEPLOYMENT.md`, "Setting up the organisation that CueRCode uses". Nothing is switched on
+  and no account is created by the software; the live site has not been checked.
+
+### 🔍 Staff can find a link by its QR code id (#362)
+
+- ✅ On "Staff: find a link", a CueRCode QR code id now finds its link, and a link with a QR code shows the id.
+
+### ⏱️ One API key can have its own per-minute limit (#359)
+
+- ✅ New staff page `/staff/api-key-limits` (global administrators, live copy only): find a key by its first 8
+  characters and give it its own number of requests each minute, or clear it. Other keys are not changed; the daily
+  limit still applies. Each change is recorded in the activity log.
+- 🗄️ Needs migration `062` (one new empty column, with an undo file) and seed `128` on an existing database. Without
+  the migration every key simply uses the ordinary limit.
+
+### 🚫 Short links are never cached or indexed (#363)
+
+- ✅ Every answer to a short address (the redirect, the fallback address, "not found", "expired", "refused", the
+  checking page and "database unavailable") now sends `Cache-Control: no-store, private` and
+  `X-Robots-Tag: noindex`, so a browser asks again after a link is re-pointed or switched off. An organisation's
+  own-domain LinksPage is not marked `noindex`: it is a page meant to be found.
+
+### 🔎 A link read back says its short address and QR code id (#358)
+
+- ✅ `GET /urls`, `GET /urls/{code}` and `PUT /urls/{code}` now return `short_url` and `qr_code_external_uuid`.
+  `short_url` is empty (null) if the organisation's own short domain it was made on has since been removed.
+- ✅ The "this QR code already has a link" refusal (409) now adds `existing_short_code` and `existing_short_url`,
+  only when that link belongs to the asking organisation. Another organisation's link is never named.
+
+### 🏷️ Every API refusal has a stable name (#360)
+
+- ✅ Each error reply now carries `error.error_code`, a name that does not change with the wording or language (for
+  example `link_limit_reached`, `plan_no_api_access`, `rate_limit_minute`). Each failed row of a bulk create has
+  `error_code` too. No existing field or message changed. The names are listed in the API description.
+
 ### 🧪 An upgraded older database must match a fresh install (W10, #383)
 
 - ✅ New database test `tests/integration/same_result_upgrade_test.php`. It builds a database from the files of the

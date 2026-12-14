@@ -329,7 +329,7 @@ test('failure pages (#292): the API answers a fault with its own JSON or XML', f
         assert_same(500, $response['status']);
         assert_contains('application/json', $response['headers']);
         assert_same(
-            array('status' => 'error', 'error' => array('code' => 500, 'message' => 'An unexpected error occurred.', 'field' => null)),
+            array('status' => 'error', 'error' => array('code' => 500, 'message' => 'An unexpected error occurred.', 'field' => null, 'error_code' => 'internal_error')),
             json_decode($response['body'], true)
         );
 

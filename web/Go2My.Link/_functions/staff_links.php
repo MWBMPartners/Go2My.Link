@@ -60,6 +60,7 @@ const G2ML_STAFF_LINK_SELECT = 'SELECT `s`.`urlUID`, `s`.`orgHandle`, `s`.`short
         `s`.`redirectAlias`, `s`.`isActive`, `s`.`startDate`, `s`.`endDate`, `s`.`clickCount`,
         `s`.`lastClickAt`, `s`.`createdAt`, `s`.`createdByUserUID`, `s`.`staffDisabledAt`,
         `s`.`staffDisabledByUserUID`, `s`.`staffDisableReason`, `s`.`staffPreviousIsActive`, `o`.`orgName`,
+        `s`.`qrCodeExternalUUID`,
         `u`.`email` AS `ownerEmail`, `u`.`displayName` AS `ownerName`,
         `a`.`email` AS `staffEmail`
     FROM `tblShortURLs` AS `s`
@@ -151,6 +152,9 @@ function g2ml_staffParseLinkSearch(string $input): ?array
  * Every link with this short code. A code is only unique within one
  * organisation, so there can be several.
  *
+ * A CueRCode QR code's id (36 characters) typed without a domain also finds the
+ * link that carries it (#362), so staff can go from a QR code to its link.
+ *
  * When $domain is an organisation's own short domain, only that organisation's
  * link is returned. For no domain, g2my.link, or an address we do not know,
  * every organisation's link with the code is returned.
@@ -186,6 +190,13 @@ function g2ml_staffFindLinks(string $code, string $domain = ''): array|false
     $sql    = G2ML_STAFF_LINK_SELECT . ' WHERE `s`.`shortCode` = ?';
     $types  = 's';
     $params = [$code];
+
+    if ($domain === '' && strlen($code) === 36) // As long as a QR code's id (#362).
+    {
+        $sql    = G2ML_STAFF_LINK_SELECT . ' WHERE (`s`.`shortCode` = ? OR `s`.`qrCodeExternalUUID` = ?)'; // Either.
+        $types  = 'ss'; // Two values.
+        $params = [$code, $code]; // The same text for both.
+    }
 
     if ($narrowedTo !== '')
     {

@@ -1035,12 +1035,12 @@ setup wizard imports into the database you name (any name), listed here for
 reference. No migration is part of a new installation.
 
 1. 🚨 The database's collation is checked first — see below
-2. 📋 All **22** schema files from `web/_sql/schema/`, in filename order
+2. 📋 All **23** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **86** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **87** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   sixty-three later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   sixty-four later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -1102,13 +1102,14 @@ reference. No migration is part of a new installation.
    `123_test_signin_choice.sql`,
    `124_followups_sign_out_and_devices_words.sql`,
    `126_expiry_and_signout_words.sql`,
-   `127_maintenance_mode.sql` (see the table below for
+   `127_maintenance_mode.sql`,
+   `128_cuercode_staff_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 86 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 87 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-01: 22 schema files, 2 stored procedures, 86 seeds,
-> 39 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-12-01: 23 schema files, 2 stored procedures, 87 seeds,
+> 42 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -1293,9 +1294,10 @@ key names instead of words:
 | `124_followups_sign_out_and_devices_words.sql` | 44 strings for #372, #376, #377 and #380: the sign-out page `/logout` on the main site and the dashboard (it now shows a "Sign out" button), the signed-in devices page (its messages were English written in the code, plus a note on test sites), a staff-page warning about forms open while the anti-robot service is switched, the refusal when an organisation administrator tries to remove a global administrator, and the test-site staff page's messages about ending sign-ins and an unreadable choice. No table change | Those places show the English written in the code |
 | `126_expiry_and_signout_words.sql` | #382: two strings, the message after a refused sign-out and the reason a test site without migration `058` lists and signs out no devices. No table change | Those two places show the English written in the code |
 | `127_maintenance_mode.sql` | #383 (maintenance mode): the setting `maintenance.until` (0, no end time; added only when missing) and 7 strings for the maintenance page and the e-mail sent when an upgrade pause runs out. No table change | The page and the e-mail show the English written in the code, or for the e-mail the key names |
+| `128_cuercode_staff_words.sql` | #359 and #362: the words of the staff page for one API key's per-minute limit, its menu entry, and two words of the find-a-link page. No table change | Those places show the English written in the code, or the key name in the menu |
 
-All sixty-five are safe to run more than once and safe on a database that already has them.
-Fifty-two are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All sixty-six are safe to run more than once and safe on a database that already has them.
+Fifty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -1891,6 +1893,14 @@ so on a large history it takes a while. It checks the sizes first, so running it
 installs already have the wider columns (`web/_sql/schema/030_analytics.sql`). Its undo
 (`web/_sql/migrations_undo/061_activity_log_old_lengths.sql`) refuses while any longer value is stored.
 
+#### ⏱️ Migration `062` — a per-minute limit for one API key (#359)
+
+`web/_sql/migrations/062_api_key_minute_limit.sql` adds one empty column,
+`tblAPIKeys.perMinuteLimitOverride`. Run it before or after the upload, and load seed
+`128_cuercode_staff_words.sql` with it. Until then every key uses `api.default_per_minute` and the
+staff page `/staff/api-key-limits` says the migration is needed. Fresh installs already have the
+column. Running it again changes nothing. Its undo file refuses while any key has its own number.
+
 #### ⚙️ The plan engine — how the coming wizard will run the SQL steps (#383, W4)
 
 `web/_functions/setup/plan_engine.php` is the part of the new install and upgrade wizard that decides which
@@ -2410,6 +2420,54 @@ UPDATE `tblUsers` SET `emailVerified` = 1, `emailVerifiedAt` = NOW(),
     `emailVerifyToken` = NULL, `emailVerifyExpiry` = NULL
 WHERE `userUID` = 123; -- the number from the list above
 ```
+
+## 🔗 Setting up the organisation that CueRCode uses (#361)
+
+CueRCode (the QR code service) calls the API with one key. **Nothing below is done by the software, and
+none of it has been checked on the live site.** Do it on the live copy, and tick each point when seen.
+
+1. **A dedicated account.** Sign up an account used by nobody in person, with an e-mail address that will
+   stay working, confirm the address, and accept the Terms. Signed in as it, create the organisation
+   (this makes it that organisation's administrator).
+2. **The plan: Enterprise.** It has API access, no limit on switched-on links (CueRCode "switches off" a
+   code by re-pointing it, so its link stays on) and no statistics window, so click totals never go down.
+   The dashboard only lets a global administrator change the plan of their own organisation, so set it
+   in the database (put the organisation's handle in place of `HANDLE`):
+
+   ```sql
+   UPDATE `tblOrganisations` SET `tierID` = 'enterprise' WHERE `orgHandle` = 'HANDLE';
+   ```
+
+   - [ ] The organisation page shows Enterprise.
+   - [ ] Nobody has changed the Enterprise plan's values: unlimited links, unlimited statistics window.
+3. **The key.** Signed in as the dedicated account, make a key with the permissions "View short links",
+   "Create & edit short links" and "Link dynamic QR codes (CueRCode)" (`urls:read`, `urls:write`, `qr:link`; add
+   `analytics:read` only if CueRCode reads the statistics routes). The key is shown once. Hand it over
+   privately; never put it in a file in this repository.
+4. **How often it may call.** Enterprise sets no daily limit, so the site-wide `api.default_daily_limit`
+   (5,000 as shipped) applies to the whole organisation. For a busy service, raise the per-minute limit on
+   `/staff/api-key-limits`. A daily figure for one key has no screen:
+
+   ```sql
+   UPDATE `tblAPIKeys` SET `rateLimitOverride` = 100000 WHERE `apiKeyPrefix` = 'FIRST8';
+   ```
+
+5. **The two switches.** Both are off as shipped and have no screen. Switch them on only when CueRCode is
+   ready. `cuercode.allow_external_shortcode` matters for retries: without it a retried create is quietly
+   given a different short code.
+
+   ```sql
+   UPDATE `tblSettings` SET `settingValue` = '1' WHERE `settingID` IN ('cuercode.integration_enabled', 'cuercode.allow_external_shortcode');
+   ```
+
+   - [ ] `api.public_enabled` is on as well.
+   - [ ] A test create returns `201` with the short code that was asked for, and reading it back shows the
+     same `short_url` and `qr_code_external_uuid`.
+6. **Keep the account alive.** The key stops working if the account is suspended or removed, stops being
+   the organisation's administrator, has its e-mail address unconfirmed, is made to set a new password
+   (a breach response does this), or has Terms waiting to be accepted. Do not ask for the account to be
+   deleted: removing an organisation's last administrator can close the organisation, and a closed
+   organisation's links are switched off (D-041). Consider a second, human administrator.
 
 ## 🔒 SSL / HTTPS
 

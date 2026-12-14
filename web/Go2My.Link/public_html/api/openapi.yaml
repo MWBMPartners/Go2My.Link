@@ -160,8 +160,9 @@ info:
       counts only that key's requests. The other two are one allowance shared
       by all the organisation's keys that have no limit of their own.
     - **Burst** — the standard per-minute limit (`60` requests by default),
-      over a rolling 60-second window, counted for each key separately and
-      applied to every key regardless of any daily limit of its own.
+      or the key's own per-minute limit if the service's administrator has
+      given it one, over a rolling 60-second window, counted for each key
+      separately, regardless of any daily limit of its own.
 
     Exceeding either window returns `429` with a `Retry-After` header
     (`86400` seconds for the daily window, `60` for the burst window) and a
@@ -194,6 +195,55 @@ info:
       (`field` is `null` unless the error is attributable to one specific
       request field.)
 
+    ### Error names
+
+    Every refusal carries `error.error_code`, a name that stays the same when
+    the wording of `error.message` changes. Compare the name, not the message.
+    New names may be added later, so treat one you do not know by its HTTP
+    status. `error.code` is still the HTTP status number.
+
+    | `error_code` | Status | Meaning |
+    | --- | --- | --- |
+    | `https_required` | 403 | The request was not made over HTTPS. |
+    | `api_disabled` | 503 | The public API is switched off. |
+    | `too_many_failed_attempts` | 429 | Too many failed sign-ins from this address. |
+    | `key_missing` | 401 | No API key was sent. |
+    | `key_invalid` | 401 | The key is wrong, expired, revoked or no longer usable. |
+    | `key_paused_email_unconfirmed` | 401 | The key's owner must confirm their email address. |
+    | `key_paused_password_reset` | 401 | The key's owner must set a new password. |
+    | `key_paused_terms_pending` | 401 | The key's owner must accept the Terms. |
+    | `key_not_allowed_on_test_site` | 401 | The key cannot be used on a test site. |
+    | `test_site_private` | varies | A private test site refused the request. |
+    | `terms_not_accepted` | 403 | The signed-in account must accept the Terms. |
+    | `rate_limit_minute` | 429 | The per-minute limit was reached. |
+    | `rate_limit_daily` | 429 | The daily limit was reached. |
+    | `plan_no_api_access` | 403 | The plan does not include API access. |
+    | `plan_check_failed` | 503 | The plan could not be checked. Try again. |
+    | `scope_missing` | 403 | The key lacks the scope needed. |
+    | `integration_disabled` | 403 | The CueRCode integration is switched off. |
+    | `unknown_endpoint` | 404 | No such method and path. |
+    | `invalid_json` | 400 | The body is not valid JSON. |
+    | `validation_failed` | 422 | A field is missing or wrong (see `error.field`). |
+    | `link_not_found` | 404 | No link with that code in your organisation. |
+    | `link_limit_reached` | 403 | The limit on switched-on links was reached. |
+    | `link_limit_busy` | 503 | The link limit could not be checked just then. Try again. |
+    | `qr_uuid_already_linked` | 409 | That QR code already has a short link. |
+    | `alias_taken` | 409 | The custom code is in use. |
+    | `alias_invalid` | 422 | The custom code has the wrong shape. |
+    | `alias_reserved` | 422 | The custom code is reserved. |
+    | `destination_invalid` | 422 | The destination is not a usable web address. |
+    | `destination_own_domain` | 422 | The destination points at this service. |
+    | `destination_blocked` | 422 | The destination is not a public address. |
+    | `code_generation_failed` | 422 | No short code could be made. Try again. |
+    | `create_failed` | 422 | The link could not be saved. Try again. |
+    | `plan_no_country_breakdown` | 403 | The plan has no country figures. |
+    | `service_unavailable` | 503 | The service cannot answer just now. |
+    | `maintenance` | 503 | The service is in maintenance. |
+    | `internal_error` | 500 | A fault on our side. |
+
+    In the bulk create reply, each failed row carries the same `error_code`
+    next to its `error` sentence.
+
     ### Content negotiation (JSON / XML)
 
     JSON is the default and only format most integrations need. Any
@@ -221,7 +271,13 @@ info:
 
     A `qr_external_uuid` collision with an already-linked short URL returns
     `409` with `field: "qr_external_uuid"`, distinct from a normal
-    `custom_code` collision (`409` with `field: "custom_code"`).
+    `custom_code` collision (`409` with `field: "custom_code"`). When the
+    link that already has the QR code is in your own organisation, the reply
+    also carries `error.existing_short_code` and `error.existing_short_url`.
+
+    Reading a link (`GET /urls/{code}`, `GET /urls`, `PUT /urls/{code}`)
+    returns its `short_url` and `qr_code_external_uuid`, so a lost reply to a
+    create can be checked afterwards.
   contact:
     name: MWBM Partners Ltd (MWservices) — Go2My.Link support
     email: support@go2my.link
@@ -982,6 +1038,7 @@ components:
                   code: 401
                   message: "An API key is required (Authorization: Bearer <key> or X-API-Key)."
                   field: null
+                  error_code: key_missing
             invalidKey:
               value:
                 status: error
@@ -989,6 +1046,7 @@ components:
                   code: 401
                   message: "Invalid or expired API key."
                   field: null
+                  error_code: key_invalid
             pausedKey:
               value:
                 status: error
@@ -996,6 +1054,7 @@ components:
                   code: 401
                   message: "This API key is paused until the account that owns it sets a new password."
                   field: null
+                  error_code: key_paused_password_reset
             unconfirmedOwnerKey:
               value:
                 status: error
@@ -1003,6 +1062,7 @@ components:
                   code: 401
                   message: "This API key is paused until the account that owns it confirms its email address."
                   field: null
+                  error_code: key_paused_email_unconfirmed
             termsPendingOwnerKey:
               value:
                 status: error
@@ -1010,6 +1070,7 @@ components:
                   code: 401
                   message: "This API key is paused until the account that owns it accepts the Terms. The owner can do this by signing in at go2my.link."
                   field: null
+                  error_code: key_paused_terms_pending
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -1030,6 +1091,7 @@ components:
                   code: 403
                   message: "This API key does not have the required scope."
                   field: null
+                  error_code: scope_missing
             planWithoutAPIAccess:
               value:
                 status: error
@@ -1037,6 +1099,7 @@ components:
                   code: 403
                   message: "The current plan does not include API access, so API keys cannot be created or used."
                   field: null
+                  error_code: plan_no_api_access
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -1057,6 +1120,7 @@ components:
               code: 404
               message: "No such short URL in this account."
               field: null
+              error_code: link_not_found
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -1078,6 +1142,7 @@ components:
               code: 422
               message: "destination_url is required and must be a non-empty string."
               field: destination_url
+              error_code: validation_failed
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -1105,6 +1170,7 @@ components:
                   code: 429
                   message: "Rate limit exceeded."
                   field: null
+                  error_code: rate_limit_minute
             backoff:
               value:
                 status: error
@@ -1112,6 +1178,7 @@ components:
                   code: 429
                   message: "Too many failed authentication attempts from this address. Try again shortly."
                   field: null
+                  error_code: too_many_failed_attempts
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -1140,6 +1207,7 @@ components:
                   code: 503
                   message: "The public API is temporarily unavailable."
                   field: null
+                  error_code: api_disabled
             planNotChecked:
               value:
                 status: error
@@ -1147,6 +1215,7 @@ components:
                   code: 503
                   message: "We could not check whether the plan includes API access. Please try again shortly."
                   field: null
+                  error_code: plan_check_failed
             databaseUnreachable:
               value:
                 status: error
@@ -1154,6 +1223,7 @@ components:
                   code: 503
                   message: "The service is temporarily unavailable. Please try again shortly."
                   field: null
+                  error_code: service_unavailable
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -1171,6 +1241,7 @@ components:
               code: 500
               message: "An unexpected error occurred."
               field: null
+              error_code: internal_error
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -1264,6 +1335,7 @@ components:
             - code
             - message
             - field
+            - error_code
           properties:
             code:
               type: integer
@@ -1277,6 +1349,24 @@ components:
               type: ["string", "null"]
               description: The offending request field, or null when not field-specific.
               example: destination_url
+            error_code:
+              type: string
+              description: |
+                A stable name for the refusal. Compare this, not `message`,
+                whose wording and language may change. The names are listed
+                under "Error names" at the top of this document. New names may
+                be added, so treat one you do not know by its HTTP status.
+              example: validation_failed
+            existing_short_code:
+              type: string
+              description: |
+                Only on `qr_uuid_already_linked`, and only when the link that
+                has the QR code belongs to your organisation: its short code.
+              example: "launch-2026"
+            existing_short_url:
+              type: ["string", "null"]
+              description: Sent with `existing_short_code`; its short address.
+              example: "https://g2my.link/launch-2026"
     PingResult:
       type: object
       required:
@@ -1402,6 +1492,8 @@ components:
         Carries `start_date`/`end_date` (unlike the list-item shape, which
         does not select those columns).
       required:
+        - short_url
+        - qr_code_external_uuid
         - short_code
         - destination_url
         - title
@@ -1411,6 +1503,18 @@ components:
         - created_at
         - updated_at
       properties:
+        short_url:
+          type: ["string", "null"]
+          format: uri
+          description: |
+            The short address of the link (domain and code). Null when the
+            organisation's own short domain the link was made on has since been
+            removed.
+          example: "https://g2my.link/launch-2026"
+        qr_code_external_uuid:
+          type: ["string", "null"]
+          description: The id of the linked CueRCode QR code, or null.
+          example: "3f2b6c1e-8a4d-4f7b-9c2e-1d5a6b7c8d9e"
         short_code:
           type: string
           example: "launch-2026"
@@ -1472,6 +1576,8 @@ components:
         (the pagination cursor value for this row) but, unlike the single
         `ShortUrl` shape, does not carry `start_date`/`end_date`.
       required:
+        - short_url
+        - qr_code_external_uuid
         - short_code
         - destination_url
         - title
@@ -1482,6 +1588,18 @@ components:
         - updated_at
         - url_uid
       properties:
+        short_url:
+          type: ["string", "null"]
+          format: uri
+          description: |
+            The short address of the link (domain and code). Null when the
+            organisation's own short domain the link was made on has since been
+            removed.
+          example: "https://g2my.link/launch-2026"
+        qr_code_external_uuid:
+          type: ["string", "null"]
+          description: The id of the linked CueRCode QR code, or null.
+          example: "3f2b6c1e-8a4d-4f7b-9c2e-1d5a6b7c8d9e"
         short_code:
           type: string
           example: "launch-2026"
@@ -1762,6 +1880,10 @@ components:
           type: string
           description: Present only when `success` is false.
           example: "That alias is already taken. Please choose another."
+        error_code:
+          type: string
+          description: Present only when `success` is false. A stable name, as under "Error names".
+          example: "alias_taken"
     ShortUrlBulkResult:
       type: object
       required:

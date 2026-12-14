@@ -380,6 +380,14 @@ if (function_exists('g2ml_termsPending'))
                         </a></li>
                         <?php } // End of the staff entry. ?>
 
+                        <?php // Staff only: one API key's own per-minute limit (#359) ?>
+                        <?php if (function_exists('hasMinimumRole') && isset($_SESSION['user_role']) && hasMinimumRole($_SESSION['user_role'], 'GlobalAdmin')) { // A global administrator. ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/api-key-limits'); // The staff page. ?>">
+                            <i class="fas fa-gauge-high fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.staff_api_key_limits'); } else { echo 'Staff: limits for one API key'; } // The menu words. ?>
+                        </a></li>
+                        <?php } // End of the staff entry. ?>
+
                         <?php // On a test site only: carry the sign-in to its other addresses (#357) ?>
                         <?php if (function_exists('g2ml_testGateCurrentCopy') && g2ml_testGateCurrentCopy() !== null) { ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('main', '/test-sites'); ?>">

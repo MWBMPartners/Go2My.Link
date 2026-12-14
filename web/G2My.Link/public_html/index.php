@@ -305,6 +305,11 @@ if ($shortCode === '')
 // 📖 Reference: web/_sql/procedures/sp_lookupShortURL.sql
 // ============================================================================
 
+// From here on the answer is about one short link: a redirect, or a page in its
+// place (not found, expired, switched off, checking, a fault). None of them may
+// be kept by a browser or listed by a search engine (#363).
+g2ml_shortlinkNoStoreHeaders();
+
 $result = resolveShortCode($requestDomain, $shortCode);
 
 $destination = $result['destination'];

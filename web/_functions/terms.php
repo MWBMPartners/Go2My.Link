@@ -767,7 +767,7 @@ function g2ml_termsGateRespond(string $kind, string $returnPath): never
         if ($kind === 'api-v1')
         {
             // As every API error.
-            $body = ['status' => 'error', 'error' => ['code' => 403, 'message' => $message, 'field' => null]];
+            $body = ['status' => 'error', 'error' => ['code' => 403, 'message' => $message, 'field' => null, 'error_code' => 'terms_not_accepted']];
         }
         else
         {

@@ -160,7 +160,8 @@ If the tier does not set a figure, the site-wide default `api.default_daily_limi
 (5,000 as shipped).
 
 **A burst limit, per key.** 60 requests per rolling 60 seconds, from
-`api.default_per_minute`. This applies to every key, always.
+`api.default_per_minute`. A global administrator can give one key its own number instead, on the
+staff page `/staff/api-key-limits` (#359); no other key changes.
 
 A single key can be given its own daily allowance (`rateLimitOverride`). When it is, that key
 is carved out of the shared pot entirely — its requests neither draw from nor count against the
@@ -205,10 +206,15 @@ sent:
     "error": {
         "code": 422,
         "message": "A short code may contain only letters, numbers and hyphens.",
-        "field": "custom_code"
+        "field": "custom_code",
+        "error_code": "alias_invalid"
     }
 }
 ```
+
+`error_code` is a name for the refusal that stays the same whatever the wording or language of
+`message` is (#360). Programs should test it, not the message. Every name is listed in the API
+description (`openapi.yaml`, "Error names").
 
 ## 📡 The routes
 
@@ -262,6 +268,12 @@ a deactivated link back on.
 
 **A code belonging to another organisation gives exactly the same `404` as a code that does not
 exist**, so the API never reveals whether somebody else's link exists.
+
+**Reading a link back** (`GET /urls`, `GET /urls/{code}`, `PUT /urls/{code}`) gives `short_url` and
+`qr_code_external_uuid` (#358). `short_url` is null when the organisation's own short domain the link
+was made on has since been removed. When a create is refused because the QR code already has a link
+in your own organisation, the reply also gives `error.existing_short_code` and
+`error.existing_short_url`.
 
 `DELETE` deactivates the link rather than erasing it.
 

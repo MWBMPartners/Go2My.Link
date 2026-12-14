@@ -693,3 +693,41 @@ test('#290: with the database down, g2my.link answers 503 with Retry-After, in w
     g2ml_dlp_assert_page($answer, 503, 'Service Temporarily Unavailable');
     assert_same('120', $answer['headers']['retry-after'] ?? '', 'Retry-After says when to try again');
 });
+
+test('#363: every answer at a short address says no-store and noindex', function () use ($db): void
+{
+    try
+    {
+        g2ml_dlp_seed($db); // The invented links.
+        $server = g2ml_dlp_server('G2My.Link'); // The redirect site.
+
+        // path => status: a redirect, a missing code, a switched-off code, an
+        // expired one, the organisation's fallback address, and the root address.
+        $cases = ['/dlpok' => 302, '/dlpnone' => 404, '/dlpoff' => 410, '/dlpold' => 410, '/dlporgoff' => 302, '/' => 302];
+
+        foreach ($cases as $path => $status) // Each one.
+        {
+            $host = 'g2my.link'; // The shared domain.
+
+            if ($path === '/dlporgoff') // The organisation with a fallback address.
+            {
+                $host = 'dlp-own.test'; // Its own domain.
+            }
+
+            $answer = g2ml_dlp_get($server, $host, '/index.php?code=' . ltrim($path, '/')); // As .htaccess routes it.
+
+            assert_same($status, $answer['status'], $path . ': status'); // What it is.
+            assert_same('no-store, private', $answer['headers']['cache-control'], $path . ': never kept'); // #363.
+            assert_same('noindex', $answer['headers']['x-robots-tag'], $path . ': never indexed'); // #363.
+        }
+
+        $down = g2ml_dlp_get(g2ml_dlp_server('G2My.Link', true), 'g2my.link', '/index.php?code=dlpok'); // No database.
+        assert_same(503, $down['status'], 'database down: status'); // A fault.
+        assert_same('no-store, private', $down['headers']['cache-control'], 'database down: never kept'); // #363.
+        assert_same('noindex', $down['headers']['x-robots-tag'], 'database down: never indexed'); // #363.
+    }
+    finally
+    {
+        g2ml_dlp_clean($db); // Leave nothing.
+    }
+});

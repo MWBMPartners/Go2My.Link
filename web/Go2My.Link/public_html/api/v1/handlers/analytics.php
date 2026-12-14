@@ -393,7 +393,7 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
 
     if ($existing === null || $existing === false)
     {
-        throw new G2mlApiHandlerException(404, 'No such short URL in this account.');
+        throw new G2mlApiHandlerException(404, 'No such short URL in this account.', null, 'link_not_found');
     }
 
     $range = _g2ml_apiAnalyticsApplyWindow(_g2ml_apiAnalyticsResolveRange(), $keyRow);
@@ -419,7 +419,7 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
     // Country figures only on a plan that includes them (#259, D-046).
     if ($dimension === 'countryCode' && !g2ml_analyticsCountryAllowed($orgHandle, (int) ($keyRow['userUID'] ?? 0)))
     {
-        throw new G2mlApiHandlerException(403, 'Country breakdown is not included in this plan.', 'dimension');
+        throw new G2mlApiHandlerException(403, 'Country breakdown is not included in this plan.', 'dimension', 'plan_no_country_breakdown');
     }
 
     $totals         = g2ml_analyticsTotals($orgHandle, $code, $range['from'], $range['to'], $apiUserScope);
