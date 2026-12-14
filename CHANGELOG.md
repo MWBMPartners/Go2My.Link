@@ -114,7 +114,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An organisation's only old account no longer receives its links unless it is the administrator.
 - The check before moving counts the links of organisations with and without an administrator. The check after moving
   lists who owns the moved links, and now asks for a decision about any moved link with no owner.
-- Running the move again changes nothing, and never changes an owner already given.
+- Running the move again with nothing new changes nothing.
+- An administrator who arrives on a later run takes over the links the chosen account held only because there was none,
+  unless they have been edited since (D-144). The check after moving lists the ones kept back.
+- A click on a short link no longer changes the link's "last updated" time.
 
 ### 🧪 An upgraded older database must match a fresh install (W10, #383)
 

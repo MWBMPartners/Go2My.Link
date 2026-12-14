@@ -4949,7 +4949,7 @@
             "kind": "data-move",
             "when": "both",
             "rerunnable": true,
-            "rerunnableBecause": "Its header says it is SAFE TO RUN AGAIN: a row already recorded in tblLegacyImportMap is never brought again or overwritten from the old data. Its first DELETE only clears this step's own rows in tblLegacyImportSkipped, which each run works out afresh; its second DELETE only removes its own tblShortURLs:noOwner marks from tblLegacyImportMap for links that now have an owner or are gone, which no later run needs. The statements run through PREPARE only choose a session setting or a deliberate stop. Its UPDATEs only fill an empty g2my.link code and give an owner to a link it brought with none that nobody has changed since.",
+            "rerunnableBecause": "Its header says it is SAFE TO RUN AGAIN: a row already recorded in tblLegacyImportMap is never brought again or overwritten from the old data. Its first DELETE only clears this step's own rows in tblLegacyImportSkipped, which each run works out afresh; its other DELETEs only remove its own notes from tblLegacyImportMap: tblShortURLs:noOwner marks for links that now have an owner or are gone, tblShortURLs:standIn notes for links their organisation's administrator now owns, and the tblShortURLs:orgAdmin notes it makes and removes within the run. The statements run through PREPARE only choose a session setting or a deliberate stop. Its UPDATEs only fill an empty g2my.link code, give an owner to a link it brought with none that nobody has changed since, pass an unedited link held only for lack of an administrator to that administrator (D-144), and record its own notes.",
             "sharedSafe": false,
             "automaticallyApplicable": false,
             "phase": "any",
@@ -4961,7 +4961,7 @@
                 "dynamic_sql",
                 "update"
             ],
-            "allowsBecause": "delete: clears this step's own rows in tblLegacyImportSkipped, which each run works out afresh, and removes its own tblShortURLs:noOwner marks from tblLegacyImportMap once the link has an owner or is gone. dynamic_sql: the statements run through PREPARE only choose a session setting (MariaDB's subquery cache), DO 0, or a deliberate stop when the wrong database is selected. update: fills an empty g2my.link code and gives an owner to a link it brought with none that nobody has changed since.",
+            "allowsBecause": "delete: clears this step's own rows in tblLegacyImportSkipped, which each run works out afresh, and removes its own notes (tblShortURLs:noOwner, :standIn, :orgAdmin) from tblLegacyImportMap once no later run needs them. dynamic_sql: the statements run through PREPARE only choose a session setting (MariaDB's subquery cache), DO 0, or a deliberate stop when the wrong database is selected. update: fills an empty g2my.link code, gives an owner to a link it brought with none that nobody has changed since, passes an unedited stand-in link to its organisation's administrator, and records its own notes.",
             "probe": [
                 {
                     "check": "rowValue",

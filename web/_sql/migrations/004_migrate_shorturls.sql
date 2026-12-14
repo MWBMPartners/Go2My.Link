@@ -45,9 +45,12 @@
 -- in the link's organisation, and the named account in '[default]'. Every
 -- link is brought with no owner and then given one, so the same rule also
 -- runs on a later run, for the links an earlier run brought WITHOUT an owner
--- (for example when --links-owner was left out). An owner already given is
--- never changed, by the move or by hand: an administrator who arrives later
--- does not take over links the named account already holds. It only gives an owner to such a
+-- (for example when --links-owner was left out).
+--
+-- AN ADMINISTRATOR WHO ARRIVES LATER (owner decision D-144) takes over the
+-- links of the organisation that the named account holds only because there
+-- was no administrator, unless they have been edited since (step 3b). No
+-- other owner is ever changed. It only gives an owner to such a
 -- link while nobody has changed it since (its organisation, code,
 -- destination, alias and on/off state are as the move left them; a
 -- fingerprint is kept in tblLegacyImportMap under 'tblShortURLs:noOwner').
@@ -87,14 +90,15 @@
 -- SAFE TO RUN AGAIN: a link brought across once is never brought again and
 -- never overwritten from the old data, even after it has been edited or
 -- deleted in the new site. The only later changes this file makes to a link
--- it brought are filling in an empty g2my.link code and giving an owner to
--- an unchanged link it brought with none (both above). The new site's own
+-- it brought are filling in an empty g2my.link code, giving an owner to an
+-- unchanged link it brought with none, and passing an unedited stand-in link
+-- to its organisation's administrator (all above). The new site's own
 -- "last updated" time of such a link is left as it was.
 --
 -- @package    Go2My.Link
 -- @subpackage Migrations
--- @version    1.1.0
--- @since      Phase 1; made safe, owned and re-runnable in #317; D-140 (#405)
+-- @version    1.2.0
+-- @since      Phase 1; made safe, owned and re-runnable in #317; D-140 and D-144 (#405)
 -- =============================================================================
 
 SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION';
@@ -446,15 +450,16 @@ WHERE NOT EXISTS (
 -- =========================================================================
 -- Step 3: owners (see the header for the rule)
 -- =========================================================================
--- For every link the move brought with no owner, that still has none and
--- still matches its fingerprint: now, and on every later run.
-UPDATE `tblShortURLs`
-SET `createdByUserUID` = COALESCE(
-        -- an organisation's link: its administrator (D-140). Never looked for
-        -- in '[default]', whose administrators run the whole service (#403).
-        CASE
-            WHEN `tblShortURLs`.`orgHandle` <> '[default]'
-            THEN (
+-- 3a. Each organisation's administrator, worked out once and noted for the
+-- statements below (the notes are removed again before the COMMIT). Never
+-- for '[default]', whose administrators run the whole service (#403).
+DELETE FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblShortURLs:orgAdmin';
+
+INSERT INTO `tblLegacyImportMap` (`legacyTable`, `legacyKey`, `newKey`)
+SELECT 'tblShortURLs:orgAdmin', `x`.`orgHandle`, CAST(`x`.`userUID` AS CHAR)
+FROM (
+    SELECT `org`.`orgHandle`,
+           (
                 SELECT `u`.`userUID`
                 FROM `tblUsers` `u`
                 -- is this account one the move brought ...
@@ -465,7 +470,7 @@ SET `createdByUserUID` = COALESCE(
                 LEFT JOIN `mwtools_mwlink`.`tblCustomerOrg` `o`
                        ON CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `u`.`orgHandle`
                       AND `m`.`legacyKey` = SHA2(CONVERT(`o`.`custAdminUsername` USING utf8mb4), 256)
-                WHERE `u`.`orgHandle` = `tblShortURLs`.`orgHandle`
+                WHERE `u`.`orgHandle` = `org`.`orgHandle`
                   AND `u`.`role` = 'Admin'
                   AND `u`.`isActive` = 1
                   AND `u`.`isSuspended` = 0
@@ -489,9 +494,88 @@ SET `createdByUserUID` = COALESCE(
                 -- lowest account number, so every run picks the same one
                 ORDER BY (`o`.`custOrgHandle` IS NOT NULL) DESC, `u`.`userUID` ASC
                 LIMIT 1
-            )
-            ELSE NULL
-        END,
+           ) AS `userUID`
+    FROM `tblOrganisations` `org`
+    WHERE `org`.`orgHandle` <> '[default]'
+) `x`
+WHERE `x`.`userUID` IS NOT NULL;
+
+-- 3b. An administrator who has arrived since (owner decision D-144). A link
+-- the named account holds ONLY because its organisation had no administrator
+-- ('tblShortURLs:standIn') passes to that administrator, when the link is
+-- exactly as it was left (every changeable value, its owner and its "last
+-- updated" time) and staff have not switched it off. Anything else stays
+-- where it is, and the verification lists it (section 3h).
+UPDATE `tblShortURLs` `l`
+INNER JOIN `tblLegacyImportMap` `a`
+        ON `a`.`legacyTable` = 'tblShortURLs:orgAdmin'
+       AND CONVERT(`a`.`legacyKey` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `l`.`orgHandle`
+INNER JOIN `tblLegacyImportMap` `s`
+        ON `s`.`legacyTable` = 'tblShortURLs:standIn'
+       AND `s`.`legacyKey` = CONVERT(CAST(`l`.`urlUID` AS CHAR) USING utf8mb4) COLLATE utf8mb4_bin
+SET `l`.`createdByUserUID` = CAST(`a`.`newKey` AS UNSIGNED),
+    `l`.`updatedAt` = `l`.`updatedAt`
+WHERE `l`.`staffDisabledAt` IS NULL
+  AND `s`.`newKey` = SHA2(CONCAT_WS(CHAR(31),
+            `l`.`createdByUserUID`, `l`.`orgHandle`, `l`.`shortCode`,
+            IFNULL(`l`.`destinationURL`, '\\N'), `l`.`destinationType`, IFNULL(`l`.`redirectAlias`, '\\N'),
+            IFNULL(`l`.`title`, '\\N'), IFNULL(`l`.`urlNotes`, '\\N'), IFNULL(`l`.`categoryID`, '\\N'),
+            `l`.`isActive`, IFNULL(`l`.`startDate`, '\\N'), IFNULL(`l`.`endDate`, '\\N'),
+            IFNULL(`l`.`utmSource`, '\\N'), IFNULL(`l`.`utmMedium`, '\\N'), IFNULL(`l`.`utmCampaign`, '\\N'),
+            IFNULL(`l`.`utmTerm`, '\\N'), IFNULL(`l`.`utmContent`, '\\N'),
+            `l`.`validateDestination`, `l`.`allowLinksPage`,
+            IFNULL(`l`.`createdViaAPIKeyUID`, '\\N'), IFNULL(`l`.`keptByDeletionRequestUID`, '\\N'),
+            IFNULL(`l`.`updatedAt`, '\\N'),
+            (SELECT COUNT(*) FROM `tblShortURLTags` `tg` WHERE `tg`.`urlUID` = `l`.`urlUID`)
+        ), 256);
+
+-- A link its organisation's administrator now owns needs no note any more.
+DELETE `s` FROM `tblLegacyImportMap` `s`
+INNER JOIN `tblShortURLs` `l`
+        ON CONVERT(CAST(`l`.`urlUID` AS CHAR) USING utf8mb4) COLLATE utf8mb4_bin = `s`.`legacyKey`
+INNER JOIN `tblLegacyImportMap` `a`
+        ON `a`.`legacyTable` = 'tblShortURLs:orgAdmin'
+       AND CONVERT(`a`.`legacyKey` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `l`.`orgHandle`
+       AND `a`.`newKey` = CAST(`l`.`createdByUserUID` AS CHAR)
+WHERE `s`.`legacyTable` = 'tblShortURLs:standIn';
+
+-- 3c. Note which links are about to go to the named account only for lack of
+-- an administrator, so that a later run can tell them from all others.
+INSERT INTO `tblLegacyImportMap` (`legacyTable`, `legacyKey`, `newKey`)
+SELECT 'tblShortURLs:standIn', CAST(`l`.`urlUID` AS CHAR), 'pending'
+FROM `tblShortURLs` `l`
+WHERE `l`.`createdByUserUID` IS NULL
+  AND `l`.`orgHandle` <> '[default]'
+  AND EXISTS (
+        SELECT 1 FROM `tblLegacyImportMap` `mk`
+        WHERE `mk`.`legacyTable` = 'tblShortURLs:noOwner'
+          AND `mk`.`legacyKey` = CONVERT(CAST(`l`.`urlUID` AS CHAR) USING utf8mb4) COLLATE utf8mb4_bin
+          AND `mk`.`newKey` = SHA2(CONCAT_WS('|', `l`.`orgHandle`, `l`.`shortCode`, IFNULL(`l`.`destinationURL`, '\\N'), IFNULL(`l`.`redirectAlias`, '\\N'), `l`.`isActive`), 256)
+  )
+  AND NOT EXISTS (
+        SELECT 1 FROM `tblLegacyImportMap` `a`
+        WHERE `a`.`legacyTable` = 'tblShortURLs:orgAdmin'
+          AND CONVERT(`a`.`legacyKey` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `l`.`orgHandle`
+  )
+  AND EXISTS (
+        SELECT 1 FROM `tblUsers` `u`
+        WHERE `u`.`username` = CONVERT(@g2ml_move_links_owner USING utf8mb4) COLLATE utf8mb4_unicode_ci
+          AND `u`.`isActive` = 1
+          AND `u`.`isSuspended` = 0
+          AND `u`.`orgHandle` = '[default]'
+  );
+
+-- 3d. Give an owner to every link the move brought with none that still has
+-- none and still matches its fingerprint: now, and on every later run.
+UPDATE `tblShortURLs`
+SET `createdByUserUID` = COALESCE(
+        -- its organisation's administrator (D-140), noted in 3a
+        (
+            SELECT CAST(`a`.`newKey` AS UNSIGNED)
+            FROM `tblLegacyImportMap` `a`
+            WHERE `a`.`legacyTable` = 'tblShortURLs:orgAdmin'
+              AND CONVERT(`a`.`legacyKey` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `tblShortURLs`.`orgHandle`
+        ),
         -- no organisation (D-028), or an organisation with no administrator
         -- (D-140): the account named when the move was run, if any
         (
@@ -521,6 +605,27 @@ WHERE `legacyTable` = 'tblShortURLs:noOwner'
         WHERE CONVERT(CAST(`s`.`urlUID` AS CHAR) USING utf8mb4) COLLATE utf8mb4_bin = `tblLegacyImportMap`.`legacyKey`
           AND `s`.`createdByUserUID` IS NULL
   );
+
+-- 3e. Record the notes of 3c as the links were left.
+UPDATE `tblLegacyImportMap` `s`
+INNER JOIN `tblShortURLs` `l`
+        ON CONVERT(CAST(`l`.`urlUID` AS CHAR) USING utf8mb4) COLLATE utf8mb4_bin = `s`.`legacyKey`
+SET `s`.`newKey` = SHA2(CONCAT_WS(CHAR(31),
+            `l`.`createdByUserUID`, `l`.`orgHandle`, `l`.`shortCode`,
+            IFNULL(`l`.`destinationURL`, '\\N'), `l`.`destinationType`, IFNULL(`l`.`redirectAlias`, '\\N'),
+            IFNULL(`l`.`title`, '\\N'), IFNULL(`l`.`urlNotes`, '\\N'), IFNULL(`l`.`categoryID`, '\\N'),
+            `l`.`isActive`, IFNULL(`l`.`startDate`, '\\N'), IFNULL(`l`.`endDate`, '\\N'),
+            IFNULL(`l`.`utmSource`, '\\N'), IFNULL(`l`.`utmMedium`, '\\N'), IFNULL(`l`.`utmCampaign`, '\\N'),
+            IFNULL(`l`.`utmTerm`, '\\N'), IFNULL(`l`.`utmContent`, '\\N'),
+            `l`.`validateDestination`, `l`.`allowLinksPage`,
+            IFNULL(`l`.`createdViaAPIKeyUID`, '\\N'), IFNULL(`l`.`keptByDeletionRequestUID`, '\\N'),
+            IFNULL(`l`.`updatedAt`, '\\N'),
+            (SELECT COUNT(*) FROM `tblShortURLTags` `tg` WHERE `tg`.`urlUID` = `l`.`urlUID`)
+        ), 256)
+WHERE `s`.`legacyTable` = 'tblShortURLs:standIn'
+  AND `s`.`newKey` = 'pending';
+
+DELETE FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblShortURLs:orgAdmin';
 
 -- =========================================================================
 -- Step 4: the g2my.link codes (the rule of migration 044, D-003)

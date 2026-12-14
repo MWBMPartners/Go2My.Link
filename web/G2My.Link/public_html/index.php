@@ -573,11 +573,14 @@ if ($status === 'success' && $destination !== null && $destination !== '')
     }
 
     // 📈 Update click count and last click timestamp (fire-and-forget)
-    // This is aggregate data (not PII) so it runs even when DNT is set
+    // This is aggregate data (not PII) so it runs even when DNT is set.
+    // A click is not an edit, so the link's "last updated" time is kept as it
+    // was; the old data move relies on that (D-144).
     dbUpdate(
         "UPDATE tblShortURLs
          SET clickCount = clickCount + 1,
-             lastClickAt = NOW()
+             lastClickAt = NOW(),
+             `updatedAt` = `updatedAt`
          WHERE shortCode = ?
            AND orgHandle = ?",
         'ss',

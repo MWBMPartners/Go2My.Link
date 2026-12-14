@@ -1559,7 +1559,7 @@ test('D-140: an organisation\'s link goes to its administrator by a fixed rule, 
         }
 
         assert_same($lowest, $moveOne(9140, 'fx-d140a'), 'Lowest account number');
-        assert_same('Salem874', g2ml_ldm_value($ownerOf . "'fx-gamma1'"), 'A link already given to the named account stays with it');
+        assert_same($lowest, g2ml_ldm_value($ownerOf . "'fx-gamma1'"), 'D-144: an unedited stand-in link passes to the administrator who arrived');
 
         // The old service's named administrator wins over a lower number.
         assert_true(mysqli_select_db(g2ml_ldm_db(), $g2mlLdm['old']));
@@ -1598,6 +1598,104 @@ test('D-140: an organisation\'s link goes to its administrator by a fixed rule, 
         assert_true(mysqli_select_db(g2ml_ldm_db(), $g2mlLdm['old']));
         g2ml_ldm_exec("UPDATE `tblCustomerOrg` SET `custAdminUsername` = NULL WHERE `custOrgHandle` = 'fx-gamma'");
         g2ml_ldm_use_new();
+    }
+});
+
+test('D-144: an administrator who arrives later takes over the unedited stand-in links, and nothing else', function () use (&$g2mlLdm): void
+{
+    $ownerOf = "SELECT `u`.`username` FROM `tblShortURLs` `s` LEFT JOIN `tblUsers` `u` ON `u`.`userUID` = `s`.`createdByUserUID` WHERE `s`.`shortCode` = ";
+    $state   = 'SELECT * FROM `tblShortURLs` ORDER BY `urlUID`';
+    $codes   = ['plain', 'clicked', 'title', 'notes', 'dates', 'reverted', 'blocked', 'hand', 'erased', 'tagged'];
+    $move    = function () use (&$g2mlLdm): void
+    {
+        g2ml_ldm_use_new();
+        $moved = g2ml_move_move(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], 'Salem874');
+        assert_true($moved['ok'], $moved['error']);
+    };
+
+    // Old links of fx-noname, which has no account at all.
+    assert_true(mysqli_select_db(g2ml_ldm_db(), $g2mlLdm['old']));
+
+    foreach ($codes as $index => $code)
+    {
+        g2ml_ldm_exec("INSERT INTO `tblShortURLs` (`urlUID`, `urlOrgID`, `urlID`, `urlLong`, `urlDateAdded`, `urlLastUpdated`) VALUES (" . (9160 + $index) . ", 'fx-noname', 'd144-" . $code . "', 'https://noname.example.test/" . $code . "', '2024-06-07 00:00:00', '2024-06-08 00:00:00')");
+    }
+
+    $move();
+
+    foreach ($codes as $code)
+    {
+        assert_same('Salem874', g2ml_ldm_value($ownerOf . "'d144-" . $code . "'"), $code . ': no administrator yet');
+    }
+
+    // The redirect's own click statement, as written in the g2my.link page.
+    $page = (string) file_get_contents(dirname(__DIR__, 2) . '/web/G2My.Link/public_html/index.php');
+    assert_same(1, preg_match('/"(UPDATE tblShortURLs\s+SET clickCount = clickCount \+ 1,[^"]*)"/', $page, $found), 'the click statement');
+    g2ml_ldm_exec(str_replace(['shortCode = ?', 'orgHandle = ?'], ["shortCode = 'd144-clicked'", "orgHandle = 'fx-noname'"], $found[1]));
+    assert_same('1', g2ml_ldm_value("SELECT `clickCount` FROM `tblShortURLs` WHERE `shortCode` = 'd144-clicked'"));
+
+    g2ml_ldm_exec("UPDATE `tblShortURLs` SET `title` = 'Mine now' WHERE `shortCode` = 'd144-title'");
+    g2ml_ldm_exec("UPDATE `tblShortURLs` SET `urlNotes` = 'A note' WHERE `shortCode` = 'd144-notes'");
+    g2ml_ldm_exec("UPDATE `tblShortURLs` SET `endDate` = '2099-01-01 00:00:00' WHERE `shortCode` = 'd144-dates'");
+    // Changed and changed back: only the "last updated" time shows it.
+    g2ml_ldm_exec("UPDATE `tblShortURLs` SET `title` = 'x' WHERE `shortCode` = 'd144-reverted'");
+    g2ml_ldm_exec("UPDATE `tblShortURLs` SET `title` = NULL WHERE `shortCode` = 'd144-reverted'");
+    g2ml_ldm_exec("UPDATE `tblShortURLs` SET `staffDisabledAt` = NOW(), `staffPreviousIsActive` = 1, `isActive` = 0 WHERE `shortCode` = 'd144-blocked'");
+    g2ml_ldm_exec("UPDATE `tblShortURLs` SET `createdByUserUID` = (SELECT `userUID` FROM `tblUsers` WHERE `username` = 'fx_solo') WHERE `shortCode` = 'd144-hand'");
+    g2ml_ldm_exec("UPDATE `tblShortURLs` SET `createdByUserUID` = NULL WHERE `shortCode` = 'd144-erased'");
+    g2ml_ldm_exec("INSERT INTO `tblTags` (`orgHandle`, `tagName`, `tagSlug`) VALUES ('fx-noname', 'd144', 'd144')");
+    g2ml_ldm_exec("INSERT INTO `tblShortURLTags` (`urlUID`, `tagUID`) SELECT `s`.`urlUID`, `t`.`tagUID` FROM `tblShortURLs` `s`, `tblTags` `t` WHERE `s`.`shortCode` = 'd144-tagged' AND `t`.`tagName` = 'd144'");
+    $blocked = g2ml_ldm_rows("SELECT * FROM `tblShortURLs` WHERE `shortCode` = 'd144-blocked'");
+
+    $was = g2ml_ldm_rows("SELECT `orgHandle`, `role` FROM `tblUsers` WHERE `username` = 'fx_acme_staff'")[0];
+
+    try
+    {
+        // An administrator arrives.
+        g2ml_ldm_exec("UPDATE `tblUsers` SET `orgHandle` = 'fx-noname', `role` = 'Admin' WHERE `username` = 'fx_acme_staff'");
+        $default = g2ml_ldm_rows("SELECT `urlUID`, `createdByUserUID` FROM `tblShortURLs` WHERE `orgHandle` = '[default]' ORDER BY `urlUID`");
+        $move();
+
+        assert_same('fx_acme_staff', g2ml_ldm_value($ownerOf . "'d144-plain'"), 'unedited');
+        assert_same('fx_acme_staff', g2ml_ldm_value($ownerOf . "'d144-clicked'"), 'a click is not an edit');
+
+        foreach (['title', 'notes', 'dates', 'reverted', 'blocked', 'tagged'] as $code)
+        {
+            assert_same('Salem874', g2ml_ldm_value($ownerOf . "'d144-" . $code . "'"), $code . ' stays');
+        }
+
+        assert_same('fx_solo', g2ml_ldm_value($ownerOf . "'d144-hand'"), 'an owner set by hand');
+        assert_same(null, g2ml_ldm_value($ownerOf . "'d144-erased'"), 'an erased owner');
+        assert_same($blocked, g2ml_ldm_rows("SELECT * FROM `tblShortURLs` WHERE `shortCode` = 'd144-blocked'"), 'the staff block is untouched');
+        assert_same($default, g2ml_ldm_rows("SELECT `urlUID`, `createdByUserUID` FROM `tblShortURLs` WHERE `orgHandle` = '[default]' ORDER BY `urlUID`"), 'links with no organisation');
+        assert_same('0', g2ml_ldm_value("SELECT COUNT(*) FROM `tblLegacyImportMap` WHERE `legacyTable` = 'tblShortURLs:orgAdmin'"), 'no working note left');
+
+        // Any number of further runs changes nothing.
+        $after = g2ml_ldm_rows($state);
+        $notes = g2ml_ldm_rows("SELECT `legacyTable`, `legacyKey`, `newKey` FROM `tblLegacyImportMap` WHERE `legacyTable` LIKE 'tblShortURLs%' ORDER BY `legacyTable`, `legacyKey`");
+        $move();
+        $move();
+        assert_same($after, g2ml_ldm_rows($state));
+        assert_same($notes, g2ml_ldm_rows("SELECT `legacyTable`, `legacyKey`, `newKey` FROM `tblLegacyImportMap` WHERE `legacyTable` LIKE 'tblShortURLs%' ORDER BY `legacyTable`, `legacyKey`"));
+
+        // The ones kept back are listed, whole and in pieces.
+        $verify = g2ml_ldm_verify(true, true);
+        $kept   = [];
+
+        foreach (g2ml_move_find($verify['resultSets'], '3h. Links kept from the administrator') as $row)
+        {
+            $kept[$row['code']] = $row['why'];
+        }
+
+        assert_same('staff have switched it off', $kept['d144-blocked']);
+        assert_contains('changed since the move', $kept['d144-title']);
+        assert_contains('changed since the move', $kept['d144-hand']);
+        assert_false(isset($kept['d144-plain']), 'passed on, so not listed');
+    }
+    finally
+    {
+        g2ml_ldm_use_new();
+        g2ml_ldm_exec("UPDATE `tblUsers` SET `orgHandle` = '" . $was['orgHandle'] . "', `role` = '" . $was['role'] . "' WHERE `username` = 'fx_acme_staff'");
     }
 });
 

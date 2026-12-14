@@ -504,6 +504,37 @@ LEFT JOIN `tblUsers` `u`
 GROUP BY `n`.`orgHandle`, `u`.`username`, `ownerIs`
 ORDER BY `n`.`orgHandle`, `u`.`username`;
 
+-- 3h. Links of an organisation that has an administrator now, held by
+-- somebody who is not one (owner decision D-144). The move passes a link on
+-- only when it can prove the link was given for lack of an administrator and
+-- has not changed since; these are all the others. To read, not to decide:
+-- each stays with its present owner unless it is changed by hand.
+SELECT '3h. Links kept from the administrator' AS `section`,
+       `n`.`urlUID` AS `number`,
+       `n`.`orgHandle` AS `organisation`,
+       `n`.`shortCode` AS `code`,
+       `u`.`username` AS `owner`,
+       CASE
+           WHEN `n`.`staffDisabledAt` IS NOT NULL THEN 'staff have switched it off'
+           WHEN EXISTS (SELECT 1 FROM `tblLegacyImportMap` `s`
+                        WHERE `s`.`legacyTable` = 'tblShortURLs:standIn'
+                          AND `s`.`legacyKey` = CONVERT(CAST(`n`.`urlUID` AS CHAR) USING utf8mb4) COLLATE utf8mb4_bin)
+           THEN 'changed since the move, or the move has not run since the administrator arrived'
+           ELSE 'not known to have been given only for lack of an administrator'
+       END AS `why`
+FROM `tblShortURLs` `n`
+INNER JOIN `tblLegacyImportMap` `m`
+        ON `m`.`legacyTable` = 'tblShortURLs'
+       AND `m`.`newKey` = CAST(`n`.`urlUID` AS CHAR)
+INNER JOIN `tblUsers` `u`
+        ON `u`.`userUID` = `n`.`createdByUserUID`
+WHERE `n`.`orgHandle` <> '[default]'
+  AND NOT (`u`.`orgHandle` = `n`.`orgHandle` AND `u`.`role` = 'Admin')
+  AND EXISTS (SELECT 1 FROM `tblUsers` `ad`
+              WHERE `ad`.`orgHandle` = `n`.`orgHandle`
+                AND `ad`.`role` = 'Admin' AND `ad`.`isActive` = 1 AND `ad`.`isSuspended` = 0)
+ORDER BY `n`.`orgHandle`, `n`.`shortCode`;
+
 -- 3c. Links that belong on g2my.link but are not on it, because another link
 -- already holds the code there (D-003). Each needs a decision: a new code,
 -- or a short web address for its organisation. A default-organisation link

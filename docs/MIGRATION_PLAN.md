@@ -447,10 +447,18 @@ the move brings without an owner is marked with a fingerprint of it as the
 move left it (organisation, code, destination, alias, on or off). Every later
 run applies the rule again to the marked links that still match their
 fingerprint and still have no owner, for example after `--links-owner` was
-forgotten. An owner already given, by the move or by hand, is never changed:
-an administrator who arrives later does not take over links the named account
-holds. A link someone has changed, or whose owner was erased, is never handed
-to anybody; it must be given an owner by hand.
+forgotten. A link someone has changed, or whose owner was erased, is never
+handed to anybody; it must be given an owner by hand.
+
+**An administrator who arrives later** (owner decision **D-144**). When a link
+goes to the named account only because its organisation has no
+administrator, the move notes it. A later run that finds an administrator
+passes the link on, unless anything about it has changed since: destination,
+title, notes, category, dates, on or off, UTM values, tags, owner, or its
+"last updated" time (a click does not move that time). A link staff have
+switched off is left alone. No other owner is ever changed. The check after
+moving lists, in section **3h**, every moved link still held by somebody who
+is not an administrator although its organisation has one.
 
 The check before moving counts the old links of organisations with and without
 an administrator (an estimate: an account left behind for another reason can
