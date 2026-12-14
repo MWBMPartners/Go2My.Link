@@ -231,3 +231,16 @@ test('commit message check: accepts the project form and refuses the rest (#341)
         _g2mlCiStandardsRemove($folder);
     }
 });
+
+test('no workflow starts on pull_request_target, which GitHub blocks by default', function (): void
+{
+    $folder = dirname(__DIR__, 2) . '/.github/workflows'; // Where the workflows are.
+    $files  = glob($folder . '/*.yml'); // Every one.
+    assert_true(count($files) > 5, 'the workflows were not found'); // Really read.
+
+    foreach ($files as $file) // Each workflow.
+    {
+        $text = (string) file_get_contents($file); // Its text.
+        assert_same(0, preg_match('/^\s*pull_request_target\s*:/m', $text), basename($file)); // Never used as a trigger.
+    }
+});

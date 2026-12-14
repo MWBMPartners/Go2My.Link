@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔧 Security fixes are copied to the other branches again
+
+- 🐛 GitHub now blocks the `pull_request_target` trigger unless a policy allows it, so the workflow that copies a
+  dependency or security fix from `main` to the other branches failed before doing anything. It now starts on a push
+  to `main` and looks up the pull request that push merged. **It takes effect only once this file reaches `main`.**
+- ♻️ `actions/setup-node` on this branch matches the version already on `main`.
+
 ### 📄 How to set up CueRCode's organisation (#361)
 
 - ✅ New section in `docs/DEPLOYMENT.md`, "Setting up the organisation that CueRCode uses". Nothing is switched on

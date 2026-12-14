@@ -156,7 +156,7 @@ jobs:
       # they run on the 8.4 leg only.
       - name: Setup Node.js
         if: matrix.php-version == '8.4'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           # Node 24 (long-term support). 24.22.1 is the first 24.x release that
           # fixes CVE-2026-111497 in Node's built-in Brotli decoder (#302). Node 20

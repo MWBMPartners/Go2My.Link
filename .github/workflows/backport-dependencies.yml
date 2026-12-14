@@ -23,10 +23,15 @@
 #   propagation the target-branch mechanism cannot do.)
 #
 # SAFETY
-#   - Runs ONLY for merged PRs into main carrying a dependencies/security/
-#     infrastructure label (Dependabot labels its PRs "dependencies").
-#   - Never runs any code from the merged PR — it only cherry-picks the commit
-#     and opens PRs, so `pull_request_target` is safe here.
+#   - Starts on a push to main, then looks up the pull request that the pushed
+#     commit merged. It goes on only for a merged pull request into main that
+#     carries a dependencies/security/infrastructure label (Dependabot labels
+#     its pull requests "dependencies"). A direct push with no pull request does
+#     nothing.
+#   - It does NOT use `pull_request_target`: GitHub blocks that trigger unless
+#     an Actions policy allows it, and the run then fails before any job starts.
+#   - Never runs any code from the merged change — it only cherry-picks the
+#     commit and opens pull requests.
 #   - A target branch that does not exist yet is skipped cleanly.
 #   - On a cherry-pick CONFLICT it pushes NOTHING; it opens a tracking issue so
 #     a human can backport by hand. It can never leave a branch half-modified.
@@ -47,32 +52,50 @@
 name: Backport dependency & security fixes
 
 on:
-  pull_request_target:
-    types:
-      - closed
+  push:
     branches:
       - main
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 concurrency:
-  group: "backport-${{ github.event.pull_request.number }}"
+  group: "backport-${{ github.sha }}"
   cancel-in-progress: false
 
 jobs:
+  find:
+    name: "Find the merged pull request"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.look.outputs.number }}
+    steps:
+      - name: Look up the pull request this push merged
+        id: look
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          PUSHED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # Only a merged pull request into main, whose merge commit is the
+          # pushed commit, and which carries one of the three labels.
+          NUMBER="$(gh api "repos/${REPOSITORY}/commits/${PUSHED_SHA}/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main" and .merge_commit_sha == env.PUSHED_SHA and ([.labels[].name] | any(. == "dependencies" or . == "security" or . == "infrastructure"))) | .number] | first // empty')"
+
+          echo "number=${NUMBER}" >> "${GITHUB_OUTPUT}"
+
   backport:
     name: "Backport to ${{ matrix.target }}"
-    # Only for MERGED PRs that are dependency / security related.
-    if: >-
-      github.event.pull_request.merged == true &&
-      (
-        contains(github.event.pull_request.labels.*.name, 'dependencies') ||
-        contains(github.event.pull_request.labels.*.name, 'security') ||
-        contains(github.event.pull_request.labels.*.name, 'infrastructure')
-      )
+    needs: find
+    if: needs.find.outputs.number != ''
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -93,11 +116,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.BACKPORT_TOKEN || secrets.GITHUB_TOKEN }}
           TARGET: ${{ matrix.target }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          MERGE_SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ needs.find.outputs.number }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+
+          # The title is read here, not placed into the script by GitHub, so
+          # nothing in it can be run as a command.
+          PR_TITLE="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq .title)"
 
           # ---- Skip cleanly if the target branch does not exist yet. --------
           if ! git ls-remote --exit-code --heads origin "${TARGET}" >/dev/null 2>&1
