@@ -569,7 +569,7 @@ test('W7a limits: forty guesses sent at the same moment get exactly five checks,
             }
 
             ksort($counts);
-            assert_same(array('address' => 35, 'ok' => 5), $counts, 'round ' . (string) $round);
+            assert_same(array('address' => 35, 'ok' => 5), $counts, 'round ' . (string) $round . ', answers ' . json_encode($counts));
         }
     }
     finally
