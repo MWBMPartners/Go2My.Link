@@ -1,0 +1,31 @@
+# Go2My.Link's own check for request data printed without escaping (#417).
+#
+# It replaces the registry rule echoed-request, which does not know the
+# project's own escaping helpers and so reported about 300 safe lines.
+# Two things it cannot see: escaping does not stop a javascript: address in a
+# link, and formField() does not escape its 'class' option.
+rules:
+- id: g2ml-request-echoed-unescaped
+  mode: taint
+  message: Request data reaches echo without a project escaping helper.
+  languages: [php]
+  severity: ERROR
+  pattern-sources:
+  - pattern: $_REQUEST
+  - pattern: $_GET
+  - pattern: $_POST
+  pattern-sinks:
+  - pattern: echo $...VARS;
+  pattern-sanitizers:
+  - pattern: htmlspecialchars(...)
+  - pattern: htmlentities(...)
+  - pattern: g2ml_sanitiseOutput(...)
+  - pattern: g2ml_linkspageEscape(...)
+  - pattern: g2ml_install_e(...)
+  - pattern: formField(...)
+  - pattern: g2ml_csrfField(...)
+  - pattern: urlencode(...)
+  - pattern: rawurlencode(...)
+  - pattern: number_format(...)
+  - pattern: count(...)
+  - pattern: (int) $X

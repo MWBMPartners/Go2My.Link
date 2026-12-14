@@ -804,7 +804,7 @@ $cancelLink  = '/staff/timed-jobs';
                     </div>
                     <?php } // End of the clean-up tick box. ?>
                     <div class="d-flex flex-wrap gap-2">
-                        <button type="submit" class="btn <?php echo $confirmTexts[$confirmChange][3]; ?>"><?php echo g2ml_sanitiseOutput($confirmTexts[$confirmChange][2]); ?></button>
+                        <button type="submit" class="btn <?php echo g2ml_sanitiseOutput($confirmTexts[$confirmChange][3]); ?>"><?php echo g2ml_sanitiseOutput($confirmTexts[$confirmChange][2]); ?></button>
                         <a class="btn btn-outline-secondary" href="<?php echo g2ml_sanitiseOutput($cancelLink); ?>"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.cancel', 'Cancel')); ?></a>
                     </div>
                 </form>

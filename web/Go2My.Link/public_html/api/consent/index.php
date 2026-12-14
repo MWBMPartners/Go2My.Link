@@ -256,6 +256,7 @@ g2ml_applyConsentChoice($results);
 if ($isJSON)
 {
     header('Content-Type: application/json; charset=utf-8');
+    // nosemgrep: g2ml-request-echoed-unescaped -- JSON answer holding only true and false values
     echo json_encode([
         // The choice is in effect: the consent cookie was sent above.
         'success' => true,

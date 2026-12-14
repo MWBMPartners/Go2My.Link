@@ -358,6 +358,7 @@ if ($linkData !== null)
     {
         $shortDomain = $linkData['shortDomain'];
     }
+    // nosemgrep: php.lang.security.injection.tainted-url-host.tainted-url-host -- only a verified short domain from the database reaches this
     $shortURL = 'https://' . $shortDomain . '/' . $linkData['shortCode'];
 }
 ?>

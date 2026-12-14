@@ -143,6 +143,7 @@ $faviconIcoHref = '/favicon.ico';
 $faviconPngHref = '/favicon.png';
 $hasFaviconPng = false;
 if (!empty($_SERVER['DOCUMENT_ROOT'])) {
+    // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- DOCUMENT_ROOT plus a fixed file name
     $hasFaviconPng = file_exists(rtrim($_SERVER['DOCUMENT_ROOT'], DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'favicon.png');
 }
 

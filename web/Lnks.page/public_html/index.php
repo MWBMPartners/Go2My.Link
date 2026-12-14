@@ -479,5 +479,6 @@ if (function_exists('g2ml_linkspageModelUsesCustomHTML')
     header('X-Content-Type-Options: nosniff');
 }
 
+// nosemgrep: g2ml-request-echoed-unescaped -- the page builder escapes text and checks every link
 echo g2ml_renderLinksPage($pageModel);
 exit;

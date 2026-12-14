@@ -343,6 +343,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                     $graceDays = $result['graceDays'] ?? 30;
 
                     if (function_exists('__')) {
+                        // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- a translated message, not SQL
                         $actionSuccess = sprintf(__('delete.success_message'), $graceDays);
                     } else {
                         $actionSuccess = 'Your account deletion request has been submitted. You have ' . $graceDays . ' days to cancel before your data is permanently removed.';

@@ -1041,6 +1041,6 @@ if ($chartPayloadJSON === false)
 <!-- ====================================================================== -->
 <!-- Chart data (JSON island, read by js/analytics.js) + chart scripts       -->
 <!-- ====================================================================== -->
-<script type="application/json" id="g2ml-analytics-data"><?php echo $chartPayloadJSON; ?></script>
+<script type="application/json" id="g2ml-analytics-data"><?php echo $chartPayloadJSON; /* nosemgrep: g2ml-request-echoed-unescaped -- JSON made with the JSON_HEX flags, so it cannot leave its script block */ ?></script>
 <script src="/js/vendor/chart.umd.min.js" defer></script>
 <script src="<?php echo g2ml_sanitiseOutput(g2ml_assetURL('/js/analytics.js')); // A new address per release. ?>" defer></script>

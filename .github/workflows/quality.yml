@@ -274,5 +274,7 @@ jobs:
       - name: Scan
         run: |
           "${RUNNER_TEMP}/semgrep/bin/semgrep" scan --config p/php --config p/javascript \
+            --config .github/lint/semgrep-request-echo.yml \
+            --exclude-rule php.lang.security.injection.echoed-request.echoed-request \
             --metrics=off --disable-version-check --error \
             --exclude _libraries --exclude vendor --exclude '*.min.js' web/

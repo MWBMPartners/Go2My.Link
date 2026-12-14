@@ -655,6 +655,7 @@ $g2mlApiContext   = [
 
 try
 {
+    // nosemgrep: php.lang.security.injection.tainted-callable.tainted-callable -- the handler comes from the fixed list of routes above
     $g2mlApiResponseData = call_user_func($g2mlApiRoute['handler'], $g2mlApiKeyRow, $g2mlApiContext);
 
     // A handler may put extra "meta" fields under '_meta' (analytics: range).

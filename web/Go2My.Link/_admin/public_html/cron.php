@@ -374,5 +374,6 @@ if ($runResult === 'error') // A job reported a problem.
 http_response_code($httpStatus); // The status chosen above.
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, private');
+// nosemgrep: g2ml-request-echoed-unescaped -- JSON answer for a token holder, sent as application/json with nosniff
 echo json_encode($report, JSON_PRETTY_PRINT);
 exit;

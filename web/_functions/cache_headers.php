@@ -218,12 +218,14 @@ function g2ml_assetURL(string $path): string
     $file = $root . $path;
 
     // Without a web root or a file there is nothing to take a version from.
+    // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- DOCUMENT_ROOT plus fixed file names
     if ($root === '' || !is_file($file))
     {
         return $path; // The plain address still works.
     }
 
     // A short fingerprint of the contents.
+    // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- DOCUMENT_ROOT plus fixed file names
     $version = substr((string) hash_file('sha256', $file), 0, 12);
 
     // The address the page should ask for.

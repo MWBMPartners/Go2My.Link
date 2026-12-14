@@ -254,6 +254,7 @@ else
         // description take effect (#278).
         ob_start();
 
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- the path is built from an error code checked against a fixed list
         if (file_exists($errorPageFile))
         {
             require $errorPageFile;

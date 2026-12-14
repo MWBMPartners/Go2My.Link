@@ -400,7 +400,7 @@ $statusLabels = [
                 <h2 id="staff-link-<?php echo $linkUID; ?>" class="h5 text-break">
                     <?php echo g2ml_sanitiseOutput($shortDomain . '/' . $link['shortCode']); ?>
                 </h2>
-                <p><span class="badge <?php echo $statusLabels[$linkStatus][0]; ?> text-wrap"><?php echo g2ml_sanitiseOutput($statusLabels[$linkStatus][1]); ?></span></p>
+                <p><span class="badge <?php echo g2ml_sanitiseOutput($statusLabels[$linkStatus][0]); ?> text-wrap"><?php echo g2ml_sanitiseOutput($statusLabels[$linkStatus][1]); ?></span></p>
                 <dl class="row mb-0">
                     <dt class="col-sm-3"><?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.label_destination', 'Destination')); ?></dt>
                     <dd class="col-sm-9 text-break font-monospace"><?php echo g2ml_sanitiseOutput($destinationText); ?></dd>

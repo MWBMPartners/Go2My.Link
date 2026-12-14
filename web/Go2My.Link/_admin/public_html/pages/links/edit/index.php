@@ -464,7 +464,7 @@ if (function_exists('getDefaultShortDomain')) {
                             <label for="short-url-display" class="form-label fw-bold">Short URL</label>
                             <div class="input-group">
                                 <input type="text" class="form-control" id="short-url-display" readonly
-                                       value="<?php echo g2ml_sanitiseOutput('https://' . $shortDomain . '/' . $linkData['shortCode']); ?>">
+                                       value="<?php echo g2ml_sanitiseOutput('https://' . $shortDomain . '/' . $linkData['shortCode']); /* nosemgrep: php.lang.security.injection.tainted-url-host.tainted-url-host -- the address is the organisation's own short domain, and it is escaped */ ?>">
                                 <span class="input-group-text">
                                     <?php
                                     // A plan with a statistics window sees only the
