@@ -168,3 +168,5 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-145](D-145-github-security-trial-is-switched-on.md) | 2026-12-14 | GitHub's paid security features are used during a 30-day trial | In force |
 | [D-146](D-146-one-update-pull-request-per-target-branch.md) | 2026-12-14 | Dependency and security updates make one pull request per target branch | In force |
 | [D-147](D-147-upload-workflow-updates-merge-themselves-too.md) | 2026-12-14 | Dependabot updates that touch the upload workflow merge themselves like any other | In force |
+| [D-148](D-148-security-automation-reaches-main-then-the-other-three.md) | 2026-12-14 | The security automation goes to main first, then to the other three branches | In force |
+| [D-149](D-149-owner-creates-the-access-key-for-self-merging.md) | 2026-12-14 | The owner creates the access key for self-merging updates | In force |

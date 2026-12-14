@@ -26,7 +26,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
   after billing was fixed). Checks after the merges all passed; no open code, secret or Dependabot alerts.
   Temporary worktrees `sec-<branch>` and their `fix/2026-12-14-security-alerts-*` branches are still there.
 - **Security automation** (self-merging Dependabot updates, weekly scan, `docs/SECURITY_AUTOMATION.md`) is on the
-  working branch only. **It has never run on GitHub.** Needs its own pull requests (ask the owner first) and an
+  working branch only. **It has never run on GitHub.** Owner said yes (D-148): main first, then alpha, beta, release-candidate. Needs an
   access token the owner creates (steps in that document).
 - **A 30-day trial of GitHub's paid security features is on** (D-145, from 2026-12-14): CodeQL default setup,
   secret scanning, push protection. What happens at the end is not decided.
@@ -59,7 +59,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
 
-**Next free numbers:** decision D-148, migration 063.
+**Next free numbers:** decision D-150, migration 063.
 
 ## Not tested anywhere
 
