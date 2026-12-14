@@ -24,7 +24,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 - **Code scanning alerts fixed on all four branches** (#412 to #415, merged 2026-12-14 with the owner's approval,
   after billing was fixed). Checks after the merges all passed; no open code, secret or Dependabot alerts.
-  Temporary worktrees `sec-<branch>` and their `fix/2026-12-14-security-alerts-*` branches are still there.
+  The temporary folders and branches used for those fixes were removed with the owner's approval.
 - **Security automation** (self-merging Dependabot updates, weekly scan, `docs/SECURITY_AUTOMATION.md`) is on the
   working branch only. **It has never run on GitHub.** Owner said yes (D-148): main first, then alpha, beta, release-candidate. Needs an
   access token the owner creates (steps in that document).
