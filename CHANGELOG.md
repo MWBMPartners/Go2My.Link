@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deleting a link in My Links now switches off only that link.** Someone who owned the same short code in two
   organisations would have switched off both, and the edit page could open the wrong one.
 ### 🤖 Dependabot updates merge themselves, and a weekly security scan covers all four branches (D-142, D-143)
+### 🔒 Secret scan, backport pull requests and the security policy
+
+- ✅ The secret scan no longer reports eight made-up test values and wording names. Each is allowed by exact value
+  and file in `.gitleaks.toml`.
+- ✅ A backport pull request opened with `BACKPORT_TOKEN` no longer fails "Changelog updated", as long as it only
+  moves action pins. Anything else is still checked.
+- ✅ The security policy no longer offers GitHub's private vulnerability reporting, which this private repository
+  does not have. Reports go through the contact page.
+
 ### 🤖 Dependabot updates merge themselves, and a weekly security scan covers all four branches (D-142, D-143, D-146)
 
 - ✅ A Dependabot update pull request into `main`, `alpha`, `beta` or `release-candidate` now merges itself, but

@@ -10,35 +10,27 @@ version of. A report is welcome against anything you can reach on:
 
 The pre-release branches (`alpha`, `beta`, `release-candidate`) carry work on
 its way to the default branch and are not separately supported releases. A
-problem you find only on one of them is still welcome through the same two
-routes below — just say which branch it is on — so it can be fixed before it
-ever reaches the live sites.
+problem you find only on one of them is still welcome through the same route
+below — just say which branch it is on — so it can be fixed before it ever
+reaches the live sites.
 
 ## 📮 How to report a vulnerability
 
-Please use one of these two routes. **Please do not open a public GitHub
-issue for a security problem** — that would tell everyone about it, including
-anyone who might misuse it, before it can be fixed.
+**Please do not open a public GitHub issue for a security problem** — that
+would tell everyone about it, including anyone who might misuse it, before it
+can be fixed.
 
-1. **GitHub's private vulnerability reporting.** On this repository's
-   **Security** tab, use the **"Report a vulnerability"** button. Anyone can
-   use it. Your report stays private while it is being worked on — it is
-   visible to the repository's maintainers and to anyone they choose to add
-   to the draft advisory, and it is not published as a public issue. If a
-   security advisory is published afterwards, the maintainers write it, and
-   it is normal for a published advisory to describe the vulnerability in
-   general terms; tell us in your report if you would like to be credited by
-   name or would rather stay anonymous. This is the preferred route. If you
-   do not see that button, it has not been switched on yet — please use
-   route 2 below.
-2. **The in-app security report form (coming soon); until it is live, use the
-   contact page at <https://go2my.link/contact> and start the subject with
-   "Security".**
-   <!-- SR-01 (issue #268) replaces this interim line with the form link once it ships. -->
+**Use the contact page at <https://go2my.link/contact> and start the subject
+with "Security".** A separate security report form is coming; until it is
+live, the contact page is the way to reach us.
+<!-- SR-01 (issue #268) replaces this interim wording with the form link once it ships. -->
+
+If you would like to be credited by name, or would rather stay anonymous, tell
+us in your report.
 
 ## 📝 What to include
 
-Whichever route you use, a report is far more useful with:
+A report is far more useful with:
 
 - what you did, step by step, so it can be reproduced;
 - what you expected to happen, and what happened instead;

@@ -195,6 +195,95 @@ test('changelog check: passes only when CHANGELOG.md changed or a bot opened an 
     }
 });
 
+test('changelog check: a backport opened with BACKPORT_TOKEN passes only when it just moves action pins', function (): void
+{
+    $folder = _g2mlCiStandardsRepository(); // A throwaway repository.
+
+    if ($folder === '') // No git here.
+    {
+        return; // Already reported as skipped.
+    }
+
+    $script = dirname(__DIR__, 2) . '/scripts/ci-check-changelog.sh'; // The check.
+    $bot    = '41898282+github-actions[bot]@users.noreply.github.com'; // Who the backport workflow commits as.
+    $branch = 'backport/security/alpha-pr-12'; // A name the workflow makes.
+    $old    = str_repeat('a', 40); // The pin before.
+    $new    = str_repeat('b', 40); // The pin after.
+    $before = "steps:\n  - name: Checkout\n    uses: actions/checkout@" . $old . "  # v1.0.0\n"; // The starting workflow.
+    $pinned = str_replace($old . '  # v1.0.0', $new . '  # v1.0.1', $before); // Only the pin moved.
+
+    // Commit whatever is in the folder, under the given committer address.
+    $commit = function (string $email) use ($folder): void
+    {
+        $git    = 'git -c user.name=test -c user.email=' . escapeshellarg($email) . ' -c commit.gpgsign=false -c core.hooksPath=/dev/null'; // No hooks, no signing.
+        $result = _g2mlCiStandardsRun($folder, 'git add -A && ' . $git . ' commit -q --allow-empty -m "ci: change"'); // Commit.
+        assert_same(0, $result[0], 'The test commit failed: ' . $result[1]); // It must work.
+    };
+
+    // Run the check over the last commit with the given facts about the pull request.
+    $check = function (string $head, string $headRepository, string $base) use ($folder, $script): int
+    {
+        $words = array('HEAD~1', 'HEAD', $head, 'a-person', $headRepository, 'owner/repo', $base); // As the workflow passes them.
+        return _g2mlCiStandardsRun($folder, 'sh ' . escapeshellarg($script) . ' ' . implode(' ', array_map('escapeshellarg', $words)))[0]; // Exit status.
+    };
+
+    try
+    {
+        mkdir($folder . '/.github/workflows', 0777, true); // Where workflows live.
+        $file = $folder . '/.github/workflows/ci.yml'; // One workflow.
+        file_put_contents($file, $before); // As it was.
+        $commit($bot); // The starting point.
+        file_put_contents($file, $pinned); // Move the pin.
+        $commit($bot); // As the workflow would.
+
+        assert_same(0, $check($branch, 'owner/repo', 'alpha'), 'A genuine backport'); // Let through.
+        assert_same(1, $check('wip/x', 'owner/repo', 'alpha'), 'An ordinary branch'); // Checked.
+        assert_same(1, $check('backport/security/alpha-pr-12-more', 'owner/repo', 'alpha'), 'A name the workflow does not make'); // Checked.
+        assert_same(1, $check($branch, 'someone/repo', 'alpha'), 'A copy of the repository'); // Checked.
+        assert_same(1, $check($branch, '', 'alpha'), 'An unknown repository'); // Checked.
+        assert_same(1, $check($branch, 'owner/repo', 'beta'), 'A different target'); // Checked.
+        assert_same(1, $check('backport/security/main-pr-12', 'owner/repo', 'main'), 'main is never a backport target'); // Checked.
+
+        // Each of these changes something a backport never does.
+        $refused = array(
+            'another line changed' => str_replace('name: Checkout', 'name: Other', $pinned),
+            'a different action'   => str_replace('actions/checkout', 'someone/checkout', $before),
+            'an added action'      => $pinned . '    uses: someone/else@' . $new . "\n",
+            'a tag, not a pin'     => str_replace($new, 'v2', $pinned),
+        );
+
+        foreach ($refused as $why => $text) // Each bad change.
+        {
+            file_put_contents($file, $before); // Back to the start.
+            $commit($bot); // Recorded.
+            file_put_contents($file, $text); // The bad change.
+            $commit($bot); // Recorded.
+            assert_same(1, $check($branch, 'owner/repo', 'alpha'), $why); // Checked.
+        }
+
+        file_put_contents($file, $before); // Back to the start.
+        $commit($bot); // Recorded.
+        file_put_contents($file, $pinned); // A good change.
+        $commit('person@example.com'); // But committed by a person.
+        assert_same(1, $check($branch, 'owner/repo', 'alpha'), 'A commit by a person'); // Checked.
+
+        file_put_contents($file, $before); // Back to the start.
+        $commit($bot); // Recorded.
+        file_put_contents($file, $pinned); // A good change.
+        file_put_contents($folder . '/code.txt', "more\n"); // Plus another file.
+        $commit($bot); // Recorded.
+        assert_same(1, $check($branch, 'owner/repo', 'alpha'), 'A file outside the workflows'); // Checked.
+
+        file_put_contents($folder . '/.github/workflows/new.yml', $pinned); // A whole new workflow.
+        $commit($bot); // Recorded.
+        assert_same(1, $check($branch, 'owner/repo', 'alpha'), 'A new workflow file'); // Checked.
+    }
+    finally
+    {
+        _g2mlCiStandardsRemove($folder); // Tidy up.
+    }
+});
+
 test('commit message check: accepts the project form and refuses the rest (#341)', function (): void
 {
     $folder = _g2mlCiStandardsRepository();

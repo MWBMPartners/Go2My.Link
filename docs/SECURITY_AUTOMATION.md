@@ -112,8 +112,8 @@ and pass like any other (rules 4 and 5); once it is off they simply do not appea
 that.
 
 Private vulnerability reporting is a separate, free feature, but GitHub does not offer it for this private
-repository (checked 2026-12-14: the setting is not found). `.github/SECURITY.md` still tells people to use it;
-see "Known findings".
+repository (checked 2026-12-14: the setting is not found). `.github/SECURITY.md` therefore points people at the
+contact page instead.
 
 **Actions minutes:** on a private repository each run uses the organisation's monthly allowance; above it,
 minutes are charged (check GitHub's pricing page and the organisation's **Settings → Billing and licensing**). The
@@ -261,16 +261,13 @@ people's pull requests; it does not change the merge workflow.
 
 ## 🔎 Known findings (2026-12-14)
 
-- **gitleaks finds 8 things on this working branch** (all "generic-api-key", in test files,
-  `scripts/test-two-server.sh` and `web/_sql/steps.json`, added 2026-11-30 to 2026-12-09). They may be made-up
-  test values, but nobody has checked. Until each is checked (and, if made-up, allowed in `.gitleaks.toml`, or
-  if real, changed at its source), the `Secret scan` check fails on **every** pull request (it reads every
-  branch's history), so **no Dependabot pull request will merge itself**, and the weekly scan will report them.
-- A backport pull request opened with `BACKPORT_TOKEN` is opened in the token owner's name, so the
-  `Changelog updated` check (which only lets `github-actions[bot]` skip it on `backport/` branches) fails on it.
-  A person merges backport pull requests anyway; this needs a small change to `scripts/ci-check-changelog.sh`.
-- `.github/SECURITY.md` offers GitHub's private vulnerability reporting, which this private repository does not
-  have.
+- The 8 things gitleaks found on the working branch (all "generic-api-key") were checked on 2026-12-14: they are
+  made-up test values and the names of wording entries, and are allowed in `.gitleaks.toml`. A branch that does
+  not yet have that file's new entries will still report them.
+- A backport pull request opened with `BACKPORT_TOKEN` is opened in the token owner's name. The
+  `Changelog updated` check lets it through only when it is from this repository, is named the way the backport
+  workflow names it, was committed by `github-actions[bot]` and only moves action pins. A backport that carries
+  anything else, or that a person added a commit to, needs a changelog line like any other pull request.
 
 ## 🧯 When the weekly scan reports a problem
 
