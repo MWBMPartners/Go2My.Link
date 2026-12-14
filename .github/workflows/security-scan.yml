@@ -68,17 +68,10 @@ jobs:
       matrix:
         branch: [main, alpha, beta, release-candidate]
     steps:
-      - name: Checkout the tools from main
+      - name: Checkout main (the tools, with every branch's history)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: tools
-          persist-credentials: false
-
-      - name: Checkout the branch to check
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ matrix.branch }}
-          path: target
           fetch-depth: 0
           persist-credentials: false
 
@@ -87,8 +80,8 @@ jobs:
           GITLEAKS_VERSION: "v8.30.1"
         run: go install "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}"
 
-      # --log-opts=HEAD limits the search to this branch's own history (by
-      # default gitleaks reads every branch the checkout fetched).
+      # --log-opts=origin/<branch> limits the search to this branch's own history (by
+      # default gitleaks reads every branch in the clone).
       - name: Search the branch's history
         env:
           BRANCH: ${{ matrix.branch }}
@@ -100,7 +93,7 @@ jobs:
               exit 1
           fi
           echo "Searching the history of ${BRANCH} for secrets."
-          "$(go env GOPATH)/bin/gitleaks" git target --config tools/.gitleaks.toml --log-opts=HEAD --redact --no-banner --verbose
+          "$(go env GOPATH)/bin/gitleaks" git tools --config tools/.gitleaks.toml --log-opts="origin/${BRANCH}" --redact --no-banner --verbose
 
   # A security scanner that reads PHP (CodeQL does not).
   code-scan:
@@ -116,12 +109,23 @@ jobs:
       matrix:
         branch: [main, alpha, beta, release-candidate]
     steps:
-      - name: Checkout the branch to check
+      - name: Checkout main (the tools, with every branch's history)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ matrix.branch }}
-          path: target
+          path: tools
+          fetch-depth: 0
           persist-credentials: false
+
+      # The branch's files are unpacked outside main's checkout and only ever
+      # read, never run. Outside matters: inside a git checkout, Semgrep would
+      # skip files git does not track.
+      - name: Unpack the branch's files
+        env:
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/target"
+          git -C tools archive --format=tar "origin/${BRANCH}" | tar -x -C "${RUNNER_TEMP}/target"
 
       - name: Install Semgrep
         env:
@@ -132,8 +136,8 @@ jobs:
           "${RUNNER_TEMP}/semgrep/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}" "setuptools<81"
 
       - name: Scan the branch's web folder
-        working-directory: target
         run: |
+          cd "${RUNNER_TEMP}/target"
           "${RUNNER_TEMP}/semgrep/bin/semgrep" scan --config p/php --config p/javascript \
             --metrics=off --disable-version-check --error \
             --exclude _libraries --exclude vendor --exclude '*.min.js' web/
@@ -148,18 +152,23 @@ jobs:
       matrix:
         branch: [main, alpha, beta, release-candidate]
     steps:
-      - name: Checkout the tools from main
+      - name: Checkout main (the tools, with every branch's history)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: tools
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Checkout the branch to check
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ matrix.branch }}
-          path: target
-          persist-credentials: false
+      # The branch's files are unpacked outside main's checkout and only ever
+      # read, never run. Outside matters: inside a git checkout, Semgrep would
+      # skip files git does not track.
+      - name: Unpack the branch's files
+        env:
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/target"
+          git -C tools archive --format=tar "origin/${BRANCH}" | tar -x -C "${RUNNER_TEMP}/target"
 
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
@@ -179,22 +188,22 @@ jobs:
               echo "main has no copied-library check yet (scripts/ci-check-libraries.php), so nothing can be checked."
               exit 1
           fi
-          if [ ! -s target/.github/lint/copied-libraries.json ]
+          if [ ! -s "${RUNNER_TEMP}/target/.github/lint/copied-libraries.json" ]
           then
               echo "${BRANCH} has no list of copied libraries yet (.github/lint/copied-libraries.json), so its copied libraries could not be checked. The list reaches ${BRANCH} with the pull request that brings these checks to it."
               exit 1
           fi
-          mkdir -p target/scripts
-          cp tools/scripts/ci-check-libraries.php tools/scripts/ci-check-libraries-lib.php target/scripts/
+          mkdir -p "${RUNNER_TEMP}/target/scripts"
+          cp tools/scripts/ci-check-libraries.php tools/scripts/ci-check-libraries-lib.php "${RUNNER_TEMP}/target/scripts/"
 
       - name: Compare the library list with the files
-        run: php target/scripts/ci-check-libraries.php files
+        run: php "${RUNNER_TEMP}/target/scripts/ci-check-libraries.php" files
 
       # Runs even when the comparison above found a problem, but not when
       # there was nothing to check.
       - name: Ask the OSV database about each listed version
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: php target/scripts/ci-check-libraries.php vulnerabilities
+        run: php "${RUNNER_TEMP}/target/scripts/ci-check-libraries.php" vulnerabilities
 
   # Collects the results, keeps one issue up to date, and fails the run when
   # anything failed. A run somebody cancelled reports nothing.
