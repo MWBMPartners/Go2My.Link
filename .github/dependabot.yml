@@ -24,14 +24,28 @@
 # where alpha / beta / release-candidate (which may be deployed for testing)
 # would otherwise fall behind main on action pins.
 #
-# GROUPING: each entry groups every github-actions bump into ONE pull request
-# per branch (a "grouped update"), so a week's action bumps arrive as a single
-# mergeable PR per tier instead of several racing PRs (see #168/#169/#171).
+# ONE PULL REQUEST PER BRANCH (owner rule, D-146): each entry puts every
+# github-actions version update into ONE pull request per branch (a "grouped
+# update"), and the main entry also puts every security update into one, so
+# pull requests do not race each other to merge (see #168/#169/#171).
+# What GitHub cannot combine, so the most there can be at once is:
+#   - version updates and security updates never share a pull request: on
+#     main there can be one of each;
+#   - security updates only ever go to main (copies to the other branches
+#     are added to one backport pull request per branch);
+#   - if a second ecosystem (npm, composer...) is ever added, put it in the
+#     same group per branch with `multi-ecosystem-groups`. GitHub documents
+#     that for version updates; whether it also joins security updates of
+#     different ecosystems was not checked, so expect one security pull
+#     request per ecosystem unless GitHub's documentation says otherwise.
+# dependabot-auto-merge.yml merges one pull request per branch at a time, and
+# only one that already contains the branch's newest commit.
 # The group's name, "weekly-action-updates", appears in the branch name of
 # every routine pull request. backport-dependencies.yml relies on that to tell
 # a routine update (already sent to every branch by this file) from a
 # security update, and scripts/ci-dependabot-merge-lib.php names it too: change
-# all three together. Never set `applies-to: security-updates` on this group.
+# all three together. Security updates have their own group,
+# "security-action-fixes", whose name must never contain the routine one.
 #
 # COOLDOWN (supply-chain safety): Dependabot waits until a new release of an
 # action has existed for 7 days before offering it. A release that turns out
@@ -84,6 +98,13 @@ updates:
       default-days: 7
     groups:
       weekly-action-updates:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      # Every security update for main in ONE pull request (security
+      # updates only ever go to main, so the other entries have no such group).
+      security-action-fixes:
+        applies-to: security-updates
         patterns:
           - "*"
 
@@ -107,6 +128,7 @@ updates:
       default-days: 7
     groups:
       weekly-action-updates:
+        applies-to: version-updates
         patterns:
           - "*"
 
@@ -130,6 +152,7 @@ updates:
       default-days: 7
     groups:
       weekly-action-updates:
+        applies-to: version-updates
         patterns:
           - "*"
 
@@ -153,5 +176,6 @@ updates:
       default-days: 7
     groups:
       weekly-action-updates:
+        applies-to: version-updates
         patterns:
           - "*"

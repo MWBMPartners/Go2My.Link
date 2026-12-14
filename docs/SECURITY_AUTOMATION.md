@@ -1,8 +1,9 @@
 # 🔐 Security automation: what runs by itself, and what only you can switch on
 
-Written 2026-12-14 for owner decisions **D-142** (free tools only, the repository stays private) and **D-143**
-(Dependabot update pull requests merge themselves on all four branches once every check has passed). The
-checks on every pull request are described in [CI_CHECKS.md](CI_CHECKS.md).
+Written 2026-12-14 for owner decisions **D-142** (the repository stays private; free tools are the lasting cover),
+**D-143** (Dependabot update pull requests merge themselves on all four branches once every check has passed),
+**D-145** (GitHub's paid security features on a 30-day trial) and **D-146** (one update pull request per branch).
+The checks on every pull request are described in [CI_CHECKS.md](CI_CHECKS.md).
 
 > ⚠️ **None of this has run on GitHub yet.** It was tested on a Mac only (see "What was tested" at the end). It
 > also does nothing until its files reach each branch by pull request (see "When it starts working").
@@ -11,19 +12,21 @@ checks on every pull request are described in [CI_CHECKS.md](CI_CHECKS.md).
 
 | What | What it does | Where |
 |---|---|---|
-| Dependabot version updates | Every Monday, one pull request per branch (`main`, `alpha`, `beta`, `release-candidate`) that moves the GitHub Actions the workflows use to their newest release. A new release is only offered once it is **7 days old** (the "cooldown"), so a release that turns out to be malicious is usually withdrawn before it reaches us. | `.github/dependabot.yml` |
-| Dependabot security updates | When an action the workflows use has a known security fault, Dependabot opens a pull request at once (no 7-day wait). GitHub only ever opens these against `main`. | Repository setting (on) |
+| Dependabot version updates | Every Monday, **one** pull request per branch (`main`, `alpha`, `beta`, `release-candidate`) that moves all the GitHub Actions the workflows use to their newest release. A new release is only offered once it is **7 days old** (the "cooldown"), so a release that turns out to be malicious is usually withdrawn before it reaches us. | `.github/dependabot.yml` |
+| Dependabot security updates | When an action the workflows use has a known security fault, Dependabot opens a pull request at once (no 7-day wait), with **all** such fixes in one pull request. GitHub only ever opens these against `main`. | Repository setting (on) and `.github/dependabot.yml` |
 | Dependabot alerts | GitHub lists known faults in the actions the workflows use, on the **Security** tab. | Repository setting (on) |
 | Merging themselves (D-143) | A Dependabot pull request into any of the four branches merges itself once **all** its checks have run and passed. See "How the merge decides" below. | `.github/workflows/dependabot-auto-merge.yml` and `scripts/ci-dependabot-merge.php` |
-| Copying security fixes to the other branches | When a Dependabot **security** update (or a pull request a person labelled `security`) is merged into `main`, a pull request with the same change is opened on `alpha`, `beta` and `release-candidate`. Routine weekly updates are not copied: Dependabot already sends those to every branch. If a branch already has the change, it says so and does nothing. If the change does not fit, it opens an issue instead. | `.github/workflows/backport-dependencies.yml` |
+| Copying security fixes to the other branches | When a Dependabot **security** update (or a pull request a person labelled `security`) is merged into `main`, the same change is copied to `alpha`, `beta` and `release-candidate`, into **one** backport pull request per branch (a later fix is added to the one already open). Routine weekly updates are not copied: Dependabot already sends those to every branch. If a branch already has the change, it says so and does nothing. If the change does not fit, it opens an issue instead. | `.github/workflows/backport-dependencies.yml` |
 | Weekly security scan (D-142) | Every Monday morning, all four branches are checked as they are at that moment: a **secret search** (gitleaks, over that branch's history), a **code security scan** (Semgrep, over that branch's `web/` folder) and the **copied libraries** (the list compared with the files, then each version sent to the public OSV database). Any failure fails the run (GitHub e-mails you about a failed scheduled run) and opens, or adds to, one issue called "Weekly security scan found problems". A later clean run closes it. | `.github/workflows/security-scan.yml` |
 | Checks on every pull request | Tests, PHP checks, the secret scan, the library checks and the others. | `ci.yml`, `standards.yml`, `quality.yml`, `lint.yml`; see [CI_CHECKS.md](CI_CHECKS.md) |
 
+The free tools above are the **lasting** cover. The paid GitHub features are on only for a trial; see "GitHub's
+paid features: on for a 30-day trial".
+
 ### How the merge decides
 
-The merge workflow starts each time one of the four pull request workflows (CI, Standards, Quality, Lint
-Workflows) finishes. It merges only when **every one** of these is true, and it writes the reasons in the run's
-summary when it does not:
+The merge workflow starts each time a workflow that can run on a Dependabot commit finishes. It merges only when
+**every one** of these is true, and it writes the reasons in the run's summary when it does not:
 
 1. The pull request is open, not a draft, opened by Dependabot itself, from a `dependabot/github_actions/...`
    branch of this repository, into `main`, `alpha`, `beta` or `release-candidate`.
@@ -31,16 +34,36 @@ summary when it does not:
    person.
 3. It only changes workflow files, and in them only the `uses:` lines that name an action by its full commit
    fingerprint (SHA).
-4. All four workflows ran on its newest commit, have finished and passed. **"No checks" never counts as a
-   pass.**
-5. These checks each ran and passed: `Frontend (ubuntu-latest)`, `Backend (ubuntu-latest)`,
+4. CI, Standards, Quality and Lint Workflows ran on its newest commit as a pull request and passed, and
+   **every** other run on that commit (for example the run started by Dependabot's push, or CodeQL while it is
+   on) has finished and passed. **"No checks" never counts as a pass.**
+5. These checks each ran and every copy of them passed: `Frontend (ubuntu-latest)`, `Backend (ubuntu-latest)`,
    `Tests (Integration) (ubuntu-latest)`, `Backend (PHP 8.5)`, `Tests (Integration, PHP 8.5)`, `Secret scan`,
    `Changelog updated`, `actionlint`, `Copied libraries listed`. Every other check has finished, and anything
-   not made by GitHub Actions passed.
+   not made by GitHub Actions (CodeQL's summary, for example) passed.
+6. It already contains the newest commit of its branch. So when two update pull requests are open for one
+   branch, the second can only merge after Dependabot has brought it up to date and its checks have run again.
+   Merges into one branch also happen one at a time.
 
-Checks marked "warning only" may show red without stopping the merge, the same as for a person merging.
-GitHub is told to merge only the exact commit that was checked, so a commit arriving at the last moment stops
-it. The pull request's own code is never run by the merge workflow.
+If the only obstacle is something still running, it asks again every minute for up to 20 minutes. Checks
+marked "warning only" may show red without stopping the merge, the same as for a person merging. GitHub is told
+to merge only the exact commit that was checked, so a commit arriving at the last moment stops it. The pull
+request's own code is never run by the merge workflow.
+
+### One update pull request per branch (D-146), and what GitHub cannot combine
+
+Dependabot puts all version updates for a branch into one pull request, and all security updates into one.
+GitHub cannot do better than this:
+
+- **Version updates and security updates never share a pull request.** On `main` there can be one of each at
+  the same time. The merge workflow then merges one, and the other waits until Dependabot has brought it up to
+  date (rule 6). If Dependabot does not do that by itself, comment `@dependabot rebase` on it.
+- **Security updates only ever go to `main`.** Their copies to the other branches arrive as one backport pull
+  request per branch, which is separate from that branch's Dependabot pull request (GitHub has no way to add our
+  copy to Dependabot's pull request).
+- **A second kind of dependency** (npm, Composer...) would need `multi-ecosystem-groups` in `dependabot.yml` to
+  share the branch's pull request. GitHub documents that for version updates; whether it also joins security
+  updates of different kinds was not checked.
 
 ## 🚦 When it starts working
 
@@ -54,15 +77,59 @@ GitHub reads `dependabot.yml`, the merge workflow's trigger and the weekly sched
 - The weekly scan reports a branch that does not yet have `.github/lint/copied-libraries.json` as a failure, with
   a sentence saying why. That keeps appearing until the files reach that branch.
 
+## 💷 GitHub's paid features: on for a 30-day trial (D-145)
+
+From about **2026-12-14**, these are switched on as a **free 30-day trial**: **GitHub Code Security**,
+**secret scanning** with **push protection**, **non-provider patterns** and **validity checks**, and **CodeQL
+default setup** (for GitHub Actions workflows and JavaScript/TypeScript, with the extended queries). The exact
+end date is on the organisation's **Settings → Billing and licensing** page; put a reminder in your calendar a
+week before it.
+
+**Before the trial ends, decide for each one: keep it and pay, or switch it off**, so that nothing is billed
+unexpectedly. Prices: **check GitHub's pricing page** (<https://github.com/pricing> and
+<https://github.com/security/plans>). The menu names below are as GitHub described them in December 2026 and were
+not clicked through for this guide.
+
+1. **CodeQL:** repository → **Settings** → **Advanced Security** (on some accounts **Code security**) → **Code
+   scanning** → **CodeQL analysis** → the **…** button → **Disable CodeQL**.
+2. **Secret scanning, push protection, non-provider patterns, validity checks:** same page → switch off
+   **Secret Protection** (this covers all four). If they appear as separate switches, switch each off.
+3. **Code Security:** same page → switch off **Code Security**.
+4. **Check:** the organisation's **Settings → Billing and licensing** shows no paid security licences in use
+   for this repository; the repository's **Security** tab no longer offers code or secret scanning.
+
+What each adds while it is on, and what covers the same ground once it is off:
+
+| Paid feature | What it adds | Lasting free cover |
+|---|---|---|
+| Secret scanning and push protection | Spots secrets on every push and can **stop** a push that contains one. | gitleaks on every pull request and push (`standards.yml`) and weekly on each branch. It cannot stop a push; it reports afterwards. |
+| CodeQL default setup | Code scanning of the workflow files and the JavaScript, shown on the Security tab and as checks on pull requests. **CodeQL does not read PHP.** | Semgrep (reads PHP and JavaScript) on every pull request (warning only, `quality.yml`) and weekly on each branch; actionlint for the workflow files. |
+| Code Security (other parts, such as dependency review) | Not used by any workflow here. | Dependabot alerts and security updates (free). |
+
+**Nothing added here depends on the paid features.** There is no `codeql.yml` (it would clash with default
+setup) and no dependency review step. While CodeQL is on, its checks on a Dependabot pull request must finish
+and pass like any other (rules 4 and 5); once it is off they simply do not appear, and nothing fails because of
+that.
+
+Private vulnerability reporting is a separate, free feature, but GitHub does not offer it for this private
+repository (checked 2026-12-14: the setting is not found). `.github/SECURITY.md` still tells people to use it;
+see "Known findings".
+
+**Actions minutes:** on a private repository each run uses the organisation's monthly allowance; above it,
+minutes are charged (check GitHub's pricing page and the organisation's **Settings → Billing and licensing**). The
+merge workflow uses about a minute per decision, up to 20 when it waits; the weekly scan about 30–60 minutes in
+total each week. These figures are estimates; nothing has run.
+
 ## 👤 Steps only you can do in GitHub
 
 Do them in this order. Each says what, where, why and how to check it worked.
 
-### Step 1: make one token for the robots
+### Step 1: make one token for the robots (needed in practice)
 
-**Why.** Every Dependabot pull request here changes workflow files. GitHub may refuse to let a workflow's own
-built-in token merge or push such a change, and changes made with that token do not start other workflows (so
-copied fixes would arrive without their checks running). A token you create does not have those limits.
+**Why.** Every Dependabot pull request here changes workflow files. GitHub normally refuses to let a workflow's
+own built-in token merge or push such a change, and changes made with that token do not start other workflows
+(so copied fixes would arrive without their checks running). A token you create does not have those limits.
+Without it, nothing will merge itself or be copied.
 
 1. On github.com, click your picture (top right) → **Settings**.
 2. Left menu, at the bottom: **Developer settings** → **Personal access tokens** → **Fine-grained tokens** →
@@ -129,8 +196,9 @@ Repository → **Settings** → **Advanced Security** (called **Code security** 
 1. **Dependency graph:** Enabled.
 2. **Dependabot alerts:** Enabled (it is).
 3. **Dependabot security updates:** Enabled (it is).
-4. **Grouped security updates:** leave **off**. The copying workflow tells a security update from a routine one
-   because security updates arrive one at a time.
+4. **Grouped security updates:** either setting works. `dependabot.yml` already puts all security updates for
+   `main` into one pull request (the group `security-action-fixes`). The copying workflow recognises a security
+   update by its branch name not containing the routine group's name, which is true either way.
 
 **Check:** **Insights → Dependency graph → Dependabot** lists the four update entries from `dependabot.yml`,
 after the file is on `main`.
@@ -165,23 +233,6 @@ by itself on all four branches. Two things to know:
 Adding the required checks listed in [CI_CHECKS.md](CI_CHECKS.md) ("Owner" item 1) is still a good idea for
 people's pull requests; it does not change the merge workflow.
 
-## 💷 Paid, and therefore not used (D-142)
-
-The repository is private, so GitHub charges extra for these. Prices: **check GitHub's pricing page**
-(<https://github.com/pricing> and <https://github.com/security/plans>); none are quoted here because they
-change.
-
-| Paid feature | What it would add | What is used instead |
-|---|---|---|
-| **GitHub Secret Protection** (secret scanning, push protection) | Spots secrets on every push and can stop a push that contains one. | gitleaks on every pull request and push (`standards.yml`) and weekly on each branch. It cannot stop a push; it reports afterwards. |
-| **GitHub Code Security** (CodeQL code scanning, Copilot Autofix, dependency review) | Code scanning results on the Security tab. **CodeQL does not read PHP**, so most of this project would not be scanned anyway; it reads JavaScript and the workflow files. | Semgrep (free) on every pull request (warning only, `quality.yml`) and weekly on each branch. |
-| Private vulnerability reporting | GitHub says it is not available for this private repository (checked 2026-12-14: the setting is not found). | Nothing yet. **`.github/SECURITY.md` still tells people to use it**; see "Known findings". |
-
-Actions minutes: on a private repository each run uses the organisation's monthly allowance of minutes; above it,
-minutes are charged. Check the allowance on GitHub's pricing page and under the organisation's **Settings →
-Billing**. The merge workflow uses about a minute per decision (up to four per Dependabot pull request); the
-weekly scan about 30–60 minutes in total each week. These figures are estimates; nothing has run.
-
 ## ⚠️ Limits
 
 - **Nothing is checked on a branch until the files reach it.** See "When it starts working".
@@ -195,15 +246,18 @@ weekly scan about 30–60 minutes in total each week. These figures are estimate
 - gitleaks recognises known shapes and random-looking text; a short or ordinary-looking password can get past
   it. Semgrep's rule sets are fetched from semgrep.dev when it runs, so results can change without any change
   here.
-- The merge workflow trusts GitHub's own record of who wrote and signed each commit.
+- The merge workflow trusts GitHub's own record of who wrote and signed each commit. Somebody who can already
+  push to the repository could imitate a Dependabot commit, but such a person can merge by hand anyway.
+- A pull request that is behind its branch waits for Dependabot to bring it up to date (rule 6). If Dependabot
+  does not, it stays open until somebody comments `@dependabot rebase` or merges it by hand.
 - **Uploads (once `SFTP_ENABLED` is `true`).** A merge made with `AUTOMERGE_TOKEN` counts as a push, so a
   Dependabot update that changes `sftp-deploy.yml` on `main`, `alpha` or `beta` starts that file's upload run,
-  which re-uploads the same `web/` files (on `main`, to the live site). A merge made with the workflow's own token
-  starts nothing. Upload is off today. Before switching it on, decide whether that is acceptable; if not, the
-  next session can stop the upload when only workflow files changed.
-- If you add another kind of dependency to `dependabot.yml` later (for example npm), its pull requests will
-  **not** merge themselves: rule 3 only allows workflow files. Change `scripts/ci-dependabot-merge-lib.php`
-  (and its tests) if that is wanted.
+  which re-uploads the same `web/` files (on `main`, to the live site). Upload is off today. Before switching it
+  on, decide whether that is acceptable; if not, the upload can be made to skip when only workflow files
+  changed.
+- If you add another kind of dependency to `dependabot.yml` later, its pull requests will **not** merge
+  themselves: rule 3 only allows workflow files. Change `scripts/ci-dependabot-merge-lib.php` (and its tests) if
+  that is wanted.
 
 ## 🔎 Known findings (2026-12-14)
 
@@ -212,6 +266,9 @@ weekly scan about 30–60 minutes in total each week. These figures are estimate
   test values, but nobody has checked. Until each is checked (and, if made-up, allowed in `.gitleaks.toml`, or
   if real, changed at its source), the `Secret scan` check fails on **every** pull request (it reads every
   branch's history), so **no Dependabot pull request will merge itself**, and the weekly scan will report them.
+- A backport pull request opened with `BACKPORT_TOKEN` is opened in the token owner's name, so the
+  `Changelog updated` check (which only lets `github-actions[bot]` skip it on `backport/` branches) fails on it.
+  A person merges backport pull requests anyway; this needs a small change to `scripts/ci-check-changelog.sh`.
 - `.github/SECURITY.md` offers GitHub's private vulnerability reporting, which this private repository does not
   have.
 
@@ -231,14 +288,15 @@ The issue lists each failed check with its branch and a link to its log.
 
 Open **Actions → Dependabot auto-merge**, the newest run for it, then its summary: it lists every reason. The
 usual ones: a check failed (fix it, or merge by hand after reading it), the branch does not have all four
-workflows yet, or a person added a commit. Merging by hand is always allowed.
+workflows yet, a person added a commit, or it is behind its branch. Merging by hand is always allowed.
 
 ## 🧪 What was tested (2026-12-14, on the owner's Mac)
 
 | Tried | Result |
 |---|---|
-| Unit tests, `php tests/run.php` (PHP 8.6) | All pass, including the new `tests/unit/ci_dependabot_merge_test.php`: the merge rules with a made-up pull request and 38 unsafe variations, the script's exit codes, and the workflow files' rules, each broken in memory to prove it is noticed. |
-| The merge rules on a real, already merged Dependabot pull request (#386, into `alpha`), read with read-only `gh api` calls | Refused, for the right reasons: not open, and Standards, Quality and five checks never ran there. Its commit and file passed rules 2 and 3, so GitHub's real answers have the shape the rules expect. |
-| actionlint 1.7.12 on all workflows | Passes at the severity `lint.yml` uses; the two new workflows pass at every severity. |
-| The "already has this change" test in the copying workflow | Tried in a throwaway git repository: an empty copy is recognised; a real conflict is not mistaken for it. |
-| Anything on GitHub | **NOT RUN.** In particular: whether the merge works with each token, whether Dependabot accepts the cooldown setting for GitHub Actions (GitHub's documentation says it does), and the weekly scan. |
+| Unit tests, `php tests/run.php` (PHP 8.6) | All pass, including the new `tests/unit/ci_dependabot_merge_test.php`: the merge rules with a made-up pull request and its unsafe variations, when to wait, the script's exit codes, and the workflow files' rules, each broken in memory to prove it is noticed. |
+| The merge rules on a real, already merged Dependabot pull request (#386, into `alpha`), read with read-only `gh api` calls | Refused, for the right reasons: not open, Standards, Quality and five checks never ran there, and `alpha` has moved on since. Its commit and file passed rules 2 and 3, and its passed push run did not count against it, so GitHub's real answers have the shape the rules expect. |
+| actionlint 1.7.12 on all workflows | Passes at the severity `lint.yml` uses; the new and changed workflows also pass with ShellCheck warnings switched on. |
+| The "already has this change" test in the copying workflow | Tried in a throwaway git repository: an empty copy is recognised; a real conflict and a missing commit are not mistaken for it. |
+| An independent review (a second Claude Opus session) | Found no way to merge an unsafe pull request. Its findings (stalls when another workflow finished last, push runs not counted, the "already there" test too loose, the report job on a cancelled run) were fixed. |
+| Anything on GitHub | **NOT RUN.** In particular: whether the merge works with each token, whether Dependabot accepts the cooldown and the security-update group for GitHub Actions, whether GitHub starts the merge workflow when CodeQL finishes, and the weekly scan. |

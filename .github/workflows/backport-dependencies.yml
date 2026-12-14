@@ -46,6 +46,9 @@
 #   - A target branch that does not exist yet is skipped cleanly.
 #   - A branch that already has the change is skipped with a note, not an
 #     issue.
+#   - One backport pull request per branch (owner rule): a fix merged while
+#     an earlier backport pull request for that branch is still open is added
+#     to it instead of opening a second one.
 #   - On a cherry-pick CONFLICT it pushes NOTHING; it opens a tracking issue so
 #     a human can backport by hand. It can never leave a branch half-modified.
 #
@@ -172,6 +175,11 @@ jobs:
       pull-requests: write
       issues: write
     runs-on: ubuntu-latest
+    # One run at a time per branch, so two fixes merged close together add
+    # to the same backport pull request instead of racing to open two.
+    concurrency:
+      group: backport-to-${{ matrix.target }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -213,16 +221,30 @@ jobs:
 
           git fetch origin "${TARGET}"
 
-          BACKPORT_BRANCH="backport/pr-${PR_NUMBER}/${TARGET}"
+          # ---- One backport pull request per branch (owner rule). ----------
+          # If one is already open for this branch, add this fix to it rather
+          # than opening a second pull request that would race it.
+          EXISTING="$(gh pr list --repo "${REPOSITORY}" --base "${TARGET}" --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("backport/security/"))] | first | .headRefName // empty')"
 
-          # If a previous run already opened this backport, do nothing.
-          if git ls-remote --exit-code --heads origin "${BACKPORT_BRANCH}" >/dev/null 2>&1
+          if [ -n "${EXISTING}" ]
           then
-            echo "::notice::Backport branch '${BACKPORT_BRANCH}' already exists — skipping."
-            exit 0
-          fi
+            BACKPORT_BRANCH="${EXISTING}"
+            git fetch origin "${BACKPORT_BRANCH}"
+            git checkout -B "${BACKPORT_BRANCH}" "origin/${BACKPORT_BRANCH}"
+            echo "Adding #${PR_NUMBER} to the open backport pull request on ${BACKPORT_BRANCH}."
+          else
+            BACKPORT_BRANCH="backport/security/${TARGET}-pr-${PR_NUMBER}"
 
-          git checkout -B "${BACKPORT_BRANCH}" "origin/${TARGET}"
+            # A branch of this name with no open pull request: an earlier run
+            # got half-way. Leave it for a person rather than guess.
+            if git ls-remote --exit-code --heads origin "${BACKPORT_BRANCH}" >/dev/null 2>&1
+            then
+              echo "::warning::Branch '${BACKPORT_BRANCH}' exists but has no open pull request; open one from it by hand, or delete it and run this workflow again."
+              exit 0
+            fi
+
+            git checkout -B "${BACKPORT_BRANCH}" "origin/${TARGET}"
+          fi
 
           # ---- Cherry-pick the merged change. -------------------------------
           # A merge commit (two parents) needs `-m 1`: its change against the
@@ -245,11 +267,11 @@ jobs:
           then
             CHERRY_OK="yes"
           else
-            # Stopped with nothing changed and nothing in conflict: the branch
-            # already has this change, so the pick came out empty.
-            git diff --quiet && git diff --cached --quiet
-            UNCHANGED="$?"
-            if [ "${UNCHANGED}" -eq 0 ]
+            # The pick stopped part-way (so git still has CHERRY_PICK_HEAD)
+            # with nothing changed and nothing in conflict: the branch already
+            # has this change and the pick came out empty. Any other failure
+            # (a conflict, a missing commit) is NOT treated as "already there".
+            if git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null && [ -z "$(git status --porcelain --untracked-files=no)" ]
             then
               ALREADY_THERE="yes"
             fi
@@ -259,15 +281,15 @@ jobs:
 
           if [ "${ALREADY_THERE}" = "yes" ]
           then
-            echo "::notice::'${TARGET}' already has the change from #${PR_NUMBER}; nothing to copy."
+            echo "::notice::'${BACKPORT_BRANCH}' already has the change from #${PR_NUMBER}; nothing to copy."
             exit 0
           fi
 
           # ---- Conflict path: push NOTHING, open a tracking issue. ----------
           if [ "${CHERRY_OK}" != "yes" ]
           then
-            ISSUE_BODY="$(printf 'The automated backport of #%s ("%s") onto `%s` hit a merge conflict, so it was NOT pushed.\n\nThis is a security fix that landed on `main` and must also reach the `%s` tier. Please cherry-pick it by hand:\n\n```\ngit fetch origin\ngit checkout -B backport/pr-%s/%s origin/%s\ngit cherry-pick %s   # add -m 1 if it is a merge commit; resolve conflicts\ngit push -u origin backport/pr-%s/%s\n```\n\nOpened automatically by .github/workflows/backport-dependencies.yml.' \
-              "${PR_NUMBER}" "${PR_TITLE}" "${TARGET}" "${TARGET}" "${PR_NUMBER}" "${TARGET}" "${TARGET}" "${MERGE_SHA}" "${PR_NUMBER}" "${TARGET}")"
+            ISSUE_BODY="$(printf 'The automated backport of #%s ("%s") onto `%s` hit a merge conflict, so it was NOT pushed.\n\nThis is a security fix that landed on `main` and must also reach the `%s` tier. Please cherry-pick it by hand:\n\n```\ngit fetch origin\ngit checkout -B backport/security/%s-pr-%s origin/%s\ngit cherry-pick %s   # add -m 1 if it is a merge commit; resolve conflicts\ngit push -u origin backport/security/%s-pr-%s\n```\n\nOpened automatically by .github/workflows/backport-dependencies.yml.' \
+              "${PR_NUMBER}" "${PR_TITLE}" "${TARGET}" "${TARGET}" "${TARGET}" "${PR_NUMBER}" "${TARGET}" "${MERGE_SHA}" "${TARGET}" "${PR_NUMBER}")"
 
             gh issue create \
               --title "Manual backport needed: #${PR_NUMBER} → ${TARGET}" \
@@ -287,6 +309,12 @@ jobs:
           then
             echo "::error::GitHub refused the push of ${BACKPORT_BRANCH}. A change to a workflow file can only be pushed with a token that has the Workflows permission: add the BACKPORT_TOKEN secret (docs/SECURITY_AUTOMATION.md), then run this workflow by hand with pull request number ${PR_NUMBER}."
             exit 1
+          fi
+
+          if [ -n "${EXISTING}" ]
+          then
+            gh pr comment "${BACKPORT_BRANCH}" --repo "${REPOSITORY}" --body "Also added: the fix from #${PR_NUMBER} (${PR_TITLE})." || echo "::warning::Pushed, but could not comment on the open backport pull request."
+            exit 0
           fi
 
           PR_BODY="$(printf 'Automated backport of #%s onto `%s`.\n\nDependabot *security* updates and GitHub security fixes only target the default branch (`main`), so this propagates the fix to the `%s` tier to keep it patched. Review and merge.\n\nOpened by .github/workflows/backport-dependencies.yml.' \

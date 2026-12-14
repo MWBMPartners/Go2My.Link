@@ -17,11 +17,13 @@
  *       Print the number of the one open pull request from this repository
  *       whose newest commit is <commit>.
  *   php scripts/ci-dependabot-merge.php decide <folder> <owner/name> <commit>
- *       Read pull.json, commits.json, files.json, runs.json, checks.json and
- *       status.json from <folder> and print every reason not to merge.
+ *       Read pull.json, commits.json, files.json, runs.json, checks.json,
+ *       status.json and compare.json from <folder> and print every reason
+ *       not to merge.
  *
  * Exit status: 0 go ahead, 1 do not merge (the reasons are printed), 2 the
- * command was wrong. Nothing here talks to GitHub or changes anything; the
+ * command was wrong, 3 do not merge YET: something is still running and
+ * nothing has failed, so it is worth asking again in a minute. Nothing here talks to GitHub or changes anything; the
  * rules are in scripts/ci-dependabot-merge-lib.php.
  *
  * @package    Go2My.Link
@@ -89,6 +91,7 @@ if ($mode === 'decide') // May it merge.
         'runs'       => g2mlDependabotMergeCli_read($source . '/runs.json'),            // The workflow runs.
         'checks'     => g2mlDependabotMergeCli_read($source . '/checks.json'),          // The check runs.
         'status'     => g2mlDependabotMergeCli_read($source . '/status.json'),          // The older statuses.
+        'compare'    => g2mlDependabotMergeCli_read($source . '/compare.json'),         // Up to date with its branch.
     );
     $reasons = g2mlDependabotMerge_reasons($facts); // Every reason not to merge.
 
@@ -99,6 +102,11 @@ if ($mode === 'decide') // May it merge.
         foreach ($reasons as $reason) // Each reason.
         {
             echo '- ' . $reason . PHP_EOL; // One per line.
+        }
+
+        if (g2mlDependabotMerge_worthWaiting($facts)) // Only things still running stand in the way.
+        {
+            exit(3); // Ask again shortly.
         }
 
         exit(1); // Do not merge.

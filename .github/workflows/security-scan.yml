@@ -31,8 +31,8 @@
 # its check with a plain message: the files reach each branch by pull request.
 #
 # FREE TOOLS ONLY (D-142): the repository is private, so GitHub's own secret
-# scanning and CodeQL code scanning would cost extra; this uses free tools on
-# GitHub's runners instead. Scheduled workflows only run from the default
+# scanning and CodeQL code scanning cost extra (they are on only for a 30-day
+# trial, D-145); these free tools are the lasting cover. Scheduled workflows only run from the default
 # branch, so this does nothing until this file is on main.
 # Plain-English guide: docs/SECURITY_AUTOMATION.md.
 #
@@ -193,14 +193,14 @@ jobs:
         run: php target/scripts/ci-check-libraries.php vulnerabilities
 
   # Collects the results, keeps one issue up to date, and fails the run when
-  # anything failed.
+  # anything failed. A run somebody cancelled reports nothing.
   report:
     name: Report
     needs:
       - secret-search
       - code-scan
       - copied-libraries
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -212,13 +212,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           TITLE="Weekly security scan found problems"
           EXPECTED=12
-          gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100" > "${RUNNER_TEMP}/jobs.json"
+          # filter=latest: the newest attempt of each job, so after "Re-run
+          # failed jobs" the checks that passed the first time still count.
+          gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/jobs?filter=latest&per_page=100" > "${RUNNER_TEMP}/jobs.json"
 
           # Every job but this one, and those that did not pass.
           CHECKED="$(jq '[.jobs[] | select(.name != "Report")] | length' "${RUNNER_TEMP}/jobs.json")"

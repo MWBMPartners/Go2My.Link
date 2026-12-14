@@ -109,6 +109,7 @@ function _g2mlDependabotMergeTestFacts(): array
         'runs'       => array('total_count' => count($runs), 'workflow_runs' => $runs), // The workflow runs.
         'checks'     => array('total_count' => count($checks), 'check_runs' => $checks), // The check runs.
         'status'     => array('total_count' => 0, 'state' => 'pending'), // No older statuses (GitHub then says "pending").
+        'compare'    => array('behind_by' => 0), // Up to date with its branch.
     );
 }
 
@@ -149,6 +150,11 @@ test('Dependabot merge rules: every unsafe case is refused (D-143)', function ()
         'a workflow was cancelled'      => function (array &$facts): void { $facts['runs']['workflow_runs'][2]['conclusion'] = 'cancelled'; },
         'a required workflow missing'   => function (array &$facts): void { array_pop($facts['runs']['workflow_runs']); $facts['runs']['total_count'] = count($facts['runs']['workflow_runs']); },
         'only a push run, no PR run'    => function (array &$facts): void { $facts['runs']['workflow_runs'][3]['event'] = 'push'; },
+        'a push run on the branch failed' => function (array &$facts): void { $facts['runs']['workflow_runs'][] = array('id' => 300, 'workflow_id' => 13, 'name' => 'Lint Workflows', 'head_sha' => $facts['head_sha'], 'event' => 'push', 'status' => 'completed', 'conclusion' => 'failure'); $facts['runs']['total_count'] = count($facts['runs']['workflow_runs']); },
+        'another workflow still running' => function (array &$facts): void { $facts['runs']['workflow_runs'][] = array('id' => 301, 'workflow_id' => 40, 'name' => 'MariaDB Import Check', 'head_sha' => $facts['head_sha'], 'event' => 'pull_request', 'status' => 'in_progress', 'conclusion' => null); $facts['runs']['total_count'] = count($facts['runs']['workflow_runs']); },
+        'CodeQL\'s own run failed'      => function (array &$facts): void { $facts['runs']['workflow_runs'][] = array('id' => 302, 'workflow_id' => 41, 'name' => 'CodeQL', 'head_sha' => $facts['head_sha'], 'event' => 'dynamic', 'status' => 'completed', 'conclusion' => 'failure'); $facts['runs']['total_count'] = count($facts['runs']['workflow_runs']); },
+        'CodeQL\'s summary check failed' => function (array &$facts): void { $facts['checks']['check_runs'][] = array('id' => 998, 'name' => 'CodeQL', 'app' => array('slug' => 'github-advanced-security'), 'status' => 'completed', 'conclusion' => 'failure'); $facts['checks']['total_count'] = count($facts['checks']['check_runs']); },
+        'one copy of a required check failed' => function (array &$facts): void { $facts['checks']['check_runs'][] = array('id' => 1, 'name' => 'actionlint', 'app' => array('slug' => 'github-actions'), 'status' => 'completed', 'conclusion' => 'failure'); $facts['checks']['total_count'] = count($facts['checks']['check_runs']); },
         'not every run was read'        => function (array &$facts): void { $facts['runs']['total_count'] = 99; },
         'a required check failed'       => function (array &$facts): void { $facts['checks']['check_runs'][0]['conclusion'] = 'failure'; },
         'a required check missing'      => function (array &$facts): void { array_shift($facts['checks']['check_runs']); $facts['checks']['total_count'] = count($facts['checks']['check_runs']); },
@@ -161,6 +167,8 @@ test('Dependabot merge rules: every unsafe case is refused (D-143)', function ()
         'statuses unreadable'           => function (array &$facts): void { $facts['status'] = null; },
         'the pull request unreadable'   => function (array &$facts): void { $facts['pull'] = null; },
         'a bad commit name'             => function (array &$facts): void { $facts['head_sha'] = 'not-a-commit'; },
+        'the branch moved on'           => function (array &$facts): void { $facts['compare']['behind_by'] = 1; },
+        'up to date unknown'            => function (array &$facts): void { $facts['compare'] = array('message' => 'Not Found'); },
     );
 
     foreach ($cases as $label => $change) // Each unsafe case.
@@ -184,6 +192,33 @@ test('Dependabot merge rules: the newest run of a workflow decides, so a re-run 
     $old['id'] = 9999; // Now the failed run is the newer one.
     $facts['runs']['workflow_runs'][count($facts['runs']['workflow_runs']) - 1] = $old; // Replace it.
     assert_true(count(g2mlDependabotMerge_reasons($facts)) > 0, 'The newer failed run decides'); // Refused.
+});
+
+test('Dependabot merge rules: it waits only while something is still running and nothing failed (D-143)', function (): void
+{
+    $facts = _g2mlDependabotMergeTestFacts(); // A good set.
+    assert_false(g2mlDependabotMerge_worthWaiting($facts), 'Everything finished: nothing to wait for'); // Done already.
+
+    $running = $facts; // A copy.
+    $running['runs']['workflow_runs'][0]['status'] = 'in_progress'; // CI still going.
+    $running['runs']['workflow_runs'][0]['conclusion'] = null; // No result yet.
+    assert_true(g2mlDependabotMerge_worthWaiting($running), 'CI still running: worth waiting'); // Wait.
+
+    $checkRunning = $facts; // A copy.
+    $checkRunning['checks']['check_runs'][0]['status'] = 'queued'; // A check not started.
+    assert_true(g2mlDependabotMerge_worthWaiting($checkRunning), 'A check still queued: worth waiting'); // Wait.
+
+    $failed = $running; // Running, and...
+    $failed['runs']['workflow_runs'][1]['conclusion'] = 'failure'; // ...another already failed.
+    assert_false(g2mlDependabotMerge_worthWaiting($failed), 'Something failed: waiting cannot help'); // Give up.
+
+    $missing = $running; // Running, but...
+    array_pop($missing['runs']['workflow_runs']); // ...one required workflow never started.
+    assert_false(g2mlDependabotMerge_worthWaiting($missing), 'A required workflow never started: the branch may not have it'); // Give up.
+
+    $unreadable = $running; // Running, but...
+    $unreadable['runs'] = null; // ...the runs cannot be read.
+    assert_false(g2mlDependabotMerge_worthWaiting($unreadable), 'Unreadable answers are not waited on'); // Give up.
 });
 
 test('Dependabot merge rules: picking the pull request refuses none, several, closed and forks (D-143)', function (): void
@@ -214,7 +249,7 @@ test('Dependabot merge script: exit 0 only for a safe pull request, 1 otherwise 
     $folder = sys_get_temp_dir() . '/g2ml-merge-' . bin2hex(random_bytes(8)); // A throwaway folder.
     mkdir($folder); // Make it.
     $facts  = _g2mlDependabotMergeTestFacts(); // A good set.
-    $names  = array('pull', 'commits', 'files', 'runs', 'checks', 'status'); // One file each.
+    $names  = array('pull', 'commits', 'files', 'runs', 'checks', 'status', 'compare'); // One file each.
     $script = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 2) . '/scripts/ci-dependabot-merge.php'); // How to run it.
     $tail   = escapeshellarg($facts['repository']) . ' ' . escapeshellarg($facts['head_sha']); // Repository and commit.
 
@@ -229,6 +264,14 @@ test('Dependabot merge script: exit 0 only for a safe pull request, 1 otherwise 
         $status = 0; // Its exit status.
         exec($script . ' decide ' . escapeshellarg($folder) . ' ' . $tail . ' 2>&1', $output, $status); // Run it.
         assert_same(0, $status, implode("\n", $output)); // Go ahead.
+
+        $running = $facts['runs']; // The runs, with...
+        $running['workflow_runs'][0]['status'] = 'in_progress'; // ...CI still going.
+        file_put_contents($folder . '/runs.json', json_encode($running)); // Save it.
+        $output = array(); // Reset.
+        exec($script . ' decide ' . escapeshellarg($folder) . ' ' . $tail . ' 2>&1', $output, $status); // Run it.
+        assert_same(3, $status, 'Still running and nothing failed: "not yet"'); // Ask again later.
+        file_put_contents($folder . '/runs.json', json_encode($facts['runs'])); // Put the finished runs back.
 
         unlink($folder . '/checks.json'); // A missing answer.
         $output = array(); // Reset.
@@ -407,12 +450,15 @@ function _g2mlDependabotMergeTestWorkflowProblems(string $text): array
     }
 
     $needs = array(
-        "github.event.workflow_run.event == 'pull_request'"                           => 'only act after a pull request run',
         "github.event.workflow_run.conclusion == 'success'"                           => 'only act after a passed run',
         'github.event.workflow_run.head_repository.full_name == github.repository'    => 'refuse pull requests from forks',
         'php scripts/ci-dependabot-merge.php pick'                                     => 'pick the pull request with the script',
         'php scripts/ci-dependabot-merge.php decide'                                   => 'decide with the script',
         'persist-credentials: false'                                                   => 'keep the checkout from storing a token',
+        "github.event.workflow_run.actor.login == 'dependabot[bot]'"                   => 'only act on runs Dependabot started',
+        '[ "${attempt}" -ge 20 ]'                                                      => 'stop waiting after 20 attempts',
+        '      group: dependabot-auto-merge-${{ github.event.workflow_run.head_sha }}' => 'take decisions for one commit one at a time',
+        'repos/${REPOSITORY}/compare/${base}...${HEAD_SHA}'                            => 'check the pull request is up to date with its branch',
     );
 
     foreach ($needs as $needle => $meaning) // Each must-have of the deciding job.
@@ -466,9 +512,19 @@ function _g2mlDependabotMergeTestWorkflowProblems(string $text): array
         $problems[] = 'a run: script contains a ${{ }} expression'; // Values go through env: only.
     }
 
-    if (!str_contains($text, 'group: dependabot-auto-merge-${{ github.event.workflow_run.head_sha }}') || !str_contains($text, 'cancel-in-progress: false')) // Two decisions could overlap.
+    if (!str_contains($decide, 'cancel-in-progress: false')) // A running decision could be thrown away.
     {
-        $problems[] = 'decisions for one commit are not taken one at a time'; // Two merges could race.
+        $problems[] = 'a running decision can be cancelled by a newer start'; // It must finish.
+    }
+
+    if (!str_contains($merge, '      group: dependabot-merge-${{ needs.decide.outputs.base }}')) // Two merges into one branch could race.
+    {
+        $problems[] = 'merges into one branch are not taken one at a time'; // One branch, one merge at a time.
+    }
+
+    if (!str_contains($merge, '--json state') || strpos($merge, '--json state') > strpos($merge, 'gh pr merge')) // Could try to merge twice.
+    {
+        $problems[] = 'the merge does not first check the pull request is still open'; // Two decisions could both say yes.
     }
 
     return $problems; // All of them.
@@ -489,10 +545,15 @@ test('dependabot-auto-merge.yml rules: each way of breaking the design is notice
         array('a pull_request trigger added',  "    types:\n      - completed\n", "    types:\n      - completed\n  pull_request:\n"),
         array('pull_request_target added',     "    types:\n      - completed\n", "    types:\n      - completed\n  pull_request_target:\n"),
         array('a workflow dropped',            "      - Quality\n", ""),
-        array('top-level write',               "permissions:\n  contents: read\n\n# One decision", "permissions:\n  contents: write\n\n# One decision"),
-        array('top-level extra permission',    "permissions:\n  contents: read\n\n# One decision", "permissions:\n  contents: read\n  pull-requests: write\n\n# One decision"),
+        array('top-level write',               "permissions:\n  contents: read\n\njobs:", "permissions:\n  contents: write\n\njobs:"),
+        array('top-level extra permission',    "permissions:\n  contents: read\n\njobs:", "permissions:\n  contents: read\n  pull-requests: write\n\njobs:"),
         array('decide may write',              "      pull-requests: read\n      actions: read", "      pull-requests: write\n      actions: read"),
-        array('any event accepted',            "github.event.workflow_run.event == 'pull_request' &&", ""),
+        array('any actor accepted',            "github.event.workflow_run.actor.login == 'dependabot[bot]' &&", ""),
+        array('waits for ever',                "[ \"\${attempt}\" -ge 20 ]", "false"),
+        array('no open check before merging',  "--json state", "--json title"),
+        array('concurrency dropped',           "      group: dependabot-auto-merge-", "      group: other-"),
+        array('merges into a branch race',     "      group: dependabot-merge-", "      group: other-merge-"),
+        array('up-to-date check dropped',      "compare/\${base}...\${HEAD_SHA}", "commits/\${HEAD_SHA}"),
         array('failed runs accepted',          "github.event.workflow_run.conclusion == 'success' &&", ""),
         array('forks accepted',                "github.event.workflow_run.head_repository.full_name == github.repository", "true"),
         array('pull request code checked out', "        with:\n          persist-credentials: false\n", "        with:\n          ref: \${{ github.event.workflow_run.head_sha }}\n          persist-credentials: false\n"),
@@ -505,7 +566,7 @@ test('dependabot-auto-merge.yml rules: each way of breaking the design is notice
         array('any commit merged',             " --match-head-commit \"\${HEAD_SHA}\"", ""),
         array('expression pasted in a script', "          echo \"Started because", "          echo \"\${{ github.event.workflow_run.head_branch }}\"\n          echo \"Started because"),
         array('decisions overlap',             "  cancel-in-progress: false\n", "  cancel-in-progress: true\n"),
-        array('rule only in a comment',        "      github.event.workflow_run.event == 'pull_request' &&\n", "      # github.event.workflow_run.event == 'pull_request' &&\n"),
+        array('rule only in a comment',        "      github.event.workflow_run.conclusion == 'success' &&\n", "      # github.event.workflow_run.conclusion == 'success' &&\n"),
     );
 
     assert_same(array(), _g2mlDependabotMergeTestWorkflowProblems($real), 'The real file must pass before mutating it'); // Starting point.
@@ -539,6 +600,19 @@ test('the names the merge rules rely on match the real workflows (D-143)', funct
         assert_true(preg_match('/^  pull_request:[ \t]*\n(?!    )/m', _g2mlDependabotMergeTestStrip($texts[$name])) === 1, $name . ' does not run on every pull request (no pull_request trigger, or one with a filter)'); // Plain trigger, no paths or branches.
     }
 
+    // Every workflow a pull request can start must also start a decision, or it
+    // could finish last and leave the pull request waiting for ever.
+    $merge   = _g2mlDependabotMergeTestStrip(_g2mlDependabotMergeTestRead('.github/workflows/dependabot-auto-merge.yml')); // The trigger list.
+    $exempt  = array('PHP Lint' => 'starts only for changed .php files, which Dependabot never changes'); // Never runs on a Dependabot commit.
+
+    foreach ($texts as $name => $text) // Each workflow.
+    {
+        if (preg_match('/^  pull_request:/m', _g2mlDependabotMergeTestStrip($text)) === 1 && !isset($exempt[$name])) // A pull request can start it.
+        {
+            assert_true(preg_match('/^      - ' . preg_quote($name, '/') . '\s*$/m', $merge) === 1, '"' . $name . '" can run on a Dependabot pull request but does not start a decision'); // Listed.
+        }
+    }
+
     $all = implode("\n", $texts); // Every workflow's text.
 
     // Each required check, and the job "name:" line it comes from.
@@ -562,7 +636,7 @@ test('the names the merge rules rely on match the real workflows (D-143)', funct
     }
 });
 
-test('dependabot.yml: four branches, a 7-day cooldown, and the routine group the other files name (D-143)', function (): void
+test('dependabot.yml: four branches, a 7-day cooldown, one group per branch, and the names the other files use (D-143)', function (): void
 {
     $text    = _g2mlDependabotMergeTestStrip(_g2mlDependabotMergeTestRead('.github/dependabot.yml')); // Without comments.
     $entries = preg_split('/^  - package-ecosystem:/m', $text); // One piece per entry.
@@ -579,8 +653,12 @@ test('dependabot.yml: four branches, a 7-day cooldown, and the routine group the
         $targets[] = $match[1]; // Keep it.
         assert_contains('"github-actions"', $entry); // The only ecosystem.
         assert_true(preg_match('/^    cooldown:\n      default-days: 7\s*$/m', $entry) === 1, $match[1] . ' has no 7-day cooldown'); // Cooldown.
-        assert_true(preg_match('/^    groups:\n      ' . preg_quote($group, '/') . ':\s*$/m', $entry) === 1, $match[1] . ' does not group into "' . $group . '"'); // Group name.
-        assert_false(str_contains($entry, 'applies-to'), $match[1] . ': the group must not take security updates'); // Security updates stay separate.
+        assert_true(preg_match('/^    groups:\n      ' . preg_quote($group, '/') . ':\n        applies-to: version-updates\n        patterns:\n          - "\*"\s*$/m', $entry) === 1, $match[1] . ' does not put every version update into the one group "' . $group . '"'); // One pull request per branch.
+
+        if ($match[1] === 'main') // Security updates only ever go to main.
+        {
+            assert_true(preg_match('/^      security-action-fixes:\n        applies-to: security-updates\n        patterns:\n          - "\*"\s*$/m', $entry) === 1, 'main does not put every security update into one group'); // One security pull request.
+        }
     }
 
     sort($targets); // Any order.
@@ -590,6 +668,7 @@ test('dependabot.yml: four branches, a 7-day cooldown, and the routine group the
 
     $backport = _g2mlDependabotMergeTestStrip(_g2mlDependabotMergeTestRead('.github/workflows/backport-dependencies.yml')); // The backport workflow.
     assert_contains('contains("/' . $group . '-")', $backport, 'The backport workflow must skip the routine group by the same name'); // Same name.
+    assert_false(str_contains('security-action-fixes', $group), 'The security group\'s name must not contain the routine one, or security fixes would not be copied'); // Kept apart.
 });
 
 test('backport-dependencies.yml: can be asked by number, copies only security fixes, and an empty pick is not a conflict (D-143)', function (): void
@@ -603,6 +682,9 @@ test('backport-dependencies.yml: can be asked by number, copies only security fi
     assert_false(str_contains($text, '"infrastructure"'), 'The infrastructure label no longer copies a pull request'); // Narrowed.
     assert_contains('MERGE_SHA: ${{ needs.find.outputs.merge_sha }}', $text, 'The commit copied must be the one the pull request merged'); // Right commit.
     assert_contains('ALREADY_THERE="yes"', $text, 'An empty cherry-pick must be treated as "already there"'); // No false alarm.
+    assert_contains('git rev-parse -q --verify CHERRY_PICK_HEAD', $text, 'Only a pick that stopped part-way, empty, counts as "already there"'); // Not any failure.
+    assert_contains('startswith("backport/security/")', $text, 'An open backport pull request for the branch must be reused'); // One per branch.
+    assert_contains('group: backport-to-${{ matrix.target }}', $text, 'Backports to one branch must run one at a time'); // No race.
     assert_true(preg_match('/^          set \+e\n          git push -u origin/m', $text) === 1, 'A refused push must be caught and explained'); // Plain message.
 });
 
@@ -631,7 +713,8 @@ test('security-scan.yml: weekly, all four branches, three checks, one report tha
     assert_contains('--log-opts=HEAD', _g2mlDependabotMergeTestJob($text, 'secret-search'), 'The secret search must read only the branch\'s own history'); // Per branch.
     assert_contains('vulnerabilities', _g2mlDependabotMergeTestJob($text, 'copied-libraries'), 'The OSV question must be asked'); // OSV.
     assert_contains('semgrep', _g2mlDependabotMergeTestJob($text, 'code-scan'), 'Semgrep must run'); // Semgrep.
-    assert_contains('    if: ${{ always() }}', $report, 'The report must run even when a check failed'); // Always reports.
+    assert_contains('    if: ${{ !cancelled() }}', $report, 'The report must run even when a check failed, but not after a cancel'); // Reports failures.
+    assert_contains('jobs?filter=latest', $report, 'The report must read the newest attempt of each job'); // Re-runs count.
     assert_contains("      issues: write\n", $report, 'The report must be able to open an issue'); // Issue.
     assert_same(1, substr_count($text, 'issues: write'), 'Only the report may write issues'); // Least permission.
     assert_contains('EXPECTED=' . (count($jobs) * 4), $report, 'The report must expect three checks on four branches'); // A missing check is noticed.

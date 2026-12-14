@@ -28,11 +28,16 @@
  *   3. It only changes workflow files, and in them only "uses:" lines that
  *      point at an action by its full commit fingerprint (SHA).
  *   4. The workflows that must run on every pull request (CI, Standards,
- *      Quality and Lint Workflows) all ran on that commit, have finished and
- *      passed. "No checks" is never a pass.
- *   5. The named checks that matter most each ran and passed, every other
- *      check has finished, and any check or status not made by GitHub Actions
- *      passed too.
+ *      Quality and Lint Workflows) all ran on that commit as a pull request
+ *      and passed, and EVERY other run on that commit (a push run on
+ *      Dependabot's branch, CodeQL's own run...) has finished and passed.
+ *      "No checks" is never a pass.
+ *   5. The named checks that matter most each ran and every copy passed,
+ *      every other check has finished, and any check or status not made by
+ *      GitHub Actions (CodeQL's summary, for example) passed too.
+ *   6. The pull request already contains the newest commit of its branch, so
+ *      two update pull requests for one branch cannot both merge on checks
+ *      that each ran without the other.
  *
  * Warning-only jobs (those with continue-on-error) may show red without
  * stopping the merge, because their workflow still counts as passed. That
@@ -347,18 +352,68 @@ function g2mlDependabotMerge_fileReasons(mixed $files, mixed $pull): array
 }
 
 /**
- * Reasons in the workflow runs for the commit (rule 4).
+ * The newest run of each workflow for each kind of start (push, pull request,
+ * CodeQL's own...) on the commit, keyed "workflow id/event", or null when the
+ * answer cannot be read.
  *
- * @param  mixed  $runs    GitHub's answer for this commit's pull_request runs.
+ * @param  mixed  $runs    GitHub's answer for this commit's runs.
+ * @param  string $headSha
+ * @return array<string, array<string, mixed>>|null
+ */
+function g2mlDependabotMerge_latestRuns(mixed $runs, string $headSha): ?array
+{
+    $list = g2mlDependabotMerge_get($runs, array('workflow_runs')); // The runs.
+
+    if (!is_array($list) || !array_is_list($list)) // Unreadable.
+    {
+        return null; // Cannot tell.
+    }
+
+    $latest = array(); // Newest run per workflow and kind of start.
+
+    foreach ($list as $run) // Each run.
+    {
+        $workflowId = g2mlDependabotMerge_get($run, array('workflow_id')); // Which workflow.
+        $runId      = g2mlDependabotMerge_get($run, array('id'));          // Higher is newer.
+        $event      = g2mlDependabotMerge_get($run, array('event'));       // How it started.
+
+        if (!is_int($workflowId) || !is_int($runId) || !is_string($event)) // Unreadable run.
+        {
+            return null; // Cannot tell.
+        }
+
+        if (g2mlDependabotMerge_get($run, array('head_sha')) !== $headSha) // Another commit.
+        {
+            continue; // Not ours.
+        }
+
+        $key = $workflowId . '/' . $event; // One slot per workflow and kind of start.
+
+        if (!isset($latest[$key]) || $runId > $latest[$key]['id']) // Newer than the one kept.
+        {
+            $latest[$key] = $run; // Keep the newer.
+        }
+    }
+
+    return $latest; // The newest of each.
+}
+
+/**
+ * Reasons in the workflow runs for the commit (rule 4). EVERY run on the
+ * commit counts, however it started (a push run on Dependabot's branch, the
+ * pull request run, CodeQL's own run...): each must have finished and passed.
+ *
+ * @param  mixed  $runs    GitHub's answer for this commit's runs.
  * @param  string $headSha
  * @return array<int, string>
  */
 function g2mlDependabotMerge_workflowReasons(mixed $runs, string $headSha): array
 {
-    $list  = g2mlDependabotMerge_get($runs, array('workflow_runs')); // The runs.
-    $total = g2mlDependabotMerge_get($runs, array('total_count'));   // How many GitHub has.
+    $total  = g2mlDependabotMerge_get($runs, array('total_count'));       // How many GitHub has.
+    $list   = g2mlDependabotMerge_get($runs, array('workflow_runs'));     // The runs.
+    $latest = g2mlDependabotMerge_latestRuns($runs, $headSha);            // Newest of each.
 
-    if (!is_array($list) || !array_is_list($list) || !is_int($total)) // Unreadable.
+    if (!is_int($total) || !is_array($list) || $latest === null) // Unreadable.
     {
         return array('The workflow runs for the commit could not be read.'); // Never a pass.
     }
@@ -370,56 +425,37 @@ function g2mlDependabotMerge_workflowReasons(mixed $runs, string $headSha): arra
         $reasons[] = 'Not every workflow run for the commit was read.'; // Cannot vouch for the rest.
     }
 
-    $latest = array(); // The newest run of each workflow, by workflow id.
+    $passedOnPullRequest = array(); // Names of workflows whose pull request run passed.
 
-    foreach ($list as $run) // Each run.
+    foreach ($latest as $run) // The newest run of each workflow and kind of start.
     {
-        $workflowId = g2mlDependabotMerge_get($run, array('workflow_id')); // Which workflow.
-        $runId      = g2mlDependabotMerge_get($run, array('id'));          // Higher is newer.
-
-        if (!is_int($workflowId) || !is_int($runId)) // Unreadable run.
-        {
-            $reasons[] = 'A workflow run could not be read.'; // Never a pass.
-            continue; // Next run.
-        }
-
-        if (g2mlDependabotMerge_get($run, array('head_sha')) !== $headSha || g2mlDependabotMerge_get($run, array('event')) !== 'pull_request') // Not for this pull request commit.
-        {
-            continue; // Not ours; ignore it.
-        }
-
-        if (!isset($latest[$workflowId]) || $runId > $latest[$workflowId]['id']) // Newer than the one kept.
-        {
-            $latest[$workflowId] = $run; // Keep the newer.
-        }
-    }
-
-    $passedNames = array(); // Names of workflows whose newest run passed.
-
-    foreach ($latest as $run) // The newest run of each workflow.
-    {
-        $name = (string) g2mlDependabotMerge_get($run, array('name')); // The workflow's name.
+        $name   = (string) g2mlDependabotMerge_get($run, array('name'));  // The workflow's name.
+        $event  = (string) g2mlDependabotMerge_get($run, array('event')); // How it started.
+        $result = g2mlDependabotMerge_get($run, array('conclusion'));     // How it ended.
 
         if (g2mlDependabotMerge_get($run, array('status')) !== 'completed') // Still queued or running.
         {
-            $reasons[] = 'The "' . $name . '" workflow has not finished.'; // Wait for it.
+            $reasons[] = 'The "' . $name . '" workflow (' . $event . ') has not finished.'; // Wait for it.
             continue; // Next run.
         }
 
-        if (g2mlDependabotMerge_get($run, array('conclusion')) !== 'success') // Failed, cancelled, timed out...
+        if (!in_array($result, array('success', 'skipped', 'neutral'), true)) // Failed, cancelled, timed out...
         {
-            $reasons[] = 'The "' . $name . '" workflow did not pass (' . (string) g2mlDependabotMerge_get($run, array('conclusion')) . ').'; // Refuse.
+            $reasons[] = 'The "' . $name . '" workflow (' . $event . ') did not pass (' . (string) $result . ').'; // Refuse.
             continue; // Next run.
         }
 
-        $passedNames[] = $name; // Passed.
+        if ($event === 'pull_request' && $result === 'success') // A passed pull request run.
+        {
+            $passedOnPullRequest[] = $name; // Counts towards the required ones.
+        }
     }
 
     foreach (g2mlDependabotMerge_requiredWorkflows() as $required) // Each workflow that must have run.
     {
-        if (!in_array($required, $passedNames, true)) // It did not run, or did not pass.
+        if (!in_array($required, $passedOnPullRequest, true)) // It did not run, or did not pass.
         {
-            $reasons[] = 'The "' . $required . '" workflow has not passed on this commit (it may not have run at all).'; // "No checks" is not a pass.
+            $reasons[] = 'The "' . $required . '" workflow has not passed on this pull request\'s commit (it may not have run at all).'; // "No checks" is not a pass.
         }
     }
 
@@ -427,7 +463,12 @@ function g2mlDependabotMerge_workflowReasons(mixed $runs, string $headSha): arra
 }
 
 /**
- * Reasons in the check runs for the commit (rule 5).
+ * Reasons in the check runs for the commit (rule 5). Every check must have
+ * finished. Every copy of a required check must have passed (a push run and a
+ * pull request run can both make one). A check made by anything other than
+ * GitHub Actions (CodeQL's summary, another app) must have passed. Other
+ * GitHub Actions checks may show red when their workflow still passed (the
+ * warning-only jobs); the workflow rules above cover them.
  *
  * @param  mixed $checks GitHub's answer for this commit's check runs.
  * @return array<int, string>
@@ -449,12 +490,11 @@ function g2mlDependabotMerge_checkReasons(mixed $checks): array
         $reasons[] = 'Not every check for the commit was read.'; // Cannot vouch for the rest.
     }
 
-    $newest = array(); // The newest GitHub Actions check of each name.
+    $results = array(); // Every GitHub Actions result, by check name.
 
     foreach ($list as $check) // Each check run.
     {
         $name   = (string) g2mlDependabotMerge_get($check, array('name'));    // Its name.
-        $id     = g2mlDependabotMerge_get($check, array('id'));               // Higher is newer.
         $app    = g2mlDependabotMerge_get($check, array('app', 'slug'));      // Who made it.
         $status = g2mlDependabotMerge_get($check, array('status'));           // queued, in_progress, completed.
         $result = g2mlDependabotMerge_get($check, array('conclusion'));       // success, failure...
@@ -475,27 +515,88 @@ function g2mlDependabotMerge_checkReasons(mixed $checks): array
             continue; // Not one of ours by name.
         }
 
-        if (is_int($id) && (!isset($newest[$name]) || $id > $newest[$name]['id'])) // Newer than the one kept.
-        {
-            $newest[$name] = array('id' => $id, 'conclusion' => $result); // Keep it.
-        }
+        $results[$name][] = $result; // Keep every copy.
     }
 
     foreach (g2mlDependabotMerge_requiredChecks() as $required) // Each check that must have passed.
     {
-        if (!isset($newest[$required])) // Never ran (or is still running).
+        if (!isset($results[$required])) // Never ran (or is still running).
         {
             $reasons[] = 'The check "' . $required . '" has not run on this commit.'; // "No checks" is not a pass.
             continue; // Next check.
         }
 
-        if ($newest[$required]['conclusion'] !== 'success') // Ran and did not pass.
+        foreach ($results[$required] as $result) // Every copy of it.
         {
-            $reasons[] = 'The check "' . $required . '" did not pass.'; // Refuse.
+            if ($result !== 'success') // One copy did not pass.
+            {
+                $reasons[] = 'The check "' . $required . '" did not pass.'; // Refuse.
+                break; // Once is enough.
+            }
         }
     }
 
     return $reasons; // All of them.
+}
+
+/**
+ * Whether it is worth waiting a little and asking again: something is still
+ * running, nothing has failed yet, and every required workflow has at least
+ * started on this commit (so a branch without the checks is not waited for).
+ *
+ * @param  array<string, mixed> $facts The same facts g2mlDependabotMerge_reasons() reads.
+ * @return bool
+ */
+function g2mlDependabotMerge_worthWaiting(array $facts): bool
+{
+    $headSha = (string) g2mlDependabotMerge_get($facts, array('head_sha'));            // The commit.
+    $latest  = g2mlDependabotMerge_latestRuns(g2mlDependabotMerge_get($facts, array('runs')), $headSha); // Newest runs.
+    $checks  = g2mlDependabotMerge_get($facts, array('checks', 'check_runs'));        // The check runs.
+
+    if ($latest === null || !is_array($checks)) // Unreadable.
+    {
+        return false; // Do not wait on an answer that cannot be read.
+    }
+
+    $running = false; // Anything still going.
+    $started = array(); // Required workflows that have a pull request run.
+
+    foreach ($latest as $run) // Each newest run.
+    {
+        $name = (string) g2mlDependabotMerge_get($run, array('name')); // Its workflow.
+
+        if (g2mlDependabotMerge_get($run, array('event')) === 'pull_request') // A pull request run.
+        {
+            $started[] = $name; // It started.
+        }
+
+        if (g2mlDependabotMerge_get($run, array('status')) !== 'completed') // Still going.
+        {
+            $running = true; // Worth waiting for.
+        }
+        elseif (!in_array(g2mlDependabotMerge_get($run, array('conclusion')), array('success', 'skipped', 'neutral'), true)) // Already failed.
+        {
+            return false; // Waiting cannot help.
+        }
+    }
+
+    foreach ($checks as $check) // Each check run.
+    {
+        if (g2mlDependabotMerge_get($check, array('status')) !== 'completed') // Still going.
+        {
+            $running = true; // Worth waiting for.
+        }
+    }
+
+    foreach (g2mlDependabotMerge_requiredWorkflows() as $required) // Each required workflow.
+    {
+        if (!in_array($required, $started, true)) // Never started here.
+        {
+            return false; // This branch may not have it at all; do not wait.
+        }
+    }
+
+    return $running; // Wait only when something is still going.
 }
 
 /**
@@ -522,9 +623,36 @@ function g2mlDependabotMerge_statusReasons(mixed $status): array
 }
 
 /**
+ * Reasons in the comparison of the branch with the pull request (rule 6):
+ * the pull request must already contain the newest commit of its branch, so
+ * its checks ran on what the branch will really hold, and two update pull
+ * requests for one branch can never both merge on the strength of checks
+ * that each ran without the other.
+ *
+ * @param  mixed $compare GitHub's answer for "<branch>...<commit>".
+ * @return array<int, string>
+ */
+function g2mlDependabotMerge_compareReasons(mixed $compare): array
+{
+    $behind = g2mlDependabotMerge_get($compare, array('behind_by')); // Commits on the branch the pull request lacks.
+
+    if (!is_int($behind)) // Unreadable.
+    {
+        return array('Whether the pull request is up to date with its branch could not be read.'); // Never a pass.
+    }
+
+    if ($behind > 0) // The branch moved on since the checks ran.
+    {
+        return array('The branch has ' . $behind . ' newer commit(s) that this pull request does not contain; Dependabot must bring it up to date first (comment "@dependabot rebase" on it if it does not).'); // Wait for a rebase.
+    }
+
+    return array(); // Up to date.
+}
+
+/**
  * Every reason not to merge. Empty means the merge may go ahead.
  *
- * @param  array<string, mixed> $facts repository, head_sha, pull, commits, files, runs, checks, status.
+ * @param  array<string, mixed> $facts repository, head_sha, pull, commits, files, runs, checks, status, compare.
  * @return array<int, string>
  */
 function g2mlDependabotMerge_reasons(array $facts): array
@@ -545,6 +673,7 @@ function g2mlDependabotMerge_reasons(array $facts): array
         g2mlDependabotMerge_fileReasons(g2mlDependabotMerge_get($facts, array('files')), $pull),     // Rule 3.
         g2mlDependabotMerge_workflowReasons(g2mlDependabotMerge_get($facts, array('runs')), $headSha), // Rule 4.
         g2mlDependabotMerge_checkReasons(g2mlDependabotMerge_get($facts, array('checks'))),        // Rule 5.
-        g2mlDependabotMerge_statusReasons(g2mlDependabotMerge_get($facts, array('status')))        // Rule 5.
+        g2mlDependabotMerge_statusReasons(g2mlDependabotMerge_get($facts, array('status'))),       // Rule 5.
+        g2mlDependabotMerge_compareReasons(g2mlDependabotMerge_get($facts, array('compare')))      // Rule 6.
     );
 }
