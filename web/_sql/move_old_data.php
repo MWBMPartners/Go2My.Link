@@ -37,10 +37,12 @@
  *   --new-db=NAME        the new database. Default: DB_NAME from the
  *                        credentials file.
  *   --links-owner=USER   the account that owns the old links with no
- *                        organisation (see migration 004). Owner decision
- *                        D-028: use --links-owner=Salem874. Without it those
- *                        links have no owner and the verification says NEEDS
- *                        YOUR DECISION.
+ *                        organisation, and the links of any organisation that
+ *                        has no administrator (see migration 004). Owner
+ *                        decisions D-028 and D-140: use --links-owner=Salem874.
+ *                        Without it those links have no owner and the
+ *                        verification says NEEDS YOUR DECISION. A link of an
+ *                        organisation with an administrator goes to them.
  *   --accept-columns=TABLE.COLUMN,...  old columns that look like on/off or
  *                        confirmation flags, which a person has looked at and
  *                        accepts as harmless; the check then does not stop
@@ -440,7 +442,7 @@ function g2ml_move_check(mysqli $db, string $sqlDir, string $oldDatabase, string
  * @param  mysqli        $db
  * @param  string        $sqlDir
  * @param  string        $oldDatabase
- * @param  string|null   $linksOwner   Username for links with no organisation.
+ * @param  string|null   $linksOwner   Username for links with no organisation or administrator.
  * @param  callable|null $progress     Called with each file's result, if given.
  * @param  string        $acceptColumns  As for g2ml_move_check().
  * @param  bool          $acceptRequestData  As for g2ml_move_check().
@@ -462,7 +464,7 @@ function g2ml_move_move(mysqli $db, string $sqlDir, string $oldDatabase, ?string
         return ['ok' => false, 'error' => 'The check before moving stopped: ' . $check['error'], 'results' => $results, 'batches' => 0];
     }
 
-    // The owner of the links with no organisation, for migration 004. Set
+    // The owner of the links with no organisation or administrator, for migration 004. Set
     // through a prepared statement, so the name is never part of the SQL.
     $owner = mysqli_prepare($db, 'SET @g2ml_move_links_owner = ?');
 
@@ -546,7 +548,7 @@ function g2ml_move_move(mysqli $db, string $sqlDir, string $oldDatabase, ?string
  * says PASS (or PASS (accepted)). needsDecision is true when every old row is
  * accounted for but questions are left that the owner has not accepted: link
  * questions (old links that worked do not work here, or a link with no
- * organisation has no owner, D-028) unless $acceptLinkDecisions, and history
+ * administrator has no owner, D-028 and D-140) unless $acceptLinkDecisions, and history
  * questions (section 4) unless $acceptHistoryDecisions.
  *
  * @param  mysqli $db

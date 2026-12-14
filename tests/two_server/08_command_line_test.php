@@ -195,6 +195,10 @@ test('#383 L8 command line: --copy-from-old --then-move over the two servers wit
     assert_same($rows, (string) g2ml_ts_value($newRoot, 'SELECT COUNT(*) FROM `' . $temp . '`.`tblActivityLog`'), 'the copy holds every history row');
     assert_same($rows, (string) g2ml_ts_value($newRoot, 'SELECT COUNT(*) FROM `' . $site . "`.`tblActivityLog` WHERE JSON_EXTRACT(`logData`, '$.legacy_logUID') IS NOT NULL"), 'and they all arrived in the new site');
     assert_true((int) g2ml_ts_value($newRoot, 'SELECT COUNT(*) FROM `' . $site . '`.`tblShortURLs`') > 1, 'links arrived');
+
+    // D-140: an organisation's link goes to its administrator.
+    $ownerOf = 'SELECT `u`.`username` FROM `' . $site . '`.`tblShortURLs` `s` INNER JOIN `' . $site . '`.`tblUsers` `u` ON `u`.`userUID` = `s`.`createdByUserUID` WHERE `s`.`shortCode` = ';
+    assert_same('fx_acme_admin', (string) g2ml_ts_value($newRoot, $ownerOf . "'fxdemo1'"));
 });
 
 test('#383 L8 command line: with --new-encryption=none on a remote host a warning is printed, and it works only because it was typed', function () use (&$g2mlTs): void

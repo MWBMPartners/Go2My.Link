@@ -39,9 +39,9 @@
 --        NEEDS YOUR DECISION  every row is accounted for, but an old link
 --                             that worked does not work here (left behind
 --                             for a reason other than having no code or no
---                             destination, or left off g2my.link), or a link
---                             with no organisation has no owner (owner
---                             decision D-028 rules that out), or history
+--                             destination, or left off g2my.link), or a moved
+--                             link has no owner (owner decisions D-028 and
+--                             D-140 rule that out), or history
 --                             rows look cleaned by the age clean-up while
 --                             its switch is off, or copied history rows are
 --                             gone (section 4). The program
@@ -466,11 +466,11 @@ ORDER BY `o`.`urlUID`;
 
 -- 3b. Links brought across with no owner, so they are in nobody's "My
 -- Links". Running the move again gives an owner to each of these that the
--- move brought with none and that nobody has changed since: a link with no
--- organisation goes to the account named with --links-owner=Salem874 (owner
--- decision D-028), an organisation's link to its old administrator or only
--- old account once that account is here and active. A link someone has
--- changed, or whose owner was erased, must be given an owner by hand.
+-- move brought with none and that nobody has changed since: an
+-- organisation's link goes to its administrator (D-140), and a link with no
+-- organisation, or whose organisation has no administrator, to the account
+-- named with --links-owner=Salem874 (D-028). A link someone has changed, or
+-- whose owner was erased, must be given an owner by hand.
 SELECT '3b. Links with no owner' AS `section`,
        `n`.`urlUID` AS `number`,
        `n`.`orgHandle` AS `organisation`,
@@ -481,6 +481,28 @@ INNER JOIN `tblLegacyImportMap` `m`
        AND `m`.`newKey` = CAST(`n`.`urlUID` AS CHAR)
 WHERE `n`.`createdByUserUID` IS NULL
 ORDER BY `n`.`orgHandle`, `n`.`shortCode`;
+
+-- 3g. Who owns the moved links, counted (owner decisions D-028 and D-140).
+-- One line per organisation and owner, so it can be seen at a glance which
+-- links went to an organisation's administrator and which to another account.
+SELECT '3g. Who owns the moved links' AS `section`,
+       `n`.`orgHandle` AS `organisation`,
+       `u`.`username` AS `owner`,
+       CASE
+           WHEN `n`.`createdByUserUID` IS NULL THEN 'nobody'
+           WHEN `n`.`orgHandle` = '[default]' THEN 'links with no organisation'
+           WHEN `u`.`orgHandle` = `n`.`orgHandle` AND `u`.`role` = 'Admin' THEN 'the organisation''s administrator'
+           ELSE 'not an administrator of the organisation'
+       END AS `ownerIs`,
+       COUNT(*) AS `links`
+FROM `tblShortURLs` `n`
+INNER JOIN `tblLegacyImportMap` `m`
+        ON `m`.`legacyTable` = 'tblShortURLs'
+       AND `m`.`newKey` = CAST(`n`.`urlUID` AS CHAR)
+LEFT JOIN `tblUsers` `u`
+       ON `u`.`userUID` = `n`.`createdByUserUID`
+GROUP BY `n`.`orgHandle`, `u`.`username`, `ownerIs`
+ORDER BY `n`.`orgHandle`, `u`.`username`;
 
 -- 3c. Links that belong on g2my.link but are not on it, because another link
 -- already holds the code there (D-003). Each needs a decision: a new code,
@@ -1302,7 +1324,7 @@ SET @g2ml_verify_neither =
        AND NOT EXISTS (SELECT 1 FROM `tblLegacyImportSkipped` `s` WHERE `s`.`legacyTable` = 'tblSettings'
                        AND `s`.`legacyKey` = CONVERT(CONCAT_WS('|', `o`.`settingsID`, IFNULL(`o`.`settingsScope`, ''), IFNULL(`o`.`settingsGroup`, '')) USING utf8mb4) COLLATE utf8mb4_bin));
 
--- Old links that worked and do not work here, or need an owner (D-028).
+-- Old links that worked and do not work here, or need an owner (D-028, D-140).
 SET @g2ml_verify_link_decisions =
     (SELECT COUNT(*) FROM `tblLegacyImportSkipped`
      WHERE `legacyTable` = 'tblShortURLs' AND `reason` NOT IN ('no-code', 'no-destination'))
@@ -1325,8 +1347,7 @@ SET @g2ml_verify_link_decisions =
      INNER JOIN `tblLegacyImportMap` `m`
              ON `m`.`legacyTable` = 'tblShortURLs'
             AND `m`.`newKey` = CAST(`n`.`urlUID` AS CHAR)
-     WHERE `n`.`orgHandle` = '[default]'
-       AND `n`.`createdByUserUID` IS NULL);
+     WHERE `n`.`createdByUserUID` IS NULL);
 
 -- Each kind counts unless the owner has accepted it; the history questions
 -- come from section 4.

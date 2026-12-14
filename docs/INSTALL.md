@@ -453,8 +453,9 @@ as a global administrator (D-134). It is not offered on a test copy.
    copy starts again from nothing only once you tick the box that allows it.
 3. Press "Run the check before moving" and read every table. If it stops, put the
    old data right, then press "Bring newer records".
-4. Choose who owns old links that belong to no organisation: **`Salem874`**
-   (D-028). Press "Move the records into the site", then "Continue" until done.
+4. Choose who owns old links that belong to no organisation, or to an
+   organisation with no administrator: **`Salem874`** (D-028, D-140). Links of
+   an organisation with an administrator go to that administrator. Press "Move the records into the site", then "Continue" until done.
 5. Press "Check the result", then "Continue checking" until the result shows.
    The check is the same file as step 37, run in short parts: each press checks
    as much as fits in about ten seconds and keeps what it found in the temporary

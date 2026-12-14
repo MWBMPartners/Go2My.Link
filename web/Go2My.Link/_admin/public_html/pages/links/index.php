@@ -74,9 +74,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         $result = dbUpdate(
             "UPDATE tblShortURLs SET isActive = 0,
                 `staffPreviousIsActive` = IF(`staffDisabledAt` IS NULL, NULL, 0)
-             WHERE shortCode = ? AND createdByUserUID = ?",
-            'si',
-            [$deleteCode, $userUID]
+             WHERE shortCode = ? AND createdByUserUID = ? AND urlUID = ?",
+            'sii',
+            // urlUID too: one person can own the same code in two organisations (D-140).
+            [$deleteCode, $userUID, $urlUID]
         );
 
         if ($result !== false && $result > 0)
@@ -416,7 +417,7 @@ if (function_exists('getDefaultShortDomain')) {
                                     </time>
                                 </td>
                                 <td class="text-end">
-                                    <a href="/links/edit?id=<?php echo urlencode($link['shortCode']); ?>"
+                                    <a href="/links/edit?id=<?php echo urlencode($link['shortCode']); ?>&amp;uid=<?php echo (int) $link['urlUID']; ?>"
                                        class="btn btn-sm btn-outline-primary"
                                        title="Edit" aria-label="Edit <?php echo g2ml_sanitiseOutput($link['shortCode']); ?>">
                                         <i class="fas fa-edit" aria-hidden="true"></i>

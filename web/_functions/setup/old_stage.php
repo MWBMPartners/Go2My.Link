@@ -1143,11 +1143,11 @@ function g2ml_oldStageDoMove(array $context, mysqli $new, array $state): array
 {
     if ($state['phase'] === 'checked') // The first press.
     {
-        $owner = g2ml_installField($context['post'], 'links_owner'); // Chosen on the screen (D-028).
+        $owner = g2ml_installField($context['post'], 'links_owner'); // Chosen on the screen (D-028, D-140).
 
         if ($owner === '' || !in_array($owner, g2ml_oldStageOwners($context['db']), true)) // Not one offered.
         {
-            return g2ml_oldStageAnswer(422, 'Choose the account that will own the old links that belong to no organisation.'); // Said.
+            return g2ml_oldStageAnswer(422, 'Choose the account that will own the old links that belong to no organisation, or to an organisation with no administrator.'); // Said.
         }
 
         $state['links_owner'] = $owner;

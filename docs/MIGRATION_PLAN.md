@@ -304,7 +304,8 @@ exit code:
 
 `--links-owner=Salem874` names the account that owns the old links that had
 **no organisation** (owner decision **D-028**, which rules out leaving them
-without an owner). Leave it out and they have no owner, and the verification
+without an owner) and the links of any organisation with **no administrator**
+(**D-140**). Leave it out and they have no owner, and the verification
 says NEEDS YOUR DECISION; a later run with the option still gives them their
 owner (see "Who owns the old links").
 
@@ -367,8 +368,8 @@ that row is simply listed again.
   complete and exact. Exit code 1.
 - **NEEDS YOUR DECISION** — every row is accounted for, but an old link that
   worked does not work here: left behind (for any reason except having no
-  code or no destination, which never worked), left off g2my.link, or (D-028)
-  a link with no organisation has no owner; or history rows look cleaned by
+  code or no destination, which never worked), left off g2my.link, or (D-028,
+  D-140) a moved link has no owner; or history rows look cleaned by
   the age clean-up while its switch is off, or copied history rows are
   gone (Phase E). Exit code 3. Decide each one, or accept them as they are
   (below).
@@ -430,24 +431,33 @@ A link shows in "My Links" and in a person's data export only when it has an
 owner (`createdByUserUID`). The old tables, as far as the scripts know them,
 do not record who made a link, so migration `004` works it out:
 
-- a link of an organisation → that organisation's old administrator
-  (`custAdminUsername`), if that account came across; otherwise the
-  organisation's only old account, if it had exactly one; otherwise nobody;
-- a link with no organisation → the account named with
-  `--links-owner=Salem874` (D-028); nobody when none is named.
+- a link of an organisation → that organisation's **administrator**, who can
+  then edit it (owner decision **D-140**). An administrator is an active, not
+  suspended account of the organisation with the Admin role (a staff grant
+  that has run out does not count). With several, the one the old service
+  named (`custAdminUsername`) wins; otherwise the lowest account number;
+- a link of an organisation with **no** administrator → the account named with
+  `--links-owner=Salem874` (D-140, the same account as D-028);
+- a link with no organisation (or of the old `[default]`) → that same named
+  account (D-028);
+- nobody when no account is named and no administrator exists.
 
-An owner must be an **active, not suspended account still in the link's
-organisation** (`[default]` for a link with no organisation), so a run never
-gives a link to an erased account or one that has left. Each link the move
-brings without an owner is marked with a fingerprint of it as the move left
-it (organisation, code, destination, alias, on or off). Every later run
-applies the rule again to the marked links that still match their
+The named account must be active, not suspended and in `[default]`. Each link
+the move brings without an owner is marked with a fingerprint of it as the
+move left it (organisation, code, destination, alias, on or off). Every later
+run applies the rule again to the marked links that still match their
 fingerprint and still have no owner, for example after `--links-owner` was
-forgotten, or when an organisation's administrator arrives in an updated
-export. A link someone has changed, or whose owner was erased, is never
-handed to anybody; it must be given an owner by hand.
+forgotten. An owner already given, by the move or by hand, is never changed:
+an administrator who arrives later does not take over links the named account
+holds. A link someone has changed, or whose owner was erased, is never handed
+to anybody; it must be given an owner by hand.
 
-This rule is an assumption (see "What only the real export can confirm").
+The check before moving counts the old links of organisations with and without
+an administrator (an estimate: an account left behind for another reason can
+move a link from the first count to the second). The check after moving lists
+who owns the moved links, counted per organisation (section 3g), and asks for
+a decision about any with no owner.
+
 Links with no owner still work and still count clicks for their
 organisation.
 
@@ -965,7 +975,7 @@ Check **daily**:
 - [ ] All stored procedures installed
 - [ ] The old data move run against the old database on the host (Phase D, D-105),
       with the links owner set to `Salem874` by the
-      `SET @g2ml_move_links_owner` line (D-028), and `verify_old_data_move.sql` ends
+      `SET @g2ml_move_links_owner` line (D-028, D-140), and `verify_old_data_move.sql` ends
       with `5. Overall | PASS` (or `PASS (accepted)`), by hand in phpMyAdmin
       ([INSTALL.md](INSTALL.md), Part 4)
 - [ ] Every list it prints read and decided: old rows left behind, links left

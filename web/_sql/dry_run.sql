@@ -1069,7 +1069,72 @@ FROM (
                                 <> CONVERT(IFNULL(NULLIF(`o`.`urlOrgID`, ''), '[default]') USING utf8mb4) COLLATE utf8mb4_unicode_ci))
     UNION ALL
     SELECT 'Old links with no organisation (their owner is the account named with --links-owner, or nobody)',
-           (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblShortURLs` WHERE NULLIF(`urlOrgID`, '') IS NULL)
+           (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblShortURLs`
+            WHERE IFNULL(NULLIF(CONVERT(`urlOrgID` USING utf8mb4), ''), '[default]') COLLATE utf8mb4_unicode_ci = '[default]')
+    UNION ALL
+    SELECT 'Old links of an organisation with an administrator (that administrator will own them)',
+           (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblShortURLs` `l`
+            WHERE IFNULL(NULLIF(CONVERT(`l`.`urlOrgID` USING utf8mb4), ''), '[default]') COLLATE utf8mb4_unicode_ci <> '[default]'
+              -- its organisation is in the old data
+              AND EXISTS (SELECT 1 FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
+                          WHERE CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                                = CONVERT(`l`.`urlOrgID` USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+              AND (
+                    -- the old named administrator can come across ...
+                    EXISTS (SELECT 1 FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
+                            INNER JOIN `mwtools_mwlink`.`tblCustomers` `c`
+                                    ON CONVERT(`c`.`custUsername` USING utf8mb4) COLLATE utf8mb4_bin
+                                       = CONVERT(`o`.`custAdminUsername` USING utf8mb4) COLLATE utf8mb4_bin
+                                   AND CONVERT(`c`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                                       = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                            WHERE CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                                  = CONVERT(`l`.`urlOrgID` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                              AND TRIM(IFNULL(`c`.`custContactEmail`, '')) <> ''
+                              -- not left behind because a new-site account has
+                              -- its username or email address. (This check runs
+                              -- before the move has made its record tables; on a
+                              -- later run the second half below finds the
+                              -- administrator already brought.)
+                              AND NOT EXISTS (SELECT 1 FROM `tblUsers` `n`
+                                              WHERE `n`.`username` = CONVERT(`c`.`custUsername` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                                                 OR `n`.`email` = CONVERT(`c`.`custContactEmail` USING utf8mb4) COLLATE utf8mb4_unicode_ci))
+                    -- ... or the new site already has one
+                    OR EXISTS (SELECT 1 FROM `tblUsers` `a`
+                               WHERE `a`.`orgHandle` = CONVERT(`l`.`urlOrgID` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                                 AND `a`.`role` = 'Admin' AND `a`.`isActive` = 1 AND `a`.`isSuspended` = 0)
+                  ))
+    UNION ALL
+    SELECT 'Old links of an organisation with no administrator (their owner is the account named with --links-owner, or nobody)',
+           (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblShortURLs` `l`
+            WHERE IFNULL(NULLIF(CONVERT(`l`.`urlOrgID` USING utf8mb4), ''), '[default]') COLLATE utf8mb4_unicode_ci <> '[default]'
+              -- its organisation is in the old data
+              AND EXISTS (SELECT 1 FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
+                          WHERE CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                                = CONVERT(`l`.`urlOrgID` USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+              AND NOT (
+                    -- the old named administrator can come across ...
+                    EXISTS (SELECT 1 FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
+                            INNER JOIN `mwtools_mwlink`.`tblCustomers` `c`
+                                    ON CONVERT(`c`.`custUsername` USING utf8mb4) COLLATE utf8mb4_bin
+                                       = CONVERT(`o`.`custAdminUsername` USING utf8mb4) COLLATE utf8mb4_bin
+                                   AND CONVERT(`c`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                                       = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                            WHERE CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                                  = CONVERT(`l`.`urlOrgID` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                              AND TRIM(IFNULL(`c`.`custContactEmail`, '')) <> ''
+                              -- not left behind because a new-site account has
+                              -- its username or email address. (This check runs
+                              -- before the move has made its record tables; on a
+                              -- later run the second half below finds the
+                              -- administrator already brought.)
+                              AND NOT EXISTS (SELECT 1 FROM `tblUsers` `n`
+                                              WHERE `n`.`username` = CONVERT(`c`.`custUsername` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                                                 OR `n`.`email` = CONVERT(`c`.`custContactEmail` USING utf8mb4) COLLATE utf8mb4_unicode_ci))
+                    -- ... or the new site already has one
+                    OR EXISTS (SELECT 1 FROM `tblUsers` `a`
+                               WHERE `a`.`orgHandle` = CONVERT(`l`.`urlOrgID` USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                                 AND `a`.`role` = 'Admin' AND `a`.`isActive` = 1 AND `a`.`isSuspended` = 0)
+                  ))
     UNION ALL
     SELECT 'Old setting definitions the new site already has (the new one is kept)',
            (SELECT COUNT(*) FROM `mwtools_mwlink`.`tblSettingsDictionary` `o`

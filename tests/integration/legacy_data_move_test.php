@@ -602,6 +602,9 @@ test('#317 the check before moving passes on the fixture and lists the old colum
     assert_same('1', (string) $byCheck['Old [default] organisation (joins the new [default], with its accounts, categories and links)'], 'and that the old [default] joins the new one, not a clash (#403)');
     assert_same('1', (string) $byCheck['Old links whose number the new site already uses (they get a new number)'], 'and the number clash');
     assert_same('2', (string) $byCheck['Old accounts whose username or email the new site already uses'], 'and the two account clashes');
+    // D-140: links 103 and 114 (fx-acme has an administrator); 104, 105, 106, 107, 111 and 113 have none.
+    assert_same('2', (string) $byCheck['Old links of an organisation with an administrator (that administrator will own them)']);
+    assert_same('6', (string) $byCheck['Old links of an organisation with no administrator (their owner is the account named with --links-owner, or nobody)']);
 });
 
 test('#317 the move runs in the documented order and copies the history in two batches', function () use (&$g2mlLdm): void
@@ -804,9 +807,11 @@ test('#317 links: owners, codes, and nothing overwritten', function () use (&$g2
     // Owners (the rule in migration 004).
     assert_same('Salem874', $links['101']['owner'], 'A link with no organisation goes to the named account');
     assert_same('fx_acme_admin', $links['103']['owner'], 'An organisation link goes to its old administrator');
-    assert_same('fx_beta_only', $links['104']['owner'], 'or to its only old account');
-    assert_same(null, $links['105']['owner'], 'Two old accounts and no administrator: no owner');
-    assert_same(null, $links['113']['owner'], 'No old accounts: no owner');
+    assert_same('fx_acme_admin', $links['114']['owner']);
+    // D-140: an organisation with no administrator leaves its links to the named account.
+    assert_same('Salem874', $links['104']['owner'], 'One old account that is not the administrator: the named account');
+    assert_same('Salem874', $links['105']['owner'], 'Two old accounts and no administrator: the named account');
+    assert_same('Salem874', $links['113']['owner'], 'No old accounts: the named account');
     // #403, D-138, D-028: a link of the old [default] joins the new [default] and goes to the named account.
     assert_same('[default]', $links['99']['orgHandle']);
     assert_same('Salem874', $links['99']['owner'], 'A link of the old [default] goes to the named account, not its old administrator');
@@ -1512,12 +1517,87 @@ test('#317 review: a later run never gives a link to an erased account, or one n
     {
         $moved = g2ml_move_move(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], 'Salem874');
         assert_true($moved['ok'], $moved['error']);
-        assert_same(null, g2ml_ldm_value("SELECT `createdByUserUID` FROM `tblShortURLs` WHERE `shortCode` = 'fx-beta2'"), 'Not given to an erased account');
-        assert_same(null, g2ml_ldm_value("SELECT `createdByUserUID` FROM `tblShortURLs` WHERE `shortCode` = 'fx-acme3'"), 'Not given to an account no longer in the organisation');
+        $ownerOf = "SELECT `u`.`username` FROM `tblShortURLs` `s` INNER JOIN `tblUsers` `u` ON `u`.`userUID` = `s`.`createdByUserUID` WHERE `s`.`shortCode` = ";
+        assert_same('Salem874', g2ml_ldm_value($ownerOf . "'fx-beta2'"), 'Not given to an erased account: the named account instead (D-140)');
+        assert_same('Salem874', g2ml_ldm_value($ownerOf . "'fx-acme3'"), 'Not given to an account no longer in the organisation: the named account instead (D-140)');
     }
     finally
     {
         g2ml_ldm_exec("UPDATE `tblUsers` SET `orgHandle` = 'fx-acme' WHERE `username` = 'fx_acme_admin'");
+    }
+});
+
+test('D-140: an organisation\'s link goes to its administrator by a fixed rule, and an owner already given never changes', function () use (&$g2mlLdm): void
+{
+    $ownerOf = "SELECT `u`.`username` FROM `tblShortURLs` `s` LEFT JOIN `tblUsers` `u` ON `u`.`userUID` = `s`.`createdByUserUID` WHERE `s`.`shortCode` = ";
+    $owners  = 'SELECT `urlUID`, `createdByUserUID` FROM `tblShortURLs` ORDER BY `urlUID`';
+
+    // Add one old fx-gamma link and run the move; answer who owns it.
+    $moveOne = function (int $number, string $code) use (&$g2mlLdm, $ownerOf): ?string
+    {
+        assert_true(mysqli_select_db(g2ml_ldm_db(), $g2mlLdm['old']));
+        g2ml_ldm_exec("INSERT INTO `tblShortURLs` (`urlUID`, `urlOrgID`, `urlID`, `urlLong`, `urlDateAdded`) VALUES (" . $number . ", 'fx-gamma', '" . $code . "', 'https://gamma.example.test/" . $code . "', '2024-06-06 00:00:00')");
+        g2ml_ldm_use_new();
+        $moved = g2ml_move_move(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], 'Salem874');
+        assert_true($moved['ok'], $moved['error']);
+
+        return g2ml_ldm_value($ownerOf . "'" . $code . "'");
+    };
+
+    g2ml_ldm_use_new();
+
+    try
+    {
+        // Two administrators, neither named by the old service: the lowest account number.
+        g2ml_ldm_exec("UPDATE `tblUsers` SET `role` = 'Admin' WHERE `username` IN ('fx_gamma_one', 'fx_gamma_two')");
+        $lowest = g2ml_ldm_value("SELECT `username` FROM `tblUsers` WHERE `username` IN ('fx_gamma_one', 'fx_gamma_two') ORDER BY `userUID` LIMIT 1");
+        $other  = 'fx_gamma_two';
+
+        if ($lowest === 'fx_gamma_two')
+        {
+            $other = 'fx_gamma_one';
+        }
+
+        assert_same($lowest, $moveOne(9140, 'fx-d140a'), 'Lowest account number');
+        assert_same('Salem874', g2ml_ldm_value($ownerOf . "'fx-gamma1'"), 'A link already given to the named account stays with it');
+
+        // The old service's named administrator wins over a lower number.
+        assert_true(mysqli_select_db(g2ml_ldm_db(), $g2mlLdm['old']));
+        g2ml_ldm_exec("UPDATE `tblCustomerOrg` SET `custAdminUsername` = '" . $other . "' WHERE `custOrgHandle` = 'fx-gamma'");
+        assert_same($other, $moveOne(9141, 'fx-d140b'), 'The old named administrator');
+
+        // A suspended administrator does not count.
+        g2ml_ldm_exec("UPDATE `tblUsers` SET `isSuspended` = 1 WHERE `username` = '" . $other . "'");
+        assert_same($lowest, $moveOne(9142, 'fx-d140c'), 'Not a suspended account');
+
+        // Nor one whose staff grant has run out: nobody left, so the named account.
+        g2ml_ldm_exec("UPDATE `tblUserAccountTypes` SET `expiresAt` = '2020-01-01 00:00:00' WHERE `orgHandle` = 'fx-gamma' AND `accountTypeID` = 'admin' AND `userUID` = (SELECT `userUID` FROM `tblUsers` WHERE `username` = '" . $lowest . "')");
+        assert_same('1', g2ml_ldm_value("SELECT COUNT(*) FROM `tblUserAccountTypes` WHERE `orgHandle` = 'fx-gamma' AND `accountTypeID` = 'admin' AND `expiresAt` < NOW() AND `userUID` = (SELECT `userUID` FROM `tblUsers` WHERE `username` = '" . $lowest . "')"), 'The grant the earlier run made has now run out');
+        assert_same('Salem874', $moveOne(9143, 'fx-d140d'), 'No administrator left');
+
+        // Set by hand, then run again: nothing changes, for any link.
+        g2ml_ldm_exec("UPDATE `tblShortURLs` SET `createdByUserUID` = (SELECT `userUID` FROM `tblUsers` WHERE `username` = 'fx_acme_staff') WHERE `shortCode` = 'fx-d140a'");
+        $before = g2ml_ldm_rows($owners);
+        $moved  = g2ml_move_move(g2ml_ldm_db(), $g2mlLdm['sqlDir'], $g2mlLdm['old'], 'Salem874');
+        assert_true($moved['ok'], $moved['error']);
+        assert_same($before, g2ml_ldm_rows($owners), 'A second run changes no owner');
+        assert_same('fx_acme_staff', g2ml_ldm_value($ownerOf . "'fx-d140a'"), 'The owner set by hand stays');
+
+        // The check after moving counts the owners, whole and in pieces.
+        $verify = g2ml_ldm_verify(true, true);
+        $lines  = g2ml_move_find($verify['resultSets'], '3g. Who owns the moved links');
+        $kinds  = array_unique(array_column($lines, 'ownerIs'));
+        assert_true(in_array('the organisation\'s administrator', $kinds, true));
+        assert_true(in_array('not an administrator of the organisation', $kinds, true));
+    }
+    finally
+    {
+        g2ml_ldm_use_new();
+        g2ml_ldm_exec("DELETE FROM `tblUserAccountTypes` WHERE `orgHandle` = 'fx-gamma' AND `accountTypeID` = 'admin'");
+        g2ml_ldm_exec("UPDATE `tblUsers` SET `role` = 'User', `isSuspended` = 0 WHERE `username` IN ('fx_gamma_one', 'fx_gamma_two')");
+        assert_true(mysqli_select_db(g2ml_ldm_db(), $g2mlLdm['old']));
+        g2ml_ldm_exec("UPDATE `tblCustomerOrg` SET `custAdminUsername` = NULL WHERE `custOrgHandle` = 'fx-gamma'");
+        g2ml_ldm_use_new();
     }
 });
 

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔗 Deleting one of two links with the same code
+
+- **Deleting a link in My Links now switches off only that link.** Someone who owned the same short code in two
+  organisations would have switched off both, and the edit page could open the wrong one.
+
 ### 🔧 Security fixes are copied to the other branches again
 
 - 🐛 GitHub now blocks the `pull_request_target` trigger unless a policy allows it, so the workflow that copies a
@@ -50,6 +55,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ✅ Each error reply now carries `error.error_code`, a name that does not change with the wording or language (for
   example `link_limit_reached`, `plan_no_api_access`, `rate_limit_minute`). Each failed row of a bulk create has
   `error_code` too. No existing field or message changed. The names are listed in the API description.
+
+### 🔗 Moved links of an organisation go to its administrator (D-140, #405)
+
+- When the old data is moved, a link that belongs to an organisation now goes to that organisation's administrator, who
+  can edit it. With several administrators, the one the old service named is chosen, otherwise the oldest account
+  number. An organisation with no administrator: the account chosen for the links with no organisation (D-028).
+- An organisation's only old account no longer receives its links unless it is the administrator.
+- The check before moving counts the links of organisations with and without an administrator. The check after moving
+  lists who owns the moved links, and now asks for a decision about any moved link with no owner.
+- Running the move again changes nothing, and never changes an owner already given.
 
 ### 🧪 An upgraded older database must match a fresh install (W10, #383)
 

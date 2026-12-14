@@ -823,6 +823,10 @@ test('L7 page: the check stops, newer records fix it, then the move runs a file 
     assert_true($presses >= 1, 'the history took several requests: ' . $presses);
     assert_same('moved', g2ml_w9_state()['phase']);
     assert_same('0', g2ml_w9_dupes(), 'an old record has two rows in the move\'s record');
+
+    // D-140: an organisation's link goes to its administrator.
+    $ownerOf = 'SELECT `u`.`username` FROM ' . $site . '.`tblShortURLs` `s` INNER JOIN ' . $site . '.`tblUsers` `u` ON `u`.`userUID` = `s`.`createdByUserUID` WHERE `s`.`shortCode` = ';
+    assert_same('fx_acme_admin', (string) g2ml_ts_value($root, $ownerOf . "'fxdemo1'"));
     g2ml_w9_assert_closed('after the move, before the check of the result');
 
     $page = g2ml_w9_send(array('action' => 'old_finish'));

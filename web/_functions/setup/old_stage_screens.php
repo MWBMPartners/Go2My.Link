@@ -130,7 +130,7 @@ function g2ml_oldStageResultTables(array $resultSets): string
 }
 
 /**
- * The accounts that may own the old links with no organisation: the global
+ * The accounts that may own the old links with no organisation or administrator: the global
  * administrators who can sign in.
  *
  * @param  mysqli $db The site.
@@ -572,7 +572,8 @@ function g2ml_oldStageScreen(array $context, bool $open): string
         }
 
         $html .= '<h3>Move the records</h3><p>The check before moving passed.</p>'
-            . g2ml_setupForm('old_move', '<label for="links_owner">Who owns old links that belong to no organisation? Choose the account of the old service\'s owner. This cannot be changed by moving again.</label><select id="links_owner" name="links_owner" required="required">' . $options . '</select>', 'Move the records into the site')
+            . '<p>Old links of an organisation go to that organisation\'s administrator. Choose who gets the rest.</p>'
+            . g2ml_setupForm('old_move', '<label for="links_owner">Who owns old links that belong to no organisation, or to an organisation with no administrator? Choose the account of the old service\'s owner. This cannot be changed by moving again.</label><select id="links_owner" name="links_owner" required="required">' . $options . '</select>', 'Move the records into the site')
             . g2ml_setupForm('old_check', '', 'Run the check again', 'secondary');
     }
     elseif ($phase === 'move')

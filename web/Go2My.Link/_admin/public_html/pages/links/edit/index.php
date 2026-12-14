@@ -55,6 +55,15 @@ if (file_exists($shorturlPath) && !function_exists('g2ml_validateLinkDestination
 // ============================================================================
 
 $shortCode = g2ml_sanitiseInput($_GET['id'] ?? '');
+// Which link, when one person owns this code in two organisations (D-140).
+// 0 means the address named none, as in an older bookmark.
+$askedUrlUID = 0;
+
+if (isset($_GET['uid']))
+{
+    $askedUrlUID = (int) $_GET['uid']; // A whole number only.
+}
+
 $linkData  = null;
 $loadError = '';
 
@@ -70,10 +79,11 @@ else
                 s.isActive, s.createdAt, s.clickCount, s.orgHandle,
                 s.`staffDisabledAt`
          FROM tblShortURLs s
-         WHERE s.shortCode = ? AND s.createdByUserUID = ?
+         WHERE s.shortCode = ? AND s.createdByUserUID = ? AND (? = 0 OR s.urlUID = ?)
+         ORDER BY s.urlUID
          LIMIT 1";
 
-    $linkData = dbSelectOne($linkSQL, 'si', [$shortCode, $userUID]);
+    $linkData = dbSelectOne($linkSQL, 'siii', [$shortCode, $userUID, $askedUrlUID, $askedUrlUID]);
 
     if ($linkData === null || $linkData === false)
     {
@@ -304,7 +314,7 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 $keepTyped = false; // Nothing to keep.
                 // Show what is really stored: staff may have blocked the link
                 // since this page loaded it (#325).
-                $savedData = dbSelectOne($linkSQL, 'si', [$shortCode, $userUID]);
+                $savedData = dbSelectOne($linkSQL, 'siii', [$shortCode, $userUID, (int) $linkData['urlUID'], (int) $linkData['urlUID']]);
 
                 if (is_array($savedData)) {
                     $linkData = $savedData;
@@ -480,7 +490,7 @@ if (function_exists('getDefaultShortDomain')) {
                             </div>
                         </div>
 
-                        <form action="/links/edit?id=<?php echo urlencode($shortCode); ?>" method="POST" id="edit-link-form" novalidate>
+                        <form action="/links/edit?id=<?php echo urlencode($shortCode); ?>&amp;uid=<?php echo (int) $linkData['urlUID']; ?>" method="POST" id="edit-link-form" novalidate>
                             <?php echo g2ml_csrfField('edit_link_form'); ?>
 
                             <?php

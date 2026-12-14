@@ -25,29 +25,36 @@
 -- WHO OWNS IT (createdByUserUID), so it shows in "My Links" and in the
 -- owner's data export. The old tables, as far as these scripts know them, do
 -- not record who made a link, so the owner is worked out like this:
---   a link of an organisation  → the organisation's old administrator
---                                (custAdminUsername), if that account came
---                                across; otherwise the organisation's only
---                                old account, if it had exactly one and it
---                                came across; otherwise nobody;
+--   a link of an organisation  → that organisation's administrator (owner
+--                                decision D-140): an active, not suspended
+--                                account of the organisation whose role is
+--                                Admin (an expired staff grant does not
+--                                count). With several, the administrator the
+--                                old service named (custAdminUsername) wins;
+--                                otherwise the lowest account number. An
+--                                organisation with no administrator: the
+--                                account named for the links with no
+--                                organisation (below), so the fallback is the
+--                                same account as D-028.
 --   a link with no organisation → the account named when the move is run
 --                                (move_old_data.php --links-owner=Salem874,
 --                                owner decision D-028, which sets
 --                                @g2ml_move_links_owner); nobody when no
 --                                account is named.
--- An owner must be an active, not suspended account that is still in the
--- link's organisation ('[default]' for a link with no organisation). Every
+-- An owner must be an active, not suspended account; an administrator must be
+-- in the link's organisation, and the named account in '[default]'. Every
 -- link is brought with no owner and then given one, so the same rule also
 -- runs on a later run, for the links an earlier run brought WITHOUT an owner
--- (for example when --links-owner was left out, or the organisation's
--- administrator came in an updated export). It only gives an owner to such a
+-- (for example when --links-owner was left out). An owner already given is
+-- never changed, by the move or by hand: an administrator who arrives later
+-- does not take over links the named account already holds. It only gives an owner to such a
 -- link while nobody has changed it since (its organisation, code,
 -- destination, alias and on/off state are as the move left them; a
 -- fingerprint is kept in tblLegacyImportMap under 'tblShortURLs:noOwner').
 -- So a link whose owner was erased, or that someone has edited, is never
 -- handed to anybody. The verification lists every link left with no owner.
--- This rule is an assumption: the real export may hold a column that says
--- who made each link (dry_run.sql lists the old columns no script reads).
+-- The real export may hold a column that says who made each link
+-- (dry_run.sql lists the old columns no script reads).
 --
 -- g2my.link CODES (owner decision D-003, #289). The links are given their
 -- g2my.link code (sharedShortCode) here, by the same rule as migration 044:
@@ -86,8 +93,8 @@
 --
 -- @package    Go2My.Link
 -- @subpackage Migrations
--- @version    1.0.0
--- @since      Phase 1; made safe, owned and re-runnable in #317
+-- @version    1.1.0
+-- @since      Phase 1; made safe, owned and re-runnable in #317; D-140 (#405)
 -- =============================================================================
 
 SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION';
@@ -118,7 +125,7 @@ EXECUTE g2ml_move_statement;
 DEALLOCATE PREPARE g2ml_move_statement;
 
 -- A second check: when an account is named to own the links with no
--- organisation, it must exist, be active and not suspended, and be in the
+-- organisation (or no administrator), it must exist, be active and not suspended, and be in the
 -- default organisation. (To name one by hand, put
 --   SET @g2ml_move_links_owner = 'Salem874';
 -- before this file in the same session.)
@@ -442,52 +449,52 @@ WHERE NOT EXISTS (
 -- For every link the move brought with no owner, that still has none and
 -- still matches its fingerprint: now, and on every later run.
 UPDATE `tblShortURLs`
-SET `createdByUserUID` = CASE
-        WHEN `tblShortURLs`.`orgHandle` <> '[default]'
-        THEN COALESCE(
-            -- the organisation's old administrator, when that account came
-            -- across and is still an active member of the organisation
-            (
-                SELECT MIN(`u`.`userUID`)
-                FROM `mwtools_mwlink`.`tblCustomerOrg` `o`
-                INNER JOIN `mwtools_mwlink`.`tblCustomers` `c`
-                        ON CONVERT(`c`.`custUsername` USING utf8mb4) COLLATE utf8mb4_bin
-                           = CONVERT(`o`.`custAdminUsername` USING utf8mb4) COLLATE utf8mb4_bin
-                       AND CONVERT(`c`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
-                           = CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci
-                INNER JOIN `tblLegacyImportMap` `m`
-                        ON `m`.`legacyTable` = 'tblCustomers'
-                       AND `m`.`legacyKey` = SHA2(CONVERT(`c`.`custUsername` USING utf8mb4), 256)
-                INNER JOIN `tblUsers` `u`
-                        ON CAST(`u`.`userUID` AS CHAR) = `m`.`newKey`
-                WHERE CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `tblShortURLs`.`orgHandle`
-                  AND `u`.`isActive` = 1
-                  AND `u`.`isSuspended` = 0
-                  AND `u`.`orgHandle` = `tblShortURLs`.`orgHandle`
-            ),
-            -- the organisation's only old account, when it had exactly one
-            -- and that account came across and is still an active member
-            (
-                SELECT CASE
-                           WHEN COUNT(*) = 1
-                           THEN MAX(CASE
-                                        WHEN `u`.`isActive` = 1 AND `u`.`isSuspended` = 0 AND `u`.`orgHandle` = `tblShortURLs`.`orgHandle`
-                                        THEN `u`.`userUID`
-                                        ELSE NULL
-                                    END)
-                           ELSE NULL
-                       END
-                FROM `mwtools_mwlink`.`tblCustomers` `c`
+SET `createdByUserUID` = COALESCE(
+        -- an organisation's link: its administrator (D-140). Never looked for
+        -- in '[default]', whose administrators run the whole service (#403).
+        CASE
+            WHEN `tblShortURLs`.`orgHandle` <> '[default]'
+            THEN (
+                SELECT `u`.`userUID`
+                FROM `tblUsers` `u`
+                -- is this account one the move brought ...
                 LEFT JOIN `tblLegacyImportMap` `m`
                        ON `m`.`legacyTable` = 'tblCustomers'
-                      AND `m`.`legacyKey` = SHA2(CONVERT(IFNULL(`c`.`custUsername`, '') USING utf8mb4), 256)
-                LEFT JOIN `tblUsers` `u`
-                       ON CAST(`u`.`userUID` AS CHAR) = `m`.`newKey`
-                WHERE CONVERT(`c`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `tblShortURLs`.`orgHandle`
+                      AND `m`.`newKey` = CAST(`u`.`userUID` AS CHAR)
+                -- ... and the one the old service named as administrator?
+                LEFT JOIN `mwtools_mwlink`.`tblCustomerOrg` `o`
+                       ON CONVERT(`o`.`custOrgHandle` USING utf8mb4) COLLATE utf8mb4_unicode_ci = `u`.`orgHandle`
+                      AND `m`.`legacyKey` = SHA2(CONVERT(`o`.`custAdminUsername` USING utf8mb4), 256)
+                WHERE `u`.`orgHandle` = `tblShortURLs`.`orgHandle`
+                  AND `u`.`role` = 'Admin'
+                  AND `u`.`isActive` = 1
+                  AND `u`.`isSuspended` = 0
+                  -- not an administrator whose staff grant has run out with
+                  -- no other grant standing (the rule of effective_role.php)
+                  AND NOT (
+                        EXISTS (
+                            SELECT 1 FROM `tblUserAccountTypes` `g`
+                            INNER JOIN `tblAccountTypes` `t` ON `t`.`accountTypeID` = `g`.`accountTypeID`
+                            WHERE `g`.`userUID` = `u`.`userUID` AND `t`.`roleName` = 'Admin' AND `g`.`orgHandle` = `u`.`orgHandle`
+                              AND `g`.`expiresAt` IS NOT NULL AND `g`.`expiresAt` <= NOW()
+                        )
+                        AND NOT EXISTS (
+                            SELECT 1 FROM `tblUserAccountTypes` `g`
+                            INNER JOIN `tblAccountTypes` `t` ON `t`.`accountTypeID` = `g`.`accountTypeID`
+                            WHERE `g`.`userUID` = `u`.`userUID` AND `t`.`roleName` = 'Admin' AND `g`.`orgHandle` = `u`.`orgHandle`
+                              AND `g`.`isActive` = 1 AND (`g`.`expiresAt` IS NULL OR `g`.`expiresAt` > NOW()) AND `t`.`isActive` = 1
+                        )
+                  )
+                -- the old service's named administrator first, then the
+                -- lowest account number, so every run picks the same one
+                ORDER BY (`o`.`custOrgHandle` IS NOT NULL) DESC, `u`.`userUID` ASC
+                LIMIT 1
             )
-        )
-        ELSE (
-            -- the account named when the move was run, if any
+            ELSE NULL
+        END,
+        -- no organisation (D-028), or an organisation with no administrator
+        -- (D-140): the account named when the move was run, if any
+        (
             SELECT MIN(`u`.`userUID`)
             FROM `tblUsers` `u`
             WHERE `u`.`username` = CONVERT(@g2ml_move_links_owner USING utf8mb4) COLLATE utf8mb4_unicode_ci
@@ -495,7 +502,7 @@ SET `createdByUserUID` = CASE
               AND `u`.`isSuspended` = 0
               AND `u`.`orgHandle` = '[default]'
         )
-    END,
+    ),
     -- keep the new site's own "last updated" time as it was
     `updatedAt` = `updatedAt`
 WHERE `createdByUserUID` IS NULL
