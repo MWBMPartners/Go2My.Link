@@ -165,4 +165,6 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-142](D-142-private-repository-free-security-tools-only.md) | 2026-12-14 | The repository stays private and uses free security tools only | In force |
 | [D-143](D-143-dependabot-pull-requests-merge-themselves.md) | 2026-12-14 | Dependabot update pull requests merge themselves on all four branches once every check has passed | In force |
 | [D-144](D-144-a-later-administrator-takes-over-unedited-links.md) | 2026-12-14 | An administrator who arrives on a later run takes over the unedited links | In force |
+| [D-145](D-145-github-security-trial-is-switched-on.md) | 2026-12-14 | GitHub's paid security features are used during a 30-day trial | In force |
+| [D-146](D-146-one-update-pull-request-per-target-branch.md) | 2026-12-14 | Dependency and security updates make one pull request per target branch | In force |
 | [D-147](D-147-upload-workflow-updates-merge-themselves-too.md) | 2026-12-14 | Dependabot updates that touch the upload workflow merge themselves like any other | In force |
