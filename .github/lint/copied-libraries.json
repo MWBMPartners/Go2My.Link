@@ -58,11 +58,11 @@
         {
             "name": "redoc",
             "ecosystem": "npm",
-            "version": "2.5.3",
-            "note": "Version taken from the text inside the bundle.",
+            "version": "3.3.0",
+            "note": "Version taken from the text inside the bundle. The licence file is the package's own LICENSE; the bundle keeps the licence notices of the libraries inside it.",
             "files": {
-                "web/Go2My.Link/public_html/api/docs/vendor/redoc.standalone.js": "1320f442151c57c447d3b70c7ffc6c4f86d08464020fe34c8cc5d3164e9944f0",
-                "web/Go2My.Link/public_html/api/docs/vendor/redoc.standalone.js.LICENSE.txt": "469cc94b600aac09643f70e167cd1f66f24301ebb546532fad5db7c60f7b30d0"
+                "web/Go2My.Link/public_html/api/docs/vendor/redoc.LICENSE.txt": "02c01d2ca84c2e845a48602cbb51c82b4fa25120b30b7e85045d940db50d15eb",
+                "web/Go2My.Link/public_html/api/docs/vendor/redoc.standalone.js": "c27c560ea76b4ce81a5731b15fdf7d83c10643640b3929cb719e66807f464524"
             }
         },
         {
@@ -83,19 +83,19 @@
             "name": "dompurify",
             "ecosystem": "npm",
             "version": "3.4.17",
-            "note": "Inside the swagger-ui bundle."
-        },
-        {
-            "name": "dompurify",
-            "ecosystem": "npm",
-            "version": "3.4.6",
-            "note": "Inside the redoc bundle."
+            "note": "Inside the swagger-ui and redoc bundles."
         },
         {
             "name": "react",
             "ecosystem": "npm",
             "version": "18.3.1",
-            "note": "Inside the swagger-ui and redoc bundle."
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "react",
+            "ecosystem": "npm",
+            "version": "19.2.8",
+            "note": "Inside the redoc bundle (react and react-dom)."
         },
         {
             "name": "core-js",
@@ -104,21 +104,21 @@
             "note": "Inside the swagger-ui bundle."
         },
         {
-            "name": "core-js",
-            "ecosystem": "npm",
-            "version": "3.14.0",
-            "note": "Inside the redoc bundle."
-        },
-        {
             "name": "autolinker",
             "ecosystem": "npm",
             "version": "3.16.2",
             "note": "Inside the swagger-ui bundle."
         },
         {
-            "name": "lunr",
+            "name": "flexsearch",
             "ecosystem": "npm",
-            "version": "2.3.9",
+            "version": "0.8.212",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "punycode",
+            "ecosystem": "npm",
+            "version": "2.3.1",
             "note": "Inside the redoc bundle."
         }
     ]

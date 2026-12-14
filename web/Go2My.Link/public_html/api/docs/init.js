@@ -8,398 +8,408 @@
 
 /**
  * ============================================================================
- * 📖 Go2My.Link — API Docs Bootstrap (Redoc, #75)
+ * 📖 Go2My.Link — API Docs Bootstrap (Redoc 3, #75, #421)
  * ============================================================================
  *
- * Initialises the vendored Redoc standalone bundle (vendor/redoc.standalone.js)
- * against the published OpenAPI 3.1 spec at /api/openapi.yaml.
+ * Starts the copy of Redoc 3.3.0 kept on this site (vendor/redoc.standalone.js)
+ * on the published OpenAPI specification at /api/openapi.yaml.
  *
- * Kept as its own same-origin file (rather than an inline <script> block in
- * index.php) so the component's strict script-src CSP never needs
- * 'unsafe-inline' for this page — see .htaccess in this directory for the
- * scoped CSP relaxation that this page otherwise still requires (worker-src
- * blob: for Redoc's search-index Web Worker, style-src 'unsafe-inline' for
- * its CSS-in-JS theming).
+ * Redoc 3 is a JavaScript module: it has no "Redoc" global as version 2 had,
+ * so this file is loaded as a module too (index.php) and asks for Redoc with
+ * import(). It is its own file on this site, never a <script> block in the
+ * page, so the page's policy never has to allow scripts written into the page
+ * (see .htaccess in this folder).
+ *
+ * What this file does besides starting Redoc:
+ *
+ *   - Turns off Redoc's usage reports, which would otherwise be sent to
+ *     Redocly's own server (otel.cloud.redocly.com) from every visitor.
+ *   - Tells Redoc whether the page is light or dark. Redoc reads that from
+ *     data-bs-theme or data-theme on <html>. index.php prints data-bs-theme
+ *     only for a visitor who chose light or dark; for "same as my device"
+ *     this file writes data-theme from the device, and again whenever the
+ *     device changes, so Redoc and redoc-theme.css always agree.
+ *   - Makes the name a screen reader hears for Redoc's drop-down buttons
+ *     include the words shown on them (#337, WCAG 2.5.3).
+ *   - Lets the search box be reached and opened with the keyboard (Tab, then
+ *     Enter or Space); Redoc 3.3.0 only opens it with a click or Ctrl/⌘ K.
+ *   - Keeps the settings Redoc saves (which panels are open and so on) in
+ *     memory for this visit only. Redoc would otherwise write them to the
+ *     browser's local and session storage on every visit, and the site's
+ *     cookie policy promises that nothing is stored there.
+ *   - Adds a line of advice, in our own colours, under Redoc's message when
+ *     the specification cannot be loaded.
+ *
+ * The colours themselves are all in redoc-theme.css: Redoc 3 reads CSS
+ * custom properties, so no colours are handed to it from here.
  *
  * @package    Go2My.Link
  * @subpackage API
  * @author     MWBM Partners Ltd (MWservices)
- * @version    1.0.0
+ * @version    2.0.0
  * @since      v1.1.0 — Phase 7 (#75)
  *
  * 📖 References:
- *     - Redoc:     https://github.com/Redocly/redoc
- *     - Redoc.init: https://github.com/Redocly/redoc#redocinit
+ *     - Redoc:      https://github.com/Redocly/redoc
+ *     - Options:    https://redocly.com/docs/redoc/v3.x/config
+ *     - Telemetry:  https://redocly.com/docs/redoc/v3.x/telemetry
+ *     - import():   https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/import
  * ============================================================================
  */
 
-'use strict';
-
 /**
- * One colour from redoc-theme.css, for the visitor's display choice.
- *
- * @param  {string} name  The part of the name after "--g2ml-redoc-".
- * @return {string}       A colour such as "#ffffff".
+ * Where Redoc is kept. The version is part of the address so that a browser
+ * which kept the old copy (the folder's files are kept for a week) fetches
+ * the new one at once after an upgrade.
  */
-function g2mlRedocColour(name) // Read one colour.
-{
-    var styles = window.getComputedStyle(document.documentElement); // The page element's styles.
-
-    return styles.getPropertyValue('--g2ml-redoc-' + name).trim(); // The colour.
-}
+var g2mlRedocAddress = '/api/docs/vendor/redoc.standalone.js?v=3.3.0'; // The copy on this site.
 
 /**
- * Redoc's theme, built from redoc-theme.css (#354, D-097). Redoc works out
- * lighter and darker shades itself, so it needs real colours, not CSS names.
+ * The message shown in place of the manual when it cannot be drawn.
  *
- * @return {object|undefined}  Undefined when the style sheet did not load, so
- *                             Redoc then draws its own light colours.
- */
-function g2mlRedocTheme() // Build the theme.
-{
-    var c = g2mlRedocColour; // A short name for the reader above.
-
-    if (c('page') === '') // The sheet did not load.
-    {
-        return undefined; // No colours to give.
-    }
-
-    // One answer kind: its words, the fill behind them, and its tab in the examples column.
-    function answer(name, back) // Used for the four answer kinds.
-    {
-        return {
-            color:           c(name),
-            backgroundColor: c(back),
-            tabTextColor:    c('panel-' + name) // Its words in the examples column.
-        };
-    }
-
-    // One accent colour, as Redoc wants it.
-    function accent(name) // Used for the four accents.
-    {
-        return {
-            main:         c(name),
-            light:        c(name),
-            dark:         c(name),
-            contrastText: c('on-link') // Words on a fill of this colour.
-        };
-    }
-
-    return {
-        colors: {
-            primary: accent('link'),
-            success: accent('success'),
-            warning: accent('warning'),
-            error:   accent('error'),
-            gray:    { 50: c('nested'), 100: c('code-back') },
-            text:    { primary: c('text'), secondary: c('text-muted') },
-            border:  { dark: c('border'), light: c('border') },
-            responses: {
-                success:  answer('success', 'success-back'),
-                error:    answer('error', 'error-back'),
-                redirect: answer('warning', 'warning-back'),
-                info:     answer('info', 'info-back') // Information answers.
-            },
-            http: {
-                get:     c('get'),
-                post:    c('post'),
-                put:     c('put'),
-                options: c('options'),
-                patch:   c('patch'),
-                delete:  c('delete'),
-                basic:   c('basic'),
-                link:    c('post'),
-                head:    c('head') // HEAD.
-            }
-        },
-        schema: {
-            linesColor:        c('line'),
-            typeNameColor:     c('text-muted'),
-            typeTitleColor:    c('text-muted'),
-            requireLabelColor: c('error'),
-            nestedBackground:  c('nested'),
-            arrow:             { color: c('text-muted') } // The open and close arrows.
-        },
-        typography: {
-            code:  { color: c('code'), backgroundColor: c('code-back') },
-            links: { color: c('link'), visited: c('link'), hover: c('link-hover') } // Links.
-        },
-        sidebar: {
-            backgroundColor: c('menu'),
-            textColor:       c('menu-text'),
-            activeTextColor: c('menu-accent'),
-            groupItems:      { activeBackgroundColor: c('menu-active'), activeTextColor: c('menu-accent') },
-            level1Items:     { activeBackgroundColor: c('menu-active'), activeTextColor: c('menu-accent') },
-            arrow:           { color: c('menu-text') } // The menu's arrows.
-        },
-        rightPanel: {
-            backgroundColor: c('panel'),
-            textColor:       c('panel-text'),
-            servers: {
-                overlay: { backgroundColor: c('menu'), textColor: c('menu-text') },
-                url:     { backgroundColor: c('page') } // Behind each server address.
-            }
-        },
-        codeBlock: { backgroundColor: c('block') },
-        fab:       { backgroundColor: c('menu'), color: c('link') } // The small-screen menu button.
-    };
-}
-
-/**
- * Load the page again when one of the device's settings changes.
- *
- * @param  {string} query  A media query.
+ * @param  {Element} container  Where Redoc would have drawn.
+ * @param  {string}  words      What to say.
  * @return {void}
  */
-function g2mlReloadWhenDeviceChanges(query) // Watch one setting.
+function g2mlShowProblem(container, words) // Say what went wrong.
 {
-    if (!window.matchMedia) // Media queries are not available.
-    {
-        return; // An old browser: nothing to listen to.
-    }
+    var message = document.createElement('p'); // A paragraph of its own.
 
-    var setting = window.matchMedia(query); // The device's setting.
-    var before  = g2mlRedocColour('page') + g2mlRedocColour('text'); // The colours in use.
+    message.id = 'g2ml-api-docs-loading'; // Styled like the loading words.
+    message.setAttribute('role', 'alert'); // Read out at once.
+    message.textContent = words; // Plain words only.
+    container.replaceChildren(message); // In place of anything else.
+}
 
-    if (!setting.addEventListener) // Changes cannot be watched.
-    {
-        return; // An old browser: nothing to listen to.
-    }
-
-    setting.addEventListener('change', function () // When it changes.
-    {
-        // A saved choice can override the device: reload only if the colours really changed.
-        if (g2mlRedocColour('page') + g2mlRedocColour('text') !== before) // Our colours changed.
+/**
+ * A stand-in for the browser's local and session storage, kept in this page's
+ * memory only and gone when the page is closed.
+ *
+ * @return {object}  The same methods as window.localStorage.
+ */
+function g2mlMemoryStorage() // Storage that is never written to the device.
+{
+    var items = new Map(); // The stored pairs.
+    var store = {
+        getItem: function (key) // Read one.
         {
-            window.location.reload(); // Draw the page with the new ones.
+            if (items.has(String(key))) // Stored earlier on this page.
+            {
+                return items.get(String(key)); // Its value.
+            }
+
+            return null; // As the real storage answers.
+        },
+        setItem: function (key, value) // Write one.
+        {
+            items.set(String(key), String(value)); // In memory only.
+        },
+        removeItem: function (key) // Remove one.
+        {
+            items.delete(String(key)); // From memory.
+        },
+        clear: function () // Remove all.
+        {
+            items.clear(); // From memory.
+        },
+        key: function (index) // The name at a position.
+        {
+            var keys = Array.from(items.keys()); // All names.
+
+            if (index >= 0 && index < keys.length) // A real position.
+            {
+                return keys[index]; // Its name.
+            }
+
+            return null; // As the real storage answers.
+        }
+    };
+
+    // How many are stored, worked out each time it is asked for.
+    Object.defineProperty(store, 'length', {
+        get: function () // When read.
+        {
+            return items.size; // The count.
         }
     });
+
+    return store; // Ready.
 }
 
 /**
- * Mark the two kinds of thing Redoc colours with fixed values and gives no name
- * that stays the same, so redoc-theme.css can colour them:
+ * Keep Redoc from storing anything in the visitor's browser.
  *
- *   - the pattern a value must match, written in a fixed dark teal;
- *   - the name of anything no longer to be used, in the menu too, in a fixed
- *     grey;
- *   - the "one of" buttons: the one not chosen has a fixed white fill, the
- *     chosen one fixed white words. Redoc changes only their classes when the
- *     reader switches, so they are looked at again after each change.
+ * Redoc 3 remembers its own settings (the chosen content type, the server,
+ * light or dark) in the browser's local and session storage, and writes them
+ * as soon as it starts. The site's cookie policy says that nothing is kept in
+ * local storage, and anything kept on the visitor's device needs a reason the
+ * policy gives. So, on this page only, both are replaced with storage held in
+ * the page's memory: Redoc works the same while the page is open, and nothing
+ * is left behind. No other script on this page uses either.
  *
- * @param  {Element} container  Where Redoc draws.
+ * Reference: https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage
+ *
  * @return {void}
  */
-function g2mlMarkFixedColours(container)
+function g2mlKeepStorageInMemory() // Nothing written to the device.
 {
-    var teal  = 'rgb(14, 124, 134)';  // The pattern colour written in Redoc's code.
-    var grey  = 'rgb(112, 112, 112)'; // The colour of things no longer to be used.
-    var white = 'rgb(255, 255, 255)'; // The fixed white.
-
-    function markSpan(span)
+    ['localStorage', 'sessionStorage'].forEach(function (name) // Both kinds.
     {
-        span.removeAttribute('data-g2ml-fixed'); // Look at Redoc's own colour, not ours.
+        var stand = g2mlMemoryStorage(); // This kind's stand-in.
 
-        var colour = window.getComputedStyle(span).color; // As Redoc draws it.
-
-        if (colour === teal)
+        try // A browser may refuse to let the name be replaced.
         {
-            span.setAttribute('data-g2ml-fixed', 'pattern'); // Coloured by our sheet.
-        }
-        else if (colour === grey)
-        {
-            span.setAttribute('data-g2ml-fixed', 'deprecated'); // Coloured by our sheet.
-        }
-    }
-
-    function markSwitch(button)
-    {
-        button.removeAttribute('data-g2ml-switch'); // Look at Redoc's own colours, not ours.
-
-        if (!button.parentElement || button.parentElement.querySelectorAll(':scope > button').length < 2)
-        {
-            return; // Not one of a set of buttons.
-        }
-
-        // With a Windows high-contrast theme the browser replaces every colour,
-        // so ask for Redoc's own while looking.
-        button.style.setProperty('forced-color-adjust', 'none'); // For a moment.
-
-        var style = window.getComputedStyle(button); // As Redoc draws it.
-        var state = ''; // Not a "one of" button until shown to be.
-
-        if (style.borderTopWidth === '1px' && style.backgroundColor === white)
-        {
-            state = 'off'; // Not chosen.
-        }
-        else if (style.borderTopWidth === '1px' && style.color === white && style.backgroundColor === style.borderTopColor)
-        {
-            state = 'on'; // Chosen: filled with its edge colour.
-        }
-
-        button.style.removeProperty('forced-color-adjust'); // The theme's colours again.
-
-        if (state === 'off')
-        {
-            button.setAttribute('data-g2ml-switch', 'off'); // Marked for the sheet.
-        }
-        else if (state === 'on')
-        {
-            button.setAttribute('data-g2ml-switch', 'on'); // Marked for the sheet.
-        }
-    }
-
-    // Look at one element and everything inside it.
-    function mark(root)
-    {
-        if (root.matches('span'))
-        {
-            markSpan(root); // The element itself.
-        }
-
-        if (root.matches('button'))
-        {
-            markSwitch(root); // The element itself.
-        }
-
-        root.querySelectorAll('span').forEach(markSpan); // Every run of words inside.
-        root.querySelectorAll('button').forEach(markSwitch); // Every button inside.
-    }
-
-    if (!window.MutationObserver)
-    {
-        return; // An old browser keeps the fixed colours.
-    }
-
-    // Redoc adds parts of the page, and changes classes, as the reader opens them.
-    new window.MutationObserver(function (changes)
-    {
-        changes.forEach(function (change)
-        {
-            if (change.type === 'attributes')
-            {
-                if (change.target.matches('button'))
+            Object.defineProperty(window, name, {
+                configurable: true, // Can be put back by the browser on the next page.
+                get: function () // Whenever a script asks for it.
                 {
-                    markSwitch(change.target); // Its state may have changed.
+                    return stand; // The stand-in.
                 }
-                else if (change.target.matches('span'))
-                {
-                    markSpan(change.target); // Its colour may have changed.
-                }
-
-                return; // Nothing was added.
-            }
-
-            change.addedNodes.forEach(function (node)
-            {
-                if (node.nodeType !== 1 || !node.isConnected)
-                {
-                    return; // Bare text, or already taken away again.
-                }
-
-                // A button added on its own is judged beside its neighbours.
-                if (node.matches('button') && node.parentElement !== null)
-                {
-                    mark(node.parentElement); // The whole set.
-                    return; // Done.
-                }
-
-                mark(node); // The new part.
             });
-        });
-    }).observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+        }
+        catch (refused) // The browser refused.
+        {
+            return; // Redoc then uses the real storage, as it would on any other site.
+        }
+    });
 }
 
 /**
- * Give Redoc's drop-down lists a name, which it leaves out, so that a screen
- * reader says what each list is for (#337, WCAG 4.1.2). The box round each
- * list also gets a class, so redoc-theme.css can give it an edge and the
- * focus ring (the list itself is invisible; the box is what is seen), and so
- * does the caption Redoc draws across the top of some boxes.
+ * Keep Redoc's light or dark in step with the page.
+ *
+ * With an explicit choice, index.php has printed data-bs-theme and Redoc reads
+ * it. Otherwise the device decides: data-theme is written from it now and
+ * whenever it changes. redoc-theme.css uses the device setting itself, so the
+ * two cannot disagree.
+ *
+ * @return {void}
+ */
+function g2mlFollowDeviceScheme() // Light or dark for Redoc.
+{
+    var root = document.documentElement; // The <html> element.
+
+    if (root.hasAttribute('data-bs-theme')) // The visitor chose light or dark.
+    {
+        return; // Redoc reads that choice itself.
+    }
+
+    if (!window.matchMedia) // A browser that cannot tell.
+    {
+        root.setAttribute('data-theme', 'light'); // Light, as the sheet then is.
+        return; // Nothing to follow.
+    }
+
+    var dark = window.matchMedia('(prefers-color-scheme: dark)'); // The device's setting.
+
+    // Write the device's setting on the page element.
+    function apply() // Now, and on every change.
+    {
+        if (dark.matches) // The device is dark.
+        {
+            root.setAttribute('data-theme', 'dark'); // Redoc draws dark.
+        }
+        else // The device is light.
+        {
+            root.setAttribute('data-theme', 'light'); // Redoc draws light.
+        }
+    }
+
+    apply(); // Before Redoc starts.
+
+    if (dark.addEventListener) // Changes can be watched.
+    {
+        dark.addEventListener('change', apply); // Follow the device from now on.
+    }
+}
+
+/**
+ * Redoc names some drop-down buttons by what they choose ("Example",
+ * "Response media type") while showing the current choice on the button
+ * ("application/json"). A person using voice control says what they see, so
+ * the name must contain the words shown (#337, WCAG 2.5.3). Each such button
+ * is named "<what it chooses>: <what is shown>", again whenever its words
+ * change.
  *
  * @param  {Element} container  Where Redoc draws.
  * @return {void}
  */
-function g2mlNameDropdowns(container)
+function g2mlNameButtonsByTheirWords(container) // Label in name.
 {
-    // Name the lists that have no name yet.
-    function nameAll()
+    // Name one button, if it needs it.
+    function nameOne(button) // One button.
     {
-        var lists = container.querySelectorAll('select.dropdown-select:not([aria-label])'); // Lists with no name yet.
+        var shown = button.textContent.trim(); // The words on it.
+        var name  = button.getAttribute('aria-label'); // The name it has.
+        var what  = button.getAttribute('data-g2ml-label'); // What it chooses, once saved.
 
-        lists.forEach(function (list) // Each of them in turn.
+        if (shown === '' || name === null) // Nothing shown, or no name to mend.
         {
-            var name = 'Choose an example'; // Most lists pick which example is shown.
+            return; // Its name is its words already, or it has none to mend.
+        }
 
-            if (list.options.length > 0 && list.options[0].value.indexOf('/') !== -1) // A value such as "application/json".
+        if (what !== null && name.indexOf(what + ': ') !== 0) // Redoc has named it afresh since.
+        {
+            what = null; // Start again from Redoc's new name.
+        }
+
+        if (what === null) // Not seen before.
+        {
+            if (name.toLowerCase().indexOf(shown.toLowerCase()) !== -1) // The name already holds the words.
             {
-                name = 'Choose a content type'; // This list picks the format.
+                return; // Nothing to mend.
             }
 
-            list.setAttribute('aria-label', name); // The name that is read out.
+            what = name; // Redoc's name says what it chooses.
+            button.setAttribute('data-g2ml-label', what); // Kept, for when the words change.
+        }
 
-            if (list.parentElement !== null) // The box round it.
+        if (name !== what + ': ' + shown) // Not already right.
+        {
+            button.setAttribute('aria-label', what + ': ' + shown); // Both parts.
+        }
+    }
+
+    // Look at every named button in the viewer.
+    function nameAll() // After every change.
+    {
+        container.querySelectorAll('button[aria-label]').forEach(nameOne); // Each named button.
+    }
+
+    if (!window.MutationObserver) // A very old browser.
+    {
+        return; // The buttons keep Redoc's names.
+    }
+
+    nameAll(); // Anything already drawn.
+
+    // Redoc draws parts of the page late and changes the words on a button
+    // when the reader picks another choice, so watch for both.
+    // Reference: https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver
+    new window.MutationObserver(nameAll).observe(container, { childList: true, subtree: true, characterData: true }); // Every change inside the viewer.
+}
+
+/**
+ * Redoc 3 draws its search box as a plain box that opens the search window
+ * when clicked. It cannot be reached with the Tab key, and a screen reader is
+ * not told what it is; only a key combination (Ctrl or Cmd with K) opens it
+ * from the keyboard. Redoc 2's search box could be reached with Tab, so this
+ * makes the new one a button that Tab reaches and Enter or Space opens
+ * (#337, WCAG 2.1.1 and 4.1.2).
+ *
+ * @param  {Element} container  Where Redoc draws.
+ * @return {void}
+ */
+function g2mlMakeSearchReachable(container) // Search from the keyboard.
+{
+    // Mend the search box once it is drawn.
+    function mend() // After every change.
+    {
+        var box = container.querySelector('[data-testid="search-trigger"]:not([data-g2ml-search])'); // Not mended yet.
+
+        if (box === null) // Not drawn yet, or already mended.
+        {
+            return; // Nothing to do.
+        }
+
+        box.setAttribute('data-g2ml-search', 'yes'); // Done once only.
+        box.setAttribute('role', 'button'); // Said to be a button.
+        box.setAttribute('tabindex', '0'); // Reached with Tab; its name is the words on it ("Search" and the key combination).
+        box.setAttribute('aria-haspopup', 'dialog'); // It opens a window.
+        box.addEventListener('keydown', function (event) // A key while it has the focus.
+        {
+            if (event.key === 'Enter' || event.key === ' ') // The keys that press a button.
             {
-                var box     = list.parentElement; // The box that is seen.
-                var caption = box.previousElementSibling; // Redoc's caption, such as "Content type", when there is one.
-
-                box.classList.add('g2ml-dropdown-box'); // Lets the style sheet find the box.
-
-                if (caption !== null && caption.tagName === 'SPAN') // A caption drawn across the box's top edge.
-                {
-                    caption.classList.add('g2ml-dropdown-label'); // So the edge does not run through its words.
-                }
+                event.preventDefault(); // Space would scroll the page otherwise.
+                box.click(); // Open the search window, as a click does.
             }
         });
     }
 
-    if (!window.MutationObserver)
+    if (!window.MutationObserver) // A very old browser.
     {
-        return; // An old browser: the lists keep no name.
+        return; // The key combination still opens the search.
     }
 
-    // Redoc draws parts of the page late, so watch for new lists.
-    // Reference: https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver
-    new window.MutationObserver(nameAll).observe(container, { childList: true, subtree: true }); // Every change inside the viewer.
+    new window.MutationObserver(mend).observe(container, { childList: true, subtree: true }); // Redoc draws the box late.
 }
 
-document.addEventListener('DOMContentLoaded', function ()
+/**
+ * When the specification cannot be fetched, Redoc puts a short message of its
+ * own in place of the manual ("Failed to load API description: ..."), in its
+ * own fixed red. This adds what the visitor can do about it, as the page said
+ * before; redoc-theme.css gives the message the page's colours.
+ *
+ * @param  {Element} container  Where Redoc draws.
+ * @return {void}
+ */
+function g2mlExplainLoadFailure(container) // Redoc's own failure message.
 {
-    var specUrl       = '/api/openapi.yaml';
-    var containerNode = document.getElementById('g2ml-api-docs-container');
-
-    if (containerNode === null)
+    // Look at what Redoc has put in the container.
+    function check() // After every change at the top level.
     {
-        return;
-    }
+        var first = container.firstElementChild; // Redoc's outermost element.
 
-    if (typeof Redoc === 'undefined')
-    {
-        containerNode.textContent = 'The API documentation viewer failed to load. Please refresh the page or contact support@go2my.link.';
-
-        return;
-    }
-
-    var redocOptions = {
-        hideDownloadButton:  false,
-        expandResponses:     '200,201',
-        pathInMiddlePanel:   true,
-        theme:               g2mlRedocTheme() // Colours from redoc-theme.css.
-    };
-
-    // Redoc takes its colours once, when it starts. If the device changes
-    // between light and dark, or asks for more contrast, start the page again.
-    g2mlReloadWhenDeviceChanges('(prefers-color-scheme: dark)'); // Light or dark.
-    g2mlReloadWhenDeviceChanges('(prefers-contrast: more)'); // Contrast.
-
-    g2mlMarkFixedColours(containerNode); // Started before Redoc draws.
-    g2mlNameDropdowns(containerNode); // Names for the lists (#337), also started before Redoc draws.
-
-    Redoc.init(specUrl, redocOptions, containerNode, function (errors)
-    {
-        if (errors)
+        if (first === null || first.getAttribute('role') !== 'alert' || first.hasAttribute('data-g2ml-explained')) // Not the message, or already done.
         {
-            containerNode.textContent = 'Failed to load the API specification. Please refresh the page or contact support@go2my.link.';
+            return; // Nothing to add.
         }
+
+        var advice = document.createElement('p'); // A sentence of our own.
+
+        advice.textContent = 'Please refresh the page or contact support@go2my.link.'; // What to do.
+        first.setAttribute('data-g2ml-explained', 'yes'); // Done once only.
+        first.classList.add('g2ml-docs-problem'); // Coloured by the sheet.
+        first.appendChild(advice); // Under Redoc's own words.
+    }
+
+    if (!window.MutationObserver) // A very old browser.
+    {
+        return; // Redoc's message stands alone.
+    }
+
+    new window.MutationObserver(check).observe(container, { childList: true }); // The top level only.
+}
+
+/**
+ * Start the manual.
+ *
+ * @return {void}
+ */
+function g2mlStartManual() // Once the page is read.
+{
+    var container = document.getElementById('g2ml-api-docs-container'); // Where Redoc draws.
+
+    if (container === null) // The page has changed.
+    {
+        return; // Nowhere to draw.
+    }
+
+    g2mlKeepStorageInMemory(); // Before Redoc can store anything.
+    g2mlFollowDeviceScheme(); // Light or dark, before Redoc starts.
+
+    import(g2mlRedocAddress).then(function (redoc) // Redoc arrived.
+    {
+        var options = {
+            disableTelemetry:  true,      // Nothing is sent to Redocly.
+            expandResponses:   '200,201', // The usual answers are open.
+            pathInMiddlePanel: true       // The address beside each operation's name.
+        };
+
+        g2mlNameButtonsByTheirWords(container); // Started before Redoc draws.
+        g2mlExplainLoadFailure(container); // Also started before Redoc draws.
+        g2mlMakeSearchReachable(container); // And this.
+        redoc.init('/api/openapi.yaml', options, container); // Draw the manual.
+    }, function () // Redoc could not be loaded.
+    {
+        g2mlShowProblem(container, 'The API documentation viewer failed to load. Please refresh the page or contact support@go2my.link.'); // Say so.
     });
-});
+}
+
+if (document.readyState === 'loading') // Still being read.
+{
+    document.addEventListener('DOMContentLoaded', g2mlStartManual); // Start when it is.
+}
+else // A module runs after the page is read, so this is the usual case.
+{
+    g2mlStartManual(); // Start now.
+}

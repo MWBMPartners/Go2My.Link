@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📖 API reference manual rebuilt on Redoc 3.3.0 (#421, D-151)
+
+- 🔒 The reference manual at `/api/docs/` now uses Redoc 3.3.0, kept on this site as before. Redoc 2.5.3
+  carried a copy of DOMPurify (a tool that cleans HTML) with 14 known faults; that copy is gone.
+- 🔒 The page's security policy is tighter: Redoc 3 needs no background worker, so workers and frames are now
+  refused outright, where Redoc 2 needed workers made from `blob:` addresses. Redoc's logo is still the one
+  file fetched from another site (`cdn.redoc.ly`); no setting turns it off.
+- 🔒 Redoc 3's usage reports to Redocly are switched off, and the settings it saves are kept in memory for the
+  visit instead of the browser's storage, so the cookie policy's promise still holds.
+- ♿ Our light and dark colours, more contrast, colour-blind friendly colours, reduced movement and Windows
+  high-contrast themes carry over, now set through Redoc 3's own CSS colour names. The focus ring and the
+  24-pixel expand buttons (#337) carry over. Drop-down buttons have names that include their visible words,
+  and the search box can be reached and opened from the keyboard.
+- ⚠️ Not yet reviewed by a second AI system.
+
 ### 🔗 Deleting one of two links with the same code
 
 - **Deleting a link in My Links now switches off only that link.** Someone who owned the same short code in two

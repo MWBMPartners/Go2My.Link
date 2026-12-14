@@ -24,7 +24,7 @@ to look at it. They cannot disagree with each other, because they are all readin
 
 | Where | What it is | Best for |
 | --- | --- | --- |
-| **[`/api/docs/`](https://go2my.link/api/docs/)** | Redoc — a three-column reference manual | Reading the API end to end, comparing schemas |
+| **[`/api/docs/`](https://go2my.link/api/docs/)** | Redoc 3 — a reference manual: a menu, the descriptions, and the examples beside them | Reading the API end to end, comparing schemas |
 | **[`/api/docs/swagger/`](https://go2my.link/api/docs/swagger/)** | Swagger UI — an interactive console | Trying a request and seeing the real reply |
 | `/api/openapi.yaml` | The specification file itself | Feeding into your own tooling or code generator |
 

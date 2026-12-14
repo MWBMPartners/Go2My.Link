@@ -60,19 +60,21 @@ colours, reduced movement, and a Windows high-contrast theme (called "forced col
 
 ### 📖 When the Redoc bundle is upgraded
 
-Redoc fixes some colours in its own code. `redoc-theme.css` replaces them. Where Redoc gives
-nothing to select by, `init.js` marks the element by that fixed colour: the pattern a value must
-match, the grey of anything no longer to be used (our specification has nothing so marked today),
-and the "one of" buttons. `tests/unit/redoc_theme_test.php` fails when the list of fixed text and
-fill colours in the bundle changes, but it cannot draw the page. After an upgrade, open
-`/api/docs/` in light, dark and both high-contrast states, open every response, nested field and
-"one of" button, move through it with the Tab key, and look.
+Redoc 3 (3.3.0 since #421, D-151) takes nearly all its colours from CSS colour names that it
+declares with no weight, so `redoc-theme.css` sets those names to ours and always wins. A few
+colours are still fixed in Redoc's own code: `tests/unit/redoc_theme_test.php` lists each one with
+the reason it does not matter, and fails when that list changes. It cannot draw the page. After an
+upgrade, open `/api/docs/` in light, dark, both high-contrast states and Windows high-contrast, open
+every response, nested field and drop-down, move through it with the Tab key, and look. An
+automatic check (axe) does not see every clash: in an earlier draft the value labels were white on
+white with more contrast in dark, and only looking found it.
 
 The same sheet holds the fixes from #337, which an upgrade can also undo: a focus ring on everything
-that takes the keyboard, an edge round each drop-down list (the list itself is invisible, so its box
-gets the edge and the ring), and expand buttons of at least 24 by 24 pixels in the examples. They
-rely on Redoc's names `dropdown-select` and `collapser`. `init.js` names the drop-down lists for
-screen readers ("Choose a content type", "Choose an example"), which Redoc leaves out.
+that takes the keyboard, and expand buttons of at least 24 by 24 pixels in the examples (they rely
+on Redoc's `aria-label="collapse"` and `"expand"`). `init.js` adds three more: the name a screen
+reader hears for each drop-down button includes the words shown on it, the search box can be reached
+with Tab and opened with Enter or Space, and Redoc's own light/dark switch is hidden because the
+site's Display settings do that job.
 
 ### 📏 Rules for a new page that does not use the shared header
 

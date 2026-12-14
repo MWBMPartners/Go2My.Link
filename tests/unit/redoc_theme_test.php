@@ -132,15 +132,19 @@ function g2mlRedocTest_colours(array $attributes, array $device): array // Work 
 /**
  * Every pair that meets on screen: front, back, 'text' or 'edge'.
  *
+ * Redoc 3 draws the examples in raised boxes ("nested") beside the page, not
+ * in the dark column Redoc 2 had, so words are measured on the page, on a
+ * raised box and on a row under the pointer ("hover").
+ *
  * @return array<int, array{0: string, 1: string, 2: string}>
  */
 function g2mlRedocTest_pairs(): array // What to measure.
 {
     $pairs = array(); // The list.
 
-    foreach (array('text', 'text-muted', 'link', 'link-hover', 'error', 'warning', 'success', 'info') as $front) // Words in the middle column.
+    foreach (array('text', 'text-muted', 'link', 'link-hover', 'error', 'warning', 'success', 'info', 'token-key', 'token-boolean', 'token-string', 'token-other') as $front) // Words, in descriptions and examples.
     {
-        foreach (array('page', 'nested') as $back) // Its two backgrounds.
+        foreach (array('page', 'nested', 'hover') as $back) // The page, a raised box, a row under the pointer.
         {
             $pairs[] = array($front, $back, 'text'); // Words.
         }
@@ -150,19 +154,7 @@ function g2mlRedocTest_pairs(): array // What to measure.
     {
         $pairs[] = array($name, $name . '-back', 'text'); // Their heading.
         $pairs[] = array('text', $name . '-back', 'text'); // Their words.
-
-        foreach (array('panel', 'block') as $back) // The examples column.
-        {
-            $pairs[] = array('panel-' . $name, $back, 'text'); // The answer's tab.
-        }
-    }
-
-    foreach (array('panel-text', 'token-key', 'token-boolean', 'token-string', 'token-other') as $front) // Words in the examples column.
-    {
-        foreach (array('panel', 'block') as $back) // Its two backgrounds.
-        {
-            $pairs[] = array($front, $back, 'text'); // Words.
-        }
+        $pairs[] = array($name, 'page', 'edge'); // Their edge.
     }
 
     foreach (array('get', 'post', 'put', 'options', 'patch', 'delete', 'basic', 'head') as $method) // Method labels.
@@ -170,25 +162,26 @@ function g2mlRedocTest_pairs(): array // What to measure.
         $pairs[] = array('badge-text', $method, 'text'); // Words on the label.
     }
 
-    foreach (array('menu', 'menu-active') as $back) // The left-hand menu.
+    foreach (array('menu', 'menu-active', 'hover') as $back) // The left-hand menu.
     {
         $pairs[] = array('menu-text', $back, 'text'); // Its words.
         $pairs[] = array('menu-accent', $back, 'text'); // The current row.
     }
 
-    $pairs[] = array('text-muted', 'menu', 'text'); // The search box's hint.
+    $pairs[] = array('text-muted', 'menu', 'text'); // Hints in the menu.
     $pairs[] = array('code', 'code-back', 'text'); // Code in a sentence.
+    $pairs[] = array('text', 'code-back', 'text'); // An example value, a default or a choice, in its small box.
     $pairs[] = array('on-link', 'link', 'text'); // A filled button.
-    $pairs[] = array('panel', 'panel-text', 'text'); // The chosen tab.
+    $pairs[] = array('page', 'text', 'text'); // A small pop-up note: page-coloured words on a word-coloured fill.
     $pairs[] = array('nav-text', 'nav', 'text'); // The top bar.
-    $pairs[] = array('line', 'page', 'edge'); // Field lines.
-    $pairs[] = array('line', 'nested', 'edge'); // Field lines on a nested block.
-    $pairs[] = array('panel-text', 'panel', 'edge'); // A drop-down list's edge in the examples column (#337).
-    $pairs[] = array('panel-text', 'block', 'edge'); // The same, over an example.
-    $pairs[] = array('ring', 'page', 'edge'); // The focus ring.
-    $pairs[] = array('ring', 'menu', 'edge'); // The ring in the menu.
-    $pairs[] = array('panel-ring', 'panel', 'edge'); // The outer band on the examples column.
-    $pairs[] = array('panel-ring', 'block', 'edge'); // The outer band on an example.
+
+    foreach (array('page', 'nested', 'menu') as $back) // Where edges are drawn.
+    {
+        $pairs[] = array('line', $back, 'edge'); // Edges of fields, boxes and the search box.
+        $pairs[] = array('ring', $back, 'edge'); // The focus ring.
+    }
+
+    $pairs[] = array('ring', 'hover', 'edge'); // The ring on a row under the pointer.
 
     return $pairs; // All of them.
 }
@@ -255,7 +248,7 @@ test('redoc #354: every pair of colours passes for every saved choice and device
     assert_same(array(), $failed, count($failed) . " pairs fall short:\n" . implode("\n", array_slice($failed, 0, 40))); // None short.
 });
 
-test('redoc #354: only colours measured as text are used for words, and every name the script asks for exists', function (): void // No gaps.
+test('redoc #354: only colours measured as text are used for words, and every name used exists', function (): void // No gaps.
 {
     $asText = array(); // Names measured as text.
 
@@ -267,46 +260,47 @@ test('redoc #354: only colours measured as text are used for words, and every na
         }
     }
 
-    $used = 0; // Rules that write words.
-
-    foreach (g2mlCssReader_rules(g2mlRedocTest_read('redoc-theme.css')) as $rule) // Every rule.
-    {
-        if (!isset($rule['declarations']['color'])) // Writes no words.
-        {
-            continue; // Next rule.
-        }
-
-        $value = $rule['declarations']['color']; // The text colour.
-
-        if (str_starts_with($value, 'inherit')) // The surrounding colour.
-        {
-            continue; // Measured there.
-        }
-
-        assert_same(1, preg_match('~^var\(--g2ml-redoc-([a-z-]+)\)~', $value, $name), 'A fixed text colour: ' . $value); // By name only.
-        assert_true(isset($asText[$name[1]]), $name[1] . ' is used for words but is not measured as text (' . implode(', ', $rule['selectors']) . ')'); // Measured.
-        $used++; // Count it.
-    }
-
-    assert_true($used > 10, 'No text rules were found'); // The loop really ran.
-
-    $script = g2mlRedocTest_read('init.js'); // Redoc's theme.
-    preg_match_all("~(?<![A-Za-z])c\('([a-z-]+)'\)~", $script, $asked); // Names asked for directly.
-    $names = $asked[1]; // So far.
-    preg_match_all("~answer\('([a-z]+)', '([a-z-]+)'\)~", $script, $answers, PREG_SET_ORDER); // The answer kinds.
-
-    foreach ($answers as $answer) // Each one.
-    {
-        array_push($names, $answer[1], $answer[2], 'panel-' . $answer[1]); // Its three names.
-    }
-
+    $sheet   = g2mlRedocTest_read('redoc-theme.css'); // The sheet.
     $colours = g2mlRedocTest_colours(array('data-g2ml-contrast' => 'auto', 'data-g2ml-palette' => 'standard'), array()); // Defined names.
-    assert_same(array(), array_values(array_diff(array_unique($names), array_keys($colours))), 'init.js asks for names the sheet lacks'); // All there.
-    $code = (string) preg_replace('~/\*.*?\*/|//[^\n]*~s', '', $script); // Without comments.
+    $used    = 0; // Rules that write words.
+
+    foreach (g2mlCssReader_rules($sheet) as $rule) // Every rule.
+    {
+        foreach ($rule['declarations'] as $property => $value) // Each declaration.
+        {
+            // Words: "color" itself, and Redoc's names for the colour of words.
+            $words = ($property === 'color' || preg_match('~^--(text-color-|link-color-|code-block-tokens-|tree-content-color-|sidebar-text-color|menu-item-color-|inline-code-text-color|tooltip-text-color|input-content-|tag-color$|color-(success|warning|error|info|primary)-(base|text|active|hover|text-hover|text-active)$)~', $property) === 1); // A colour for words.
+
+            if (!$words || str_starts_with($value, 'inherit')) // Not words, or the surrounding colour.
+            {
+                continue; // Measured elsewhere.
+            }
+
+            if (str_starts_with($value, 'var(--tag-color)')) // A method label's words.
+            {
+                continue; // Set to badge-text on every label, measured there.
+            }
+
+            assert_same(1, preg_match('~^var\(--g2ml-redoc-([a-z-]+)\)~', $value, $name), 'A fixed colour for words: ' . $property . ': ' . $value); // By name only.
+            assert_true(isset($asText[$name[1]]), $name[1] . ' is used for words but is not measured as text (' . $property . ' in ' . implode(', ', $rule['selectors']) . ')'); // Measured.
+            $used++; // Count it.
+        }
+    }
+
+    assert_true($used > 40, 'Too few word colours were found: ' . $used); // The loop really ran.
+
+    preg_match_all('~var\(--g2ml-redoc-([a-z-]+)\)~', $sheet, $named); // Every name the sheet uses.
+    assert_same(array(), array_values(array_diff(array_unique($named[1]), array_keys($colours))), 'The sheet uses names it never defines'); // All there.
+
+    $script = g2mlRedocTest_read('init.js'); // The start-up script.
+    $code   = (string) preg_replace('~/\*.*?\*/|//[^\n]*~s', '', $script); // Without comments.
     assert_same(0, preg_match('~#[0-9a-fA-F]{3,6}\b~', $code), 'init.js writes a colour of its own'); // Colours live in the sheet.
 
-    // Redoc's fixed edge and text colours must not be handed a name meant for something else.
-    assert_contains("text:    { primary: c('text'), secondary: c('text-muted') }", $script); // Words.
+    // Redoc's main names are set from ours (a renamed name after an upgrade shows here first).
+    foreach (array('--bg-color: var(--g2ml-redoc-page)', '--text-color-primary: var(--g2ml-redoc-text)', '--text-color-secondary: var(--g2ml-redoc-text)', '--border-color-primary: var(--g2ml-redoc-line)', '--link-color-primary: var(--g2ml-redoc-link)', '--sidebar-bg-color: var(--g2ml-redoc-menu)', '--layer-color: var(--g2ml-redoc-nested)', '--color-warm-grey-11: var(--g2ml-redoc-text)') as $line) // The main ones.
+    {
+        assert_contains($line, $sheet); // Set.
+    }
 });
 
 test('redoc #354: the page prints the visitor\'s saved choice and loads its styles from this site only', function (): void // The real page.
@@ -334,37 +328,17 @@ test('redoc #354: the page prints the visitor\'s saved choice and loads its styl
 
 test('redoc #354: every colour Redoc fixes in its own code has been looked at', function (): void // Whites and the rest.
 {
+    // Redoc 3 takes nearly every colour from its CSS names, which the sheet
+    // sets. These are the few written into its code as fixed values.
     // "property: value" => [how often, the words in redoc-theme.css that replace it, or '' with the reason beside it].
     $known = array(
-        'background-color: #999'                    => array(4, ''), // Scroll bar handles: no words on them.
-        'background-color: #aaa'                    => array(4, ''), // Scroll bar handles.
-        'background-color: #eee'                    => array(2, ''), // Scroll bar track.
-        'background-color: #e4e7eb'                 => array(1, ''), // A block our specification never draws (not seen with everything open).
-        'background-color: #fff'                    => array(1, '[data-role="redoc-markdown"] table tr'), // Table rows in descriptions.
-        'background-color: rgba(235, 238, 249, 1)'  => array(1, '.hoverable.hovered'), // The line of an example under the pointer.
-        'background-color: white'                   => array(1, 'button[data-g2ml-switch="off"]'), // A "one of" button not chosen.
-        'background: #fff'                          => array(2, ''), // A small pop-up note with its own black words: readable as it is.
-        'background: #ffffff'                       => array(1, 'table td > div'), // Fields inside fields.
-        'background: rgba(255, 255, 255, 0.1)'      => array(1, ''), // A faint wash behind a button on the dark column.
-        'background: white'                         => array(1, ''), // The list of content types: a box with its own dark words.
-        'color: #000'                               => array(1, ''), // The pop-up note's words, on its white.
-        'color: #0e7c86'                            => array(1, '[data-g2ml-fixed="pattern"]'), // The pattern a value must match.
-        'color: #263238'                            => array(1, ''), // The content-type box's words, on its white.
-        'color: #4a8bb3'                            => array(1, '.token.property'), // Names in an example.
-        'color: #4ed2ba'                            => array(1, ''), // Links inside an example: passes on the dark column.
-        'color: #707070'                            => array(1, '[data-g2ml-fixed="deprecated"]'), // Things no longer to be used.
-        'color: #777'                               => array(1, 'blockquote'), // Quoted words.
-        'color: #a0fbaa'                            => array(1, '.token.string'), // Text values in an example.
-        'color: #e64441'                            => array(1, '.token.boolean'), // True and false.
-        'color: #e90'                               => array(1, '.token.regex'), // Patterns in an example.
-        'color: #ee807f'                            => array(1, ''), // An error note on the dark column; our specification never draws it.
-        'color: #fff'                               => array(1, '.redoc-json'), // The open and close marks on the dark column.
-        'color: #ffffff'                            => array(1, ''), // Method labels: white on our measured label colours.
-        'color: black'                              => array(1, 'h5 span'), // A content type named in a heading.
-        'color: gray'                               => array(1, '.callback-function'), // Part of an example.
-        'color: red'                                => array(2, '.token.deleted'), // Removed lines in an example.
-        'color: rgba(38, 50, 56, 0.5)'              => array(1, '#g2ml-api-docs-container caption'), // Small headings.
-        'color: white'                              => array(6, 'button[data-g2ml-switch="on"]'), // The chosen button; the rest sit on dark fills.
+        'background: #0044d4' => array(1, ''), // The "Redoc 3.3.0" note Redoc writes to the browser's console, not the page.
+        'background: #ffffff' => array(1, ''), // The same console note.
+        'color: #0044d4'      => array(1, ''), // The same console note.
+        'color: #fff'         => array(1, ''), // The same console note.
+        'color: #999'         => array(1, ''), // The credit line of Redoc's diagram drawer, which our specification never uses.
+        'color: #ffffff'      => array(1, ''), // The button on the page Redoc shows if it crashes while drawing; never seen in use.
+        'color: grey'         => array(1, ''), // Line numbers with code colours switched off, which this page does not do.
     );
     $bundle = g2mlRedocTest_read('vendor/redoc.standalone.js'); // Redoc itself.
     preg_match_all('~(?<![-\w])(color|background|background-color)\s*:\s*(#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|white\b|black\b|gray\b|grey\b|red\b)~', $bundle, $found, PREG_SET_ORDER); // Every fixed text or fill colour.
@@ -396,10 +370,10 @@ test('redoc #354: every colour Redoc fixes in its own code has been looked at', 
         }
     }
 
-    $script = g2mlRedocTest_read('init.js'); // The marking script.
-    assert_contains("setAttribute('data-g2ml-switch', 'off')", $script); // Marks the buttons.
-    assert_contains("setAttribute('data-g2ml-switch', 'on')", $script); // Both states.
-    assert_contains('node.nodeType !== 1 || !node.isConnected', $script); // Nothing already removed is looked at.
+    // Redoc's failure message is written with a colour in its style attribute,
+    // which the pattern above does not see; the sheet and init.js replace it.
+    assert_contains('.g2ml-docs-problem', $sheet); // Coloured by the sheet.
+    assert_contains("classList.add('g2ml-docs-problem')", g2mlRedocTest_read('init.js')); // Marked by the script.
     assert_contains('color-scheme: var(--g2ml-redoc-scheme);', $sheet); // The page declares light or dark.
 });
 

@@ -9,35 +9,39 @@
 
 /**
  * ============================================================================
- * 📖 Go2My.Link — Public API Documentation (Redoc, #75)
+ * 📖 Go2My.Link — Public API Documentation (Redoc 3.3.0, #75, #421)
  * ============================================================================
  *
  * Self-hosted, unauthenticated static documentation page for the versioned
  * public API (/api/v1/*). Renders web/Go2My.Link/public_html/api/openapi.yaml
- * via a locally vendored Redoc standalone bundle — vendor/redoc.standalone.js
- * — so this page has NO dependency on any external CDN for its scripts,
- * styles or data. The one outside request is Redoc's own small logo image
- * (see the next paragraph and .htaccess in this directory); the page works
- * without it.
+ * with a copy of Redoc 3.3.0 kept on this site — vendor/redoc.standalone.js,
+ * loaded by init.js as a JavaScript module (D-151) — so this page has NO
+ * dependency on any external CDN for its scripts, styles or data. The one
+ * outside request is Redoc's own small logo image (see the next paragraph and
+ * .htaccess in this directory); the page works without it.
  *
  * On the live copy this page uses no database. The one thing that differs from
  * visitor to visitor is the display choice (#354, D-097): the page reads it as
  * the Swagger page does (web/_includes/api_docs_display.php), reading the
  * session without changing it, and is never stored. Its colours are in
- * redoc-theme.css, which init.js hands to Redoc. That sheet also holds the
- * accessibility fixes for the viewer (#337): the focus ring, the edge round
- * each drop-down list and the 24 pixel expand buttons. init.js names the
- * drop-down lists.
+ * redoc-theme.css, which sets Redoc's own colour names directly. That sheet
+ * also holds the accessibility fixes for the viewer (#337): the focus ring and
+ * the 24 pixel expand buttons. init.js gives Redoc's drop-down buttons names
+ * that include their visible words, lets the search box be reached with the
+ * keyboard, keeps Redoc's saved settings in memory rather than in the browser
+ * (the cookie policy promises nothing is stored there) and turns off Redoc's
+ * usage reporting.
  *
  * CSP: the component's site-wide Content-Security-Policy (see the parent
- * public_html/.htaccess) does not permit the worker-src/blob: or
- * style-src 'unsafe-inline' behaviour Redoc's self-hosted bundle needs (a Web
- * Worker for search indexing, constructed from a blob: URL; CSS-in-JS
- * theming). Rather than weaken the site-wide policy, .htaccess in THIS
- * directory only relaxes the policy for paths under /api/docs/ — every
- * script, style and data file it uses remains same-origin ('self'). The
- * only outside host named anywhere is https://cdn.redoc.ly, for images only,
- * because Redoc draws its own logo from there (#285).
+ * public_html/.htaccess) does not permit the style-src 'unsafe-inline'
+ * behaviour Redoc needs (it writes its styles into the page as it runs).
+ * Rather than weaken the site-wide policy, .htaccess in THIS directory only
+ * relaxes the policy for paths under /api/docs/ — every script, style and data
+ * file it uses remains same-origin ('self'). Redoc 3 needs no background
+ * worker, so the blob: worker allowance Redoc 2 needed is gone and workers are
+ * refused outright. The only outside host named anywhere is
+ * https://cdn.redoc.ly, for images only, because Redoc draws its own logo from
+ * there (#285).
  *
  * There is a second view of the very same specification file next door, at
  * /api/docs/swagger/. That one is Swagger UI: an interactive console where a
@@ -49,7 +53,7 @@
  * @package    Go2My.Link
  * @subpackage API
  * @author     MWBM Partners Ltd (MWservices)
- * @version    1.1.0
+ * @version    2.0.0
  * @since      v1.1.0 — Phase 7 (#75)
  *
  * 📖 References:
@@ -98,7 +102,6 @@ $g2mlDocsScriptVersion = (int) filemtime(__DIR__ . DIRECTORY_SEPARATOR . 'init.j
         <p id="g2ml-api-docs-loading">Loading the Go2My.Link API documentation…</p>
     </div>
 
-    <script src="/api/docs/vendor/redoc.standalone.js"></script>
-    <script src="/api/docs/init.js?v=<?php echo $g2mlDocsScriptVersion; // Changes with the file. ?>"></script>
+    <script type="module" src="/api/docs/init.js?v=<?php echo $g2mlDocsScriptVersion; // Changes with the file. ?>"></script>
 </body>
 </html>

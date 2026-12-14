@@ -249,7 +249,8 @@ people's pull requests; it does not change the merge workflow.
 - **Nothing is checked on a branch until the files reach it.** See "When it starts working".
 - **Dependabot only looks at GitHub Actions.** The libraries copied into `web/` have no package list, so
   Dependabot never sees them; the OSV check covers them, and only as well as `.github/lint/copied-libraries.json`
-  describes them (libraries inside the Swagger UI and Redoc bundles are listed only in part).
+  describes them (libraries inside the Swagger UI and Redoc bundles are listed only where their version can be read
+  in the bundle itself: for Redoc 3.3.0 that is React, DOMPurify, FlexSearch and punycode).
 - **Dependabot alerts and security updates only look at `main`.** The other branches are covered by the weekly
   version updates, the copying workflow and the weekly scan.
 - **Scheduled workflows run only from `main`**, and GitHub may switch off a schedule in a repository with no

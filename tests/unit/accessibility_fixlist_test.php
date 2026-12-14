@@ -113,17 +113,14 @@ test('API pages: focus ring, target size and control names are still added (#337
     $theme  = g2mlFixListTest_read($docs . 'swagger/swagger-ui-theme.css'); // The console's style sheet.
 
     assert_contains('#g2ml-api-docs-container *:focus-visible', $redoc); // Redoc's ring.
-    assert_contains('#g2ml-api-docs-container .g2ml-dropdown-box:focus-within', $redoc); // The ring on a list's box.
-    assert_contains('#g2ml-api-docs-container .g2ml-dropdown-box' . "\n{\n" . '    border: 1px solid var(--g2ml-redoc-line) !important;', $redoc); // The list's edge on the page.
-    assert_contains('[role="tabpanel"] .g2ml-dropdown-box' . "\n{\n" . '    border-color: var(--g2ml-redoc-panel-text) !important;', $redoc); // And on the dark column.
-    assert_contains('[role="tabpanel"] .g2ml-dropdown-label', $redoc); // The caption is not crossed by the edge.
-    assert_contains('button.collapser', $redoc); // Redoc's small buttons.
-    assert_contains('height: 24px !important', $redoc); // At least 24 pixels.
+    assert_contains('button[aria-label="collapse"]', $redoc); // Redoc 3's open and close buttons in the examples (#421).
+    assert_contains('min-height: 24px !important', $redoc); // At least 24 pixels.
+    assert_contains('line-height: 24px !important', $redoc); // And not covered by the next line of the example.
     assert_false(str_contains(g2mlFixListTest_read($docs . 'index.php'), '<style'), 'Redoc\'s styles belong in redoc-theme.css'); // No inline block.
     assert_contains('html .swagger-ui *:focus-visible', $theme); // Swagger's ring.
     assert_contains('.info__contact a.link', $theme); // The contact links.
     assert_contains('min-height: 24px', $theme); // At least 24 pixels.
-    assert_contains("setAttribute('aria-label'", g2mlFixListTest_read($docs . 'init.js')); // Redoc names.
+    assert_contains("setAttribute('aria-label', what + ': ' + shown)", g2mlFixListTest_read($docs . 'init.js')); // Redoc's buttons are named with the words they show (2.5.3).
     assert_contains("setAttribute('aria-label'", g2mlFixListTest_read($docs . 'swagger/init.js')); // Swagger names.
 });
 
@@ -151,8 +148,8 @@ test('API pages: the added colours meet their contrast minimum (#337, 1.4.3, 1.4
         assert_true(_g2mlA11yTestRatio(_g2mlA11yTestColour($parts[1][2]), _g2mlA11yTestColour('#252b33')) >= $minimum, $name . ' is too faint on the chosen dark page'); // Dark by choice.
     }
 
-    // The reference manual's ring and the edges of its lists are measured in
-    // every colour state by tests/unit/redoc_theme_test.php (#354, D-097).
+    // The reference manual's ring and its edges are measured in every colour
+    // state by tests/unit/redoc_theme_test.php (#354, D-097).
 });
 
 test('small items: preview frame ring, language button name, readable badge (#337)', function (): void

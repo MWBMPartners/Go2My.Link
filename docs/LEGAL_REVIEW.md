@@ -113,7 +113,8 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   address, which then receives the visitor's internet address. When switched on (off today),
   Cloudflare Turnstile or Google reCAPTCHA ("are you human" checks) receive data. A Google Translate
   tag is added for other languages; the site's own security rules should block it (not tried in a
-  browser). The public API documentation may load an image from `cdn.redoc.ly`.
+  browser). The public API documentation loads an image (Redoc's logo) from `cdn.redoc.ly` on
+  every visit; this was seen in a browser on 14 December 2026 (#421).
 - **Wording:** "We use trusted third-party providers to help operate the Service. These providers
   only process data on our behalf and under our instructions:" followed by DreamHost only, "Web
   hosting, database hosting, and email services", "United States". Since #349 a paragraph under the
