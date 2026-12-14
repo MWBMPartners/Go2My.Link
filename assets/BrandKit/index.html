@@ -140,7 +140,18 @@ const modal=document.getElementById('modal'), modalBody=document.getElementById(
   modalTitle=document.getElementById('modalTitle'), modalPath=document.getElementById('modalPath'),
   btnOpen=document.getElementById('openFile'), btnCopy=document.getElementById('copyPath'), btnClose=document.getElementById('closeModal');
 let current=null;
-function openModal(path){current=path;modalTitle.textContent=path.split('/').slice(-1)[0];modalPath.textContent=path;modalBody.innerHTML='';
+// Only a plain file path inside this kit may be previewed or opened: letters,
+// numbers, space, underscore, dot, slash and hyphen. No colon, so no "javascript:".
+const plainPath=/^[A-Za-z0-9_][A-Za-z0-9_ .\/-]*$/;
+function openModal(rawPath){
+  // Anything else is ignored.
+  if(!plainPath.test(rawPath))
+  {
+    return;
+  }
+  // Written as a safe web address before it is used.
+  const path=encodeURI(rawPath);
+  current=path;modalTitle.textContent=path.split('/').slice(-1)[0];modalPath.textContent=path;modalBody.innerHTML='';
   const ext=(path.split('.').pop()||'').toLowerCase();
   if(ext==='svg'){const o=document.createElement('object');o.type='image/svg+xml';o.data=path;o.style.width='100%';o.style.height='100%';modalBody.appendChild(o);}
   else {const i=document.createElement('img');i.src=path;i.alt=modalTitle.textContent;modalBody.appendChild(i);}
