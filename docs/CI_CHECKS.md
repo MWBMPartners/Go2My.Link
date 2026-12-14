@@ -20,6 +20,7 @@ B14) and what this repository has (#341, owner decision D-054). Written 2026-11-
 | PHP lint and tests on 8.4, 8.5, 8.6 | present | `ci.yml`. 8.4 and 8.5 fail the run; 8.6 is warning only until promoted (#308). |
 | Database tests on MySQL | present | `ci.yml`, `mysql:8`, on PHP 8.4, 8.5 and (warning only) 8.6. |
 | Database tests on MariaDB | partial | `mariadb-import.yml`, MariaDB 11.4, PHP 8.4 only. It runs only when `web/`, `tests/` or that file change, so it must not be made a required check. |
+| Upgrade gives the same database as a fresh install (W10, #383) | added 2026-12-14 | `tests/integration/same_result_upgrade_test.php`, part of the database tests above, so it runs on MySQL (`ci.yml`, `mysql:8`) and on MariaDB 11.4 (`mariadb-import.yml`) with no workflow change. It starts from the first installer's files (`tests/fixtures/older_install_9f58807/`). Run by hand on MySQL 8.4.13 and MariaDB 11.4.13; not yet run on GitHub. |
 | PHP static analysis | present | PHPStan in `ci.yml` (fails the run; 8.6 warning only). |
 | PHP code style | partial | PHP_CodeSniffer, warning only. |
 | JavaScript linting | added now, warning only | `standards.yml`, ESLint with `.github/lint/eslint.config.mjs`. Never run, so whether the code passes is not known. `ci.yml` also checks that each script parses. |

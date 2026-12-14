@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧪 An upgraded older database must match a fresh install (W10, #383)
+
+- ✅ New database test `tests/integration/same_result_upgrade_test.php`. It builds a database from the files of the
+  first web installer (commit 9f58807, June 2026, kept unchanged in `tests/fixtures/older_install_9f58807/`), upgrades it
+  with the plan engine, and compares it with a fresh install of today's files: structure, and every row of every table.
+  It runs with the other database tests, so on MySQL and on MariaDB 11.4 in CI. Passed by hand on MySQL 8.4.13 and
+  MariaDB 11.4.13; not yet run on GitHub.
+- 🐛 It found two faults in the list of steps (`web/_sql/steps.json`), both fixed:
+  - Migration 010 (the invitation key) could not upgrade an older database without a person: its check looked for the
+    key by name, and the old key has the same name, so it read as "half done". It now looks inside the key, the way
+    migration 019's check already does.
+  - Seed 010 (the main English words) was taken as already there on an older database, so 102 words added to that file
+    later (analytics, LinksPage, API keys, error pages) never arrived. It now has no check and simply runs again, which
+    is safe because it only adds words and never changes one.
+- 🐛 Review of the test (same piece): it now matches rows only by a unique key that cannot hold NULL (it had been
+  matching tblFeatures by legacyColumn, which is NULL for most features, so 26 of 37 rows were compared as one), stops
+  when two rows would share a label, compares each table's row count, and compares whether each date-time is set. A
+  small invented pair of databases proves each rule. The same kind of fault as seed 010 was fixed in seed 095 (no check
+  now; it only adds words) and seed 092 (it changes words, so it keeps a check, which now also looks for a word added
+  by #253).
+- 📋 Four differences remain and are reported, not fixed (each needs a new SQL file or a decision): an older database
+  keeps the unused procedure `sp_logActivity` and the unused setting `analytics.geoip_enabled`, never gets the setting
+  `linkspage.adult_domains` (the code falls back to its own list), and keeps the older HTML and CSS of the five LinksPage
+  templates. The test lists them and fails on anything else.
+- 🚧 Not yet reviewed.
+
 ### 🧙 Upgrade and recovery screens in the setup wizard (W7c, #383)
 
 - ✨ On an installed site `admin.go2my.link/setup/` now lists the database steps that are waiting and runs them, a

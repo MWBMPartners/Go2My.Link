@@ -1253,6 +1253,63 @@ test('steps probes: migration 019 is applied only when the settings key covers t
     assert_true($found, 'the probe must look inside the key for settingScopeRefKey');
 });
 
+test('steps probes: migration 010 is applied only when the invitation key covers the new column (found by W10)', function ()
+{
+    $entry = g2mlStepsTest_byFile()['migrations/010_org_invite_pending_key.sql'];
+    $found = false; // Whether the check looks inside the key.
+
+    foreach ($entry['probe'] as $check) // Each check.
+    {
+        // The key keeps its name before and after the file, so a plain index check finds the OLD key on an older database.
+        assert_false($check['check'] === 'index' && $check['index'] === 'UQ_org_email_pending', 'a plain index check on UQ_org_email_pending is true before the step ran');
+
+        if ($check['check'] === 'indexColumn' && $check['table'] === 'tblOrgInvitations' && $check['index'] === 'UQ_org_email_pending' && $check['column'] === 'pendingKey')
+        {
+            $found = true;
+        }
+    }
+
+    assert_true($found, 'the probe must look inside the key for pendingKey');
+});
+
+test('steps probes: seed 010 has no check, so an older database always gets every word it added later (found by W10)', function ()
+{
+    $entry = g2mlStepsTest_byFile()['seeds/010_phase6_translations.sql'];
+
+    assert_same(null, $entry['probe'], 'words were added to this file in place, so no single word proves the rest are there');
+    assert_true($entry['rerunnable'], 'running it again must be safe');
+    assert_same('untouched', $entry['existingData'], 'it must never change a word that is there');
+    assert_contains('W10', $entry['probeBecause']);
+});
+
+test('steps probes: seed 095 has no check, so an older database always gets the words added to it later (W10 review)', function ()
+{
+    $entry = g2mlStepsTest_byFile()['seeds/095_breach_key_pause_translations.sql'];
+
+    assert_same(null, $entry['probe'], 'words were added to this file in place, so the first word proves nothing about the later ones');
+    assert_true($entry['rerunnable'], 'running it again must be safe');
+    assert_same('untouched', $entry['existingData'], 'it must never change a word that is there');
+    assert_contains('W10', $entry['probeBecause']);
+});
+
+test('steps probes: seed 092 counts as run only when a word from its in-place change (#253) is there too (W10 review)', function ()
+{
+    $entry = g2mlStepsTest_byFile()['seeds/092_timed_jobs_screen.sql'];
+    $keys  = array(); // The wording keys its check looks for.
+
+    foreach ($entry['probe'] as $check) // Each check.
+    {
+        if ($check['check'] === 'wording')
+        {
+            $keys[] = $check['key'];
+        }
+    }
+
+    // It changes existing words, so it must keep a check; the check must include one of the words #253 added.
+    assert_true(in_array('timed_jobs.confirm_retention_on_check', $keys, true), 'the check must look for a word added by #253, not only the first version\'s words');
+    assert_true(in_array('timed_jobs.webcron_step6', $keys, true), 'the first version\'s word is still checked');
+});
+
 test('steps probes: the question for an indexColumn check is read-only, uses plain names, and refuses anything else', function ()
 {
     $query = g2ml_stepsIndexColumnQuery(array('check' => 'indexColumn', 'table' => 'tblSettings', 'index' => 'UQ_setting_scope', 'column' => 'settingScopeRefKey'));

@@ -22,7 +22,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- **Being fixed:** W10, the upgraded-equals-fresh test (#383), in `.claude/worktrees/agent-a832f707232815c77`.
+- Merged and reviewed by Opus: the upgraded-equals-fresh test (W10, #383; differences left on #410).
 - Merged and reviewed by Opus: upgrade screens (W7c; points on #409), database backups (W6), release
   signature checks and release scripts (U2, U3; points on #384). The release key file is empty until the owner
   makes a key (D-125), so every release is refused.

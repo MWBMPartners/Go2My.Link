@@ -1161,14 +1161,8 @@
             "existingData": "untouched",
             "allows": [],
             "allowsBecause": "",
-            "probe": [
-                {
-                    "check": "wording",
-                    "locale": "en-GB",
-                    "key": "verify_email.title"
-                }
-            ],
-            "probeBecause": "The wording check name things this file adds; when every one is there, the file has run.",
+            "probe": null,
+            "probeBecause": "No check on purpose. Words were added to this file in place at least ten times after it was first written (July 2026: the analytics, LinksPage, API key and error pages), so a database made from an older copy has some of its words but not all, and any single word the check could look for proves nothing about the rest. It only adds rows with INSERT IGNORE and never changes one, so running it again on an older database is safe and is the only way to be sure every word is there (found by the same-result test, W10: 102 words were missing after an upgrade from the first installer's files).",
             "touches": [
                 "tblTranslations"
             ],
@@ -2473,9 +2467,14 @@
                     "check": "wording",
                     "locale": "en-GB",
                     "key": "timed_jobs.webcron_step6"
+                },
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "timed_jobs.confirm_retention_on_check"
                 }
             ],
-            "probeBecause": "The setting, wording checks name things this file adds; when every one is there, the file has run. It cannot tell whether a description or wording it re-sets is the latest one; the file is safe to run again for that.",
+            "probeBecause": "The setting and wording checks name things this file adds; when every one is there, the file has run. The file was changed in place once (#253, 2026-11-29): eight words and the four guarded UPDATEs were added together, so the last check looks for one of those eight. Without it, a database made from the first version of the file looked finished and never got them (found by the review of the same-result test, W10). It cannot tell whether a description or wording it re-sets is the latest one; the file is safe to run again for that.",
             "touches": [
                 "tblSettings",
                 "tblTranslations"
@@ -2560,14 +2559,8 @@
             "existingData": "untouched",
             "allows": [],
             "allowsBecause": "",
-            "probe": [
-                {
-                    "check": "wording",
-                    "locale": "en-GB",
-                    "key": "breach.error_salt_required"
-                }
-            ],
-            "probeBecause": "The wording check name things this file adds; when every one is there, the file has run.",
+            "probe": null,
+            "probeBecause": "No check on purpose, as for seed 010. Words were added to this file in place twice after it was first written (#344 and #158, 2026-11-29 and 2026-11-30), so a database made from an older copy can hold the check word and still lack later words. It only adds rows with INSERT IGNORE and never changes one, so running it again is safe and is the only way to be sure every word is there (found by the review of the same-result test, W10).",
             "touches": [
                 "tblTranslations"
             ],
@@ -3592,12 +3585,13 @@
                     "column": "pendingKey"
                 },
                 {
-                    "check": "index",
+                    "check": "indexColumn",
                     "table": "tblOrgInvitations",
-                    "index": "UQ_org_email_pending"
+                    "index": "UQ_org_email_pending",
+                    "column": "pendingKey"
                 }
             ],
-            "probeBecause": "The index, column checks name things this file adds; when every one is there, the file has run.",
+            "probeBecause": "The index and column checks name things this file adds. The unique key keeps its NAME (UQ_org_email_pending) before and after the file, so the last check looks inside it: the file has run only when the key covers the new pendingKey column. A plain name check would find the old three-column key on an older database and call the file half-done (found by the same-result test, W10).",
             "touches": [
                 "tblOrgInvitations"
             ],
