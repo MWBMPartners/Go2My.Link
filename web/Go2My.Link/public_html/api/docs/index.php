@@ -16,9 +16,8 @@
  * public API (/api/v1/*). Renders web/Go2My.Link/public_html/api/openapi.yaml
  * with a copy of Redoc 3.3.0 kept on this site — vendor/redoc.standalone.js,
  * loaded by init.js as a JavaScript module (D-151) — so this page has NO
- * dependency on any external CDN for its scripts, styles or data. The one
- * outside request is Redoc's own small logo image (see the next paragraph and
- * .htaccess in this directory); the page works without it.
+ * dependency on any external CDN for its scripts, styles, pictures or data: it
+ * makes no outside request at all (D-152).
  *
  * On the live copy this page uses no database. The one thing that differs from
  * visitor to visitor is the display choice (#354, D-097): the page reads it as
@@ -39,9 +38,8 @@
  * relaxes the policy for paths under /api/docs/ — every script, style and data
  * file it uses remains same-origin ('self'). Redoc 3 needs no background
  * worker, so the blob: worker allowance Redoc 2 needed is gone and workers are
- * refused outright. The only outside host named anywhere is
- * https://cdn.redoc.ly, for images only, because Redoc draws its own logo from
- * there (#285).
+ * refused outright. No outside host is named anywhere: Redoc's own logo, which
+ * it would fetch from Redocly's server, is blocked (D-152).
  *
  * There is a second view of the very same specification file next door, at
  * /api/docs/swagger/. That one is Swagger UI: an interactive console where a
@@ -101,6 +99,10 @@ $g2mlDocsScriptVersion = (int) filemtime(__DIR__ . DIRECTORY_SEPARATOR . 'init.j
     <div id="g2ml-api-docs-container">
         <p id="g2ml-api-docs-loading">Loading the Go2My.Link API documentation…</p>
     </div>
+
+    <noscript>
+        <p class="g2ml-docs-noscript">This reference manual needs JavaScript. You can read the <a href="/api/openapi.yaml">API specification (/api/openapi.yaml)</a> without it.</p>
+    </noscript>
 
     <script type="module" src="/api/docs/init.js?v=<?php echo $g2mlDocsScriptVersion; // Changes with the file. ?>"></script>
 </body>

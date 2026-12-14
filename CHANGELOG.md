@@ -12,8 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🔒 The reference manual at `/api/docs/` now uses Redoc 3.3.0, kept on this site as before. Redoc 2.5.3
   carried a copy of DOMPurify (a tool that cleans HTML) with 14 known faults; that copy is gone.
 - 🔒 The page's security policy is tighter: Redoc 3 needs no background worker, so workers and frames are now
-  refused outright, where Redoc 2 needed workers made from `blob:` addresses. Redoc's logo is still the one
-  file fetched from another site (`cdn.redoc.ly`); no setting turns it off.
+  refused outright, where Redoc 2 needed workers made from `blob:` addresses. Redoc's logo, which it would
+  fetch from `cdn.redoc.ly`, is blocked and hidden, so the page asks nothing of any other site; the name
+  "Redocly" is written in words instead (D-152). The browser notes the refusal in its console. On deploy,
+  apply seed `129_privacy_direct_contact_words.sql` (the Privacy Policy no longer names Redocly; needs
+  legal review).
+- 🔒 Redoc's Copy / "More actions" menu, which offered "Open in Claude" and "Open in ChatGPT", is hidden (D-152).
+- 🐛 If the viewer cannot load or cannot draw, the page says so and gives the specification's address, and
+  with JavaScript off it links to the specification.
 - 🔒 Redoc 3's usage reports to Redocly are switched off, and the settings it saves are kept in memory for the
   visit instead of the browser's storage, so the cookie policy's promise still holds.
 - ♿ Our light and dark colours, more contrast, colour-blind friendly colours, reduced movement and Windows

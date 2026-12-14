@@ -113,15 +113,14 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   address, which then receives the visitor's internet address. When switched on (off today),
   Cloudflare Turnstile or Google reCAPTCHA ("are you human" checks) receive data. A Google Translate
   tag is added for other languages; the site's own security rules should block it (not tried in a
-  browser). The public API documentation loads an image (Redoc's logo) from `cdn.redoc.ly` on
-  every visit; this was seen in a browser on 14 December 2026 (#421).
+  browser). The public API documentation no longer contacts anyone else: Redoc's logo from
+  `cdn.redoc.ly` is blocked (D-152, seen in a browser on 14 December 2026, #421).
 - **Wording:** "We use trusted third-party providers to help operate the Service. These providers
   only process data on our behalf and under our instructions:" followed by DreamHost only, "Web
   hosting, database hosting, and email services", "United States". Since #349 a paragraph under the
   table says: "Your browser also contacts some companies directly, which gives them your IP address
   and details of your browser: jsDelivr and cdnjs (Cloudflare), which deliver design files for our
-  pages; whoever hosts a picture or icon that a LinksPage owner has added to their page; Redocly,
-  which supplies a logo on our API reference page; Gravatar, only if we switch on its profile
+  pages; whoever hosts a picture or icon that a LinksPage owner has added to their page; Gravatar, only if we switch on its profile
   pictures; and, when a CAPTCHA check is switched on for a form, Cloudflare or Google." It does not
   mention Google Translate. Also: "We do not sell your
   personal data. We have never sold personal data and have no plans to do so. We do not share your

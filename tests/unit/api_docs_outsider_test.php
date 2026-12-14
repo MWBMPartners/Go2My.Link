@@ -19,13 +19,11 @@
  *    table names, internal setting names, the hosting company and issue
  *    numbers. This check fails if any of those come back.
  *
- * 2. The Redoc documentation page draws a small "Redocly" logo that it loads
- *    from https://cdn.redoc.ly. The page's own Content-Security-Policy blocked
- *    it, which wrote an error to the browser console on every view. That
- *    policy now allows exactly that one host, for images only, and only for
- *    this page. This check fails if the host is dropped, if any other outside
- *    host appears in the policy, or if the allowance leaks into the site-wide
- *    policy or into the Swagger page's policy.
+ * 2. The Redoc documentation page would draw a "Redocly" logo that it loads
+ *    from https://cdn.redoc.ly. The owner decided to block it (D-152), so the
+ *    page's Content-Security-Policy names no outside host at all. This check
+ *    fails if that host or any other appears in the policy, or in the
+ *    site-wide policy or the Swagger page's policy.
  *
  * WHAT THIS CHECK CANNOT DO
  *
@@ -130,11 +128,11 @@ test('API description: the production server entry is named by its address only 
     assert_contains('description: Production (go2my.link)', $yaml);
 });
 
-test('Redoc page: its policy allows exactly one outside host, cdn.redoc.ly, for images only (#285)', function (): void
+test('Redoc page: its policy allows no outside host, not even cdn.redoc.ly (#285, D-152)', function (): void
 {
     $htaccess = _g2mlApiDocsTestRead('web/Go2My.Link/public_html/api/docs/.htaccess');
 
-    assert_same(array("'self'", 'data:', 'https://cdn.redoc.ly'), _g2mlApiDocsTestCsp($htaccess, 'img-src'), 'The Redoc page\'s img-src is not exactly self, data: and cdn.redoc.ly');
+    assert_same(array("'self'", 'data:'), _g2mlApiDocsTestCsp($htaccess, 'img-src'), 'The Redoc page\'s img-src is not exactly self and data:');
 
     // Everything else stays as narrow as before: no outside host anywhere else.
     foreach (array('default-src', 'script-src', 'style-src', 'font-src', 'worker-src', 'child-src', 'connect-src', 'object-src', 'base-uri', 'frame-ancestors', 'form-action') as $directive)
@@ -152,7 +150,7 @@ test('Redoc page: its policy allows exactly one outside host, cdn.redoc.ly, for 
     assert_same(array("'self'"), _g2mlApiDocsTestCsp($htaccess, 'script-src'), 'script-src must stay \'self\' only');
 });
 
-test('Redoc page: the allowance does not leak into the site-wide policy, the dashboard, or the Swagger page (#285)', function (): void
+test('Redoc page: redoc.ly is not allowed by the site-wide policy, the dashboard, or the Swagger page (#285)', function (): void
 {
     foreach (array(
         'web/Go2My.Link/public_html/.htaccess',
@@ -175,10 +173,9 @@ test('Redoc page: the allowance does not leak into the site-wide policy, the das
     }
 });
 
-test('Redoc page: the docblock does not claim "no external host" while the policy names one (#285)', function (): void
+test('Redoc page: the docblock says it makes no outside request (#285, D-152)', function (): void
 {
     $page = _g2mlApiDocsTestRead('web/Go2My.Link/public_html/api/docs/index.php');
 
-    assert_false(strpos($page, 'works fully') !== false, 'The page still claims it works with no third-party call');
-    assert_contains('cdn.redoc.ly', $page, 'The page docblock should name the one outside host');
+    assert_contains('makes no outside request at all', $page, 'The page docblock should say there is no outside request');
 });

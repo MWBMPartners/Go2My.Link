@@ -314,11 +314,11 @@ test('#293: the deployment guide counts the seeds in its table correctly', funct
     }
 
     // The two numbers written in words below the table.
-    assert_same(66, count($rows[1])); // Seed 128 added for the CueRCode staff screens (#359).
-    assert_same(53, $plain);
+    assert_same(67, count($rows[1])); // Seed 129 added for the Privacy Policy sentence (D-152).
+    assert_same(54, $plain);
     assert_same(array('057', '074', '080', '092', '093', '097', '103', '107', '116', '117'), $updating);
-    assert_contains('All sixty-six are safe to run more than once', $guide);
-    assert_contains('Fifty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117`', $guide);
+    assert_contains('All sixty-seven are safe to run more than once', $guide);
+    assert_contains('Fifty-four are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117`', $guide);
 });
 
 test('#293: the unusable-dates notice does not say which period is shown instead', function (): void

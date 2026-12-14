@@ -1103,9 +1103,10 @@ reference. No migration is part of a new installation.
    `124_followups_sign_out_and_devices_words.sql`,
    `126_expiry_and_signout_words.sql`,
    `127_maintenance_mode.sql`,
-   `128_cuercode_staff_words.sql` (see the table below for
+   `128_cuercode_staff_words.sql`,
+   `129_privacy_direct_contact_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 87 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 88 without needing to
    know about the gaps in the numbers.
 
 > 📝 Counts as at 2026-12-01: 23 schema files, 2 stored procedures, 87 seeds,
@@ -1295,9 +1296,10 @@ key names instead of words:
 | `126_expiry_and_signout_words.sql` | #382: two strings, the message after a refused sign-out and the reason a test site without migration `058` lists and signs out no devices. No table change | Those two places show the English written in the code |
 | `127_maintenance_mode.sql` | #383 (maintenance mode): the setting `maintenance.until` (0, no end time; added only when missing) and 7 strings for the maintenance page and the e-mail sent when an upgrade pause runs out. No table change | The page and the e-mail show the English written in the code, or for the e-mail the key names |
 | `128_cuercode_staff_words.sql` | #359 and #362: the words of the staff page for one API key's per-minute limit, its menu entry, and two words of the find-a-link page. No table change | Those places show the English written in the code, or the key name in the menu |
+| `129_privacy_direct_contact_words.sql` | D-152: the Privacy Policy sentence about who a browser contacts directly, without Redocly. New legal wording. No table change | The page shows the same words from the code |
 
-All sixty-six are safe to run more than once and safe on a database that already has them.
-Fifty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All sixty-seven are safe to run more than once and safe on a database that already has them.
+Fifty-four are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.

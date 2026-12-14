@@ -321,7 +321,7 @@ test('redoc #354: the page prints the visitor\'s saved choice and loads its styl
     assert_contains('href="/api/docs/redoc-theme.css?v=', $html); // The sheet, from this site.
     assert_false(str_contains($html, '<style'), 'Styles belong in the sheet'); // No inline styles.
 
-    // The site's policy for this folder still allows nothing from elsewhere but the one logo.
+    // The site's policy for this folder still allows nothing from elsewhere.
     assert_contains("style-src 'self' 'unsafe-inline';", g2mlRedocTest_read('.htaccess')); // Unchanged.
     assert_false(str_contains(g2mlRedocTest_read('.htaccess'), 'ExpiresByType text/html'), 'A page showing a personal choice must not be cached'); // Never stored.
 });
@@ -466,4 +466,45 @@ test('redoc #354: the session check answers "maybe" whenever it cannot tell', fu
     assert_false(g2ml_apiDocsSessionMayExist('files', sys_get_temp_dir(), 'g2mlnosuchsession')); // Seen, and not there.
     assert_false(g2ml_apiDocsSessionMayExist('files', '2;' . sys_get_temp_dir(), 'a')); // Too short for two levels.
     assert_false(g2ml_apiDocsSessionMayExist('files', '1;0600;' . sys_get_temp_dir(), 'g2mlnosuchsession')); // With a mode too.
+});
+
+test('redoc D-152: the actions menu is hidden, usage reports are off and the copy asked for is the listed one', function (): void // Owner's decisions.
+{
+    $code = (string) preg_replace('~/\*.*?\*/|//[^\n]*~s', '', g2mlRedocTest_read('init.js')); // Without comments.
+
+    assert_same(1, preg_match('~navigation\s*:\s*\{\s*actions\s*:\s*\{\s*hide\s*:\s*true\b~', $code), 'The Copy / "More actions" menu is no longer hidden'); // No menu.
+    assert_same(1, preg_match('~disableTelemetry\s*:\s*true\b~', $code), 'Redoc\'s usage reports are no longer switched off'); // Nothing sent.
+
+    $list    = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/.github/lint/copied-libraries.json'), true); // The copied libraries.
+    $version = ''; // Not found yet.
+
+    foreach ($list['libraries'] as $library) // Each library.
+    {
+        if ($library['name'] === 'redoc') // Redoc itself.
+        {
+            $version = $library['version']; // Its listed version.
+        }
+    }
+
+    assert_true($version !== '', 'Redoc is not in the list of copied libraries'); // Listed.
+    assert_same(1, preg_match('~redoc\.standalone\.js\?v=([0-9A-Za-z.-]+)\x27~', $code, $asked), 'init.js no longer asks for Redoc with ?v='); // The address.
+    assert_same($version, $asked[1], 'The ?v= in init.js is not the listed Redoc version'); // In step.
+});
+
+test('redoc D-152: nothing is allowed from cdn.redoc.ly and its picture is hidden', function (): void // The logo.
+{
+    $policy = (string) preg_replace('~^\s*#.*$~m', '', g2mlRedocTest_read('.htaccess')); // Without comments.
+
+    assert_contains('Content-Security-Policy', $policy); // The policy is there.
+    assert_false(str_contains($policy, 'redoc.ly'), 'cdn.redoc.ly is back in the page\'s policy'); // Blocked.
+    assert_contains('img[src^="https://cdn.redoc.ly/"]', g2mlRedocTest_read('redoc-theme.css')); // Hidden.
+});
+
+test('redoc #421: a visitor without the viewer is told where the specification is', function (): void // No endless "Loading".
+{
+    $script = g2mlRedocTest_read('init.js'); // The start-up script.
+
+    assert_contains('The API specification itself is at /api/openapi.yaml.', $script); // Where to read it.
+    assert_contains('}).catch(function ()', $script); // A refused or thrown start is caught.
+    assert_same(1, preg_match('~<noscript>.*?href="/api/openapi\.yaml".*?</noscript>~s', g2mlRedocTest_read('index.php'))); // With scripts off.
 });

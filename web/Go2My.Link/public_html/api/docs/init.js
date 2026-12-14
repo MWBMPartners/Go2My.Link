@@ -37,8 +37,11 @@
  *     memory for this visit only. Redoc would otherwise write them to the
  *     browser's local and session storage on every visit, and the site's
  *     cookie policy promises that nothing is stored there.
- *   - Adds a line of advice, in our own colours, under Redoc's message when
- *     the specification cannot be loaded.
+ *   - Hides Redoc's Copy / "More actions" menu, which offered to open the page
+ *     in outside AI services (D-152).
+ *   - Says so when the viewer cannot be loaded or cannot draw, and adds a line
+ *     of advice, in our own colours, under Redoc's message when the
+ *     specification cannot be loaded.
  *
  * The colours themselves are all in redoc-theme.css: Redoc 3 reads CSS
  * custom properties, so no colours are handed to it from here.
@@ -63,6 +66,9 @@
  * the new one at once after an upgrade.
  */
 var g2mlRedocAddress = '/api/docs/vendor/redoc.standalone.js?v=3.3.0'; // The copy on this site.
+
+/** What is said when the manual cannot be shown. */
+var g2mlLoadProblem = 'The API documentation viewer failed to load. Please use an up-to-date web browser and refresh the page, or contact support@go2my.link. The API specification itself is at /api/openapi.yaml.'; // Plain words.
 
 /**
  * The message shown in place of the manual when it cannot be drawn.
@@ -349,7 +355,7 @@ function g2mlExplainLoadFailure(container) // Redoc's own failure message.
     {
         var first = container.firstElementChild; // Redoc's outermost element.
 
-        if (first === null || first.getAttribute('role') !== 'alert' || first.hasAttribute('data-g2ml-explained')) // Not the message, or already done.
+        if (first === null || first.getAttribute('role') !== 'alert' || first.hasAttribute('data-g2ml-explained') || first.id === 'g2ml-api-docs-loading') // Not Redoc's message, or already done.
         {
             return; // Nothing to add.
         }
@@ -392,16 +398,26 @@ function g2mlStartManual() // Once the page is read.
         var options = {
             disableTelemetry:  true,      // Nothing is sent to Redocly.
             expandResponses:   '200,201', // The usual answers are open.
-            pathInMiddlePanel: true       // The address beside each operation's name.
+            pathInMiddlePanel: true,      // The address beside each operation's name.
+            navigation: { actions: { hide: true } } // No Copy / "More actions" menu (D-152).
         };
 
         g2mlNameButtonsByTheirWords(container); // Started before Redoc draws.
         g2mlExplainLoadFailure(container); // Also started before Redoc draws.
         g2mlMakeSearchReachable(container); // And this.
-        redoc.init('/api/openapi.yaml', options, container); // Draw the manual.
+
+        // Started inside a promise, so that an error thrown at once and a
+        // promise that is refused later both end at the same message.
+        Promise.resolve().then(function () // Next step.
+        {
+            return redoc.init('/api/openapi.yaml', options, container); // Draw the manual.
+        }).catch(function () // Redoc could not draw it.
+        {
+            g2mlShowProblem(container, g2mlLoadProblem); // Say so, instead of "Loading…" for ever.
+        });
     }, function () // Redoc could not be loaded.
     {
-        g2mlShowProblem(container, 'The API documentation viewer failed to load. Please refresh the page or contact support@go2my.link.'); // Say so.
+        g2mlShowProblem(container, g2mlLoadProblem); // Say so.
     });
 }
 

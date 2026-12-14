@@ -22,6 +22,8 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
+- **API manual (D-152):** its Copy menu is hidden and Redoc's logo is blocked; seed `129` goes with it (#421).
+
 - **Code scanning alerts fixed on all four branches** (#412 to #415, merged 2026-12-14 with the owner's approval,
   after billing was fixed). Checks after the merges all passed; no open code, secret or Dependabot alerts.
   The temporary folders and branches used for those fixes were removed with the owner's approval.

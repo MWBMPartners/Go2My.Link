@@ -530,7 +530,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                 </div>
 
                 <p>
-                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s5_direct', 'Your browser also contacts some companies directly, which gives them your IP address and details of your browser: jsDelivr and cdnjs (Cloudflare), which deliver design files for our pages; whoever hosts a picture or icon that a LinksPage owner has added to their page; Redocly, which supplies a logo on our API reference page; Gravatar, only if we switch on its profile pictures; and, when a CAPTCHA check is switched on for a form, Cloudflare or Google.')); ?>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s5_direct_v2', 'Your browser also contacts some companies directly, which gives them your IP address and details of your browser: jsDelivr and cdnjs (Cloudflare), which deliver design files for our pages; whoever hosts a picture or icon that a LinksPage owner has added to their page; Gravatar, only if we switch on its profile pictures; and, when a CAPTCHA check is switched on for a form, Cloudflare or Google.')); ?>
                 </p>
                 <?php if (!$hideReviewPlaceholders) { // Flagged until a lawyer has reviewed it (#349). ?>
                 <div class="alert alert-warning" role="alert">

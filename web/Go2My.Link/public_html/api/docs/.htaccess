@@ -29,21 +29,18 @@
 #      silence that one report would let any script on the page turn text
 #      into code, so it is not allowed.
 #
-# Every script, style, font and data request this page makes is still
+# Every script, style, font, image and data request this page makes is
 # same-origin only ('self') — the Redoc bundle is vendored locally at
 # vendor/redoc.standalone.js, and openapi.yaml is fetched from this same
 # component via a relative path. Redoc's own usage reports are switched off
-# in init.js, and connect-src 'self' would block them in any case. There is
-# ONE outside address, and it is for an image only (#285):
+# in init.js, and connect-src 'self' would block them in any case.
 #
-#   3. img-src https://cdn.redoc.ly — Redoc draws a small "Redocly" logo next
-#      to its "API docs by Redocly" link at the foot of the left-hand menu,
-#      loading it from https://cdn.redoc.ly/redoc/logo-mini-full.svg (and
-#      logo-mini.svg when the menu is narrowed). Redoc 3.3.0, like 2.5.3,
-#      always draws the image and no option turns it off. Without this entry
-#      the browser blocks it and writes an error to the console on every
-#      view. The page works without the image. Only that one host is
-#      allowed, and only for images, on this page.
+#   3. No outside address is allowed (D-152). Redoc 3.3.0 tries to draw its
+#      own logo from Redocly's server next to the "API docs by" link at the
+#      foot of the left-hand menu, and no option turns that off. img-src does
+#      not allow that server, so nothing is fetched: the browser refuses it and
+#      writes one report to the console, Redoc takes the broken image away, and
+#      redoc-theme.css hides it and writes the name "Redocly" in words.
 #
 # This directory's Header directives are scoped to /api/docs/* ONLY and do not
 # affect any other path on the site (Apache applies the more specific, deeper
@@ -62,7 +59,7 @@
 #     - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy
 # =============================================================================
 <IfModule mod_headers.c>
-    Header set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://cdn.redoc.ly; font-src 'self' data:; worker-src 'none'; child-src 'none'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+    Header set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'none'; child-src 'none'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
 </IfModule>
 
 # =============================================================================

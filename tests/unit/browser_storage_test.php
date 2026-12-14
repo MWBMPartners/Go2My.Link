@@ -321,6 +321,14 @@ test('browser storage #349: both policies print the shared list, and seeds 111 a
         $seeded[$row[1]] = str_replace('\'\'', '\'', $row[2]); // The newer words win.
     }
 
+    // Seed 129 (D-152) has a newer direct-contacts sentence; the old one is left unused.
+    $newest = (string) file_get_contents($root . '_sql/seeds/129_privacy_direct_contact_words.sql'); // The newest words.
+
+    preg_match_all('/^\(\'en-GB\', \'([a-z0-9_.]+)\', \'((?:[^\']|\'\')*)\',/m', $newest, $newestRows, PREG_SET_ORDER); // Each row.
+    assert_same(1, count($newestRows)); // The one sentence.
+    $seeded[$newestRows[0][1]] = str_replace('\'\'', '\'', $newestRows[0][2]); // Undo the doubled quotes.
+    unset($seeded['legal.privacy_s5_direct']); // Replaced, so no page prints it.
+
     $used = []; // Every key and English sentence the pages and the list use.
 
     foreach (g2ml_browserStorageList('production', 365) as $entry) // Each entry.
@@ -364,7 +372,7 @@ test('browser storage #349: both policies print the shared list, and seeds 111 a
             continue; // Not in this seed.
         }
 
-        assert_true(isset($seeded[$key]), $key . ' is not in seed 111 or 117'); // Seeded.
+        assert_true(isset($seeded[$key]), $key . ' is not in seed 111, 117 or 129'); // Seeded.
         assert_same($english, $seeded[$key], $key . ' differs between the code and its seed'); // The same words.
     }
 
