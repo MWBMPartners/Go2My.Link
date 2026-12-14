@@ -93,7 +93,23 @@ jobs:
               exit 1
           fi
           echo "Searching the history of ${BRANCH} for secrets."
-          "$(go env GOPATH)/bin/gitleaks" git tools --config tools/.gitleaks.toml --log-opts="origin/${BRANCH}" --redact --no-banner --verbose
+          # gitleaks reports success when git cannot read the history, so both
+          # are checked here: a search that read nothing must not pass.
+          if ! git -C tools rev-parse --verify --quiet "origin/${BRANCH}^{commit}" > /dev/null
+          then
+              echo "origin/${BRANCH} is not in main's clone, so its history could not be searched."
+              exit 1
+          fi
+          log="${RUNNER_TEMP}/gitleaks.log"
+          status=0
+          "$(go env GOPATH)/bin/gitleaks" git tools --config tools/.gitleaks.toml --log-opts="origin/${BRANCH}" --redact --no-banner --no-color --verbose > "${log}" 2>&1 || status=$?
+          cat "${log}"
+          if grep -qE ' ERR | 0 commits scanned' "${log}"
+          then
+              echo "The secret search of ${BRANCH} did not read its history properly, so it does not count as clean."
+              exit 1
+          fi
+          exit "${status}"
 
   # A security scanner that reads PHP (CodeQL does not).
   code-scan:

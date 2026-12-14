@@ -1005,6 +1005,7 @@ test('security-scan.yml: weekly, all four branches, three checks, one report tha
     }
 
     assert_contains('--log-opts="origin/${BRANCH}"', _g2mlDependabotMergeTestJob($text, 'secret-search'), 'The secret search must read only the branch\'s own history'); // Per branch.
+    assert_contains("grep -qE ' ERR | 0 commits scanned'", _g2mlDependabotMergeTestJob($text, 'secret-search'), 'A search that read nothing must fail'); // gitleaks exits 0.
     assert_contains('vulnerabilities', _g2mlDependabotMergeTestJob($text, 'copied-libraries'), 'The OSV question must be asked'); // OSV.
     assert_contains('semgrep', _g2mlDependabotMergeTestJob($text, 'code-scan'), 'Semgrep must run'); // Semgrep.
     assert_contains('runs-on: ubuntu-24.04', _g2mlDependabotMergeTestJob($text, 'code-scan'), 'Semgrep needs Python older than 3.14'); // Fixed image.
