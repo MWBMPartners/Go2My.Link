@@ -22,11 +22,9 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- **Security pull requests #412 (`main`), #413 (`alpha`), #414 (`beta`), #415 (`release-candidate`): open, not
-  merged.** They fix the four code scanning alerts (brand kit page). GitHub starts no checks: the organisation's
-  payments failed or its Actions spending limit is reached. Owner's answer (2026-12-14): leave them open. Once
-  billing is fixed: re-run checks, merge when all green (the owner asked for that), watch what runs afterwards.
-  Branches are `fix/2026-12-14-security-alerts-<branch>`.
+- **Code scanning alerts fixed on all four branches** (#412 to #415, merged 2026-12-14 with the owner's approval,
+  after billing was fixed). Checks after the merges all passed; no open code, secret or Dependabot alerts.
+  Temporary worktrees `sec-<branch>` and their `fix/2026-12-14-security-alerts-*` branches are still there.
 - **Security automation** (self-merging Dependabot updates, weekly scan, `docs/SECURITY_AUTOMATION.md`) is on the
   working branch only. **It has never run on GitHub.** Needs its own pull requests (ask the owner first) and an
   access token the owner creates (steps in that document).
@@ -101,7 +99,7 @@ checked in the owner's browser, on a real server, or with real outside services.
 
 ## Waiting on the owner
 
-GitHub billing (blocks every check) · access token for self-merging updates · The old database export (D-010) · outgoing e-mail with SPF and DKIM · security@go2my.link receiving
+access token for self-merging updates · The old database export (D-010) · outgoing e-mail with SPF and DKIM · security@go2my.link receiving
 mail (D-059) · legal review (D-014, `docs/LEGAL_REVIEW.md`) · Dreamhost folder and GitHub
 environment (`docs/DEPLOYMENT.md`, "Owner set-up") · anti-robot keys (staff page
 `/staff/captcha`) · retiring the old database user, only at the end of the move (D-015) · the release
