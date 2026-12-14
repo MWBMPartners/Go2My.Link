@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A check of the workflow files (`lint.yml`) on `beta`, so dependency updates can later merge themselves there too (#341).
+
+### Added
+
 - The list of third-party libraries copied into `web/` (`.github/lint/copied-libraries.json`), so the weekly security scan can check them (#341, #420).
 
 ### 🔒 Brand kit preview page

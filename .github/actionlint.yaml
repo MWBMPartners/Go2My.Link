@@ -1,0 +1,6 @@
+# Settings for the workflow-file check (lint.yml).
+paths:
+  .github/workflows/sftp-deploy.yml:
+    ignore:
+      # The upload job is switched off on purpose with "if: false".
+      - 'constant expression "false" in condition'
