@@ -365,7 +365,7 @@ test('W7a limits: twenty wrong passwords in an hour from anywhere lock the sign-
     assert_same('ok', g2ml_wizardAttemptsAllow($lifted, $fresh, 'password', $now + 40));
 });
 
-test('W7a limits: old and future entries are forgotten; a damaged record is not trusted', function (): void
+test('W7a limits: old entries are forgotten, later-dated ones count as now (#408); a damaged record is not trusted', function (): void
 {
     $now    = 1800000000;
     $record = g2ml_wizardAttemptsEmpty(str_repeat('c', 64));
@@ -375,7 +375,10 @@ test('W7a limits: old and future entries are forgotten; a damaged record is not 
         array('t' => $now - 10, 'a' => 'x', 'k' => 'password'),
     );
 
-    assert_same(1, count(g2ml_wizardAttemptsPrune($record, $now)['failures']));
+    $pruned = g2ml_wizardAttemptsPrune($record, $now);
+    assert_same(2, count($pruned['failures']), 'only the old entry is forgotten');
+    assert_same($now, $pruned['failures'][0]['t'], 'a later-dated entry counts as made now, so it goes after the usual time (D-137)');
+    assert_same(0, count(g2ml_wizardAttemptsPrune($pruned, $now + 3601)['failures']), 'and it is gone an hour later');
     assert_same(null, g2ml_wizardAttemptsShape('nonsense'));
     assert_same(null, g2ml_wizardAttemptsShape(array('key' => 'short', 'failures' => array(), 'lockdown' => 0)));
     assert_same(null, g2ml_wizardAttemptsShape(array('key' => str_repeat('d', 64), 'failures' => array(array('t' => 'soon')), 'lockdown' => 0)));
@@ -514,6 +517,79 @@ test('W7a limits: a change replaces the file whole; only reading never rewrites 
     }
 });
 
+test('W7a limits: a request that read the clock a second earlier never wipes out later guesses (#408)', function (): void
+{
+    $folder  = g2ml_swa_folder();
+    $file    = $folder . '/.setup_attempts';
+    $now     = time();
+    $address = str_repeat('a', 32);
+
+    try
+    {
+        // Five requests that read the clock at $now + 1 get the lock first...
+        for ($index = 0; $index < 5; $index++)
+        {
+            assert_same('ok', g2ml_wizardAttemptsReserve($file, $address, 'password', $now + 1));
+        }
+
+        // ...then one that read the clock a second earlier, at $now, gets its turn.
+        assert_same('address', g2ml_wizardAttemptsReserve($file, $address, 'password', $now), 'the five later-dated guesses still count');
+        assert_same(5, count(g2ml_wizardAttemptsUpdate($file, null, $now + 1)['failures']), 'and none of them was lost from the file');
+        assert_same('address', g2ml_wizardAttemptsReserve($file, $address, 'password', $now + 1), 'so the limit still holds afterwards');
+
+        // The same for codes, which have a limit of ten, and for the hourly lock on passwords.
+        for ($index = 0; $index < 10; $index++)
+        {
+            assert_same('ok', g2ml_wizardAttemptsReserve($file, $address, 'code', $now + 1));
+        }
+
+        assert_same('address', g2ml_wizardAttemptsReserve($file, $address, 'code', $now), 'codes too');
+
+        for ($index = 0; $index < 15; $index++)
+        {
+            assert_same('ok', g2ml_wizardAttemptsReserve($file, str_repeat('b', 31) . dechex($index), 'password', $now + 1));
+        }
+
+        $after = g2ml_wizardAttemptsUpdate($file, null, $now);
+        assert_true($after['lockdown'] > 0, 'twenty wrong passwords lock the sign-in even when read by an earlier clock');
+        assert_same(30, count($after['failures']), 'every guess is still on record');
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+test('W7a limits: after the clock is put back, an address at its limit waits the usual time and no longer (#408)', function (): void
+{
+    $folder  = g2ml_swa_folder();
+    $file    = $folder . '/.setup_attempts';
+    $now     = time();
+    $address = str_repeat('a', 32);
+
+    try
+    {
+        for ($index = 0; $index < 5; $index++)
+        {
+            assert_same('ok', g2ml_wizardAttemptsReserve($file, $address, 'password', $now));
+        }
+
+        // The clock goes back an hour. The refused try must record the reset times.
+        $back = $now - 3600;
+        assert_same('address', g2ml_wizardAttemptsReserve($file, $address, 'password', $back), 'still at the limit');
+        assert_same('ok', g2ml_wizardAttemptsReserve($file, $address, 'password', $back + 901), 'allowed after the usual quarter hour');
+
+        // A request that is only a little behind leaves newer times alone.
+        $record = g2ml_wizardAttemptsEmpty(str_repeat('c', 64));
+        $record['failures'] = array(array('t' => $now + 60, 'a' => 'x', 'k' => 'password'));
+        assert_same($now + 60, g2ml_wizardAttemptsPrune($record, $now)['failures'][0]['t']);
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
 test('W7a limits: forty guesses sent at the same moment get exactly five checks, even as the file is first made', function (): void
 {
     if (!function_exists('proc_open'))
@@ -531,8 +607,11 @@ test('W7a limits: forty guesses sent at the same moment get exactly five checks,
             . '$record = g2ml_wizardAttemptsUpdate($argv[1], null, time());' . "\n"
             . 'if ($record === null) { echo "unreadable"; exit; }' . "\n"
             . 'if ($record["lockdown"] !== 0) { echo "locked"; exit; }' . "\n"
-            . 'echo g2ml_wizardAttemptsReserve($argv[1], str_repeat("a", 32), "password", time());');
+            . 'echo g2ml_wizardAttemptsReserve($argv[1], str_repeat("a", 32), "password", time() + (int) $argv[3]);');
 
+        // Every other request behaves as if it read the clock a second later,
+        // which is what happens when requests straddle the turn of a second
+        // (#408): the earlier-dated ones must still count the later-dated guesses.
         for ($round = 0; $round < 3; $round++)
         {
             if (file_exists($file))
@@ -547,7 +626,7 @@ test('W7a limits: forty guesses sent at the same moment get exactly five checks,
             for ($index = 0; $index < 40; $index++)
             {
                 $pipes       = array();
-                $processes[] = proc_open(array(PHP_BINARY, $script, $file, $start), array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+                $processes[] = proc_open(array(PHP_BINARY, $script, $file, $start, (string) ($index % 2)), array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
                 $outputs[]   = $pipes;
             }
 

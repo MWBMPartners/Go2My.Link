@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔒 The setup wizard's guess limits can no longer be beaten by sending guesses at once (#408)
+
+- 🐛 Each request reads the clock when it starts, then waits its turn to update the record of wrong guesses. A
+  request that read the clock a second earlier but got its turn later treated the newer entries as "from the future",
+  dropped them, and saved the record without them. Guesses sent together across the turn of a second could therefore
+  get more checks than the limit (eight or more instead of five passwords; likewise for codes and the hourly lock).
+- 🔒 Such entries are now kept, so the limits hold. Only an entry dated more than two minutes ahead (the server's
+  clock was put back) is reset to "now", and that reset is saved, so it expires after the usual time (D-137).
+- 🧪 New tests that fail every time without the fix; the forty-at-once test now has half its requests read the clock a
+  second later.
+
 ### 🏷️ The code now says which version and build it is (#384, piece U1)
 
 - ✨ The code carries a version number (`1.0.0-rc.1` for now) and a separate build number (starting at 1) that only

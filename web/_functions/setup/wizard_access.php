@@ -164,6 +164,11 @@ if (!defined('G2ML_WIZARD_OVERALL_WINDOW')) // Unless a test set it first.
     define('G2ML_WIZARD_OVERALL_WINDOW', 3600); // One hour.
 }
 
+if (!defined('G2ML_WIZARD_CLOCK_SLACK')) // Unless a test set it first.
+{
+    define('G2ML_WIZARD_CLOCK_SLACK', 120); // Seconds a guess may be dated ahead before it means the clock was put back (#408).
+}
+
 // Wrong passwords from everywhere in that window that lock the sign-in.
 if (!defined('G2ML_WIZARD_OVERALL_PASSWORDS')) // Unless a test set it first.
 {
@@ -660,7 +665,16 @@ function g2ml_wizardAddressKey(string $key, string $address): string
 }
 
 /**
- * PURE. Forget entries older than an hour (and any from the future).
+ * PURE. Forget entries older than an hour.
+ *
+ * An entry with a time later than $now is NOT forgotten (#408). Each request
+ * reads the clock when it starts and then waits its turn for the file lock, so
+ * a request that started a moment earlier can come second and find entries
+ * written "in its future" by a request that read the clock a second later.
+ * Forgetting those entries let them be lost when the record was saved again,
+ * and so let more guesses through than the limit. Such an entry is counted as
+ * made just now instead: it is never lost, and it still goes after the usual
+ * time, so a clock that is put back never keeps anybody out for longer (D-137).
  *
  * @param  array<string, mixed> $record
  * @param  int                  $now
@@ -672,7 +686,15 @@ function g2ml_wizardAttemptsPrune(array $record, int $now): array
 
     foreach ($record['failures'] as $entry) // Each entry.
     {
-        if ($entry['t'] <= $now && ($now - $entry['t']) <= G2ML_WIZARD_OVERALL_WINDOW) // Within the hour.
+        // A time slightly ahead is an ordinary request that read the clock later
+        // than this one, and is left as it is. Far ahead means the server's clock
+        // was put back.
+        if ($entry['t'] > ($now + G2ML_WIZARD_CLOCK_SLACK)) // The clock was put back.
+        {
+            $entry['t'] = $now; // Counted as made just now, never forgotten.
+        }
+
+        if (($now - $entry['t']) <= G2ML_WIZARD_OVERALL_WINDOW) // Within the hour.
         {
             $kept[] = $entry; // Kept.
         }
@@ -684,7 +706,9 @@ function g2ml_wizardAttemptsPrune(array $record, int $now): array
 }
 
 /**
- * PURE. Whether one more guess of a kind may be checked from an address.
+ * PURE. Whether one more guess of a kind may be checked from an address. An
+ * entry with a time later than $now counts as recent, for the reason given in
+ * g2ml_wizardAttemptsPrune() (#408).
  *
  * @param  array<string, mixed> $record   The checked record.
  * @param  string               $address  The address's keyed hash.
@@ -711,7 +735,12 @@ function g2ml_wizardAttemptsAllow(array $record, string $address, string $kind, 
 
     foreach ($record['failures'] as $entry) // Each entry.
     {
-        if ($entry['a'] === $address && $entry['k'] === $kind && $entry['t'] <= $now && ($now - $entry['t']) <= G2ML_WIZARD_ADDRESS_WINDOW) // Counts.
+        if ($entry['a'] !== $address || $entry['k'] !== $kind) // Another address, or the other kind.
+        {
+            continue; // Not counted here.
+        }
+
+        if ($entry['t'] > $now || ($now - $entry['t']) <= G2ML_WIZARD_ADDRESS_WINDOW) // Later than this request's clock, or within the 15 minutes.
         {
             $count = $count + 1; // One more.
         }
@@ -1231,7 +1260,16 @@ function g2ml_wizardAttemptsUpdateLocked(string $file, ?callable $change, int $n
         }
     }
 
-    $record = g2ml_wizardAttemptsPrune($record, $now); // Old entries forgotten.
+    $pruned = g2ml_wizardAttemptsPrune($record, $now); // Old entries forgotten.
+
+    // Kept even when this request changes nothing else: otherwise an address at
+    // its limit would have its entries reset to "now" on every try, and never age.
+    if ($pruned !== $record) // Something was forgotten or reset.
+    {
+        $save = true; // Written back.
+    }
+
+    $record = $pruned; // Use the pruned record.
 
     if ($change !== null) // A change was asked for.
     {
