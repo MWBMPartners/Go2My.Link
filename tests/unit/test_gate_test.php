@@ -639,9 +639,11 @@ test('#357: the upload script calls the helper for test copies only and sends th
     assert_contains('\"${SOURCE}/\" \"${TARGET}\"', $script); // Whole copy.
     assert_contains('\"${SOURCE}/${folder}/\" \"${TARGET}/${folder}\"', $script); // Owned folders.
 
-    foreach (["'(^|/)\\.g2ml-static-pass$'", "'(^|/)\\.g2ml-channel$'", "'auth_creds\\.php$'", "'(^|/)_auth_keys/'", "'(^|/)\\.well-known/.'", "'^(_sql/)?migrations_undo/'", "'\\.mmdb$'"] as $pattern) // Kept and new excludes.
+    $list = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/protected_paths.txt'); // The excludes the script loads (#384 U3).
+
+    foreach (['(^|/)\\.g2ml-static-pass$', '(^|/)\\.g2ml-channel$', 'auth_creds\\.php$', '(^|/)_auth_keys/', '(^|/)\\.well-known/.', '^(_sql/)?migrations_undo/', '\\.mmdb$'] as $pattern) // Kept and new excludes.
     {
-        assert_contains($pattern, $script, 'missing exclude ' . $pattern); // Present.
+        assert_contains("\n" . $pattern . "\n", $list, 'missing exclude ' . $pattern); // Present.
     }
 });
 

@@ -60,7 +60,7 @@
  * - Every file path is checked: no absolute paths, no "..", no backslashes, a
  *   short list of allowed characters, no two names that differ only in capital
  *   letters, and none of the server's own files (credentials, uploads, logs and
- *   the rest of the upload's "never overwrite" list in scripts/sftp-deploy.sh).
+ *   the rest of the upload's "never overwrite" list, shared with it in protected_paths.txt).
  *
  * WHAT A COPY REFUSES EVEN WHEN THE SIGNATURE IS GOOD
  *
@@ -81,13 +81,13 @@
  * signed channel list), and the archive's name carries it too
  * ("go2mylink-<version>-build<N>.zip", D-139). A build number that was not
  * signed could be raised by anyone in the middle, which would let an old
- * signed release pass as newer. It must be a JSON whole number of 1 or more:
+ * signed release pass as newer. It must be a JSON whole number from 1 to 999999:
  * text such as "5", or 5.0, is refused, never converted.
  *
  * WHAT IS LEFT TO LATER PIECES
  *
- * Which top-level folders a release may contain (U3/U6, with the build's own
- * list), checking the archive and each unpacked file against these
+ * Which top-level folders a release may contain (U6; the build takes all of
+ * web/ except the protected paths), checking the archive and each unpacked file against these
  * fingerprints (U6), choosing which release in the channel list to offer and
  * remembering the last channel list seen (U5; it must use
  * g2ml_releaseMayBeOffered() for each candidate), and the screens (U8).
@@ -141,6 +141,7 @@ if (!defined('G2ML_UPDATE_PRODUCT')) // Not set before (the file may be read twi
     define('G2ML_UPDATE_MAX_FILES', 4000); // Files allowed in one release (about 650 today; each entry is about 230 bytes, so 4,000 fit in 1 MB).
     define('G2ML_UPDATE_MAX_FILE_BYTES', 52428800); // 50 MB, the largest single file.
     define('G2ML_UPDATE_MAX_ARCHIVE_BYTES', 209715200); // 200 MB, the largest archive (about 20 MB today).
+    define('G2ML_UPDATE_MAX_UNPACKED_BYTES', 268435456); // 256 MB, all the files of one release together.
     define('G2ML_UPDATE_MAX_PATH_LENGTH', 255); // Characters in one file path.
     define('G2ML_UPDATE_MAX_PATH_DEPTH', 16); // Folders deep a file may sit.
     define('G2ML_UPDATE_MAX_EXTENSIONS', 50); // PHP extensions a release may ask for.
@@ -792,125 +793,203 @@ function g2ml_updateDecodeStrictJson(string $bytes, int $maxBytes, string $what)
 // ============================================================================
 
 /**
- * The upload's "never upload, never remove" patterns, copied exactly from
- * EXCLUDES in scripts/sftp-deploy.sh. A release containing a path that matches
- * one was packed wrongly or changed by someone, so it is refused.
+ * Read the text of the shared list of protected paths. The format is written at
+ * the top of protected_paths.txt.
  *
- * Keep this list the same as the script's. tests/unit/update_verify_test.php
- * fails when the script has a pattern this list lacks (piece U3 makes the two
- * share one list).
+ * @param  string $text  The file's contents.
+ * @return array<string, array<int, string>>|null  The patterns under 'exclude',
+ *         'include' and 'release-only', or null when the text holds something
+ *         unexpected or any of the three lists is empty.
+ */
+function g2ml_updateParseProtectedList(string $text): ?array
+{
+    $lists   = ['exclude' => [], 'include' => [], 'release-only' => []]; // The three sections.
+    $section = ''; // The section the current line is under.
+
+    foreach (explode("\n", $text) as $line) // Each line.
+    {
+        $line = rtrim($line, "\r"); // Drop a Windows line ending.
+
+        if ($line === '' || str_starts_with($line, '#')) // Empty, or a comment.
+        {
+            continue; // Nothing to read.
+        }
+
+        if ($line === '[exclude]' || $line === '[include]' || $line === '[release-only]') // A heading.
+        {
+            $section = substr($line, 1, -1); // Its name.
+            continue; // On to its patterns.
+        }
+
+        // No pattern may hold a quote, a space or "~" (the delimiter used here),
+        // and none may sit above the first heading.
+        if ($section === '' || preg_match('/[\'"~ \t]/', $line) === 1)
+        {
+            return null; // The list is broken.
+        }
+
+        // preg_match answers false for a pattern that does not compile; "@" keeps its warning quiet.
+        // 📖 https://www.php.net/manual/en/function.preg-match.php
+        if (@preg_match('~' . $line . '~i', '') === false)
+        {
+            return null; // Not a regular expression.
+        }
+
+        $lists[$section][] = $line; // Keep it.
+    }
+
+    if ($lists['exclude'] === [] || $lists['include'] === [] || $lists['release-only'] === []) // Cut short, or emptied.
+    {
+        return null; // An empty list would protect nothing.
+    }
+
+    return $lists; // The patterns.
+}
+
+/**
+ * The shared list shipped beside this file, read once per request.
  *
+ * @return array<string, array<int, string>>|null  As g2ml_updateParseProtectedList().
+ */
+function g2ml_updateProtectedLists(): ?array
+{
+    static $lists = false; // false until the file has been read.
+
+    if ($lists === false) // First call.
+    {
+        $path  = __DIR__ . DIRECTORY_SEPARATOR . 'protected_paths.txt'; // The shared list.
+        $lists = null; // Unreadable unless shown otherwise.
+
+        if (is_file($path) && is_readable($path)) // It is there.
+        {
+            $lists = g2ml_updateParseProtectedList((string) file_get_contents($path)); // Read it.
+        }
+    }
+
+    return $lists; // The patterns, or null.
+}
+
+/**
+ * One section of the shared list; empty when the list cannot be read (callers
+ * that protect something must use g2ml_updateIsProtectedPath(), which then
+ * protects everything).
+ *
+ * @param  string $section  'exclude', 'include' or 'release-only'.
  * @return array<int, string>  Regular expressions, without delimiters.
  */
+function g2ml_updateProtectedSection(string $section): array
+{
+    $lists = g2ml_updateProtectedLists(); // The whole list.
+
+    if ($lists === null || !isset($lists[$section])) // Unreadable, or no such section.
+    {
+        return []; // Nothing.
+    }
+
+    return $lists[$section]; // Its patterns.
+}
+
+/** @return array<int, string>  The upload's "never upload, never remove" patterns. */
 function g2ml_updateUploadExcludePatterns(): array
 {
-    return [
-        '\.DS_Store$',                // macOS folder clutter.
-        'Thumbs\.db$',                // Windows folder clutter.
-        '(^|/)\.git/',                // Git's own folder.
-        '(^|/)\.github/',             // GitHub settings.
-        '\.gitignore$',               // Git settings.
-        '\.gitkeep$',                 // Empty-folder placeholders.
-        '\.gitattributes$',           // Git settings.
-        '(^|/)README\.md$',           // Notes for developers.
-        '(^|/)DEV_NOTES\.md$',        // Notes for developers.
-        '(^|/)CLAUDE\.md$',           // Notes for the assistant.
-        '(^|/)\.vscode/',             // Editor settings.
-        '(^|/)\.idea/',               // Editor settings.
-        'auth_creds\.php$',           // Database credentials.
-        '(^|/)_auth_keys/',           // Keys and server markers.
-        '(^|/)\.auth/',               // Per-site credential includes.
-        '\.install_token$',           // The installer's token.
-        '\.installed$',               // The installer's lock.
-        '(^|/)_uploads/',             // People's uploaded files.
-        '(^|/)_backups/',             // Backups.
-        '(^|/)_logs/',                // Logs.
-        '(^|/)_sessions/',            // Session files.
-        '(^|/)private_html/',         // The host's private folder.
-        '(^|/)\.well-known/.',        // Certificate checks (security.txt is let through below).
-        '(^|/)\.dh-diag(/|$)',        // The host's diagnostics.
-        '(^|/)\.htpasswd$',           // Passwords for protected folders.
-        '(^|/)error_log$',            // PHP's error log.
-        '(^|/)php_errors\.log$',      // PHP's error log.
-        '(^|/)\.g2ml-service-folder$', // The service folder's marker.
-        '(^|/)\.g2ml-channel$',       // Which copy this is.
-        '(^|/)\.g2ml-static-pass$',   // A test copy's hidden pass.
-        '^(_sql/)?migrations_undo/',  // Undo files, run by hand only.
-        '\.mmdb$',                    // The location database, uploaded on its own.
-    ];
+    return g2ml_updateProtectedSection('exclude'); // From the shared list.
 }
 
-/**
- * Paths the updater itself will own, which a release must also never contain.
- * The upload does not need them yet; pieces U6 and W9 add them to its list.
- *
- * @return array<int, string>  Regular expressions, without delimiters.
- */
+/** @return array<int, string>  Paths only the updater owns, also never in a release. */
 function g2ml_updateExtraProtectedPatterns(): array
 {
-    return [
-        '(^|/)_upgrade/',           // The updater's work folder (unpacked releases, the previous version).
-        '(^|/)\.g2ml-build$',       // What the upload says arrived (commit, branch, time).
-    ];
+    return g2ml_updateProtectedSection('release-only'); // From the shared list.
 }
 
-/**
- * Exceptions to the protected patterns, copied from INCLUDES in
- * scripts/sftp-deploy.sh: files the repository owns although a pattern above
- * covers their folder.
- *
- * @return array<int, string>  Regular expressions, without delimiters.
- */
+/** @return array<int, string>  Exceptions: files the repository owns although a pattern covers their folder. */
 function g2ml_updateProtectedExceptions(): array
 {
-    return [
-        '(^|/)\.well-known/security\.txt$', // The security contact file (#339).
-    ];
+    return g2ml_updateProtectedSection('include'); // From the shared list.
 }
 
 /**
- * Whether a path belongs to the server and must never come from a release.
- * Capital letters are ignored, so "_Auth_Keys/" counts as "_auth_keys/".
+ * Whether one name, taken either as a file or as a folder, matches a protected
+ * pattern that no exception lifts.
  *
  * An exception (for example ".well-known/security.txt") only lifts the
  * protection that comes from its own part of the path. So
- * "_auth_keys/.well-known/security.txt" is still protected by "_auth_keys/":
- * a release can never put a file inside a protected folder by giving it an
- * excepted name.
+ * "_auth_keys/.well-known/security.txt" is still protected by "_auth_keys/".
  *
- * @param  string $path  Relative to the copy's top folder (web/).
+ * @param  string $name      A path without a "/" at the end.
+ * @param  bool   $asFolder  Whether to test it as a folder (with "/" added).
  * @return bool
  */
-function g2ml_updateIsProtectedPath(string $path): bool
+function g2ml_updateNameIsProtected(string $name, bool $asFolder): bool
 {
-    $exceptedPart = null; // The end of the path an exception matched, when one did.
+    $suffix = ''; // A file's path ends as it is.
+
+    if ($asFolder) // A folder's path ends in "/".
+    {
+        $suffix = '/'; // As the upload writes it.
+    }
+
+    $exceptedPart = null; // The end of the name an exception matched, when one did.
 
     foreach (g2ml_updateProtectedExceptions() as $pattern) // The allowed exceptions.
     {
         $found = []; // Filled by preg_match with where the match starts.
 
-        // PREG_OFFSET_CAPTURE gives the position of the match as well as its text.
-        // 📖 https://www.php.net/manual/en/function.preg-match.php
-        if (preg_match('~' . $pattern . '~i', $path, $found, PREG_OFFSET_CAPTURE) === 1) // This path ends in an excepted name.
+        if (preg_match('~' . $pattern . '~i', $name, $found, PREG_OFFSET_CAPTURE) === 1) // It ends in an excepted name.
         {
-            $exceptedPart = ltrim(substr($path, (int) $found[0][1]), '/'); // From where the match starts, without a leading "/".
+            $exceptedPart = ltrim(substr($name, (int) $found[0][1]), '/') . $suffix; // That part, without a leading "/".
             break; // One exception is enough.
         }
     }
 
     foreach (array_merge(g2ml_updateUploadExcludePatterns(), g2ml_updateExtraProtectedPatterns()) as $pattern) // Every protected pattern.
     {
-        if (preg_match('~' . $pattern . '~i', $path) !== 1) // It does not match.
+        if (preg_match('~' . $pattern . '~i', $name . $suffix) !== 1) // It does not match.
         {
             continue; // Look at the next pattern.
         }
 
-        if ($exceptedPart !== null && preg_match('~' . $pattern . '~i', $exceptedPart) === 1) // It matches only because of the excepted part.
+        if ($exceptedPart !== null && preg_match('~' . $pattern . '~i', $exceptedPart) === 1) // Only because of the excepted part.
         {
             continue; // Lifted by the exception.
         }
 
         return true; // Protected.
+    }
+
+    return false; // Not protected.
+}
+
+/**
+ * Whether a path belongs to the server and must never come from a release.
+ * Capital letters are ignored, so "_Auth_Keys/" counts as "_auth_keys/".
+ *
+ * Every leading part of the path ("a", "a/b", "a/b/c") is tested BOTH as a file
+ * and as a folder. So a protected folder's name used for a file ("_auth_keys"),
+ * and a protected file's name used as a folder (".installed/x"), are refused
+ * too (#384 U2 review). When the shared list cannot be read, every path counts
+ * as protected.
+ *
+ * @param  string $path  Relative to the copy's top folder (web/).
+ * @return bool
+ */
+function g2ml_updateIsProtectedPath(string $path): bool
+{
+    if (g2ml_updateProtectedLists() === null) // No list to judge by.
+    {
+        return true; // Refuse.
+    }
+
+    $soFar = []; // The parts gathered so far.
+
+    foreach (explode('/', $path) as $segment) // Each part of the path.
+    {
+        $soFar[] = $segment; // One part longer.
+        $name    = implode('/', $soFar); // The leading part.
+
+        if (g2ml_updateNameIsProtected($name, false) || g2ml_updateNameIsProtected($name, true)) // As a file or a folder.
+        {
+            return true; // Protected.
+        }
     }
 
     return false; // Not protected.
@@ -991,6 +1070,76 @@ function g2ml_updateCheckPath(string $path): string
 }
 
 // ============================================================================
+// 🏷️ Does an unpacked version.php say what was signed?
+// ============================================================================
+
+/**
+ * Read the version and build number from the TEXT of a version.php, without
+ * running it.
+ *
+ * Each constant must be defined exactly once, on its own line, written the way
+ * version.php writes it. Anything else gives no answer, so the caller refuses.
+ *
+ * @param  string $source  The file's contents.
+ * @return array{version: string, build: int}|null
+ */
+function g2ml_updateReadVersionSource(string $source): ?array
+{
+    $patterns = [ // Each constant and the one form of its line.
+        'G2ML_VERSION' => '/^[ \t]*define\(\'G2ML_VERSION\', \'([0-9a-z.\-]+)\'\);/m',
+        'G2ML_BUILD'   => '/^[ \t]*define\(\'G2ML_BUILD\', ([1-9][0-9]{0,5})\);/m',
+    ];
+    $values = []; // What each line holds.
+
+    foreach ($patterns as $name => $linePattern) // Both constants.
+    {
+        $anyDefine = preg_match_all('/define\s*\(\s*[\'"]' . $name . '[\'"]|const\s+' . $name . '\b/i', $source); // Every way of defining it.
+        $found     = []; // Filled by preg_match_all.
+        $lines     = preg_match_all($linePattern, $source, $found); // Lines in the one form.
+
+        if ($anyDefine !== 1 || $lines !== 1) // Missing, repeated, or written another way.
+        {
+            return null; // No answer.
+        }
+
+        $values[$name] = $found[1][0]; // The value.
+    }
+
+    if (!g2ml_versionIsValid($values['G2ML_VERSION'])) // Not a version number.
+    {
+        return null; // No answer.
+    }
+
+    return ['version' => $values['G2ML_VERSION'], 'build' => (int) $values['G2ML_BUILD']]; // Both.
+}
+
+/**
+ * Check that a release's version.php matches the signed version and build
+ * number (#384). The build script uses it, and so must the unpacking step (U6).
+ *
+ * @param  string $source   The unpacked file's contents.
+ * @param  string $version  The signed manifest's version.
+ * @param  int    $build    The signed manifest's build.
+ * @return array  A result.
+ */
+function g2ml_updateCheckVersionSource(string $source, string $version, int $build): array
+{
+    $read = g2ml_updateReadVersionSource($source); // What the code itself says.
+
+    if ($read === null) // Cannot tell.
+    {
+        return g2ml_updateRefusal('version-file-unreadable', 'version.php does not define the version and build number exactly once each.'); // Refused.
+    }
+
+    if ($read['version'] !== $version || $read['build'] !== $build) // The code is something else.
+    {
+        return g2ml_updateRefusal('version-file-mismatch', 'version.php says ' . $read['version'] . ' build ' . $read['build'] . ', not ' . $version . ' build ' . $build . '.'); // Refused.
+    }
+
+    return g2ml_updateResult(true, '', 'version.php matches.'); // Passed.
+}
+
+// ============================================================================
 // 📋 The release manifest
 // ============================================================================
 
@@ -1006,7 +1155,7 @@ function g2ml_updateManifestFields(): array
         'schema',             // The manifest format: 1.
         'product',            // 'go2mylink'.
         'version',            // For example '1.2.0' or '1.2.0-beta.3'.
-        'build',              // The build number, a whole number of 1 or more (D-139).
+        'build',              // The build number, a whole number from 1 to 999999 (D-139).
         'channel',            // 'alpha', 'beta', 'rc' or 'stable'; must match the version.
         'commit',             // The Git commit, 40 hexadecimal characters.
         'created',            // When it was made, 'YYYY-MM-DDTHH:MM:SSZ'.
@@ -1079,6 +1228,7 @@ function g2ml_updateCheckManifestFiles(mixed $files): string
 
     $previous   = null; // The path before this one, for the order check.
     $lowerPaths = []; // Every path in lower case, to catch names differing only in capitals.
+    $totalBytes = 0; // The size of all the files so far.
 
     foreach ($files as $position => $file) // Each file in turn.
     {
@@ -1126,6 +1276,13 @@ function g2ml_updateCheckManifestFiles(mixed $files): string
         if ($file['mode'] !== '0644' && $file['mode'] !== '0755') // Only ordinary permissions.
         {
             return $label . ' has a mode other than "0644" or "0755".'; // Refused.
+        }
+
+        $totalBytes += $file['size']; // Add it up (4,000 files of 50 MB fit easily in PHP's whole numbers).
+
+        if ($totalBytes > G2ML_UPDATE_MAX_UNPACKED_BYTES) // Together they are too large (#384 U2 review).
+        {
+            return 'The files together are larger than ' . G2ML_UPDATE_MAX_UNPACKED_BYTES . ' bytes.'; // Refused.
         }
 
         $lowerPaths[$lower] = true; // Remember the path.
@@ -1189,9 +1346,9 @@ function g2ml_updateParseManifest(string $bytes): array
         return g2ml_updateRefusal('manifest-version', 'The manifest\'s version is not a valid version number.'); // Refused.
     }
 
-    if (!g2ml_buildIsValid($manifest['build'])) // Not a JSON whole number of 1 or more (text and decimals are refused, never converted).
+    if (!g2ml_buildIsValid($manifest['build'])) // Not a JSON whole number from 1 to 999999 (text and decimals are refused, never converted).
     {
-        return g2ml_updateRefusal('manifest-build', 'The manifest\'s build is not a whole number of 1 or more.'); // Refused.
+        return g2ml_updateRefusal('manifest-build', 'The manifest\'s build is not a whole number from 1 to 999999.'); // Refused.
     }
 
     if (!is_string($manifest['channel']) || $manifest['channel'] !== g2ml_versionChannel($manifest['version'])) // The channel disagrees with the version.
@@ -1368,9 +1525,9 @@ function g2ml_updateParseChannelIndex(string $bytes): array
             return g2ml_updateRefusal('index-channels', 'The "' . $channel . '" entry does not hold a valid version of that channel.'); // Refused.
         }
 
-        if (!g2ml_buildIsValid($entry['build'])) // Not a JSON whole number of 1 or more.
+        if (!g2ml_buildIsValid($entry['build'])) // Not a JSON whole number from 1 to 999999.
         {
-            return g2ml_updateRefusal('index-channels', 'The "' . $channel . '" entry\'s build is not a whole number of 1 or more.'); // Refused.
+            return g2ml_updateRefusal('index-channels', 'The "' . $channel . '" entry\'s build is not a whole number from 1 to 999999.'); // Refused.
         }
 
         if (g2ml_updateParseTime($entry['released']) === null) // Not a time.
@@ -1511,7 +1668,7 @@ function g2ml_updateOfferRefusalWords(string $reason, array $manifest, array $co
             return 'This copy\'s own version (' . $context['currentVersion'] . ') is not a valid version number.'; // The words.
 
         case 'current-build-invalid': // The copy's own build number is broken.
-            return 'This copy\'s own build number (' . $context['currentBuild'] . ') is not a whole number of 1 or more.'; // The words.
+            return 'This copy\'s own build number (' . $context['currentBuild'] . ') is not a whole number from 1 to 999999.'; // The words.
 
         case 'wrong-channel': // A channel this copy does not take.
             return 'The release is a "' . $manifest['channel'] . '" release, which the "' . $context['copyChannel'] . '" copy does not take.'; // The words.

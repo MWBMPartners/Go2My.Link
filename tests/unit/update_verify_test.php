@@ -35,7 +35,7 @@
  * - the build number is inside the signed manifest and channel list, must be a
  *   JSON whole number of 1 or more, is part of the archive's name, and cannot
  *   be raised after signing; a rebuild of the same version is accepted;
- * - the protected-path list matches the upload script's EXCLUDES.
+ * (The shared protected-path list is checked in release_scripts_test.php.)
  *
  * WHAT THIS CHECK CANNOT DO
  *
@@ -403,22 +403,6 @@ test('#384 U2: every file in web/ that the upload would send has an acceptable p
     }
 
     assert_true($count > 100, 'Expected hundreds of files under web/'); // The walk found the code.
-});
-
-test('#384 U2: the protected list is the same as EXCLUDES and INCLUDES in scripts/sftp-deploy.sh', function (): void
-{
-    $script = (string) file_get_contents(dirname(__DIR__, 2) . '/scripts/sftp-deploy.sh'); // The upload script.
-
-    foreach (['EXCLUDES' => g2ml_updateUploadExcludePatterns(), 'INCLUDES' => g2ml_updateProtectedExceptions()] as $name => $php) // Each list.
-    {
-        $block = []; // Filled by preg_match.
-        assert_same(1, preg_match('/^' . $name . '=\(\n(.*?)\n\)$/ms', $script, $block), $name . ' not found in the script'); // The list's text.
-
-        $quoted = []; // Filled by preg_match_all.
-        preg_match_all("/^\\s*'([^']*)'/m", $block[1], $quoted); // Each single-quoted pattern.
-
-        assert_same($quoted[1], $php, $name . ' differs between the script and update_verify.php'); // The same, in order.
-    }
 });
 
 test('#384 U2: times and dates must be real and in the exact form', function (): void

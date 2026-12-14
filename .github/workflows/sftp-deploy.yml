@@ -85,6 +85,7 @@ on:
       - 'web/**'
       - '.github/workflows/sftp-deploy.yml'
       - 'scripts/sftp-deploy.sh'
+      - 'scripts/protected-paths.sh'
       - 'scripts/fetch-geoip.sh'
   workflow_dispatch:
     inputs:

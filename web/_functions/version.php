@@ -115,6 +115,14 @@ if (!defined('G2ML_VERSION')) // Not already set (a test may set its own first).
 }
 
 // ============================================================================
+// 📏 The highest build number accepted
+// ============================================================================
+if (!defined('G2ML_BUILD_MAX')) // Not already set.
+{
+    define('G2ML_BUILD_MAX', 999999); // Far above any real count.
+}
+
+// ============================================================================
 // 🔢 The build number of this code
 // ============================================================================
 // No build number existed before this piece, so the count starts at 1. Raise it
@@ -324,18 +332,21 @@ function g2ml_currentCopyFollowsChannels(): array
 }
 
 /**
- * Whether a value can be a build number: a whole number of 1 or more.
+ * Whether a value can be a build number: a whole number from 1 to 999999.
+ *
+ * The upper limit is there because one mistyped huge number, once released,
+ * would stop every later update (#384 U2 review).
  *
  * Text such as '5' is refused on purpose. A release list is JSON, where a
  * number is written as a number, so text there means something is wrong.
  *
  * @param  mixed $build  The value to check.
- * @return bool          True for a whole number of 1 or more.
+ * @return bool          True for a whole number from 1 to G2ML_BUILD_MAX.
  */
 function g2ml_buildIsValid(mixed $build): bool
 {
     // is_int() is false for text and decimals: https://www.php.net/is_int
-    return (is_int($build) && $build >= 1); // A positive whole number.
+    return (is_int($build) && $build >= 1 && $build <= G2ML_BUILD_MAX); // Positive, and within the limit.
 }
 
 /**

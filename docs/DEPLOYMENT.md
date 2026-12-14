@@ -963,9 +963,25 @@ Never uploaded and never removed, in every copy:
 made on the server. Make server-only PHP changes in the Dreamhost panel instead,
 or change the file in the repository.
 
-> 🧪 The patterns in `scripts/sftp-deploy.sh` are single-quoted on purpose:
+> 🧪 The patterns are kept in `web/_functions/protected_paths.txt`, which the release checks read too (#384). The
+> upload script puts each one in single quotes on purpose:
 > lftp treats an unquoted `|` as a pipe
 > ([#156](https://github.com/MWBMPartners/Go2My.Link/issues/156)).
+
+## 📦 Building and signing a release (#384, not in use yet)
+
+These run on your own computer or a GitHub runner, never on the hosting. No release workflow calls them yet (piece U4),
+no key has been made and nothing is published. The GitHub upload above is unaffected.
+
+1. Once only: `php scripts/release-keygen.php --secret-file=$HOME/g2ml-release.key` makes the key. The secret half goes
+   only to that file. Follow what it prints, and the steps at the top of `web/_functions/update_keys.php`.
+2. `sh scripts/build-release.sh --out=FOLDER --key-id=ID --min-from=VERSION` builds from the last commit. The version
+   and build number come from `web/_functions/version.php`; raise the build number there before each release. The
+   release's tag is `v<version>+build<N>`.
+3. `php scripts/release-sign.php --kind=manifest --file=FOLDER/release-manifest.json --key-file=FILE` signs it.
+
+The paths that are never uploaded or put in a release are in `web/_functions/protected_paths.txt`. Change them there
+only.
 
 ## 🔍 Environment Detection
 

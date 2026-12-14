@@ -34,8 +34,11 @@
  *              echo "SECRET (keep private): ", base64_encode(sodium_crypto_sign_secretkey($pair)), PHP_EOL;
  *              echo "PUBLIC: ", base64_encode(sodium_crypto_sign_publickey($pair)), PHP_EOL;'
  *
- *    (Piece U3 adds scripts/release-keygen.php, which does the same and also
- *    prints the key ID.)
+ *    Easier and safer: scripts/release-keygen.php does this for you, writes the
+ *    secret key to a file outside the repository (never to the screen) and
+ *    prints the public key, the key ID and the entry to paste below:
+ *
+ *      php scripts/release-keygen.php --secret-file=$HOME/g2ml-release.key
  * 2. Put the SECRET line into a GitHub Actions secret for the release workflow,
  *    then delete it from your screen and your terminal history.
  * 3. Work out the key ID: the first 16 hexadecimal characters of the SHA-256
@@ -122,7 +125,7 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 unset($g2mlGuardScriptPath); // Tidy up.
 
 // The list itself. It is handed back to whoever loads this file with include
-// (g2ml_updateLoadKeyFile() in update_verify.php), so this file defines no
+// (g2ml_updateReadKeyFile() in update_verify.php), so this file defines no
 // functions and can be read again, or read from a release waiting to be
 // installed, without a clash.
 // 📖 https://www.php.net/manual/en/function.include.php (returning values)

@@ -91,64 +91,10 @@ OWNED_FOLDERS=(
     "Lnks.page/public_html"
 )
 
-# Never uploaded and never removed (except as INCLUDES says). Each pattern is a
-# regular expression matched against the path inside the folder being mirrored;
-# a folder's path ends in "/".
-#
-# .user.ini and .htaccess are NOT here on purpose: the repository owns them (they
-# keep PHP errors off the screen, #319), so the upload replaces any change made
-# to them on the server.
-EXCLUDES=(
-    # Repository clutter
-    '\.DS_Store$'
-    'Thumbs\.db$'
-    '(^|/)\.git/'
-    '(^|/)\.github/'
-    '\.gitignore$'
-    '\.gitkeep$'
-    '\.gitattributes$'
-    '(^|/)README\.md$'
-    '(^|/)DEV_NOTES\.md$'
-    '(^|/)CLAUDE\.md$'
-    '(^|/)\.vscode/'
-    '(^|/)\.idea/'
-    # Files and folders that belong to the server
-    'auth_creds\.php$'
-    '(^|/)_auth_keys/'
-    '(^|/)\.auth/'
-    '\.install_token$'
-    '\.installed$'
-    '(^|/)_uploads/'
-    '(^|/)_backups/'
-    '(^|/)_logs/'
-    # Session files, made by the application in each copy (#337, D-093)
-    '(^|/)_sessions/'
-    '(^|/)private_html/'
-    # Everything inside .well-known/ (certificate checks live there). The folder
-    # itself is not matched, so that INCLUDES can let our one file through.
-    '(^|/)\.well-known/.'
-    '(^|/)\.dh-diag(/|$)'
-    '(^|/)\.htpasswd$'
-    '(^|/)error_log$'
-    '(^|/)php_errors\.log$'
-    '(^|/)\.g2ml-service-folder$'
-    # Written by this script itself, one per copy
-    '(^|/)\.g2ml-channel$'
-    # A test copy's hidden pass, written by this script itself (#357)
-    '(^|/)\.g2ml-static-pass$'
-    # The migration undo files (#340) are run by hand and stay off the server.
-    # The pattern covers both uploads that can see them: all of web/ and the
-    # owned folder _sql.
-    '^(_sql/)?migrations_undo/'
-    # The GeoIP database is uploaded on its own, without removing anything
-    '\.mmdb$'
-)
-
-# Exceptions to EXCLUDES, applied after them (lftp: the last match wins).
-INCLUDES=(
-    # The security contact file, which the repository owns (#339)
-    '(^|/)\.well-known/security\.txt$'
-)
+# The lists of paths never uploaded and never removed (EXCLUDES, except as
+# INCLUDES says) are in ONE file shared with the release build and the site's
+# own checks: web/_functions/protected_paths.txt (#384, U3). They are loaded
+# below, once fail() exists.
 
 fail()
 {
@@ -158,6 +104,16 @@ fail()
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}/.."
+
+# Load EXCLUDES and INCLUDES from the shared list. Without it nothing may be
+# uploaded, because the server's own files would not be protected.
+# shellcheck source=scripts/protected-paths.sh
+. "${SCRIPT_DIR}/protected-paths.sh"
+
+if ! g2ml_load_protected_paths "web/_functions/protected_paths.txt"
+then
+    fail "The shared list web/_functions/protected_paths.txt is missing or broken. Nothing was uploaded or removed."
+fi
 
 # -----------------------------------------------------------------------------
 # Which copy, and is this a rehearsal?
@@ -233,7 +189,9 @@ then
     fail "The secret SFTP_BASE_PATH is missing or is not a plain folder path (letters, numbers, . _ - and /)."
 fi
 
-case "/${BASE}/" in
+# One leading slash is taken off before wrapping, or a full path such as
+# /home/user/folder would look as if it held "//" and be refused.
+case "/${BASE#/}/" in
     */../*) fail "The secret SFTP_BASE_PATH must not contain a '..' part." ;;
     */./*)  fail "The secret SFTP_BASE_PATH must not contain a '.' part." ;;
     *//*)   fail "The secret SFTP_BASE_PATH must not contain '//'." ;;

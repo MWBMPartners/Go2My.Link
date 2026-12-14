@@ -118,20 +118,17 @@ function _g2mlSecurityTxtExpiryProblem(string $value, DateTimeImmutable $now): s
  */
 function _g2mlSecurityTxtUploads(string $path): bool
 {
-    $script  = (string) file_get_contents(dirname(__DIR__, 2) . '/scripts/sftp-deploy.sh');
+    require_once dirname(__DIR__, 2) . '/web/_functions/update_verify.php'; // Reads the list the upload reads.
+
     $allowed = true;
 
     // Excludes first, then includes: the order the script passes them to lftp.
-    foreach (array('EXCLUDES' => false, 'INCLUDES' => true) as $list => $result)
+    foreach (array(array(g2ml_updateUploadExcludePatterns(), false), array(g2ml_updateProtectedExceptions(), true)) as list($patterns, $result))
     {
-        $block = array();
-        assert_same(1, preg_match('/^' . $list . '=\(\n(.*?)^\)$/ms', $script, $block), $list . ' list not found');
-
-        $patterns = array();
-        preg_match_all("/^\s*'([^']+)'\s*$/m", $block[1], $patterns);
+        assert_true(count($patterns) > 0, 'a list is empty');
 
         // A later match overrides an earlier one.
-        foreach ($patterns[1] as $pattern)
+        foreach ($patterns as $pattern)
         {
             if (preg_match('#' . $pattern . '#', $path) === 1)
             {

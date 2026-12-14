@@ -100,17 +100,14 @@ test('migrations (#340): the setup wizard, the data move and the automatic check
 
 test('migrations (#340): the upload script leaves the undo folder, and nothing else of _sql, behind', function (): void
 {
-    // The upload script.
-    $script = (string) file_get_contents(dirname(__DIR__, 2) . '/scripts/sftp-deploy.sh');
+    require_once dirname(__DIR__, 2) . '/web/_functions/update_verify.php'; // Reads the list the upload reads.
     // The list of things never uploaded or removed.
-    assert_same(1, preg_match('/^EXCLUDES=\(\n(.*?)^\)/ms', $script, $block), 'the EXCLUDES list was not found');
-    // Its patterns, without the comment lines.
-    preg_match_all("/^\s*'([^']*)'\s*$/m", $block[1], $found);
+    $patterns = g2ml_updateUploadExcludePatterns();
     // Whether a path, as one upload sees it, is left out.
-    $excluded = function (string $path) use ($found): bool
+    $excluded = function (string $path) use ($patterns): bool
     {
         // Any one pattern is enough.
-        foreach ($found[1] as $pattern)
+        foreach ($patterns as $pattern)
         {
             // The same kind of regular expression lftp uses.
             if (preg_match('#' . $pattern . '#', $path) === 1)
@@ -139,9 +136,7 @@ test('migrations (#340): the upload script leaves the undo folder, and nothing e
     }
 
     // No later exception brings the folder back.
-    assert_same(1, preg_match('/^INCLUDES=\(\n(.*?)^\)/ms', $script, $includes), 'the INCLUDES list was not found');
-    // Named nowhere among them.
-    assert_false(str_contains($includes[1], 'migrations_undo'));
+    assert_false(str_contains(implode("\n", g2ml_updateProtectedExceptions()), 'migrations_undo'));
 });
 
 test('migrations (#340): no undo file reports success before it has finished, and each names the database', function (): void

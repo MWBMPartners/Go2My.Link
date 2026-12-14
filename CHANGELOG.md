@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔧 A full server path is accepted by the upload again (#384)
+
+- 🐛 The upload refused every path starting with "/" (for example `/home/USER/go2mylink`), although
+  `docs/DEPLOYMENT.md` allows it. It uploaded nothing, so no harm was done.
+- 🔒 The key-making script refuses a key file that is a link.
+
+### 📦 Building and signing a release (#384, piece U3)
+
+- ✨ `scripts/build-release.sh` builds a release from one Git commit: a zip of `web/` without the server's own files,
+  and its signed-to-be list of contents (`release-manifest.json`). The version and build number are read from that
+  commit's `version.php`; a version, build or tag given to it is only checked. The result is checked with the site's
+  own rules before it is kept.
+- 🔑 `scripts/release-keygen.php` (for the owner to run; the secret key goes only to a new private file outside any Git
+  repository and is never shown) and `scripts/release-sign.php` (signs a manifest or channel list). No key has been made.
+- 🔁 The upload and the release checks now read ONE list of protected paths, `web/_functions/protected_paths.txt`.
+  The upload's patterns are unchanged.
+- 🔒 From the U2 review: each leading part of a path is checked both as a file and as a folder; build numbers stop at
+  999999; one release's files may total 256 MB at most; `version.php` can be checked against the signed version and
+  build without running it; a wrong function name in `update_keys.php` is corrected.
+- 🚧 No release workflow yet (U4), nothing is published, and no channel-list maker yet. Not yet reviewed.
+
 ### 🔏 Checking that a release is genuine and may be installed (#384, piece U2)
 
 - ✨ New file `web/_functions/update_verify.php`: checks the signature on a release's list of contents (the

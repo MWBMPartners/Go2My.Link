@@ -1,0 +1,89 @@
+# Copyright (c) 2026 MWBM Partners Ltd (MWservices).
+# All rights reserved.
+#
+# This source code is proprietary and confidential.
+# Unauthorised copying, modification, or distribution is strictly prohibited.
+#
+# =============================================================================
+# The paths that belong to the server: THE ONE SHARED LIST (#384, piece U3)
+# =============================================================================
+#
+# Read by scripts/protected-paths.sh (the upload, scripts/sftp-deploy.sh) and by
+# web/_functions/update_verify.php (the release build and the site's checks).
+# Change it here and nowhere else. It holds no secrets.
+#
+# FORMAT. One regular expression per line, under a section heading. A line that
+# is empty or starts with "#" is ignored. No quotes, no "~", no spaces.
+#
+#   [exclude]       never uploaded, never removed, never in a release
+#   [include]       exceptions to [exclude], applied after it
+#   [release-only]  also never in a release (the upload does not read these)
+#
+# WHERE A PATTERN STARTS FROM
+#
+#   In a release and its manifest: the copy's top folder, which is web/ in the
+#   repository (for example "_sql/migrations_undo/x.sql").
+#   In the upload: the folder being copied. That is web/ for the first pass, and
+#   each of the script's OWNED_FOLDERS for the removal passes, so inside the
+#   owned folder "_sql" the same file is "migrations_undo/x.sql". That is why
+#   the undo pattern starts "^(_sql/)?": it covers both. A folder's path ends
+#   in "/".
+#
+# .user.ini and .htaccess are NOT here on purpose: the repository owns them (they
+# keep PHP errors off the screen, #319), so the upload replaces any change made
+# to them on the server.
+
+[exclude]
+# Repository clutter
+\.DS_Store$
+Thumbs\.db$
+(^|/)\.git/
+(^|/)\.github/
+\.gitignore$
+\.gitkeep$
+\.gitattributes$
+(^|/)README\.md$
+(^|/)DEV_NOTES\.md$
+(^|/)CLAUDE\.md$
+(^|/)\.vscode/
+(^|/)\.idea/
+# Files and folders that belong to the server
+auth_creds\.php$
+(^|/)_auth_keys/
+(^|/)\.auth/
+\.install_token$
+\.installed$
+(^|/)_uploads/
+(^|/)_backups/
+(^|/)_logs/
+# Session files, made by the application in each copy (#337, D-093)
+(^|/)_sessions/
+(^|/)private_html/
+# Everything inside .well-known/ (certificate checks live there). The folder
+# itself is not matched, so that INCLUDES can let our one file through.
+(^|/)\.well-known/.
+(^|/)\.dh-diag(/|$)
+(^|/)\.htpasswd$
+(^|/)error_log$
+(^|/)php_errors\.log$
+(^|/)\.g2ml-service-folder$
+# Written by this script itself, one per copy
+(^|/)\.g2ml-channel$
+# A test copy's hidden pass, written by this script itself (#357)
+(^|/)\.g2ml-static-pass$
+# The migration undo files (#340) are run by hand and stay off the server.
+# The pattern covers both uploads that can see them: all of web/ and the
+# owned folder _sql.
+^(_sql/)?migrations_undo/
+# The GeoIP database is uploaded on its own, without removing anything
+\.mmdb$
+
+[include]
+# The security contact file, which the repository owns (#339)
+(^|/)\.well-known/security\.txt$
+
+[release-only]
+# The updater's work folder (unpacked releases, the previous version).
+(^|/)_upgrade/
+# What the upload says arrived (commit, branch, time).
+(^|/)\.g2ml-build$
