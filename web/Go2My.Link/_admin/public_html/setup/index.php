@@ -24,8 +24,9 @@
  *     and lets the person in (on a test copy it only unlocks; D-137, D-029).
  *
  * Once in with the install code, the person goes through the first
- * installation (web/_functions/setup/install_screens.php, piece W7b). The
- * upgrade and recovery screens are piece W7c of the plan.
+ * installation (web/_functions/setup/install_screens.php, piece W7b). On an
+ * installed site the upgrade and recovery screens are shown
+ * (web/_functions/setup/upgrade_screens.php, piece W7c).
  *
  * It does not load page_init.php: it must work while the database is empty
  * or broken. Every answer is private, never stored, never framed by another
@@ -34,7 +35,7 @@
  *
  * @package    Go2My.Link
  * @subpackage Admin
- * @since      #383 (W7a, W7b)
+ * @since      #383 (W7a, W7b, W7c)
  * ============================================================================
  */
 
@@ -93,6 +94,7 @@ require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPAR
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'install_screens.php'; // The first installation.
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'old_stage_screens.php'; // The old-data stage (W8).
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'maintenance.php'; // Closing and reopening the site (W5).
+require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'upgrade_screens.php'; // Upgrades and recovery (W7c).
 
 $g2mlSetupNow      = time(); // The server's clock, once.
 $g2mlSetupAuthDir  = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_auth_keys'; // Private files.
@@ -394,6 +396,15 @@ if (isset($_SESSION[G2ML_WIZARD_SESSION_KEY])) // Something was granted before.
     }
     else
     {
+        // A run paused between requests holds the run lock: give it back, so whoever comes in next need not wait.
+        $g2mlSetupLeft = g2ml_installKeptRun(); // The run, if there is one.
+
+        if ($g2mlSetupDb instanceof mysqli && $g2mlSetupLeft !== null) // Held by this browser.
+        {
+            g2ml_runLockRelease($g2mlSetupDb, (int) $g2mlSetupLeft['runID'], (string) $g2mlSetupLeft['runToken'], 'stopped', 'The setup session ended.'); // Released.
+            g2ml_installRunForget(); // Nothing more to carry on.
+        }
+
         g2ml_wizardSignOut(); // Ended.
         $g2mlSetupNotice = g2ml_wizardText('setup.session_ended', 'Your setup session has ended. Please come in again.'); // Said.
         g2ml_wizardLog('a session ended: ' . $g2mlSetupCheck); // Logged.
@@ -563,6 +574,35 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
         $g2mlSetupError    = $g2mlSetupResult['error'];  // And why.
         $g2mlSetupOldExtra = $g2mlSetupResult['extra'];  // Its lists.
     }
+    elseif ($g2mlSetupGrant !== null && str_starts_with($g2mlSetupAction, 'upgrade_')) // Upgrades and recovery (W7c).
+    {
+        $g2mlSetupInstall['post']    = $_POST; // The form.
+        $g2mlSetupInstall['address'] = $g2mlSetupAddress; // For counting wrong passwords.
+        $g2mlSetupResult             = g2ml_upgradePost($g2mlSetupInstall, $g2mlSetupGrant, $g2mlSetupAction);
+
+        if ($g2mlSetupResult['file'] !== null) // A backup file to send.
+        {
+            session_write_close(); // Nothing more to keep, and other requests need not wait.
+
+            if (function_exists('set_time_limit')) // The host allows it.
+            {
+                @set_time_limit(300); // A slow connection may take a while.
+            }
+
+            http_response_code(200); // The file is the answer.
+            g2ml_backupSendFile($g2mlSetupResult['file']); // The file.
+            exit; // Nothing else is printed.
+        }
+
+        if ($g2mlSetupResult['done'] !== '') // Worked: show the next screen afresh.
+        {
+            g2ml_setupDone($g2mlSetupResult['done']);
+        }
+
+        $g2mlSetupGrant  = $_SESSION[G2ML_WIZARD_SESSION_KEY]; // It may hold a newly typed password.
+        $g2mlSetupStatus = $g2mlSetupResult['status']; // Its status.
+        $g2mlSetupError  = $g2mlSetupResult['error'];  // And why.
+    }
     elseif ($g2mlSetupGrant !== null && $g2mlSetupAction === 'maintenance_off' && $g2mlSetupTestCopy === false) // Reopen the site (W5).
     {
         $g2mlSetupOpenDb = null; // The database, if it can be reached.
@@ -575,6 +615,7 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
         if (g2ml_maintenanceEnd($g2mlWebRoot, $g2mlSetupOpenDb, $g2mlSetupDatabase !== 'none') === true) // Both switches off.
         {
             g2ml_wizardLog('maintenance mode was ended from the wizard'); // Logged.
+            g2ml_upgradeNoteForget($g2mlWebRoot); // The site is open, so no earlier backup counts.
             $_SESSION[G2ML_MAINTENANCE_DECLINED_KEY] = true; // The next screen must not tick the box again by itself.
             g2ml_setupDone(g2ml_wizardText('setup.maintenance_ended', 'The main site and dashboard are open again.')); // Said.
         }
@@ -882,22 +923,18 @@ if ($g2mlSetupGrant !== null) // In.
             }
         }
 
-        $g2mlSetupBody .= $g2mlSetupOld;
-
         if ($g2mlSetupCanFinish === true) // The lock file is still to be written.
         {
-            $g2mlSetupBody .= g2ml_installFinishBody($g2mlSetupInstall);
+            $g2mlSetupBody .= $g2mlSetupOld . g2ml_installFinishBody($g2mlSetupInstall);
         }
-        else
+        else // An installed site: what waits after new files, then the old data.
         {
-            // The upgrade and repair screens (piece W7c of the plan) are added here.
-            $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_next', 'The upgrade and repair steps will appear on this page in the next version of the wizard.')) . '</p>'; // Plain about what is not built yet.
+            $g2mlSetupBody .= g2ml_upgradeBody($g2mlSetupInstall, $g2mlSetupGrant) . $g2mlSetupOld;
         }
     }
-    else
+    else // A recovery code: repair by running what waits.
     {
-        // The repair screens (piece W7c of the plan) are added here.
-        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_next', 'The upgrade and repair steps will appear on this page in the next version of the wizard.')) . '</p>'; // Plain about what is not built yet.
+        $g2mlSetupBody .= g2ml_upgradeBody($g2mlSetupInstall, $g2mlSetupGrant);
     }
 
     $g2mlSetupBody .= g2ml_setupForm('sign_out', '', g2ml_wizardText('setup.sign_out', 'Leave the setup wizard'), 'secondary'); // Leave.

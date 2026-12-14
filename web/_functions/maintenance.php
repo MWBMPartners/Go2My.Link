@@ -570,14 +570,14 @@ function g2ml_maintenanceSettingsTableMissing(mysqli $db): bool
 }
 
 /**
- * Whether the stored settings say "closed", read straight from the database.
- * System scope wins over Default, as everywhere else.
+ * What the stored settings say, read straight from the database. System scope
+ * wins over Default, as everywhere else.
  *
  * @param  mysqli $db  The site's database.
  * @param  int    $now The time.
- * @return bool|null   Null when it cannot be read.
+ * @return array{on: bool, until: int}|null  Null when they cannot be read.
  */
-function g2ml_maintenanceStoredOn(mysqli $db, int $now): ?bool
+function g2ml_maintenanceStoredState(mysqli $db, int $now): ?array
 {
     try
     {
@@ -613,7 +613,104 @@ function g2ml_maintenanceStoredOn(mysqli $db, int $now): ?bool
         $until = $values['maintenance.until']; // Its value.
     }
 
-    return g2ml_maintenanceSettingState($enabled, $until, $now)['on']; // The answer.
+    return g2ml_maintenanceSettingState($enabled, $until, $now); // The answer.
+}
+
+/**
+ * Whether the stored settings say "closed".
+ *
+ * @param  mysqli $db  The site's database.
+ * @param  int    $now The time.
+ * @return bool|null   Null when it cannot be read.
+ */
+function g2ml_maintenanceStoredOn(mysqli $db, int $now): ?bool
+{
+    $stored = g2ml_maintenanceStoredState($db, $now); // Read.
+
+    if ($stored === null) // Not known.
+    {
+        return null; // Said.
+    }
+
+    return $stored['on']; // The answer.
+}
+
+// ============================================================================
+// An upgrade's pause (W7c). It shares the two switches with the hold made for
+// the old data and with a pause switched on by hand, so it must never shorten
+// or lift one of those (#409).
+// ============================================================================
+
+/**
+ * Close the site for an upgrade, or keep it closed for another 30 minutes. A
+ * hold somebody else made (the old-data hold, or a setting switched on by hand
+ * with no end time) already closes the site, so it is left exactly as it is.
+ *
+ * @param  string $copyRoot The copy's web folder.
+ * @param  mysqli $db       The site's database.
+ * @param  int    $now      The time.
+ * @return array{ok: bool, ours: bool, until: int}  ok: the site is closed.
+ *         ours: by this upgrade's pause. until: when it ends (0: no end time).
+ */
+function g2ml_maintenanceUpgradeStart(string $copyRoot, mysqli $db, int $now): array
+{
+    $flag   = g2ml_maintenanceFlagState(g2ml_maintenanceFlagPath($copyRoot), $now); // The file.
+    $stored = g2ml_maintenanceStoredState($db, $now); // The settings.
+
+    if ($stored === null) // Not readable, so what is there cannot be judged.
+    {
+        return array('ok' => false, 'ours' => false, 'until' => 0); // Change nothing.
+    }
+
+    if ($flag['state'] === 'on' && $flag['reason'] !== 'upgrade' && $flag['reason'] !== 'damaged') // Another hold.
+    {
+        return array('ok' => true, 'ours' => false, 'until' => $flag['until']); // Already closed: left alone.
+    }
+
+    if ($stored['on'] === true && $stored['until'] === 0) // Switched on by hand, or by another hold.
+    {
+        return array('ok' => true, 'ours' => false, 'until' => 0); // Already closed: left alone.
+    }
+
+    if (g2ml_maintenanceStart($copyRoot, $db, 'upgrade', G2ML_MAINTENANCE_MINUTES, $now) !== true) // Not closed.
+    {
+        return array('ok' => false, 'ours' => false, 'until' => 0); // Said.
+    }
+
+    return array('ok' => true, 'ours' => true, 'until' => $now + (G2ML_MAINTENANCE_MINUTES * 60)); // Closed.
+}
+
+/**
+ * End an upgrade's pause, and nothing else.
+ *
+ * @param  string $copyRoot The copy's web folder.
+ * @param  mysqli $db       The site's database.
+ * @param  int    $now      The time.
+ * @return bool             False when the upgrade's pause may still be on.
+ */
+function g2ml_maintenanceUpgradeEnd(string $copyRoot, mysqli $db, int $now): bool
+{
+    $path = g2ml_maintenanceFlagPath($copyRoot); // The file.
+    $flag = g2ml_maintenanceFlagState($path, $now); // What it says.
+
+    if ($flag['state'] === 'on' && $flag['reason'] !== 'upgrade' && $flag['reason'] !== 'damaged') // Another hold.
+    {
+        return true; // Not ours to lift.
+    }
+
+    $stored = g2ml_maintenanceStoredState($db, $now); // The settings.
+
+    if ($stored !== null && $stored['on'] === true && $stored['until'] === 0) // Somebody else's, with no end time.
+    {
+        if ($flag['state'] !== 'off') // Only our file goes.
+        {
+            return @unlink($path); // Removed, or not.
+        }
+
+        return true; // Nothing of ours.
+    }
+
+    return g2ml_maintenanceEnd($copyRoot, $db); // Both switches off.
 }
 
 /**

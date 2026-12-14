@@ -873,9 +873,13 @@ function g2ml_planDecideItems(array $steps, array $facts): array
         // A test copy may only add (D-029): anything else waits for live.
         if ($facts['testCopy'] === true && $step['infoOnly'] !== true && ($step['sharedSafe'] !== true || $step['existingData'] !== 'untouched'))
         {
-            if (!in_array($decision['action'], array('skip', 'report-changed', 'adopt'), true)) // Only recording what is already there is allowed.
+            $byPerson = (isset($decision['byPerson']) && $decision['byPerson'] === true); // Somebody's answer, not the step's own check.
+
+            // Only recording what its check found is allowed. A person's "done" would make the live site skip the step.
+            if ($byPerson === true || !in_array($decision['action'], array('skip', 'report-changed', 'adopt'), true))
             {
-                $decision = array_merge($decision, g2ml_planDecision('waits-for-live', $label . ' changes rows or objects the live site uses, so only the live copy may run it.', false));
+                $decision             = array_merge($decision, g2ml_planDecision('waits-for-live', $label . ' changes rows or objects the live site uses, so only the live copy may run it.', false));
+                $decision['byPerson'] = false; // The answer was not used.
             }
         }
 

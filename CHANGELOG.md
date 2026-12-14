@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧙 Upgrade and recovery screens in the setup wizard (W7c, #383)
+
+- ✨ On an installed site `admin.go2my.link/setup/` now lists the database steps that are waiting and runs them, a
+  few seconds per request, with a "Continue" button. No JavaScript is needed.
+- 🔒 Steps that change or remove existing data need the site closed and a backup made since it was closed (or a tick
+  that you exported it in phpMyAdmin). Removing data needs a further tick. Backups can be downloaded after the
+  password is typed again. A test copy runs only the steps that add; a recovery code cannot download.
+- 🔒 A tick counts only for the closing its form was made for, so a double click or a resent form cannot run a step
+  with an export made before the site was closed. On a test copy, a hand-made answer cannot mark a live-only step done.
+- 🐛 An upgrade's 30-minute closing never shortens or lifts the old-data hold or a closing switched on by hand (#409).
+- 🚧 Not tried on the real host, with a large database, or with a screen reader. Not yet reviewed.
+
 ### 🔧 A full server path is accepted by the upload again (#384)
 
 - 🐛 The upload refused every path starting with "/" (for example `/home/USER/go2mylink`), although

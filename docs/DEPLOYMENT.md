@@ -1969,8 +1969,8 @@ Not yet checked: the real Dreamhost host and its time limits. Its tests run on M
 The new setup wizard lives at `admin.go2my.link/setup/` (`web/Go2My.Link/_admin/public_html/setup/index.php`,
 rules in `web/_functions/setup/wizard_access.php`). It performs a **first installation** (screens in
 `web/_functions/setup/install_screens.php`, the work in `install_steps.php`; steps in
-[INSTALL.md](INSTALL.md), Part 3). The old `install/` installer has been removed. The upgrade and repair
-screens are not built yet (W7c), so an existing database still needs the manual steps in this document.
+[INSTALL.md](INSTALL.md), Part 3). The old `install/` installer has been removed. On an installed site the
+same page runs upgrades and repairs (below).
 It does not load the rest of the site, so it works while the database is empty or
 broken. The state of the site decides the way in; nobody chooses it:
 
@@ -2002,6 +2002,31 @@ Each change is written to a temporary file which then replaces `.setup_attempts`
 record as it was. `.setup_attempts.lock` is an empty file beside it that makes requests take turns. If a guess
 cannot be counted it is not checked. If there is no record yet and one cannot be written, the wizard does not
 open. Both need PHP to be able to create and rename files in `_auth_keys/`.
+
+**Upgrading and repairing (W7c).** After new files are uploaded, sign in at `admin.go2my.link/setup/`. The page
+lists the database steps that are waiting and what each will do. Screens are in
+`web/_functions/setup/upgrade_screens.php`. Nothing needs JavaScript: each press does up to about ten seconds of
+work, then you press "Continue".
+
+1. **Steps that only add** can be run straight away. The site stays open.
+2. **Steps that change or remove data that is already there** need the data saved first. The wizard closes the main
+   site and dashboard (short links keep working), then makes a backup of the tables concerned, or of every table.
+   You may instead export the database in phpMyAdmin **after** the site is closed, and tick that you did. A step
+   that removes data needs a further tick.
+3. A backup counts only if it was made while the site has been closed without a break. If 30 minutes pass with no
+   action the site opens again by itself (D-127), and the data must be saved again.
+4. When nothing is left, the wizard opens the site again. It never ends or shortens a closing made for the old-data
+   move or switched on by hand (#409).
+
+**Backups** are in `web/_backups/upgrade/` for seven days (D-126). A signed-in global administrator can download
+them one file at a time, within 10 minutes of typing their password. To restore a table, import its files in
+phpMyAdmin in number order. The wizard does not restore anything itself.
+
+**A recovery code** (see above) can run the steps too, but cannot download a backup. It will not install over an
+empty database: import a backup first. **A test copy** runs only the steps that add, never closes the site and
+never makes a backup. The wizard makes backups only where the copy says it is the live one (`.g2ml-channel`).
+
+Not yet tried: the real Dreamhost host, a large database, and restoring a backup made on a real upgrade.
 
 **Bringing the old data across (#389).** The same page has a stage that reads the old MWlink database over the
 network and moves it into the site ([INSTALL.md](INSTALL.md), Part 4A). It is shown only to a signed-in global

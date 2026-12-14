@@ -22,9 +22,10 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
-- **Being built:** W7c, the upgrade and recovery screens (#383), in its own worktree. Next: Opus review, merge.
-- Merged and reviewed by Opus: database backups (W6) and release signature checks (U2; points for U3 to U6 on
-  #384). The release key file is empty until the owner makes a key (D-125), so every release is refused.
+- **Being fixed:** W10, the upgraded-equals-fresh test (#383), in `.claude/worktrees/agent-a832f707232815c77`.
+- Merged and reviewed by Opus: upgrade screens (W7c; points on #409), database backups (W6), release
+  signature checks and release scripts (U2, U3; points on #384). The release key file is empty until the owner
+  makes a key (D-125), so every release is refused.
 - The wizard's guess limits could be beaten by guesses sent together; fixed in `1a2f65e` (#408).
 - Done and reviewed by Opus: maintenance mode (W5, `d9a45bf`; smaller points #409) and the updater's version
   handling (U1; points for U2 to U5 are on #384). Earlier unreviewed U2 work is saved on the local branch
@@ -41,7 +42,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## Next, in order
 
-1. W7c, W9, W10, U1 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
+1. W9, U4 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
 2. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
