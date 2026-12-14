@@ -1,0 +1,95 @@
+{
+  "about": "The third-party libraries copied into web/ on this branch (#341). Every file in a vendor/ or _libraries/ folder must be listed with its SHA-256. Update this list whenever a library is added, removed or changed. Checked by the weekly security scan, using the checker kept on main.",
+  "libraries": [
+    {
+      "name": "bootstrap",
+      "ecosystem": "npm",
+      "version": "5.3.3",
+      "note": "Version taken from the comment at the top of each file.",
+      "files": {
+        "web/_libraries/bootstrap/css/bootstrap.min.css": "3c8f27e6009ccfd710a905e6dcf12d0ee3c6f2ac7da05b0572d3e0d12e736fc8",
+        "web/_libraries/bootstrap/css/bootstrap.rtl.min.css": "879944ecd9bc4a4788a411c763137df6ca4fdd5b8614a97935982ca1c8a5ef39",
+        "web/_libraries/bootstrap/js/bootstrap.bundle.min.js": "0833b2e9c3a26c258476c46266e6877fc75218625162e0460be9a3a098a61c6c"
+      }
+    },
+    {
+      "name": "@fortawesome/fontawesome-free",
+      "ecosystem": "npm",
+      "version": "6.5.1",
+      "note": "Version taken from the comment at the top of all.min.css.",
+      "files": {
+        "web/_libraries/fontawesome/css/all.min.css": "c22cfb6520a7fdbb738632834019acf47c78b1279462c0eb4cb83bae83ecb5a7",
+        "web/_libraries/fontawesome/webfonts/fa-brands-400.woff2": "3a8924cd5203a28628716aedb5cef0943da4c3b44e3ffcee90ab06387b41c490",
+        "web/_libraries/fontawesome/webfonts/fa-regular-400.woff2": "2bccecf0bc7e96cd5ce4003abeb3ae9ee4a3d19158c4e6edfd2df32d2f0d5721",
+        "web/_libraries/fontawesome/webfonts/fa-solid-900.woff2": "9fc85f3a4544ab0d570c7f8f9bbb88db8d92c359b2707580ea8b07c75673eae2"
+      }
+    },
+    {
+      "name": "chart.js",
+      "ecosystem": "npm",
+      "version": "4.4.7",
+      "note": "Version taken from the comment at the top of the file.",
+      "files": {
+        "web/_libraries/chartjs/chart.umd.min.js": "206b6e8bb00fc7bba2c7ee80ca41db3e9e05ba7be0aa35abeba9cfd5357f5d0e",
+        "web/Go2My.Link/_admin/public_html/js/vendor/chart.umd.min.js": "206b6e8bb00fc7bba2c7ee80ca41db3e9e05ba7be0aa35abeba9cfd5357f5d0e"
+      }
+    },
+    {
+      "name": "jquery",
+      "ecosystem": "npm",
+      "version": "3.7.1",
+      "note": "Version taken from the comment at the top of the file.",
+      "files": {
+        "web/_libraries/jquery/jquery.min.js": "fc9a93dd241f6b045cbff0481cf4e1901becd0e12fb45166a8f17f95823f0b1a"
+      }
+    },
+    {
+      "name": "redoc",
+      "ecosystem": "npm",
+      "version": "2.5.3",
+      "note": "Version taken from the text inside the bundle.",
+      "files": {
+        "web/Go2My.Link/public_html/api/docs/vendor/redoc.standalone.js": "1320f442151c57c447d3b70c7ffc6c4f86d08464020fe34c8cc5d3164e9944f0",
+        "web/Go2My.Link/public_html/api/docs/vendor/redoc.standalone.js.LICENSE.txt": "469cc94b600aac09643f70e167cd1f66f24301ebb546532fad5db7c60f7b30d0"
+      }
+    },
+    {
+      "name": "maxmind-db/reader",
+      "ecosystem": "Packagist",
+      "version": "1.13.1",
+      "note": "Version taken from the comment in the code that loads it.",
+      "files": {
+        "web/_libraries/maxminddb/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "web/_libraries/maxminddb/Reader.php": "504f6ca381b64599902103ac005d41bd3ee5dad22b07c608876daffd9d3efc0e",
+        "web/_libraries/maxminddb/Reader/Decoder.php": "e78931e099c78a90cb6a93f2da490e33be9e012bb3deb20dd3cbf7fbaf19e267",
+        "web/_libraries/maxminddb/Reader/InvalidDatabaseException.php": "579ef674f3c88e3aeec00f3ef67e61fb5d1e347754f00c8c7c8c99a1a33aa6ae",
+        "web/_libraries/maxminddb/Reader/Metadata.php": "6300a504f53521ef0ec27747af36385b9c37d2711b5428a8ad73ee37666b4ad9",
+        "web/_libraries/maxminddb/Reader/Util.php": "d9a2dea429dce173fba274a5de6cbf6573813374ce210d27aebabeffa8633b24"
+      }
+    },
+    {
+      "name": "dompurify",
+      "ecosystem": "npm",
+      "version": "3.4.6",
+      "note": "Inside the redoc bundle."
+    },
+    {
+      "name": "react",
+      "ecosystem": "npm",
+      "version": "18.3.1",
+      "note": "Inside the redoc bundle."
+    },
+    {
+      "name": "core-js",
+      "ecosystem": "npm",
+      "version": "3.14.0",
+      "note": "Inside the redoc bundle."
+    },
+    {
+      "name": "lunr",
+      "ecosystem": "npm",
+      "version": "2.3.9",
+      "note": "Inside the redoc bundle."
+    }
+  ]
+}
