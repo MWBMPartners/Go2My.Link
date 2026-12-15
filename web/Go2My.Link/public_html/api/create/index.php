@@ -58,6 +58,7 @@ if (function_exists('header_remove'))
 // dirname(__DIR__, 4) for web/ (#277).
 // ============================================================================
 
+// Work out where this component's credentials file is.
 $componentAuthPath = dirname(__DIR__, 3)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
@@ -109,6 +110,7 @@ require_once $componentFunctionsDir . DIRECTORY_SEPARATOR . 'shorturl_create.php
 // 📖 Reference: https://developer.mozilla.org/en-US/docs/Web/API/XMLHttpRequest
 // ============================================================================
 
+// An XHR or fetch call says so in the X-Requested-With header.
 $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
     && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
 
@@ -130,19 +132,23 @@ $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
 //    g2ml_apiCreateWantsStructured()
 // ============================================================================
 
+// Start with an empty Accept header, in case the request sent none.
 $acceptHeaderValue = '';
 
+// Use the Accept header only when it is text.
 if (isset($_SERVER['HTTP_ACCEPT']) && is_string($_SERVER['HTTP_ACCEPT']))
 {
     $acceptHeaderValue = $_SERVER['HTTP_ACCEPT'];
 }
 
+// Ask whether this caller wants a structured (JSON or XML) answer instead of a redirect.
 $isStructuredRequest = g2ml_apiCreateWantsStructured($isAjax, $_GET, $acceptHeaderValue);
 
 // ============================================================================
 // 🛡️ Step 3: Enforce POST method
 // ============================================================================
 
+// Only POST may create a link; anything else is refused or sent to the home page.
 if ($_SERVER['REQUEST_METHOD'] !== 'POST')
 {
     if ($isStructuredRequest)
@@ -164,12 +170,23 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST')
 // 📖 Reference: web/_functions/security.php — g2ml_validateCSRFToken()
 // ============================================================================
 
-$csrfToken = $_POST['_csrf_token'] ?? '';
+// The token the form sent, or an empty one when none was sent.
+if (isset($_POST['_csrf_token'])) // The form sent a token.
+{
+    $rawCsrfToken = $_POST['_csrf_token']; // Use it as it is.
+}
+else // No token sent.
+{
+    $rawCsrfToken = ''; // Use an empty one, which fails the check below.
+}
+$csrfToken = $rawCsrfToken; // The value that is checked.
 
+// A missing or wrong security token is refused.
 if (!g2ml_validateCSRFToken($csrfToken, 'shorten_url'))
 {
     $errorMsg = 'Your session has expired. Please reload the page and try again.';
 
+    // Tell an API caller with an error answer, or send a browser back to the home page with a message.
     if ($isStructuredRequest)
     {
         g2ml_apiRespond(['success' => false, 'error' => $errorMsg], 403);
@@ -192,13 +209,16 @@ if (!g2ml_validateCSRFToken($csrfToken, 'shorten_url'))
 // 📖 Reference: web/_functions/captcha.php — g2ml_captchaCheck()
 // ============================================================================
 
+// Start by assuming the CAPTCHA could not be checked.
 $captchaOutcome = 'unavailable';
 
+// Check the CAPTCHA when its helper is loaded.
 if (function_exists('g2ml_captchaCheck'))
 {
     $captchaOutcome = g2ml_captchaCheck($_POST);
 }
 
+// Refuse the request unless the CAPTCHA passed or none is set up.
 if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
 {
     if ($captchaOutcome === 'missing')
@@ -220,6 +240,7 @@ if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
         $errorStatus = 503;
     }
 
+    // Use the translated text when the translator is loaded.
     if (function_exists('__'))
     {
         $errorMsg = __($errorKey);
@@ -250,8 +271,10 @@ if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
 // 📖 Reference: web/Go2My.Link/_functions/shorturl_create.php — g2ml_anonymousLinkReserve()
 // ============================================================================
 
+// Take a place under the hourly and daily limits for anonymous links.
 $rateCheck = g2ml_anonymousLinkReserve();
 
+// The limit could not be checked at all: refuse the request.
 if ($rateCheck['outcome'] === 'unavailable')
 {
     if (function_exists('__'))
@@ -263,6 +286,7 @@ if ($rateCheck['outcome'] === 'unavailable')
         $errorMsg = 'We cannot process this form just now. Please try again later.';
     }
 
+    // Answer an API caller with 503, or send a browser back with a message.
     if ($isStructuredRequest)
     {
         g2ml_apiRespond(['success' => false, 'error' => $errorMsg], 503);
@@ -282,6 +306,7 @@ if ($rateCheck['outcome'] !== 'allowed')
     g2ml_testCopyNoteSettingRefusal('ratelimit.anonymous_per_day', (int) $rateCheck['dailyCount']); // The daily limit too.
     $errorMsg .= g2ml_testCopyLiveNote('ratelimit.anonymous_per_hour', 'ratelimit.anonymous_per_day'); // '' on live.
 
+    // Answer an API caller with 429, or send a browser back with a message.
     if ($isStructuredRequest)
     {
         header('Retry-After: 3600');
@@ -303,14 +328,26 @@ if ($rateCheck['outcome'] !== 'allowed')
 // 📋 Step 7: Extract and Validate Input
 // ============================================================================
 
-$longURL = trim($_POST['longURL'] ?? '');
+// The address the visitor typed, or an empty one when the field is missing.
+if (isset($_POST['longURL'])) // The field was sent.
+{
+    $rawLongURL = $_POST['longURL']; // Use what was sent.
+}
+else // Field missing.
+{
+    $rawLongURL = ''; // Treat it as empty.
+}
+$longURL = trim($rawLongURL); // Remove blank characters from both ends.
 
+// An empty address is refused.
 if ($longURL === '')
 {
     g2ml_formRateLimitRelease($rateCheck['attemptUID']);
 
+    // Say what was wrong.
     $errorMsg = 'Please enter a URL to shorten.';
 
+    // Answer an API caller with 422, or send a browser back with a message.
     if ($isStructuredRequest)
     {
         g2ml_apiRespond(['success' => false, 'error' => $errorMsg], 422);
@@ -329,11 +366,21 @@ if ($longURL === '')
 // 📖 Reference: web/Go2My.Link/_functions/shorturl_create.php — createShortURL()
 // ============================================================================
 
+// The signed-in visitor's id, or null for an anonymous visitor.
+if (isset($_SESSION['user_uid'])) // Someone is signed in.
+{
+    $creatorUserUID = $_SESSION['user_uid']; // Credit the link to them.
+}
+else // Nobody is signed in.
+{
+    $creatorUserUID = null; // Anonymous link.
+}
 $result = createShortURL($longURL, [
     'orgHandle' => '[default]',
-    'userUID'   => $_SESSION['user_uid'] ?? null, // null for anonymous users
+    'userUID'   => $creatorUserUID, // null for anonymous users
 ]);
 
+// A refused creation gives back the place taken under the limit.
 if (!$result['success'])
 {
     g2ml_formRateLimitRelease($rateCheck['attemptUID']);

@@ -42,7 +42,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -101,6 +110,12 @@ if (!defined('G2ML_CUSTOM_CODE_PATTERN'))
 // @param  string $code  The candidate custom short code.
 // @return bool           True when the code is reserved (must be rejected).
 // ============================================================================
+/**
+ * Say whether a candidate custom short code is on the reserved list. The code is compared in lower case after blank characters are removed from both ends.
+ *
+ * @param  string $code  The candidate custom short code.
+ * @return bool          True when the code is reserved and must be refused.
+ */
 function g2ml_isReservedShortCode(string $code): bool
 {
     // Single source of truth — keep lowercase, extend as new routes are added.
@@ -123,6 +138,7 @@ function g2ml_isReservedShortCode(string $code): bool
         'bulk',
     ];
 
+    // Compare in lower case, ignoring blank characters at either end.
     $normalised = strtolower(trim($code));
 
     return in_array($normalised, $reserved, true);
@@ -142,6 +158,7 @@ if (!defined('G2ML_TAG_MAX_LENGTH'))
     define('G2ML_TAG_MAX_LENGTH', 100);
 }
 
+// Define the per-link tag cap unless it is already set.
 if (!defined('G2ML_MAX_TAGS_PER_LINK'))
 {
     define('G2ML_MAX_TAGS_PER_LINK', 10);
@@ -161,18 +178,27 @@ if (!defined('G2ML_MAX_TAGS_PER_LINK'))
 // @param  string $tag  The raw tag text.
 // @return string       The derived slug (may be '' when nothing usable remains).
 // ============================================================================
+/**
+ * Turn a tag's text into a URL-safe slug: lower case, every run of characters that is not an ASCII letter or digit becomes one hyphen, hyphens are removed from both ends, and the result is cut to the column width.
+ *
+ * @param  string $tag  The raw tag text.
+ * @return string       The slug, or '' when nothing usable remains.
+ */
 function g2ml_slugifyTag(string $tag): string
 {
     $lower = mb_strtolower(trim($tag), 'UTF-8');
     $slug  = preg_replace('/[^a-z0-9]+/', '-', $lower);
 
+    // A pattern replace that gave no result produces an empty slug.
     if ($slug === null)
     {
         return '';
     }
 
+    // Remove hyphens from both ends.
     $slug = trim($slug, '-');
 
+    // Cut a slug that is too long for the column, then remove any hyphen left at the end.
     if (strlen($slug) > G2ML_TAG_MAX_LENGTH)
     {
         $slug = substr($slug, 0, G2ML_TAG_MAX_LENGTH);
@@ -196,6 +222,13 @@ function g2ml_slugifyTag(string $tag): string
 // @param  int          $maxTags  Maximum number of tags to keep (0 = no cap).
 // @return array<int, array{name: string, slug: string}>
 // ============================================================================
+/**
+ * Turn a comma-separated string or a list of tag texts into a list of name and slug pairs. Blank tags, tags with no letters or digits and repeated slugs are skipped, and the list stops at the cap.
+ *
+ * @param  string|array $tags     Comma-separated string or list of raw tags.
+ * @param  int          $maxTags  The most tags to keep (0 for no cap).
+ * @return array<int, array{name: string, slug: string}>
+ */
 function g2ml_normaliseTags(string|array $tags, int $maxTags = G2ML_MAX_TAGS_PER_LINK): array
 {
     if (is_string($tags))
@@ -207,9 +240,11 @@ function g2ml_normaliseTags(string|array $tags, int $maxTags = G2ML_MAX_TAGS_PER
         $rawList = $tags;
     }
 
+    // The tags kept so far, and the slugs already seen.
     $normalised = [];
     $seenSlugs  = [];
 
+    // Go through each raw tag in order.
     foreach ($rawList as $rawTag)
     {
         if ($maxTags > 0 && count($normalised) >= $maxTags)
@@ -217,35 +252,43 @@ function g2ml_normaliseTags(string|array $tags, int $maxTags = G2ML_MAX_TAGS_PER
             break;
         }
 
+        // Skip anything that is not text.
         if (!is_string($rawTag))
         {
             continue;
         }
 
+        // Remove blank characters from both ends of the name.
         $name = trim($rawTag);
 
+        // Skip an empty name.
         if ($name === '')
         {
             continue;
         }
 
+        // Work out the slug for this name.
         $slug = g2ml_slugifyTag($name);
 
+        // Skip a name with no letters or digits in it.
         if ($slug === '')
         {
             continue;
         }
 
+        // Skip a tag whose slug was already seen.
         if (isset($seenSlugs[$slug]))
         {
             continue;
         }
 
+        // Cut a name that is longer than the column.
         if (mb_strlen($name, 'UTF-8') > G2ML_TAG_MAX_LENGTH)
         {
             $name = mb_substr($name, 0, G2ML_TAG_MAX_LENGTH, 'UTF-8');
         }
 
+        // Remember the slug and keep the tag.
         $seenSlugs[$slug] = true;
         $normalised[]     = [
             'name' => $name,
@@ -272,6 +315,14 @@ function g2ml_normaliseTags(string|array $tags, int $maxTags = G2ML_MAX_TAGS_PER
 // @param  string $orgHandle  Owning organisation handle.
 // @return int                The tag's UID, or 0 when it could not be resolved.
 // ============================================================================
+/**
+ * Find a tag by its slug within an organisation, or create it, and return its id.
+ *
+ * @param  string $tagName    The display name.
+ * @param  string $tagSlug    The URL-safe slug.
+ * @param  string $orgHandle  The owning organisation.
+ * @return int                The tag's id, or 0 when it could not be found or created.
+ */
 function g2ml_findOrCreateTag(string $tagName, string $tagSlug, string $orgHandle): int
 {
     $existing = dbSelectOne(
@@ -280,17 +331,20 @@ function g2ml_findOrCreateTag(string $tagName, string $tagSlug, string $orgHandl
         [$tagSlug, $orgHandle]
     );
 
+    // A tag row was found, so use its id.
     if ($existing !== null && $existing !== false && isset($existing['tagUID']))
     {
         return (int) $existing['tagUID'];
     }
 
+    // No row was found (or the read failed): try to insert the tag.
     $inserted = dbInsert(
         "INSERT INTO tblTags (tagName, tagSlug, orgHandle, createdAt) VALUES (?, ?, ?, NOW())",
         'sss',
         [$tagName, $tagSlug, $orgHandle]
     );
 
+    // The insert gave a new id, so use it.
     if (is_int($inserted) && $inserted > 0)
     {
         return $inserted;
@@ -306,6 +360,7 @@ function g2ml_findOrCreateTag(string $tagName, string $tagSlug, string $orgHandl
             [$tagSlug, $orgHandle]
         );
 
+        // The row the other request made was found, so use its id.
         if ($raced !== null && $raced !== false && isset($raced['tagUID']))
         {
             return (int) $raced['tagUID'];
@@ -334,6 +389,14 @@ function g2ml_findOrCreateTag(string $tagName, string $tagSlug, string $orgHandl
 // @param  string|array $tags       Comma-separated string OR array of raw tags.
 // @return int                      Count of tags successfully linked.
 // ============================================================================
+/**
+ * Link tags to a short URL that has just been created. A failure on one tag is logged and does not stop the others or undo the short URL.
+ *
+ * @param  int          $urlUID     The new short URL's row number.
+ * @param  string       $orgHandle  The owning organisation.
+ * @param  string|array $tags       Comma-separated string or list of raw tags.
+ * @return int                      How many tags were linked.
+ */
 function g2ml_attachTagsToShortURL(int $urlUID, string $orgHandle, string|array $tags): int
 {
     if ($urlUID <= 0)
@@ -341,39 +404,47 @@ function g2ml_attachTagsToShortURL(int $urlUID, string $orgHandle, string|array 
         return 0;
     }
 
+    // Clean up the tag input.
     $normalised = g2ml_normaliseTags($tags);
 
+    // Nothing usable is left, so nothing is linked.
     if (count($normalised) === 0)
     {
         return 0;
     }
 
+    // Count the tags linked.
     $linkedCount = 0;
 
+    // Link each tag in turn; a failure on one is logged and does not stop the others.
     foreach ($normalised as $tag)
     {
         try
         {
             $tagUID = g2ml_findOrCreateTag($tag['name'], $tag['slug'], $orgHandle);
 
+            // A tag that could not be found or created is skipped.
             if ($tagUID <= 0)
             {
                 g2ml_serverLog('[Go2My.Link] WARNING: could not resolve tag slug "' . $tag['slug'] . '" for org: ' . $orgHandle . ' — skipping.');
                 continue;
             }
 
+            // Link the tag to the short URL; INSERT IGNORE means a link that already exists is not an error.
             $junctionResult = dbInsert(
                 "INSERT IGNORE INTO tblShortURLTags (urlUID, tagUID) VALUES (?, ?)",
                 'ii',
                 [$urlUID, $tagUID]
             );
 
+            // A failed link is skipped.
             if ($junctionResult === false)
             {
                 g2ml_serverLog('[Go2My.Link] WARNING: failed to link tag ' . $tagUID . ' to URL ' . $urlUID . ' — skipping.');
                 continue;
             }
 
+            // Count this tag as linked.
             $linkedCount = $linkedCount + 1;
         }
         catch (Throwable $tagError)
@@ -436,6 +507,12 @@ function g2ml_attachTagsToShortURL(int $urlUID, string $orgHandle, string|array 
 //                 failure 'url' is null and 'errorCode' is one of
 //                 'invalid_url', 'own_domain', 'blocked_destination'.
 // ============================================================================
+/**
+ * Check a destination address: it must be a well-formed http or https address, pass the stricter link check, not be one of our own short domains and pass the host guard.
+ *
+ * @param  string $rawURL  The destination as submitted.
+ * @return array           Keys ok, url, errorCode and error, as described above.
+ */
 #[\NoDiscard('the result says whether the destination may be used and gives the cleaned address; ignoring it skips the check')]
 function g2ml_validateLinkDestination(string $rawURL): array
 {
@@ -444,6 +521,7 @@ function g2ml_validateLinkDestination(string $rawURL): array
     // Check 1: well-formed http/https URL.
     $sanitisedURL = g2ml_sanitiseURL($rawURL);
 
+    // A malformed address is refused.
     if ($sanitisedURL === false)
     {
         return [
@@ -471,7 +549,15 @@ function g2ml_validateLinkDestination(string $rawURL): array
     // Check 2: not one of our own short domains, and not a subdomain of one
     // of the three built-in domains.
     $parsed  = parse_url($sanitisedURL);
-    $urlHost = strtolower($parsed['host'] ?? '');
+    if (isset($parsed['host'])) // The address has a host.
+    {
+        $hostFromURL = $parsed['host']; // Use it.
+    }
+    else // No host (or the address could not be split).
+    {
+        $hostFromURL = ''; // Treat it as empty.
+    }
+    $urlHost = strtolower($hostFromURL); // Compare in lower case.
 
     // Strip a trailing dot — "g2my.link." resolves to the same address as
     // "g2my.link", but as a PHP string it equals neither 'g2my.link' nor
@@ -486,6 +572,7 @@ function g2ml_validateLinkDestination(string $rawURL): array
         $urlHost = substr($urlHost, 4);
     }
 
+    // Our three own short domains; the blocked list starts with them.
     $builtInDomains = ['g2my.link', 'go2my.link', 'lnks.page'];
     $blockedDomains = $builtInDomains;
 
@@ -525,6 +612,7 @@ function g2ml_validateLinkDestination(string $rawURL): array
         }
     }
 
+    // Is the host exactly on the blocked list?
     $isOwnDomain = in_array($urlHost, $blockedDomains, true);
 
     if ($isOwnDomain === false)
@@ -541,6 +629,7 @@ function g2ml_validateLinkDestination(string $rawURL): array
         }
     }
 
+    // Refuse an address on one of our own short domains.
     if ($isOwnDomain)
     {
         return [
@@ -644,6 +733,13 @@ function g2ml_validateLinkDestination(string $rawURL): array
 //                 itself failed (#197); absent on every other failure and on
 //                 success.
 // ============================================================================
+/**
+ * Create a short URL record and return its address.
+ *
+ * @param  string $longURL  The destination address to shorten.
+ * @param  array  $options  Optional settings, as described above.
+ * @return array            The result keys are described above.
+ */
 function createShortURL(string $longURL, array $options = []): array
 {
     // ========================================================================
@@ -651,6 +747,7 @@ function createShortURL(string $longURL, array $options = []): array
     // ========================================================================
     $longURL = trim($longURL);
 
+    // An empty address is refused.
     if ($longURL === '')
     {
         return [
@@ -671,6 +768,7 @@ function createShortURL(string $longURL, array $options = []): array
     // ========================================================================
     $destinationCheck = g2ml_validateLinkDestination($longURL);
 
+    // Pass on the refusal from the destination check.
     if ($destinationCheck['ok'] === false)
     {
         return [
@@ -682,18 +780,68 @@ function createShortURL(string $longURL, array $options = []): array
         ];
     }
 
+    // Use the cleaned address from here on.
     $sanitisedURL = $destinationCheck['url'];
 
     // ========================================================================
     // 📋 Step 3: Extract options
     // ========================================================================
-    $orgHandle  = $options['orgHandle'] ?? '[default]';
-    $userUID    = $options['userUID'] ?? null;
-    $title      = $options['title'] ?? null;
-    $categoryID = $options['categoryID'] ?? null;
-    $startDate  = $options['startDate'] ?? null;
-    $endDate    = $options['endDate'] ?? null;
-    $notes      = $options['notes'] ?? null;
+    if (isset($options['orgHandle'])) // The caller supplied this option.
+    {
+        $orgHandle = $options['orgHandle']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $orgHandle = '[default]'; // Fall back to the default.
+    }
+    if (isset($options['userUID'])) // The caller supplied this option.
+    {
+        $userUID = $options['userUID']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $userUID = null; // Fall back to the default.
+    }
+    if (isset($options['title'])) // The caller supplied this option.
+    {
+        $title = $options['title']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $title = null; // Fall back to the default.
+    }
+    if (isset($options['categoryID'])) // The caller supplied this option.
+    {
+        $categoryID = $options['categoryID']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $categoryID = null; // Fall back to the default.
+    }
+    if (isset($options['startDate'])) // The caller supplied this option.
+    {
+        $startDate = $options['startDate']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $startDate = null; // Fall back to the default.
+    }
+    if (isset($options['endDate'])) // The caller supplied this option.
+    {
+        $endDate = $options['endDate']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $endDate = null; // Fall back to the default.
+    }
+    if (isset($options['notes'])) // The caller supplied this option.
+    {
+        $notes = $options['notes']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $notes = null; // Fall back to the default.
+    }
 
     // isActive (SEC-RECHECK-01 hardening): a caller may create a link inactive.
     // Default active to preserve behaviour for every existing caller. The value
@@ -701,7 +849,14 @@ function createShortURL(string $longURL, array $options = []): array
     // scoped only by shortCode, which — since UQ_shortcode_org is per-org and
     // FG-001 lets a user mint an alias duplicating another org's code — would
     // deactivate a different tenant's live link).
-    $isActiveOption = $options['isActive'] ?? true;
+    if (isset($options['isActive'])) // The caller supplied this option.
+    {
+        $isActiveOption = $options['isActive']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $isActiveOption = true; // Fall back to the default.
+    }
     if ($isActiveOption)
     {
         $isActiveValue = 1;
@@ -723,15 +878,31 @@ function createShortURL(string $longURL, array $options = []): array
     // 📖 Reference: web/_sql/schema/020_shorturls_categories_tags.sql (createdVia ENUM)
     // ========================================================================
     $createdViaAllowed = ['web', 'api', 'import', 'admin', 'cuercode'];
-    $createdViaOption  = $options['createdVia'] ?? 'web';
+    if (isset($options['createdVia'])) // The caller supplied this option.
+    {
+        $createdViaOption = $options['createdVia']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $createdViaOption = 'web'; // Fall back to the default.
+    }
 
+    // Any value that is not one of the allowed ones becomes 'web'.
     if (!is_string($createdViaOption) || !in_array($createdViaOption, $createdViaAllowed, true))
     {
         $createdViaOption = 'web';
     }
 
-    $createdViaAPIKeyUIDOption = $options['createdViaAPIKeyUID'] ?? null;
+    if (isset($options['createdViaAPIKeyUID'])) // The caller supplied this option.
+    {
+        $createdViaAPIKeyUIDOption = $options['createdViaAPIKeyUID']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $createdViaAPIKeyUIDOption = null; // Fall back to the default.
+    }
 
+    // A supplied key id is made a whole number.
     if ($createdViaAPIKeyUIDOption !== null)
     {
         $createdViaAPIKeyUIDOption = (int) $createdViaAPIKeyUIDOption;
@@ -745,35 +916,69 @@ function createShortURL(string $longURL, array $options = []): array
     // supplies them (the API layer only does so for a verified qr:link-scoped
     // create); every other caller gets NULL, exactly the column defaults.
     // ========================================================================
-    $qrCodeExternalIDOption = $options['qrCodeExternalID'] ?? null;
+    if (isset($options['qrCodeExternalID'])) // The caller supplied this option.
+    {
+        $qrCodeExternalIDOption = $options['qrCodeExternalID']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $qrCodeExternalIDOption = null; // Fall back to the default.
+    }
 
+    // A supplied QR id is made a whole number.
     if ($qrCodeExternalIDOption !== null)
     {
         $qrCodeExternalIDOption = (int) $qrCodeExternalIDOption;
     }
 
-    $qrCodeExternalUUIDOption = $options['qrCodeExternalUUID'] ?? null;
+    if (isset($options['qrCodeExternalUUID'])) // The caller supplied this option.
+    {
+        $qrCodeExternalUUIDOption = $options['qrCodeExternalUUID']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $qrCodeExternalUUIDOption = null; // Fall back to the default.
+    }
 
+    // A supplied QR UUID is made text with blank characters removed.
     if ($qrCodeExternalUUIDOption !== null)
     {
         $qrCodeExternalUUIDOption = trim((string) $qrCodeExternalUUIDOption);
 
+        // An empty UUID counts as not supplied.
         if ($qrCodeExternalUUIDOption === '')
         {
             $qrCodeExternalUUIDOption = null;
         }
     }
 
-    $qrCodeLinkedAtOption = $options['qrCodeLinkedAt'] ?? null;
+    if (isset($options['qrCodeLinkedAt'])) // The caller supplied this option.
+    {
+        $qrCodeLinkedAtOption = $options['qrCodeLinkedAt']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $qrCodeLinkedAtOption = null; // Fall back to the default.
+    }
 
+    // A supplied link time is made text.
     if ($qrCodeLinkedAtOption !== null)
     {
         $qrCodeLinkedAtOption = (string) $qrCodeLinkedAtOption;
     }
 
     // Custom alias (FG-001): empty/absent means "generate a random code".
-    $customCode = trim((string) ($options['customCode'] ?? ''));
+    if (isset($options['customCode'])) // The caller supplied this option.
+    {
+        $customCodeRaw = $options['customCode']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $customCodeRaw = ''; // Fall back to the default.
+    }
+    $customCode = trim((string) $customCodeRaw); // Remove blank characters from both ends of the alias.
 
+    // Any non-empty alias means the custom code is used.
     if ($customCode !== '')
     {
         $useCustomCode = true;
@@ -784,9 +989,15 @@ function createShortURL(string $longURL, array $options = []): array
     }
 
     // Determine code length from options or settings
-    $codeLength = $options['codeLength']
-        ?? (int) getSetting('shortcode.anonymous_length',
-            getSetting('shortcode.default_length', 7));
+    if (isset($options['codeLength'])) // The caller chose a code length.
+    {
+        $codeLength = $options['codeLength']; // Use it as given.
+    }
+    else // No length chosen, or null.
+    {
+        $codeLength = (int) getSetting('shortcode.anonymous_length',
+            getSetting('shortcode.default_length', 7)); // Use the setting, which is read only now.
+    }
 
     // ========================================================================
     // 🔤 Step 3b: Validate a supplied custom alias (FG-001)
@@ -921,11 +1132,13 @@ function createShortURL(string $longURL, array $options = []): array
     // ========================================================================
     $limitOwnerUID = null;
 
+    // A known user owns the link for the limit check.
     if ($userUID !== null)
     {
         $limitOwnerUID = (int) $userUID;
     }
 
+    // Ask for a place under the limit; this may hold a database lock.
     $limitGate = g2ml_linkLimitOpen($orgHandle, $limitOwnerUID);
 
     if ($limitGate['allowed'] === false)
@@ -939,6 +1152,7 @@ function createShortURL(string $longURL, array $options = []): array
             'error'     => g2ml_linkLimitMessage($limitGate, 'create'),
         ];
 
+        // Say whether the refusal was because the lock was busy or because the limit was reached.
         if ($limitGate['reason'] === 'busy')
         {
             $refusal['limitBusy'] = true;
@@ -948,6 +1162,7 @@ function createShortURL(string $longURL, array $options = []): array
             $refusal['limitReached'] = true;
         }
 
+        // Stop here: no link is made.
         return $refusal;
     }
 
@@ -980,6 +1195,7 @@ function createShortURL(string $longURL, array $options = []): array
                 break;
             }
 
+            // No code came back, so give up.
             if (empty($spResult['@outputCode']))
             {
                 g2ml_serverLog('[Go2My.Link] WARNING: sp_generateShortCode — 20 random codes of length ' . $codeLength . ' were all already in use for org ' . $orgHandle . '; consider longer codes.');
@@ -987,6 +1203,7 @@ function createShortURL(string $longURL, array $options = []): array
                 break;
             }
 
+            // Use the generated code.
             $shortCode = $spResult['@outputCode'];
         }
 
@@ -1078,6 +1295,7 @@ function createShortURL(string $longURL, array $options = []): array
         $types   .= 's';
         $params[] = $qrCodeLinkedAtOption;
 
+        // Try to write the row.
         $insertResult = dbInsert($insertSQL, $types, $params);
 
         if ($insertResult !== false)
@@ -1115,6 +1333,7 @@ function createShortURL(string $longURL, array $options = []): array
                     [$qrCodeExternalUUIDOption]
                 );
 
+                // A row was found, so the duplicate came from the QR UUID: stop and report it. No row, or a failed read, goes on to the short code checks.
                 if ($qrUuidCollisionRow !== null && $qrUuidCollisionRow !== false)
                 {
                     g2ml_serverLog('[Go2My.Link] INFO: CueRCode qrCodeExternalUUID already linked (1062) — uuid: ' . $qrCodeExternalUUIDOption . ', org: ' . $orgHandle);
@@ -1134,11 +1353,13 @@ function createShortURL(string $longURL, array $options = []): array
                 break;
             }
 
+            // A random code collided: forget it and go round again for a new one.
             g2ml_serverLog('[Go2My.Link] WARNING: short code collision (1062) — code: ' . $shortCode . ', org: ' . $orgHandle . ', attempt ' . $attempt . ' of ' . $maxAttempts);
             $shortCode = null;
             continue;
         }
 
+        // Any other insert failure ends the attempts.
         g2ml_serverLog('[Go2My.Link] ERROR: Failed to insert short URL (non-duplicate) — code: ' . $shortCode . ', org: ' . $orgHandle);
         break;
     }
@@ -1192,10 +1413,12 @@ function createShortURL(string $longURL, array $options = []): array
         ];
     }
 
+    // No attempt wrote a row: refuse.
     if ($insertResult === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: Failed to create short URL after ' . $maxAttempts . ' attempt(s) — org: ' . $orgHandle);
 
+        // Refuse with the general error.
         return [
             'success'   => false,
             'shortCode' => null,
@@ -1223,8 +1446,16 @@ function createShortURL(string $longURL, array $options = []): array
     //
     // 📖 Reference: g2ml_attachTagsToShortURL() above
     // ========================================================================
-    $tagsOption = $options['tags'] ?? null;
+    if (isset($options['tags'])) // The caller supplied this option.
+    {
+        $tagsOption = $options['tags']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $tagsOption = null; // Fall back to the default.
+    }
 
+    // Attach tags only when some were given as text or a list and the row was written.
     if (($tagsOption !== null)
         && (is_string($tagsOption) || is_array($tagsOption))
         && is_int($insertResult)
@@ -1280,6 +1511,11 @@ function createShortURL(string $longURL, array $options = []): array
 //                 'attemptUID' => int|null,
 //                 'hourlyCount' => int, 'dailyCount' => int]
 // ============================================================================
+/**
+ * Take a place under the hourly and daily limits for links made from this address.
+ *
+ * @return array  Keys outcome, attemptUID, hourlyCount and dailyCount.
+ */
 #[\NoDiscard('the link must not be made unless this says allowed')]
 function g2ml_anonymousLinkReserve(): array
 {
@@ -1289,6 +1525,7 @@ function g2ml_anonymousLinkReserve(): array
         'counts'     => [],
     ];
 
+    // Take a place when the limiter is loaded; without it the answer stays 'unavailable'.
     if (function_exists('g2ml_formRateLimitReserve'))
     {
         $reservation = g2ml_formRateLimitReserve('anonymous_link', [
@@ -1297,11 +1534,31 @@ function g2ml_anonymousLinkReserve(): array
         ]);
     }
 
+    // The count for the last hour, or 0 when the limiter gave none.
+    if (isset($reservation['counts'][3600])) // A count for the hour was given.
+    {
+        $hourlyCountValue = $reservation['counts'][3600]; // Use it.
+    }
+    else // None given.
+    {
+        $hourlyCountValue = 0; // Count none.
+    }
+
+    // The count for the last day, or 0 when the limiter gave none.
+    if (isset($reservation['counts'][86400])) // A count for the day was given.
+    {
+        $dailyCountValue = $reservation['counts'][86400]; // Use it.
+    }
+    else // None given.
+    {
+        $dailyCountValue = 0; // Count none.
+    }
+
     return [
         'outcome'     => $reservation['outcome'],
         'attemptUID'  => $reservation['attemptUID'],
-        'hourlyCount' => $reservation['counts'][3600] ?? 0,
-        'dailyCount'  => $reservation['counts'][86400] ?? 0,
+        'hourlyCount' => $hourlyCountValue,
+        'dailyCount'  => $dailyCountValue,
     ];
 }
 
@@ -1325,6 +1582,12 @@ function g2ml_anonymousLinkReserve(): array
 // @param  string $orgHandle  The organisation handle
 // @return string             The short domain (e.g., 'g2my.link', 'camsda.link')
 // ============================================================================
+/**
+ * Give an organisation's default short domain, which must be verified and switched on, or g2my.link when it has none.
+ *
+ * @param  string $orgHandle  The organisation.
+ * @return string             The short domain.
+ */
 function getDefaultShortDomain(string $orgHandle): string
 {
     $row = dbSelectOne(
@@ -1339,6 +1602,7 @@ function getDefaultShortDomain(string $orgHandle): string
         [$orgHandle]
     );
 
+    // Use the domain when one was found and it is not empty.
     if ($row !== null && $row !== false && !empty($row['shortDomain']))
     {
         return $row['shortDomain'];
@@ -1370,6 +1634,13 @@ function getDefaultShortDomain(string $orgHandle): string
 // @param  string $shortDomain  What getDefaultShortDomain($orgHandle) returned.
 // @return bool                 True: store the code in sharedShortCode too.
 // ============================================================================
+/**
+ * Say whether a new link's code is also stored as a shared g2my.link code.
+ *
+ * @param  string $orgHandle    The organisation the link belongs to.
+ * @param  string $shortDomain  The domain the link's address is printed with.
+ * @return bool                 True when the code goes in sharedShortCode too.
+ */
 function g2ml_linkUsesSharedShortCodes(string $orgHandle, string $shortDomain): bool
 {
     if ($orgHandle === '[default]')
@@ -1377,6 +1648,7 @@ function g2ml_linkUsesSharedShortCodes(string $orgHandle, string $shortDomain): 
         return true;
     }
 
+    // A link printed on g2my.link uses the shared codes.
     if (strtolower($shortDomain) === 'g2my.link')
     {
         return true;
@@ -1409,6 +1681,13 @@ function g2ml_linkUsesSharedShortCodes(string $orgHandle, string $shortDomain): 
 // @return array|null            The link row plus 'shortDomain' (the domain to
 //                               show it with), or null when there is none.
 // ============================================================================
+/**
+ * Find the link the public info page describes, the same one that following the address would open.
+ *
+ * @param  string $shortCode     A code already checked by g2ml_infoNormaliseShortCode().
+ * @param  string $lookupDomain  The pasted address's domain in lower case, or ''.
+ * @return array|null            The link row plus 'shortDomain', or null when there is none.
+ */
 function g2ml_findLinkForInfo(string $shortCode, string $lookupDomain): ?array
 {
     $selectColumns = "SELECT s.`shortCode`, s.`destinationURL`, s.`destinationType`,
@@ -1418,10 +1697,12 @@ function g2ml_findLinkForInfo(string $shortCode, string $lookupDomain): ?array
          FROM `tblShortURLs` s
          LEFT JOIN `tblCategories` c ON s.`categoryID` = c.`categoryID` AND c.`orgHandle` = s.`orgHandle`";
 
+    // By default look up the shared g2my.link codes.
     $useSharedCodes = true;
     $domainOrg      = '';
     $displayDomain  = 'g2my.link';
 
+    // A domain was given: find which organisation owns it, if it is verified and switched on.
     if ($lookupDomain !== '')
     {
         $domainRow = dbSelectOne(
@@ -1435,11 +1716,13 @@ function g2ml_findLinkForInfo(string $shortCode, string $lookupDomain): ?array
             [$lookupDomain]
         );
 
+        // No such verified, active domain (or a failed read): nothing is found.
         if ($domainRow === null || $domainRow === false)
         {
             return null;
         }
 
+        // An organisation's own domain looks only among that organisation's own codes.
         if ((string) $domainRow['orgHandle'] !== '[default]')
         {
             $useSharedCodes = false;
@@ -1448,6 +1731,7 @@ function g2ml_findLinkForInfo(string $shortCode, string $lookupDomain): ?array
         }
     }
 
+    // Look the code up among the shared codes or the organisation's own codes.
     if ($useSharedCodes === true)
     {
         $linkRow = dbSelectOne(
@@ -1465,11 +1749,13 @@ function g2ml_findLinkForInfo(string $shortCode, string $lookupDomain): ?array
         );
     }
 
+    // No row, or a failed read: nothing found.
     if ($linkRow === null || $linkRow === false)
     {
         return null;
     }
 
+    // Add the domain the link should be shown with.
     $linkRow['shortDomain'] = $displayDomain;
 
     return $linkRow;

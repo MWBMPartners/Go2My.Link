@@ -45,7 +45,16 @@ declare(strict_types=1);
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -94,8 +103,10 @@ if (!function_exists('g2ml_infoDisplayDestination'))
             return '';
         }
 
+        // Work with the destination as text, whatever type the row held.
         $destinationURL = (string) $linkData['destinationURL'];
 
+        // A blank destination is treated the same as no destination.
         if ($destinationURL === '')
         {
             return '';
@@ -110,6 +121,7 @@ if (!function_exists('g2ml_infoDisplayDestination'))
         // Anonymous viewers see the domain with the path masked for privacy.
         $parsed = parse_url($destinationURL);
 
+        // Take the host name when the address could be split and has one, otherwise use an empty host.
         if (is_array($parsed) && isset($parsed['host']))
         {
             $host = $parsed['host'];
@@ -125,6 +137,7 @@ if (!function_exists('g2ml_infoDisplayDestination'))
             $host = substr($host, 4);
         }
 
+        // Take the path when the address could be split and has one, otherwise use an empty path.
         if (is_array($parsed) && isset($parsed['path']))
         {
             $path = $parsed['path'];
@@ -134,6 +147,7 @@ if (!function_exists('g2ml_infoDisplayDestination'))
             $path = '';
         }
 
+        // Any real path (more than none or a single slash) is hidden behind "/...".
         if ($path !== '' && $path !== '/')
         {
             return $host . '/...';
@@ -172,8 +186,10 @@ if (!function_exists('g2ml_infoNormaliseShortCode'))
      */
     function g2ml_infoNormaliseShortCode(string $raw): ?string
     {
+        // Remove blank characters (spaces, tabs, line breaks) from both ends of the input.
         $trimmed = trim($raw);
 
+        // Only letters, digits, hyphen and underscore, 1 to 50 long, make a valid code.
         if (preg_match('/^[A-Za-z0-9_-]{1,50}$/', $trimmed) === 1)
         {
             return $trimmed;

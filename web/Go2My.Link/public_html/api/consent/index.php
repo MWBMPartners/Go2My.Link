@@ -110,14 +110,23 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST')
 }
 
 // Determine content type (JSON or form-encoded)
-$contentType = $_SERVER['CONTENT_TYPE'] ?? '';
+if (isset($_SERVER['CONTENT_TYPE'])) // The browser said what kind of body it sent.
+{
+    $contentType = $_SERVER['CONTENT_TYPE']; // Use what it said.
+}
+else // Not stated.
+{
+    $contentType = ''; // Treat it as empty, so the form-encoded path is taken.
+}
 $isJSON      = stripos($contentType, 'application/json') !== false;
 
+// A JSON request carries its answers in the request body.
 if ($isJSON)
 {
     $rawBody = file_get_contents('php://input');
     $data    = json_decode($rawBody, true);
 
+    // A body that is not valid JSON (or not an object or list) is refused with 400.
     if (!is_array($data))
     {
         http_response_code(400);
@@ -143,18 +152,22 @@ else
 // 📖 Reference: security.php → g2ml_safeSameHostReturnPath()
 $refererHeader = null;
 
+// Use the Referer header only when the browser sent one that is text.
 if (isset($_SERVER['HTTP_REFERER']) && is_string($_SERVER['HTTP_REFERER']))
 {
     $refererHeader = $_SERVER['HTTP_REFERER'];
 }
 
+// Start with no host, in case the request names none.
 $requestHost = '';
 
+// Use the Host header only when it is text.
 if (isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']))
 {
     $requestHost = $_SERVER['HTTP_HOST'];
 }
 
+// Work out a safe same-host path to return to; use the home page if the helper is not loaded.
 if (function_exists('g2ml_safeSameHostReturnPath'))
 {
     $referer = g2ml_safeSameHostReturnPath($refererHeader, $requestHost);
@@ -174,7 +187,14 @@ if (function_exists('g2ml_withoutCookiePreferencesRequest'))
 // ============================================================================
 // 🔒 CSRF Validation
 // ============================================================================
-$csrfToken = $data['csrf_token'] ?? '';
+if (isset($data['csrf_token'])) // The request carries a token.
+{
+    $csrfToken = $data['csrf_token']; // Use it (it is checked for type just below).
+}
+else // No token sent, or it was null.
+{
+    $csrfToken = ''; // Treat it as an empty token, which fails the check.
+}
 
 // A token that is not text (a list or a number in the JSON, say) is treated
 // as no token, rather than stopping with a type error.
@@ -196,10 +216,12 @@ if (!function_exists('g2ml_validateCSRFToken') || !g2ml_validateCSRFToken($csrfT
         exit;
     }
 
+    // Refuse a JSON request with 403 and a JSON error.
     http_response_code(403);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['success' => false, 'error' => 'Invalid CSRF token']);
 
+    // Stop here; nothing is recorded.
     exit;
 }
 
@@ -215,6 +237,7 @@ $allSuccess = true;
 // is ignored, and the answers below are read as usual.
 $bannerChoice = '';
 
+// Take the banner's one-word choice only when it is text.
 if (isset($data['consent_choice']) && is_string($data['consent_choice']))
 {
     $bannerChoice = $data['consent_choice'];
@@ -226,10 +249,12 @@ if (!g2ml_recordConsent('essential', true, 'banner'))
     $allSuccess = false; // This part of the history was not saved.
 }
 
+// Record the answer for each optional category.
 foreach ($categories as $category)
 {
     $given = false;
 
+    // The button 'all' accepts the category, the button 'essential' refuses it, and otherwise the sent answer is used.
     if ($bannerChoice === 'all')
     {
         $given = true;
@@ -243,10 +268,13 @@ foreach ($categories as $category)
         $given = filter_var($data[$category], FILTER_VALIDATE_BOOLEAN);
     }
 
+    // Save the answer to the consent history; this is true when it was saved.
     $result = g2ml_recordConsent($category, $given, 'banner');
 
+    // Remember the answer for the response and the cookie.
     $results[$category] = $given;
 
+    // A part of the history that was not saved means the history is not complete.
     if (!$result)
     {
         $allSuccess = false;

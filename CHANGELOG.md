@@ -56,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   including the blocks of page HTML). The saved house-style list went down from 14,886 to 14,656. The pages a visitor
   sees are meant to be exactly the same: 86 test requests (home page, error pages, a page with and without links, the
   age check, custom HTML) gave byte-for-byte the same output before and after.
+- 🔄 Piece 8a: `info_display.php`, `link_limit.php`, `shorturl_create.php`, `staff_links.php` and the pages
+  `api/consent/index.php` and `api/create/index.php` now follow the house style completely (D-053, D-156): no `??`
+  (30 gone), a comment block above every function (11 added) and a comment on every group of lines (178 added). The
+  behaviour is meant to be exactly the same. The saved house-style list went down from 14,783 to 14,564.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

@@ -65,7 +65,16 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -114,16 +123,19 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
         'lockScope' => '',
     ];
 
+    // Without the plan functions the limit cannot be checked, so the link is allowed (fail open) and the log says why.
     if (!function_exists('g2ml_getOrgTier') || !function_exists('g2ml_checkLimit'))
     {
         g2ml_serverLog('[Go2My.Link] ERROR: link limit — entitlements.php is not loaded, so the limit was not checked for org: ' . $orgHandle);
 
+        // Hand back the allowed answer with no place held.
         return $gate;
     }
 
     // A link with no owner outside any organisation is not counted at all.
     $hasOwner = ($ownerUserUID !== null && $ownerUserUID > 0);
 
+    // A link with no owner and no organisation is allowed straight away, with no place held.
     if ($orgHandle === '[default]' && !$hasOwner)
     {
         return $gate;
@@ -140,19 +152,23 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
             [$ownerUserUID]
         );
 
+        // The owner could not be read (no row or a database failure), so allow the link rather than block it.
         if ($ownerRow === false)
         {
             g2ml_serverLog('[Go2My.Link] ERROR: link limit — could not look up user ' . $ownerUserUID . ' — allowing the link (fail OPEN).');
 
+            // Nothing is held, so hand back the allowed answer.
             return $gate;
         }
 
+        // A global administrator has no limit, so allow the link with no place held.
         if (is_array($ownerRow) && $ownerRow['role'] === 'GlobalAdmin')
         {
             return $gate;
         }
     }
 
+    // Choose the plan and the lock name: a personal link is counted per owner, an organisation link per organisation.
     if ($orgHandle === '[default]')
     {
         $gate['personal'] = true;
@@ -167,6 +183,7 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
         $lockScope  = 'org|' . strtolower($orgHandle);
     }
 
+    // Look up the limits of that plan.
     $tier = g2ml_getOrgTier($planHandle);
 
     if (!isset($tier['maxLinks']))
@@ -176,14 +193,17 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
         return $gate;
     }
 
+    // Remember the plan's limit in the answer.
     $gate['limit'] = (int) $tier['maxLinks'];
 
+    // Ask the database for the lock, waiting up to the longest wait set above.
     $lockRow = dbSelectOne(
         'SELECT GET_LOCK(' . G2ML_LINK_LOCK_NAME_SQL . ', ?) AS `gotLock`',
         'si',
         [$lockScope, G2ML_LINK_LOCK_WAIT_SECONDS]
     );
 
+    // Work out what the lock answer means: the query failed, the lock was got, or the wait timed out.
     if (!is_array($lockRow) || $lockRow['gotLock'] === null)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: link limit — the database lock query failed for ' . $lockScope . ' — checking without it.');
@@ -196,12 +216,15 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
     {
         g2ml_serverLog('[Go2My.Link] WARNING: link limit — timed out waiting for the lock for ' . $lockScope . '.');
 
+        // The wait timed out: refuse the link as 'busy'.
         $gate['allowed'] = false;
         $gate['reason']  = 'busy';
 
+        // Return the refusal; no lock is held.
         return $gate;
     }
 
+    // Count the switched-on links that use up the limit: the owner's own for a personal link, otherwise the whole organisation's.
     if ($gate['personal'] === true)
     {
         $countRow = dbSelectOne(
@@ -219,6 +242,7 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
         );
     }
 
+    // Use the count; if it could not be read (no row or a database failure) count none and allow (fail open).
     if (is_array($countRow))
     {
         $activeCount = (int) $countRow['cnt'];
@@ -229,12 +253,15 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
         $activeCount = 0;
     }
 
+    // Ask whether one more link would fit under the limit.
     $check = g2ml_checkLimit($planHandle, 'maxLinks', $activeCount);
 
+    // Over the limit: let go of the lock and refuse the link.
     if ($check['allowed'] === false)
     {
         g2ml_linkLimitClose($gate);
 
+        // Mark the answer as refused because of the limit, with no lock held.
         $gate['allowed']   = false;
         $gate['reason']    = 'limit';
         $gate['lockScope'] = '';
@@ -253,13 +280,24 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
  */
 function g2ml_linkLimitClose(array $gate): void
 {
-    $lockScope = (string) ($gate['lockScope'] ?? '');
+    // The place held, if the answer names one.
+    if (isset($gate['lockScope'])) // The answer carries a lock name.
+    {
+        $rawLockScope = $gate['lockScope']; // Use that name.
+    }
+    else // No lock name in the answer.
+    {
+        $rawLockScope = ''; // Treat it as no place held.
+    }
+    $lockScope = (string) $rawLockScope; // Always text for the comparison below.
 
+    // With no lock held there is nothing to let go of.
     if ($lockScope === '')
     {
         return;
     }
 
+    // Let go of the named database lock.
     dbSelectOne(
         'SELECT RELEASE_LOCK(' . G2ML_LINK_LOCK_NAME_SQL . ') AS `released`',
         's',
@@ -292,30 +330,38 @@ function g2ml_linkLimitOpenForSwitchOn(int $urlUID): array
         'switchOn'  => false,
     ];
 
+    // Read the link's organisation, owner, on/off state and staff block.
     $linkSQL = 'SELECT `orgHandle`, `createdByUserUID`, `isActive`, `staffDisabledAt` FROM `tblShortURLs` WHERE `urlUID` = ? LIMIT 1';
     $link    = dbSelectOne($linkSQL, 'i', [$urlUID]);
 
+    // The row could not be read (a database failure), so allow the switch-on (fail open).
     if ($link === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: link limit — could not read link ' . $urlUID . ' — allowing it to be switched on (fail OPEN).');
 
+        // Say the link may be switched on.
         $nothingToDo['switchOn'] = true;
 
+        // Hand back that answer.
         return $nothingToDo;
     }
 
+    // No such link, already switched on, or blocked by staff: nothing to switch on.
     if ($link === null || (int) $link['isActive'] === 1 || $link['staffDisabledAt'] !== null)
     {
         return $nothingToDo;
     }
 
+    // Start with no owner, in case the link has none.
     $ownerUserUID = null;
 
+    // Use the owner stored on the link when there is one.
     if ($link['createdByUserUID'] !== null)
     {
         $ownerUserUID = (int) $link['createdByUserUID'];
     }
 
+    // Ask for a place as for a new link, and switch on only when that is allowed.
     $gate             = g2ml_linkLimitOpen((string) $link['orgHandle'], $ownerUserUID);
     $gate['switchOn'] = $gate['allowed'];
 
@@ -323,10 +369,12 @@ function g2ml_linkLimitOpenForSwitchOn(int $urlUID): array
     // waited for the lock.
     $linkNow = dbSelectOne($linkSQL, 'i', [$urlUID]);
 
+    // If the link was switched on by another request in the meantime, let go of the place and do nothing.
     if (is_array($linkNow) && (int) $linkNow['isActive'] === 1)
     {
         g2ml_linkLimitClose($gate);
 
+        // Report that there is nothing to switch on.
         return $nothingToDo;
     }
 
@@ -342,7 +390,16 @@ function g2ml_linkLimitOpenForSwitchOn(int $urlUID): array
  */
 function g2ml_linkLimitMessage(array $gate, string $action): string
 {
-    $replacements = ['limit' => (string) ($gate['limit'] ?? '')];
+    // The plan's limit as text, or empty when the plan has none.
+    if (isset($gate['limit'])) // The answer carries a limit.
+    {
+        $limitText = (string) $gate['limit']; // Show it as text.
+    }
+    else // No limit in the answer.
+    {
+        $limitText = ''; // Leave the word out.
+    }
+    $replacements = ['limit' => $limitText]; // The value that replaces {limit} in the message.
 
     if ($gate['reason'] === 'busy')
     {
@@ -389,6 +446,7 @@ function g2ml_linkLimitMessage(array $gate, string $action): string
         $liveNote = g2ml_testCopyLiveNote('maxLinks'); // Said when it was live's (D-086).
     }
 
+    // Use the translated text when the translator is loaded.
     if (function_exists('__'))
     {
         return __($key, $replacements) . $liveNote;
