@@ -22,17 +22,20 @@
  * ============================================================================
  */
 
+// Use the translated page title when translation is available, otherwise a plain one.
 if (function_exists('__')) {
     $pageTitle = __('links.title');
 } else {
     $pageTitle = 'My Links';
 }
+// Use the translated page description when translation is available, otherwise a plain one.
 if (function_exists('__')) {
     $pageDesc = __('links.description');
 } else {
     $pageDesc = 'Manage your short links.';
 }
 
+// Find the signed-in person and keep their user number for the queries below.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
@@ -40,12 +43,23 @@ $userUID     = $currentUser['userUID'];
 // Handle delete action (POST)
 // ============================================================================
 
-$deleteMessage = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
+// The message to show after a delete that worked (kept across the redirect), and no delete error yet.
+$deleteMessage = '';
+if (isset($GLOBALS['_g2ml_saved']['message']))
+{
+    $deleteMessage = (string) $GLOBALS['_g2ml_saved']['message']; // Left by the redirect that followed a change that worked.
+}
 $deleteError   = '';
 
+// Handle a delete request sent with the form.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // The security token sent with the form, or an empty one when none was sent.
+    $csrfToken = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked below.
+    }
 
     // ========================================================================
     // 🔒 #147 — CSRF form-name namespacing
@@ -59,15 +73,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     // the LAST-rendered one failed.)
     // ========================================================================
 
-    $urlUID = (int) ($_POST['url_uid'] ?? 0);
+    // The link number sent with the form, or 0 when none was sent.
+    $urlUID = 0;
+    if (isset($_POST['url_uid']))
+    {
+        $urlUID = (int) $_POST['url_uid']; // Made a whole number.
+    }
 
+    // Refuse the delete when the form's security token is not valid.
     if (!g2ml_validateCSRFToken($csrfToken, 'delete_link_' . $urlUID))
     {
         $deleteError = 'Session expired. Please try again.';
     }
     else
     {
-        $deleteCode = g2ml_sanitiseInput($_POST['short_code'] ?? '');
+        // The short code sent with the form, or an empty one when none was sent.
+        $deleteCodeRaw = '';
+        if (isset($_POST['short_code']))
+        {
+            $deleteCodeRaw = $_POST['short_code']; // Tags and surrounding blanks are removed just below.
+        }
+        $deleteCode = g2ml_sanitiseInput($deleteCodeRaw);
 
         // Ownership check + soft delete (set isActive = 0). On a link staff
         // have blocked, it also stays off when the block is removed (D-026).
@@ -80,6 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             [$deleteCode, $userUID, $urlUID]
         );
 
+        // Report success when a row was changed; no row changed, or a database failure, counts as a failure.
         if ($result !== false && $result > 0)
         {
             logActivity('delete_link', 'success', 200, [
@@ -100,9 +127,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 // Search, filter, pagination parameters
 // ============================================================================
 
-$search     = g2ml_sanitiseInput($_GET['search'] ?? '');
-$filter     = g2ml_sanitiseInput($_GET['filter'] ?? ''); // 'active', 'inactive', or ''
-$page       = max(1, (int) ($_GET['page'] ?? 1));
+$searchRaw = ''; // The search words from the address, if any.
+if (isset($_GET['search']))
+{
+    $searchRaw = $_GET['search']; // Tags and surrounding blanks are removed just below.
+}
+$filterRaw = ''; // The status filter from the address, if any.
+if (isset($_GET['filter']))
+{
+    $filterRaw = $_GET['filter']; // Tags and surrounding blanks are removed just below.
+}
+$pageRaw = 1; // The page number from the address, or the first page.
+if (isset($_GET['page']))
+{
+    $pageRaw = $_GET['page']; // Made a whole number just below.
+}
+$search     = g2ml_sanitiseInput($searchRaw);
+$filter     = g2ml_sanitiseInput($filterRaw); // 'active', 'inactive', or ''
+$page       = max(1, (int) $pageRaw);
 $perPage    = 20;
 $offset     = ($page - 1) * $perPage;
 
@@ -111,6 +153,7 @@ $whereConditions = ['s.createdByUserUID = ?'];
 $whereTypes      = 'i';
 $whereParams     = [$userUID];
 
+// Add the search words to the query when there are any.
 if ($search !== '')
 {
     $whereConditions[] = '(s.shortCode LIKE ? OR s.destinationURL LIKE ? OR s.title LIKE ?)';
@@ -121,6 +164,7 @@ if ($search !== '')
     $whereParams[]     = $searchWild;
 }
 
+// Add the status filter to the query when one was chosen.
 if ($filter === 'active')
 {
     $whereConditions[] = 's.isActive = 1';
@@ -130,6 +174,7 @@ elseif ($filter === 'inactive')
     $whereConditions[] = 's.isActive = 0';
 }
 
+// Join the conditions into one SQL condition.
 $whereSQL = implode(' AND ', $whereConditions);
 
 // Get total count for pagination
@@ -151,6 +196,7 @@ $linksTypes    = $whereTypes . 'ii';
 $linksParams[] = $perPage;
 $linksParams[] = $offset;
 
+// Fetch this page of links, with their category names.
 $links = dbSelect(
     "SELECT s.urlUID, s.shortCode, s.destinationURL, s.title, s.clickCount,
             s.isActive, s.createdAt, s.startDate, s.endDate,
@@ -165,6 +211,7 @@ $links = dbSelect(
     $linksParams
 );
 
+// If the query failed, show no links.
 if ($links === false)
 {
     $links = [];
@@ -179,15 +226,29 @@ $windowDays        = g2ml_analyticsWindowDays((string) $currentUser['orgHandle']
 $windowSince       = g2ml_analyticsEarliestAllowed($windowDays, time());
 $clicksColumnLabel = 'Clicks';
 
+// With a statistics window, replace each link's click count with the clicks inside the window.
 if ($windowSince !== null)
 {
     $windowClicks = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($links, 'urlUID')), $windowSince);
 
+    // Go through each link on the page.
     foreach (array_keys($links) as $linkIndex)
     {
-        $links[$linkIndex]['clickCount'] = $windowClicks[(int) $links[$linkIndex]['urlUID']] ?? 0;
+        // The link number, worked out once, to look its clicks up.
+        $windowClickKey = (int) $links[$linkIndex]['urlUID'];
+
+        // Use the clicks found for this link, or 0 when none were found.
+        if (isset($windowClicks[$windowClickKey]))
+        {
+            $links[$linkIndex]['clickCount'] = $windowClicks[$windowClickKey];
+        }
+        else
+        {
+            $links[$linkIndex]['clickCount'] = 0;
+        }
     }
 
+    // Use the translated column title when translation is available, otherwise a plain one.
     if (function_exists('__')) {
         $clicksColumnLabel = __('links.col_clicks_window', ['days' => $windowDays]);
     } else {
@@ -209,18 +270,22 @@ if ($windowSince !== null)
 // ============================================================================
 $tagsByURL = [];
 
+// When there are links on the page, fetch all their tags in one query.
 if (count($links) > 0)
 {
     $urlUIDs = [];
 
+    // Collect the link numbers on this page.
     foreach ($links as $link)
     {
         $urlUIDs[] = (int) $link['urlUID'];
     }
 
+    // Make one question mark and one type letter for each link number.
     $tagPlaceholders = implode(', ', array_fill(0, count($urlUIDs), '?'));
     $tagTypes        = str_repeat('i', count($urlUIDs));
 
+    // Fetch every tag for these links.
     $tagRows = dbSelect(
         "SELECT st.urlUID, t.tagName, t.tagSlug
          FROM tblShortURLTags st
@@ -231,17 +296,20 @@ if (count($links) > 0)
         $urlUIDs
     );
 
+    // Group the tags by link number when the query worked; a failed query leaves them empty.
     if ($tagRows !== false)
     {
         foreach ($tagRows as $tagRow)
         {
             $ownerUID = (int) $tagRow['urlUID'];
 
+            // Start the list for this link number when it has none yet.
             if (!isset($tagsByURL[$ownerUID]))
             {
                 $tagsByURL[$ownerUID] = [];
             }
 
+            // Add this tag's name to the link's list.
             $tagsByURL[$ownerUID][] = $tagRow['tagName'];
         }
     }
@@ -263,7 +331,7 @@ if (function_exists('getDefaultShortDomain')) {
         <div class="d-flex justify-content-between align-items-center mb-4">
             <h1 id="links-heading" class="h2 mb-0">
                 <i class="fas fa-link" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('links.heading'); } else { echo 'My Links'; } ?>
+                <?php if (function_exists('__')) { echo __('links.heading'); } else { echo 'My Links'; } // The page heading, translated when possible. ?>
                 <span class="badge bg-secondary fs-6"><?php echo number_format($totalCount); ?></span>
             </h1>
             <a href="/links/create" class="btn btn-primary">
@@ -272,7 +340,7 @@ if (function_exists('getDefaultShortDomain')) {
             </a>
         </div>
 
-        <?php if ($deleteMessage !== '') { ?>
+        <?php if ($deleteMessage !== '') { // Show the success message when there is one. ?>
         <div class="alert alert-success alert-dismissible fade show" role="status">
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($deleteMessage); ?>
@@ -280,7 +348,7 @@ if (function_exists('getDefaultShortDomain')) {
         </div>
         <?php } ?>
 
-        <?php if ($deleteError !== '') { ?>
+        <?php if ($deleteError !== '') { // Show the error message when there is one. ?>
         <div class="alert alert-danger alert-dismissible fade show" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($deleteError); ?>
@@ -297,7 +365,7 @@ if (function_exists('getDefaultShortDomain')) {
                     <div class="col-md-6">
                         <label for="search-input" class="form-label visually-hidden">Search</label>
                         <input type="text" class="form-control" id="search-input" name="search"
-                               placeholder="<?php if (function_exists('__')) { echo __('links.search_placeholder'); } else { echo 'Search by short code, URL, or title...'; } ?>"
+                               placeholder="<?php if (function_exists('__')) { echo __('links.search_placeholder'); } else { echo 'Search by short code, URL, or title...'; } // The hint text, translated when possible. ?>"
                                value="<?php echo g2ml_sanitiseOutput($search); ?>">
                     </div>
                     <div class="col-md-3">
@@ -352,7 +420,14 @@ if (function_exists('getDefaultShortDomain')) {
                                     <br><small class="text-body-secondary"><?php echo g2ml_sanitiseOutput($link['title']); ?></small>
                                     <?php } ?>
                                     <?php
-                                        $rowTags = $tagsByURL[(int) $link['urlUID']] ?? [];
+                                        // This link's tag names, or none when it has no tags.
+                                        $rowTagKey = (int) $link['urlUID']; // Worked out once.
+                                        $rowTags   = [];
+                                        if (isset($tagsByURL[$rowTagKey]))
+                                        {
+                                            $rowTags = $tagsByURL[$rowTagKey]; // The tag names found for it.
+                                        }
+                                        // Show the tag list only when there is at least one tag.
                                     if (count($rowTags) > 0) {
                                     ?>
                                     <div class="mt-1 d-flex flex-wrap gap-1" role="list"
@@ -442,7 +517,7 @@ if (function_exists('getDefaultShortDomain')) {
                 <?php } ?>
             </div>
 
-            <?php if ($totalPages > 1) { ?>
+            <?php if ($totalPages > 1) { // Show the page links only when there is more than one page. ?>
             <!-- Pagination -->
             <div class="card-footer">
                 <nav aria-label="Links pagination">
@@ -459,7 +534,7 @@ if (function_exists('getDefaultShortDomain')) {
                         </li>
                         <?php } ?>
 
-                        <?php for ($i = max(1, $page - 2); $i <= min($totalPages, $page + 2); $i++) { ?>
+                        <?php for ($i = max(1, $page - 2); $i <= min($totalPages, $page + 2); $i++) { // One link for each page number near this one. ?>
                         <li class="page-item <?php if ($i === $page) { echo 'active'; } ?>">
                             <a class="page-link" href="?page=<?php echo $i; ?>&search=<?php echo urlencode($search); ?>&filter=<?php echo urlencode($filter); ?>">
                                 <?php echo $i; ?>
@@ -467,7 +542,7 @@ if (function_exists('getDefaultShortDomain')) {
                         </li>
                         <?php } ?>
 
-                        <?php if ($page >= $totalPages) { ?>
+                        <?php if ($page >= $totalPages) { // There is no next page after the last one. ?>
                         <li class="page-item disabled">
                             <span class="page-link" aria-disabled="true"><?php if (function_exists('__')) { echo __('links.page_next'); } else { echo 'Next'; } ?> &raquo;</span>
                         </li>

@@ -69,6 +69,7 @@
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
 require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Loaded here too.
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('apikeys.title');
 } else {
@@ -80,9 +81,11 @@ if (function_exists('__')) {
     $pageDesc = 'Create and manage API keys for your organisation.';
 }
 
+// Find the signed-in person and their organisation.
 $currentUser = getCurrentUser();
 $orgHandle   = $currentUser['orgHandle'];
 
+// Turn away anyone who may not manage this organisation's keys (and the shared default organisation), then stop drawing this page.
 if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
 {
     if (function_exists('__')) {
@@ -94,6 +97,7 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
     return;
 }
 
+// No result to report yet, and no new key to show.
 $actionSuccess       = '';
 $actionError         = '';
 $createdKeyPlaintext = null;
@@ -130,6 +134,7 @@ $scopeLabels = [
     'qr:link'        => 'Link dynamic QR codes (CueRCode)',
 ];
 
+// The permissions a key may be given.
 $availableScopes = g2ml_apiValidScopesList();
 
 // Who a remembered "key created" result belongs to (#291): this user in this
@@ -141,10 +146,20 @@ $createResultOwner = 'user:' . (int) $currentUser['userUID'] . '|org:' . (string
 // Handle POST actions
 // ============================================================================
 
+// Handle a form sent from this page.
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken  = $_POST['_csrf_token'] ?? '';
-    $actionType = $_POST['action_type'] ?? '';
+    // The security token and the action as sent; each is empty when not sent.
+    $csrfToken = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked below.
+    }
+    $actionType = '';
+    if (isset($_POST['action_type']))
+    {
+        $actionType = $_POST['action_type']; // Compared with the known actions below.
+    }
 
     // ========================================================================
     // 🔒 #147 — CSRF form-name namespacing
@@ -165,8 +180,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     // here, but phpstan cannot correlate the two separate control-flow
     // constructs. The cast itself has no side effects, so computing it
     // unconditionally does not change behaviour for the "create_key" path.
-    $apiKeyUID = (int) ($_POST['api_key_uid'] ?? 0);
+    $apiKeyUID = 0;
+    if (isset($_POST['api_key_uid']))
+    {
+        $apiKeyUID = (int) $_POST['api_key_uid']; // Made a whole number.
+    }
 
+    // Name the security form after the key being revoked; the create form has its own name.
     if ($actionType === 'revoke_key')
     {
         $csrfFormName = 'revoke_key_' . $apiKeyUID;
@@ -176,6 +196,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         $csrfFormName = 'api_keys_create';
     }
 
+    // Check the form's security token against that name.
     $csrfIsValid = g2ml_validateCSRFToken($csrfToken, $csrfFormName);
 
     // ========================================================================
@@ -187,16 +208,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     // expired", and do not make another key. See the file header.
     $recalledCreate = null;
 
+    // When the create form's token is refused, look for a result remembered for the same token.
     if (!$csrfIsValid && $actionType === 'create_key')
     {
         $recalledJSON = g2ml_csrfRecallResult($csrfToken, 'api_keys_create', $createResultOwner);
 
+        // Use the remembered result when there is one.
         if ($recalledJSON !== null)
         {
             $recalledCreate = json_decode($recalledJSON, true);
         }
     }
 
+    // If a complete remembered result was found, show that same key again.
     if (is_array($recalledCreate)
         && isset($recalledCreate['plaintextKey'], $recalledCreate['apiKeyPrefix'], $recalledCreate['keyName'])
         && is_string($recalledCreate['plaintextKey'])
@@ -218,18 +242,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         {
             case 'create_key':
 
-                $keyName = trim(g2ml_sanitiseInput($_POST['key_name'] ?? ''));
+                // The name typed for the key, with tags and surrounding blanks removed.
+                $keyNameSent = ''; // The name as sent, or empty when none was sent.
+                if (isset($_POST['key_name']))
+                {
+                    $keyNameSent = $_POST['key_name']; // Tags and surrounding blanks are removed just below.
+                }
+                $keyName = trim(g2ml_sanitiseInput($keyNameSent));
 
-                $requestedScopes = $_POST['scopes'] ?? [];
+                // The permissions ticked, or none when none were sent.
+                $requestedScopes = []; // None, unless some were sent.
+                if (isset($_POST['scopes']))
+                {
+                    $requestedScopes = $_POST['scopes']; // Checked just below.
+                }
 
+                // Anything that is not a list means no permissions.
                 if (!is_array($requestedScopes))
                 {
                     $requestedScopes = [];
                 }
 
+                // Keep only the permissions this page knows about.
                 $validScopes = g2ml_apiValidateScopesInput($requestedScopes);
 
-                $expiresAtRaw   = trim(g2ml_sanitiseInput($_POST['expires_at'] ?? ''));
+                // The expiry date typed (empty when none), and no expiry problem yet.
+                $expiresAtSent = ''; // The date as sent, or empty when none was sent.
+                if (isset($_POST['expires_at']))
+                {
+                    $expiresAtSent = $_POST['expires_at']; // Tags and surrounding blanks are removed just below.
+                }
+                $expiresAtRaw   = trim(g2ml_sanitiseInput($expiresAtSent));
                 $expiresAtValue = null;
                 $expiryError    = '';
 
@@ -266,6 +309,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     }
                 }
 
+                // Check the name, the permissions and the expiry date in turn, and make the key only when all are fine.
                 if ($keyName === '')
                 {
                     $actionError = 'Please enter a name for this key.';
@@ -292,6 +336,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                         $expiresAtValue
                     );
 
+                    // On success keep the new key's details to show once; otherwise show why it was not made.
                     if ($created['success'])
                     {
                         $createdKeyPlaintext = $created['plaintextKey'];
@@ -309,10 +354,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                             'keyName'      => $createdKeyName,
                         ]);
 
+                        // Remember the result for a repeated form, when it could be turned into text.
                         if (is_string($rememberedJSON))
                         {
                             $rememberedStored = g2ml_csrfRememberResult($csrfToken, 'api_keys_create', $createResultOwner, $rememberedJSON);
 
+                            // Write a warning to the log when the result could not be remembered.
                             if (!$rememberedStored)
                             {
                                 g2ml_serverLog('[Go2My.Link] WARNING: could not remember a new API key result for a repeated form (#291).');
@@ -321,11 +368,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     }
                     else
                     {
-                        $actionError = $created['error'] ?? g2ml_words('errors.api_key_create', 'The API key was not created. Please try again. If it keeps happening, contact us.');
+                        // Use the reason that came back, or the usual words when none did.
+                        if (isset($created['error']))
+                        {
+                            $actionError = $created['error']; // The reason given.
+                        }
+                        else
+                        {
+                            $actionError = g2ml_words('errors.api_key_create', 'The API key was not created. Please try again. If it keeps happening, contact us.');
+                        }
                     }
                 }
                 break;
 
+            // Revoke one key.
             case 'revoke_key':
 
                 // $apiKeyUID was already parsed above to build the namespaced
@@ -338,6 +394,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 {
                     $revoked = g2ml_apiRevokeKey($apiKeyUID, $orgHandle);
 
+                    // On success say so and ask for a redirect; otherwise say the key could not be found.
                     if ($revoked)
                     {
                         $actionSuccess = 'API key revoked.';
@@ -368,6 +425,7 @@ $postedKeyName   = '';
 $postedScopes    = [];
 $postedExpiresAt = '';
 
+// After a create that gave no key, keep what was typed so the form can show it again.
 if ($_SERVER['REQUEST_METHOD'] === 'POST'
     && isset($_POST['action_type'])
     && $_POST['action_type'] === 'create_key'
@@ -378,6 +436,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
         $postedKeyName = $_POST['key_name'];
     }
 
+    // Keep the ticked permissions that are text.
     if (isset($_POST['scopes']) && is_array($_POST['scopes']))
     {
         foreach ($_POST['scopes'] as $postedScopeValue)
@@ -389,6 +448,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
         }
     }
 
+    // Keep the expiry date when it is text.
     if (isset($_POST['expires_at']) && is_string($_POST['expires_at']))
     {
         $postedExpiresAt = $_POST['expires_at'];
@@ -405,10 +465,12 @@ $createAccess = g2ml_apiPlanAccess((int) $currentUser['userUID'], (string) $orgH
 // administrator's key works on any plan), so each owner is checked once.
 $accessByOwner = [(int) $currentUser['userUID'] => $createAccess];
 
+// Check once for each key owner whether the API would still accept their keys.
 foreach ($apiKeys as $listedKey)
 {
     $listedOwner = (int) $listedKey['userUID'];
 
+    // Look an owner up only the first time they appear.
     if (!isset($accessByOwner[$listedOwner]))
     {
         $accessByOwner[$listedOwner] = g2ml_apiPlanAccess($listedOwner, (string) $orgHandle);
@@ -431,21 +493,21 @@ foreach ($apiKeys as $listedKey)
             <i class="fas fa-key" aria-hidden="true"></i> API Keys
         </h1>
 
-        <?php if ($actionSuccess !== '' && $createdKeyPlaintext === null) { ?>
+        <?php if ($actionSuccess !== '' && $createdKeyPlaintext === null) { // Show the success message, unless the new key panel below is showing. ?>
         <div class="alert alert-success" role="status">
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionSuccess); ?>
         </div>
         <?php } ?>
 
-        <?php if ($actionError !== '') { ?>
+        <?php if ($actionError !== '') { // Show the error message when there is one. ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionError); ?>
         </div>
         <?php } ?>
 
-        <?php if ($createdKeyPlaintext !== null) { ?>
+        <?php if ($createdKeyPlaintext !== null) { // A key was just made, so show it this once. ?>
         <!-- ================================================================ -->
         <!-- One-time plaintext key panel — never shown again after this      -->
         <!-- ================================================================ -->
@@ -487,7 +549,7 @@ foreach ($apiKeys as $listedKey)
         </div>
         <?php } ?>
 
-        <?php if ($createAccess === 'not_included') { ?>
+        <?php if ($createAccess === 'not_included') { // The plan has no API access, so say why instead of offering the form. ?>
         <!-- ================================================================ -->
         <!-- This plan has no API access (#328)                                -->
         <!-- ================================================================ -->
@@ -528,10 +590,10 @@ foreach ($apiKeys as $listedKey)
         <!-- ================================================================ -->
         <div class="card shadow-sm mb-4">
             <div class="card-header">
-                <h2 class="h5 mb-0">Your API Keys (<?php echo count($apiKeys); ?>)</h2>
+                <h2 class="h5 mb-0">Your API Keys (<?php echo count($apiKeys); // How many keys are listed. ?>)</h2>
             </div>
 
-            <?php if (empty($apiKeys)) { ?>
+            <?php if (empty($apiKeys)) { // No keys yet, so say so. ?>
             <div class="card-body text-center text-body-secondary py-4">
                 <i class="fas fa-key fa-2x mb-2" aria-hidden="true"></i>
                 <p class="mb-0">No API keys created yet.</p>
@@ -568,11 +630,13 @@ foreach ($apiKeys as $listedKey)
                         // form-handling variable of that name earlier in this file.
                         $rowExpiresAtValue = null;
 
+                        // Use the stored expiry date when there is one.
                         if ($keyRow['expiresAt'] !== null)
                         {
                             $rowExpiresAtValue = (string) $keyRow['expiresAt'];
                         }
 
+                        // Work out whether the key has expired.
                         $isExpired = g2ml_apiKeyIsExpired($rowExpiresAtValue, time());
 
                         if ($isRevoked)
@@ -658,6 +722,7 @@ foreach ($apiKeys as $listedKey)
                                 <?php
                                 $rowScopes = $keyRow['permissions'];
 
+                                // Show no permissions when they are not stored as a list.
                                 if (!is_array($rowScopes))
                                 {
                                     $rowScopes = [];
@@ -727,7 +792,7 @@ foreach ($apiKeys as $listedKey)
             <?php } ?>
         </div>
 
-        <?php if ($createAccess === 'allowed') { ?>
+        <?php if ($createAccess === 'allowed') { // Offer the create form only when the plan allows API access. ?>
         <!-- ================================================================ -->
         <!-- Create API Key Form                                               -->
         <!-- ================================================================ -->
@@ -743,6 +808,7 @@ foreach ($apiKeys as $listedKey)
                     <input type="hidden" name="action_type" value="create_key">
 
                     <?php
+                    // The key name box.
                     echo formField([
                         'id'       => 'key-name',
                         'name'     => 'key_name',
@@ -757,7 +823,7 @@ foreach ($apiKeys as $listedKey)
                     <fieldset class="mb-3">
                         <legend class="form-label h6">
                             Permissions <span class="text-danger" aria-hidden="true">*</span>
-                            <?php if (function_exists('srOnly')) { echo srOnly('(required, select at least one)'); } ?>
+                            <?php if (function_exists('srOnly')) { echo srOnly('(required, select at least one)'); } // Tell screen readers the field is required. ?>
                         </legend>
                         <div class="row">
                             <?php foreach ($availableScopes as $scopeValue) { ?>
@@ -771,6 +837,7 @@ foreach ($apiKeys as $listedKey)
                                 $scopeLabel = $scopeValue;
                             }
 
+                            // Make an id for the box from the permission's name, turning anything but letters and numbers into hyphens.
                             $scopeInputID = 'scope-' . preg_replace('/[^a-zA-Z0-9]/', '-', $scopeValue);
 
                             // Tick again the boxes that were ticked in a failed attempt (#286).

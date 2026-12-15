@@ -2,7 +2,7 @@
     "note": "House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline",
     "rulesVersion": 2,
     "rulesNote": "Version 2: inline HTML is split per line, so each block of a page template is its own group; groups of declare/use/require, a lone final return and lone closers are exempt; scripts/ is scanned; anonymous class members are not statements. Version 1 was the first set of comment rules (#336 P0).",
-    "total": 12299,
+    "total": 11900,
     "files": {
         "tests/bootstrap.php": {
             "HouseStyle.Comments.GroupComment.Missing": 22
@@ -722,63 +722,9 @@
         "tests/unit/validating_countdown_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 9
         },
-        "web/Go2My.Link/_admin/public_html/analytics-export.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 47,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
-        },
-        "web/Go2My.Link/_admin/public_html/api/consent/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 1
-        },
-        "web/Go2My.Link/_admin/public_html/cron.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 18,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
-        },
-        "web/Go2My.Link/_admin/public_html/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 13,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
-        },
-        "web/Go2My.Link/_admin/public_html/offline.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 3
-        },
-        "web/Go2My.Link/_admin/public_html/pages/analytics/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 58,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
-        },
-        "web/Go2My.Link/_admin/public_html/pages/api-keys/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 40,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7
-        },
-        "web/Go2My.Link/_admin/public_html/pages/home.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 9,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/Go2My.Link/_admin/public_html/pages/links/create/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 13,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 16
-        },
-        "web/Go2My.Link/_admin/public_html/pages/links/edit/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 22,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 9
-        },
-        "web/Go2My.Link/_admin/public_html/pages/links/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 29,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 9
-        },
-        "web/Go2My.Link/_admin/public_html/pages/linkspage/create/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 29,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 11
-        },
         "web/Go2My.Link/_admin/public_html/pages/linkspage/edit/index.php": {
             "HouseStyle.Comments.GroupComment.Missing": 114,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 31
-        },
-        "web/Go2My.Link/_admin/public_html/pages/linkspage/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 28,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
-        },
-        "web/Go2My.Link/_admin/public_html/pages/linkspage/preview/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 19,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
         },
         "web/Go2My.Link/_admin/public_html/pages/org/create/index.php": {
             "HouseStyle.Comments.GroupComment.Missing": 14,

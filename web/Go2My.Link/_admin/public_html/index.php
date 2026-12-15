@@ -47,10 +47,12 @@ if (function_exists('header_remove'))
 // Path: Go2My.Link/.auth/auth_creds.php (two levels up from _admin/public_html)
 // ============================================================================
 
+// Work out where this component's credentials file is (two folders up, in .auth).
 $componentAuthPath = dirname(__DIR__, 2)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
 
+// Load the credentials when the file exists; otherwise write a line to the error log.
 if (file_exists($componentAuthPath))
 {
     require_once $componentAuthPath;
@@ -65,6 +67,7 @@ else
 // 🏷️ Step 2: Define Component Constants
 // ============================================================================
 
+// Say which part of the site this is, for the shared code that follows.
 define('G2ML_COMPONENT',        'Admin');
 define('G2ML_COMPONENT_NAME',   'Admin Dashboard');
 define('G2ML_COMPONENT_DOMAIN', 'admin.go2my.link');
@@ -144,6 +147,7 @@ if (!$isSignOutPage)
 // web/_functions/data_rights.php's section docblock for the rationale.
 // ============================================================================
 
+// A data export download is sent here, with its own headers, and nothing else is printed.
 if ($resolved['segments'] === ['privacy', 'export'] && isset($_GET['download']))
 {
     g2ml_handleDataExportDownloadRequest();
@@ -154,17 +158,30 @@ if ($resolved['segments'] === ['privacy', 'export'] && isset($_GET['download']))
 // 📄 Step 6: Render the Page
 // ============================================================================
 
+// Either render the page the router found, or fall through to the error and home handling below.
 if ($resolved['file'] !== null)
 {
     // The page runs FIRST, into a buffer, and the header is printed after
     // it, so a page's own title, description, status code and redirects
     // take effect (#278).
-    $requestMethod  = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
-    $requestAddress = (string) ($_SERVER['REQUEST_URI'] ?? '');
+    // Use the request method, or GET when the web server did not give one.
+    $requestMethod = 'GET';
+    if (isset($_SERVER['REQUEST_METHOD']))
+    {
+        $requestMethod = (string) $_SERVER['REQUEST_METHOD']; // Given by the web server.
+    }
+
+    // Use the requested address, or an empty one when the web server did not give it.
+    $requestAddress = '';
+    if (isset($_SERVER['REQUEST_URI']))
+    {
+        $requestAddress = (string) $_SERVER['REQUEST_URI']; // Given by the web server.
+    }
 
     // What to show after a redirect that followed a successful change (#293).
     $GLOBALS['_g2ml_saved'] = g2ml_afterSaveTake($requestMethod, $requestAddress);
 
+    // Run the page into a buffer and keep what it printed.
     ob_start();
     require $resolved['file'];
     $pageHtml = ob_get_clean();
@@ -173,12 +190,14 @@ if ($resolved['file'] !== null)
     // so that reloading the result does not send the form again.
     $afterSaveAddress = g2ml_afterSaveRedirectAddress($requestMethod, $requestAddress);
 
+    // Send the browser to the redirect address when there is one, and stop here.
     if ($afterSaveAddress !== '')
     {
         header('Location: ' . $afterSaveAddress, true, 303);
         exit;
     }
 
+    // Print the header and navigation, then the page that already ran, then the footer.
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'header.php';
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'nav.php';
     echo $pageHtml;
@@ -195,15 +214,18 @@ else
     // The error pages are the main site's own files, so the dashboard shows
     // the same branded, translated text instead of a second copy that could
     // drift apart. Their "Go Home" button goes to "/", the dashboard home here.
+    // The four error routes, the route with slashes and blanks trimmed, and no error code yet.
     $errorRoutes = ['errors/400', 'errors/403', 'errors/404', 'errors/500'];
     $cleanRoute  = trim($route, '/ ');
     $errorCode   = '';
 
+    // When the route is one of the four error routes, the code is the part after 'errors/'.
     if (in_array($cleanRoute, $errorRoutes, true))
     {
         $errorCode = substr($cleanRoute, strlen('errors/'));
     }
 
+    // With no error code and no route at all, show the dashboard home page.
     if ($errorCode === '' && $route === '')
     {
         // No route — render the dashboard home page (buffered first, #278)
@@ -211,6 +233,7 @@ else
         require __DIR__ . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'home.php';
         $pageHtml = ob_get_clean();
 
+        // Print the header and navigation, then the home page, then the footer.
         require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'header.php';
         require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'nav.php';
         echo $pageHtml;
@@ -218,11 +241,13 @@ else
     }
     else
     {
+        // A route that matched no page has no error code yet, so make it a 404 and log the view.
         if ($errorCode === '')
         {
             // A route that matches no page: a real 404
             $errorCode = '404';
 
+            // Record the missing page in the activity log, with the route that was asked for.
             logActivity('page_view', 'not_found', 404, [
                 'logData' => ['route' => $route],
             ]);
@@ -232,6 +257,7 @@ else
         // here too so the plain fallback below has them as well.
         http_response_code((int) $errorCode);
 
+        // Plain English titles, used when the translation function is not available.
         $errorTitleFallbacks = [
             '400' => '400 — Bad Request',
             '403' => '403 — Forbidden',
@@ -239,6 +265,7 @@ else
             '500' => '500 — Server Error',
         ];
 
+        // Use the translated title when translation is available, otherwise the plain one.
         if (function_exists('__'))
         {
             $pageTitle = __('error.' . $errorCode . '_title');
@@ -248,6 +275,7 @@ else
             $pageTitle = $errorTitleFallbacks[$errorCode];
         }
 
+        // Work out where the main site's own page file for this error code is.
         $errorPageFile = G2ML_ROOT
             . DIRECTORY_SEPARATOR . 'Go2My.Link'
             . DIRECTORY_SEPARATOR . 'public_html'
@@ -261,6 +289,7 @@ else
         // description take effect (#278).
         ob_start();
 
+        // Run the main site's error page when its file exists; otherwise print a plain fallback.
         // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- the path is built from an error code checked against a fixed list
         if (file_exists($errorPageFile))
         {
@@ -269,6 +298,7 @@ else
         else
         {
             // Plain fallback, used only if the main site's page is missing
+            // Use the translated label for the button when translation is available.
             if (function_exists('__'))
             {
                 $goHomeLabel = __('error.go_home');
@@ -278,6 +308,7 @@ else
                 $goHomeLabel = 'Go Home';
             }
 
+            // Print the code, the title and a link back to the dashboard home.
             echo '<div class="container py-5 text-center">';
             echo '<h1 class="display-4">' . g2ml_sanitiseOutput($errorCode) . '</h1>';
             echo '<p class="lead">' . g2ml_sanitiseOutput($pageTitle) . '</p>';
@@ -285,8 +316,10 @@ else
             echo '</div>';
         }
 
+        // Take what the error page printed out of the buffer.
         $pageHtml = ob_get_clean();
 
+        // Print the header and navigation, then the error page, then the footer.
         require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'header.php';
         require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'nav.php';
         echo $pageHtml;

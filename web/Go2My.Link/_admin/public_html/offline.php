@@ -38,15 +38,18 @@ if (function_exists('header_remove'))
     header_remove('X-Powered-By');
 }
 
+// Work out where this component's own credentials file is (two folders up, in .auth).
 $componentAuthPath = dirname(__DIR__, 2)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
 
+// Load the credentials file only when it exists, so a missing file does not stop the page.
 if (file_exists($componentAuthPath))
 {
     require_once $componentAuthPath;
 }
 
+// Say which part of the site this is, for the shared code that follows.
 define('G2ML_COMPONENT',        'Admin');
 define('G2ML_COMPONENT_NAME',   'Admin Dashboard');
 define('G2ML_COMPONENT_DOMAIN', 'admin.go2my.link');

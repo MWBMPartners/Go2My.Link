@@ -121,6 +121,7 @@ if (function_exists('header_remove'))
 // and cannot race this request for the advisory lock.
 // ============================================================================
 
+// Mark this request as the dispatch entry point.
 define('G2ML_CRON_DISPATCH', true);
 
 // A 500 or 503 from here is a line of plain text, not a web page (#292).
@@ -130,6 +131,7 @@ define('G2ML_ERROR_FORMAT', 'text');
 // 📦 Step 1: Load Component Auth Credentials (mirrors analytics-export.php)
 // ============================================================================
 
+// Work out where this component's credentials file is (two folders up, in .auth).
 $componentAuthPath = dirname(__DIR__, 2)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
@@ -148,6 +150,7 @@ else
 // 🏷️ Step 2: Define Component Constants (mirrors analytics-export.php)
 // ============================================================================
 
+// Say which part of the site this is, for the shared code that follows.
 define('G2ML_COMPONENT',        'Admin');
 define('G2ML_COMPONENT_NAME',   'Admin Dashboard');
 define('G2ML_COMPONENT_DOMAIN', 'admin.go2my.link');
@@ -182,6 +185,7 @@ require_once G2ML_ROOT
 // before any setting is read, with the same generic 404 as every other refusal.
 // ============================================================================
 
+// Refuse the request when this copy of the site is not the live one.
 if (!g2ml_cleanupAllowed())
 {
     if (g2ml_currentCopyChannel() === 'unknown')
@@ -189,6 +193,7 @@ if (!g2ml_cleanupAllowed())
         g2ml_serverLog('[Go2My.Link] WARNING: timed jobs refused because this copy is not marked as live. See .g2ml-channel in docs/DEPLOYMENT.md.');
     }
 
+    // Answer with the generic 404 and stop.
     g2ml_cronEmitNotFound();
 }
 
@@ -196,8 +201,14 @@ if (!g2ml_cleanupAllowed())
 // 🔐 Step 4: Method Guard — GET and POST only.
 // ============================================================================
 
-$requestMethod = $_SERVER['REQUEST_METHOD'] ?? '';
+// Read the request method (only GET and POST are let through, below).
+$requestMethod = ''; // Empty when the web server gave no method.
+if (isset($_SERVER['REQUEST_METHOD']))
+{
+    $requestMethod = $_SERVER['REQUEST_METHOD']; // The method the web server gave.
+}
 
+// Refuse any method but GET and POST with a 405 and stop.
 if ($requestMethod !== 'GET' && $requestMethod !== 'POST')
 {
     http_response_code(405);
@@ -216,6 +227,7 @@ if ($requestMethod !== 'GET' && $requestMethod !== 'POST')
 // is deliberately indistinguishable from a file that does not exist.
 // ============================================================================
 
+// Read the cron switch; it is off unless set to true.
 $cronEnabled = getSetting('cron.enabled', false);
 
 if ($cronEnabled !== true)
@@ -228,6 +240,7 @@ if ($cronEnabled !== true)
 // let in: the same 404.
 $timedJobsLibrary = G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'timed_jobs.php';
 
+// Refuse (as a 404) when the timed jobs library file is missing.
 if (!file_exists($timedJobsLibrary))
 {
     g2ml_serverLog('[Go2My.Link] ERROR: timed jobs refused because _functions/timed_jobs.php is missing. Upload web/_functions in full.');
@@ -258,6 +271,7 @@ if (g2ml_timedJobsTokenMatches($providedToken, $storedHash, $storedToken) !== tr
         ]);
     }
 
+    // Answer with the generic 404 and stop.
     g2ml_cronEmitNotFound();
 }
 
@@ -266,7 +280,12 @@ if (g2ml_timedJobsTokenMatches($providedToken, $storedHash, $storedToken) !== tr
 // can never be used as an existence oracle for the endpoint.
 // ============================================================================
 
-$rawJob  = $_GET['job'] ?? null;
+// Read the job name from the address; it is checked after the sign-in test.
+$rawJob = null; // No job named in the address.
+if (isset($_GET['job']))
+{
+    $rawJob = $_GET['job']; // The job named in the address, checked below.
+}
 
 // A list ("?job[]=x") was emptied by page_init.php, and empty means "run every
 // job". Refuse it instead (#292).
@@ -275,8 +294,10 @@ if (g2ml_queryValueWasList('job'))
     $rawJob = [];
 }
 
+// Turn the job name into a known job name, or null when it is not one.
 $jobName = g2ml_cronNormaliseJobName($rawJob);
 
+// Refuse an unknown job name with a 400 and stop.
 if ($jobName === null)
 {
     http_response_code(400);
@@ -294,23 +315,32 @@ if ($jobName === null)
 
 // What started this run, for its record only (?via=, set by the instructions
 // on the staff screen for each method; #178).
-$triggerSource = g2ml_timedJobsNormaliseSource($_GET['via'] ?? null);
+// Read the label for this run from the address.
+$viaParameter = null; // No ?via= given.
+if (isset($_GET['via']))
+{
+    $viaParameter = $_GET['via']; // The label given in the address.
+}
+$triggerSource = g2ml_timedJobsNormaliseSource($viaParameter);
 
 // Maintenance mode: this run is skipped, and the next one does the work (#383 W5).
 if (g2ml_maintenanceSkipsBackgroundWork())
 {
     g2ml_timedJobsRecordRun(gmdate('Y-m-d H:i:s'), $jobName, $triggerSource, 'skipped', ['reason' => 'maintenance'], 0);
 
+    // Say the run was skipped because of maintenance, then stop.
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['status' => 'skipped', 'reason' => 'maintenance']);
     exit;
 }
 
+// If another run holds the lock, record that this call was skipped, answer 200 and stop.
 if (g2ml_cronAcquireLock() !== true)
 {
     g2ml_timedJobsRecordRun(gmdate('Y-m-d H:i:s'), $jobName, $triggerSource, 'skipped', ['reason' => 'already_running'], 0);
 
+    // Answer that the run was skipped.
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['status' => 'skipped', 'reason' => 'already_running']);
@@ -322,6 +352,7 @@ if (g2ml_cronAcquireLock() !== true)
 // finally block regardless of outcome; connection close is the backstop.
 // ============================================================================
 
+// Run the jobs, and always release the lock afterwards.
 try
 {
     $maxRuntimeSeconds = g2ml_cronClampInt(getSetting('cron.max_runtime_seconds', 50), 1, 300, 50);
@@ -348,6 +379,7 @@ $problemJobs = g2ml_timedJobsProblemJobs($report); // Names of the jobs that had
 $actorProblem = (isset($report['jobs']['deletion']['error']) && $report['jobs']['deletion']['error'] === 'actor_not_configured');
 $report['jobs'] = g2ml_timedJobsRunSummary($report['jobs']);
 
+// Record the run for the staff screen, with counts only.
 g2ml_timedJobsRecordRun(
     (string) $report['startedAt'],
     $jobName,

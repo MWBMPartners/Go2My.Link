@@ -85,6 +85,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   comment on every group of lines (242 added). The behaviour is meant to be exactly the same. The pages were drawn before
   and after in about 280 situations (signed out, bad or missing form token, missing fields, CAPTCHA and rate limit
   outcomes and more) with identical output. The saved house-style list went down from 13,775 to 13,503.
+- 🔄 Piece 11a: fourteen dashboard files in `web/Go2My.Link/_admin/public_html/` (`index.php`, `cron.php`,
+  `offline.php`, `analytics-export.php`, `api/consent/index.php`, and the pages `home`, `analytics`, `api-keys`,
+  `links` (list, create, edit) and `linkspage` (list, create, preview)) now follow the house style completely (D-053,
+  D-156): no `??` (70 gone, each now an `isset()` if/else, with a named temporary where it sat inside another
+  expression) and a comment on every group of lines (329 added). The behaviour is meant to be exactly the same. The
+  saved house-style list went down from 12,571 to 12,172.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

@@ -113,6 +113,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('analytics.title');
 } else {
@@ -124,8 +125,16 @@ if (function_exists('__')) {
     $pageDesc = 'View click analytics and performance for your organisation\'s short links.';
 }
 
+// Find the signed-in person and their organisation.
 $currentUser = getCurrentUser();
 $orgHandle   = $currentUser['orgHandle'];
+
+// The person's user number, or 0 when the session record has none.
+$analyticsUserUID = 0;
+if (isset($currentUser['userUID']))
+{
+    $analyticsUserUID = (int) $currentUser['userUID']; // Kept as a whole number.
+}
 
 // ============================================================================
 // 🔒 Local helpers — link-building only (no SQL, no external calls)
@@ -166,11 +175,13 @@ function _analyticsPageURL(?string $shortCode, array $extraArgs): string
 {
     $args = $extraArgs;
 
+    // Add the short code to the query when one was given.
     if ($shortCode !== null)
     {
         $args['code'] = $shortCode;
     }
 
+    // With no query at all, the address is just the analytics page.
     if (count($args) === 0)
     {
         return '/analytics';
@@ -202,6 +213,7 @@ function _analyticsExportURL(?string $shortCode, array $range, string $type, arr
 {
     $args = array_merge(['type' => $type], _analyticsCurrentRangeQueryArgs($range), $extraArgs);
 
+    // Add the short code to the query when one was given.
     if ($shortCode !== null)
     {
         $args['code'] = $shortCode;
@@ -226,12 +238,14 @@ function _analyticsRenderCsvLink(?string $shortCode, array $range, string $type,
 {
     $exportURL = _analyticsExportURL($shortCode, $range, $type, $extraArgs);
 
+    // Use the translated link label when translation is available, otherwise a plain one.
     if (function_exists('__')) {
         $csvLinkLabel = __('analytics.export_csv');
     } else {
         $csvLinkLabel = 'Download CSV';
     }
 
+    // Print the link: its address, the CSV icon and the label.
     echo '<a href="' . g2ml_sanitiseOutput($exportURL) . '" class="btn btn-sm btn-outline-secondary g2ml-csv-export-link">';
     echo '<i class="fas fa-file-csv" aria-hidden="true"></i> ';
     echo g2ml_sanitiseOutput($csvLinkLabel);
@@ -248,22 +262,27 @@ function _analyticsRenderCsvLink(?string $shortCode, array $range, string $type,
 // exactly as links/index.php does. A real-org user keeps org-wide analytics
 // ($analyticsUserScope stays null). See web/_functions/analytics.php (#165).
 
+// No narrowing to one person's links unless the next check says so.
 $analyticsUserScope = null;
 
+// For the shared "[default]" organisation, limit the figures to the caller's own links.
 if ($orgHandle === '[default]')
 {
-    $analyticsUserScope = (int) ($currentUser['userUID'] ?? 0);
+    $analyticsUserScope = $analyticsUserUID; // The caller's own user number.
 }
 
 // ============================================================================
 // 🔗 ?code= drill-down — validate shape, then confirm org ownership
 // ============================================================================
 
+// No drill-down code yet, and no title for one.
 $shortCode      = null;
 $shortCodeTitle = '';
 
+// The code asked for; it stays empty unless the address gives text.
 $rawCode = '';
 
+// Take the code from the address when it is text, with blank characters trimmed.
 if (isset($_GET['code']) && is_string($_GET['code']))
 {
     $rawCode = trim($_GET['code']);
@@ -293,10 +312,15 @@ if ($rawCode !== '')
             );
         }
 
+        // Use the code only when the lookup found a row; no row or a database failure leaves it null.
         if ($codeRow !== null && $codeRow !== false)
         {
             $shortCode      = (string) $codeRow['shortCode'];
-            $shortCodeTitle = (string) ($codeRow['title'] ?? '');
+            // Use the link's title when it has one.
+            if (isset($codeRow['title']))
+            {
+                $shortCodeTitle = (string) $codeRow['title']; // The stored title.
+            }
         }
     }
 
@@ -313,27 +337,34 @@ $linkNotFound = (isset($_GET['code']) && $shortCode === null && ($rawCode !== ''
 // 📆 Date range — presets (7/30/90, default 30) or a validated custom range
 // ============================================================================
 
+// No range preset yet; it is set below when the address gives text.
 $rawRangeParam = null;
 
+// Take the range preset from the address when it is text.
 if (isset($_GET['range']) && is_string($_GET['range']))
 {
     $rawRangeParam = $_GET['range'];
 }
 
+// No start date yet; it is set below when the address gives text.
 $rawFromParam = null;
 
+// Take the start date from the address when it is text.
 if (isset($_GET['from']) && is_string($_GET['from']))
 {
     $rawFromParam = $_GET['from'];
 }
 
+// No end date yet; it is set below when the address gives text.
 $rawToParam = null;
 
+// Take the end date from the address when it is text.
 if (isset($_GET['to']) && is_string($_GET['to']))
 {
     $rawToParam = $_GET['to'];
 }
 
+// Work out the date range from those three values; bad input falls back to the default.
 $range  = g2ml_analyticsDashboardResolveRange($rawRangeParam, $rawFromParam, $rawToParam);
 
 // What to say where the dates shown are not the dates asked for (#293).
@@ -341,7 +372,7 @@ $rangeProblems = g2ml_analyticsDashboardRangeProblems($rawRangeParam, $rawFromPa
 
 // The plan's statistics window (#259): applied here, on the server, so that no
 // address typed by hand can reach older figures.
-$windowDays = g2ml_analyticsWindowDays((string) $orgHandle, (int) ($currentUser['userUID'] ?? 0));
+$windowDays = g2ml_analyticsWindowDays((string) $orgHandle, $analyticsUserUID);
 $range      = g2ml_analyticsDashboardApplyWindow($range, $windowDays, time());
 $bucket = g2ml_analyticsDashboardBucketForRangeDays($range['rangeDays']);
 
@@ -349,10 +380,12 @@ $bucket = g2ml_analyticsDashboardBucketForRangeDays($range['rangeDays']);
 // 📊 Fetch every aggregate from the #41 data layer — org-scoped throughout
 // ============================================================================
 
+// Fetch the totals, the clicks over time and the scan sources.
 $totals         = g2ml_analyticsTotals($orgHandle, $shortCode, $range['from'], $range['to'], $analyticsUserScope);
 $clicksOverTime = g2ml_analyticsClicksOverTime($orgHandle, $shortCode, $range['from'], $range['to'], $bucket, $analyticsUserScope);
 $scanSources    = g2ml_analyticsScanSources($orgHandle, $shortCode, $range['from'], $range['to'], $analyticsUserScope);
 
+// No top links yet; they are fetched below only for the overall view.
 $topLinks = [];
 
 if ($shortCode === null)
@@ -362,6 +395,7 @@ if ($shortCode === null)
     $topLinks = g2ml_analyticsTopLinks($orgHandle, $range['from'], $range['to'], 8, $analyticsUserScope);
 }
 
+// Fetch the breakdowns by browser, operating system, device and referrer.
 $browserBreakdown  = g2ml_analyticsBreakdown($orgHandle, $shortCode, 'browserName', $range['from'], $range['to'], 6, $analyticsUserScope);
 $osBreakdown       = g2ml_analyticsBreakdown($orgHandle, $shortCode, 'osName', $range['from'], $range['to'], 6, $analyticsUserScope);
 $deviceBreakdown   = g2ml_analyticsBreakdown($orgHandle, $shortCode, 'deviceType', $range['from'], $range['to'], 6, $analyticsUserScope);
@@ -371,9 +405,10 @@ $refererBreakdown  = g2ml_analyticsBreakdown($orgHandle, $shortCode, 'requestRef
 // until an operator turns analytics.geolocation_enabled on AND deploys a
 // GeoIP database). Read only when the plan includes country figures (#259,
 // D-046); otherwise the widget below says they are not included.
-$countryAllowed   = g2ml_analyticsCountryAllowed((string) $orgHandle, (int) ($currentUser['userUID'] ?? 0));
+$countryAllowed   = g2ml_analyticsCountryAllowed((string) $orgHandle, $analyticsUserUID);
 $countryBreakdown = [];
 
+// Fetch the country breakdown only when the plan includes country figures.
 if ($countryAllowed === true)
 {
     $countryBreakdown = g2ml_analyticsBreakdown($orgHandle, $shortCode, 'countryCode', $range['from'], $range['to'], 8, $analyticsUserScope);
@@ -383,6 +418,7 @@ if ($countryAllowed === true)
 // 🧮 Human/bot percentages for the totals cards (guard divide-by-zero)
 // ============================================================================
 
+// Work out the human and bot percentages; with no clicks both are 0.
 if ($totals['totalClicks'] > 0)
 {
     $humanPercent = round(($totals['humanClicks'] / $totals['totalClicks']) * 100, 1);
@@ -398,6 +434,7 @@ else
 // 🔗 Get default short domain (for a friendly link label in Top Links)
 // ============================================================================
 
+// Find the default short domain for the link labels, or use a plain fallback.
 if (function_exists('getDefaultShortDomain')) {
     $shortDomain = getDefaultShortDomain($orgHandle);
 } else {
@@ -412,6 +449,7 @@ if (function_exists('getDefaultShortDomain')) {
 // request's User-Agent/Referer headers).
 // ============================================================================
 
+// The data the charts are drawn from.
 $chartPayload = [
     'clicksOverTime' => $clicksOverTime,
     'topLinks'       => $topLinks,
@@ -424,11 +462,13 @@ $chartPayload = [
     'scanSources' => $scanSources,
 ];
 
+// Turn it into JSON that is safe to put inside a script block.
 $chartPayloadJSON = json_encode(
     $chartPayload,
     JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE
 );
 
+// If that failed, use an empty JSON object.
 if ($chartPayloadJSON === false)
 {
     $chartPayloadJSON = '{}';
@@ -443,7 +483,7 @@ if ($chartPayloadJSON === false)
 <section class="py-4" aria-labelledby="analytics-heading">
     <div class="container">
 
-        <?php if ($shortCode !== null) { ?>
+        <?php if ($shortCode !== null) { // Show a link back to all links when one link is being viewed. ?>
         <p class="mb-2">
             <a href="<?php echo g2ml_sanitiseOutput(_analyticsPageURL(null, _analyticsCurrentRangeQueryArgs($range))); ?>" class="text-decoration-none">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i>
@@ -455,11 +495,11 @@ if ($chartPayloadJSON === false)
         <div class="d-flex justify-content-between align-items-center mb-2">
             <h1 id="analytics-heading" class="h2 mb-0">
                 <i class="fas fa-chart-line" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('analytics.heading'); } else { echo 'Analytics'; } ?>
+                <?php if (function_exists('__')) { echo __('analytics.heading'); } else { echo 'Analytics'; } // The page heading, translated when possible. ?>
             </h1>
         </div>
 
-        <?php if ($shortCode !== null) { ?>
+        <?php if ($shortCode !== null) { // One link is being viewed, so say which. ?>
         <p class="text-body-secondary mb-4">
             <?php
             if (function_exists('__')) {
@@ -478,7 +518,7 @@ if ($chartPayloadJSON === false)
         </p>
         <?php } ?>
 
-        <?php if ($linkNotFound) { ?>
+        <?php if ($linkNotFound) { // Say so when the link asked for was not found. ?>
         <div class="alert alert-warning" role="status" id="analytics-link-not-found">
             <?php echo g2ml_sanitiseOutput(g2ml_words('analytics.link_not_found', 'That link was not found among your links, so the figures below are for all of them. Choose a link from the list below.')); ?>
         </div>
@@ -490,32 +530,32 @@ if ($chartPayloadJSON === false)
         <div class="card shadow-sm mb-4">
             <div class="card-body py-3">
                 <h2 class="h6 mb-2">
-                    <?php if (function_exists('__')) { echo __('analytics.range_heading'); } else { echo 'Date range'; } ?>
+                    <?php if (function_exists('__')) { echo __('analytics.range_heading'); } else { echo 'Date range'; } // The heading, translated when possible. ?>
                 </h2>
 
                 <p class="small text-body-secondary mb-2" id="analytics-utc-days-note">
                     <?php echo g2ml_sanitiseOutput(g2ml_words('analytics.utc_days_note', 'Statistics are counted by UTC day, not by your profile time zone. The dates here are UTC dates, so a click near midnight may count on the day before or after the one you saw.')); // Daily figures are not shifted (#353). ?>
                 </p>
 
-                <?php if ($windowDays !== null) { ?>
+                <?php if ($windowDays !== null) { // Say how far back the plan's window goes, when it has one. ?>
                 <p class="small text-body-secondary mb-2" id="analytics-window-note">
                     <?php if (function_exists('__')) { echo g2ml_sanitiseOutput(__('analytics.window_note', ['days' => $windowDays])); } else { echo g2ml_sanitiseOutput('Your plan shows the last ' . $windowDays . ' days of statistics. This limits what you can see; it does not delete older figures.'); } ?>
                 </p>
                 <?php } ?>
 
-                <?php if (in_array('dates_unusable', $rangeProblems, true)) { ?>
+                <?php if (in_array('dates_unusable', $rangeProblems, true)) { // Warn when the dates could not be used. ?>
                 <div class="alert alert-warning py-2" role="status" id="analytics-dates-unusable">
                     <?php echo g2ml_sanitiseOutput(g2ml_words('analytics.dates_unusable', 'Those dates could not be used, so the figures below do not use them. Choose both a From and a To date, with From no later than To.')); ?>
                 </div>
                 <?php } ?>
 
-                <?php if (in_array('dates_shortened', $rangeProblems, true)) { ?>
+                <?php if (in_array('dates_shortened', $rangeProblems, true)) { // Warn when the start date was moved later. ?>
                 <div class="alert alert-warning py-2" role="status" id="analytics-dates-shortened">
                     <?php echo g2ml_sanitiseOutput(g2ml_words('analytics.dates_shortened', 'One view can cover at most 366 days, so the start date has been moved later.')); ?>
                 </div>
                 <?php } ?>
 
-                <?php if (in_array('preset_unknown', $rangeProblems, true)) { ?>
+                <?php if (in_array('preset_unknown', $rangeProblems, true)) { // Warn when the period asked for is not one on offer. ?>
                 <div class="alert alert-warning py-2" role="status" id="analytics-preset-unknown">
                     <?php echo g2ml_sanitiseOutput(g2ml_words('analytics.preset_unknown', 'That period is not one on offer, so the figures below are for the default period. Choose one of the periods below.')); ?>
                 </div>
@@ -531,7 +571,7 @@ if ($chartPayloadJSON === false)
                 </div>
                 <?php } ?>
 
-                <div class="btn-group mb-2" role="group" aria-label="<?php if (function_exists('__')) { echo g2ml_sanitiseOutput(__('analytics.range_heading')); } else { echo 'Date range'; } ?>">
+                <div class="btn-group mb-2" role="group" aria-label="<?php if (function_exists('__')) { echo g2ml_sanitiseOutput(__('analytics.range_heading')); } else { echo 'Date range'; } // The label for the group of range buttons, translated when possible. ?>">
                     <?php
                     $presetLabels = [
                         '7'  => 'analytics.range_7',
@@ -562,31 +602,39 @@ if ($chartPayloadJSON === false)
                             continue;
                         }
 
+                        // Whether this choice is the one now shown.
                         $isActivePreset = ($range['rangeLabel'] === $presetValueString);
 
+                        // Start with the outline style for this button.
                         $presetClass = 'btn btn-outline-primary';
 
+                        // Use the solid style for the active choice.
                         if ($isActivePreset)
                         {
                             $presetClass = 'btn btn-primary';
                         }
 
+                        // Print the link for this choice, keeping the chosen code.
                         echo '<a href="' . g2ml_sanitiseOutput(_analyticsPageURL($shortCode, ['range' => $presetValueString])) . '"';
                         echo ' class="' . $presetClass . '"';
 
+                        // Mark the active choice for screen readers.
                         if ($isActivePreset)
                         {
                             echo ' aria-current="true"';
                         }
 
+                        // Close the link's opening tag.
                         echo '>';
 
+                        // Print the choice's label, translated when possible.
                         if (function_exists('__')) {
                             echo g2ml_sanitiseOutput(__($presetKey));
                         } else {
                             echo g2ml_sanitiseOutput($presetFallbacks[$presetValue]);
                         }
 
+                        // Close the link.
                         echo '</a>';
                     }
                     ?>
@@ -642,7 +690,7 @@ if ($chartPayloadJSON === false)
                 <div class="card shadow-sm h-100">
                     <div class="card-body text-center">
                         <i class="fas fa-mouse-pointer fa-2x text-primary mb-2" aria-hidden="true"></i>
-                        <p class="display-6 fw-bold mb-0"><?php echo number_format($totals['totalClicks']); ?></p>
+                        <p class="display-6 fw-bold mb-0"><?php echo number_format($totals['totalClicks']); // The total number of clicks. ?></p>
                         <p class="text-body-secondary mb-0">
                             <?php if (function_exists('__')) { echo __('analytics.stat_total_clicks'); } else { echo 'Total Clicks'; } ?>
                         </p>
@@ -707,7 +755,7 @@ if ($chartPayloadJSON === false)
             <div class="card-body">
                 <figure class="g2ml-chart-figure">
                     <h2 class="h5">
-                        <?php if (function_exists('__')) { echo __('analytics.chart_clicks_over_time'); } else { echo 'Clicks Over Time'; } ?>
+                        <?php if (function_exists('__')) { echo __('analytics.chart_clicks_over_time'); } else { echo 'Clicks Over Time'; } // The chart heading, translated when possible. ?>
                     </h2>
                     <figcaption class="g2ml-chart-figcaption text-body-secondary mb-2">
                         <?php if (function_exists('__')) { echo __('analytics.chart_clicks_over_time_desc'); } else { echo 'Line chart of click counts across the selected date range.'; } ?>
@@ -725,7 +773,7 @@ if ($chartPayloadJSON === false)
                     <?php } ?>
                 </figure>
 
-                <?php if (count($clicksOverTime) > 0) { ?>
+                <?php if (count($clicksOverTime) > 0) { // Offer the data table only when there is data. ?>
                 <details class="g2ml-chart-datatable-toggle">
                     <summary>
                         <?php if (function_exists('__')) { echo __('analytics.table_toggle'); } else { echo 'View data table'; } ?>
@@ -756,7 +804,7 @@ if ($chartPayloadJSON === false)
             </div>
         </div>
 
-        <?php if ($shortCode === null) { ?>
+        <?php if ($shortCode === null) { // Top links only make sense for the overall view. ?>
         <!-- ============================================================== -->
         <!-- Top Links                                                       -->
         <!-- ============================================================== -->
@@ -782,7 +830,7 @@ if ($chartPayloadJSON === false)
                     <?php } ?>
                 </figure>
 
-                <?php if (count($topLinks) > 0) { ?>
+                <?php if (count($topLinks) > 0) { // Offer the data table only when there are links. ?>
                 <details class="g2ml-chart-datatable-toggle" open>
                     <summary>
                         <?php if (function_exists('__')) { echo __('analytics.table_toggle'); } else { echo 'View data table'; } ?>
@@ -826,6 +874,7 @@ if ($chartPayloadJSON === false)
         <!-- ============================================================== -->
         <div class="row g-4 mb-4">
             <?php
+            // The four breakdown charts to draw: each has its canvas, dimension, figures and words.
             $breakdownWidgets = [
                 [
                     'canvasID'    => 'g2ml-chart-browser',
@@ -865,6 +914,7 @@ if ($chartPayloadJSON === false)
                 ],
             ];
 
+            // Draw one chart card for each breakdown.
             foreach ($breakdownWidgets as $widget)
             {
                 if (function_exists('__')) {
@@ -903,7 +953,7 @@ if ($chartPayloadJSON === false)
                                 <?php } ?>
                             </figure>
 
-                            <?php if (count($widget['items']) > 0) { ?>
+                            <?php if (count($widget['items']) > 0) { // Offer the data table only when there are figures. ?>
                             <details class="g2ml-chart-datatable-toggle">
                                 <summary>
                                     <?php if (function_exists('__')) { echo __('analytics.table_toggle'); } else { echo 'View data table'; } ?>
@@ -946,7 +996,7 @@ if ($chartPayloadJSON === false)
         <div class="card shadow-sm mb-4">
             <div class="card-body">
                 <h2 class="h5">
-                    <?php if (function_exists('__')) { echo __('analytics.chart_referrers'); } else { echo 'Top Referrers'; } ?>
+                    <?php if (function_exists('__')) { echo __('analytics.chart_referrers'); } else { echo 'Top Referrers'; } // The heading, translated when possible. ?>
                 </h2>
                 <?php if (count($refererBreakdown) === 0) { ?>
                 <p class="text-body-secondary mb-0">
@@ -986,7 +1036,7 @@ if ($chartPayloadJSON === false)
                 <figure class="g2ml-chart-figure">
                     <h2 class="h5">
                         <i class="fas fa-qrcode" aria-hidden="true"></i>
-                        <?php if (function_exists('__')) { echo __('analytics.chart_scan_sources'); } else { echo 'QR Scan Sources'; } ?>
+                        <?php if (function_exists('__')) { echo __('analytics.chart_scan_sources'); } else { echo 'QR Scan Sources'; } // The heading, translated when possible. ?>
                     </h2>
                     <figcaption class="g2ml-chart-figcaption text-body-secondary mb-2">
                         <?php if (function_exists('__')) { echo __('analytics.chart_scan_sources_desc'); } else { echo 'Bar chart of clicks attributed to CueRCode QR scans, grouped by source.'; } ?>
@@ -1004,7 +1054,7 @@ if ($chartPayloadJSON === false)
                     <?php } ?>
                 </figure>
 
-                <?php if (count($scanSources) > 0) { ?>
+                <?php if (count($scanSources) > 0) { // Offer the data table only when there are sources. ?>
                 <details class="g2ml-chart-datatable-toggle">
                     <summary>
                         <?php if (function_exists('__')) { echo __('analytics.table_toggle'); } else { echo 'View data table'; } ?>

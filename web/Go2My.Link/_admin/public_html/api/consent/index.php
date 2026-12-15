@@ -57,12 +57,14 @@ if (function_exists('header_remove'))
 // answer comes from the dashboard: it must not be stored by the browser (#213).
 $GLOBALS['g2mlAdminArea'] = true;
 
+// Work out where the main site's shared consent endpoint file is.
 $mainSiteConsentEndpoint = dirname(__DIR__, 4)
     . DIRECTORY_SEPARATOR . 'public_html'
     . DIRECTORY_SEPARATOR . 'api'
     . DIRECTORY_SEPARATOR . 'consent'
     . DIRECTORY_SEPARATOR . 'index.php';
 
+// If that file is missing, answer with a plain JSON error instead of failing.
 if (!file_exists($mainSiteConsentEndpoint))
 {
     // Plain error_log(): the application is not loaded yet, and the line holds no personal data (#347).
@@ -74,4 +76,5 @@ if (!file_exists($mainSiteConsentEndpoint))
     exit;
 }
 
+// Hand the request over to the shared endpoint, which sends the real answer.
 require $mainSiteConsentEndpoint;

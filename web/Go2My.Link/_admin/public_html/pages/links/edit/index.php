@@ -25,6 +25,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('edit_link.title');
 } else {
@@ -36,6 +37,7 @@ if (function_exists('__')) {
     $pageDesc = 'Edit your short link settings.';
 }
 
+// Find the signed-in person and keep their user number for the queries below.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
@@ -45,6 +47,7 @@ $userUID     = $currentUser['userUID'];
 // be available. Five levels up from this folder is web/Go2My.Link/.
 $shorturlPath = dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'shorturl_create.php';
 
+// Load the shared destination check only when its file exists and it is not already loaded.
 if (file_exists($shorturlPath) && !function_exists('g2ml_validateLinkDestination'))
 {
     require_once $shorturlPath;
@@ -54,7 +57,12 @@ if (file_exists($shorturlPath) && !function_exists('g2ml_validateLinkDestination
 // Load the link
 // ============================================================================
 
-$shortCode = g2ml_sanitiseInput($_GET['id'] ?? '');
+$askedId = ''; // The link's code from the address, if any.
+if (isset($_GET['id']))
+{
+    $askedId = $_GET['id']; // Tags and surrounding blanks are removed just below.
+}
+$shortCode = g2ml_sanitiseInput($askedId);
 // Which link, when one person owns this code in two organisations (D-140).
 // 0 means the address named none, as in an older bookmark.
 $askedUrlUID = 0;
@@ -64,6 +72,7 @@ if (isset($_GET['uid']))
     $askedUrlUID = (int) $_GET['uid']; // A whole number only.
 }
 
+// No link loaded yet, and no load error yet.
 $linkData  = null;
 $loadError = '';
 
@@ -83,8 +92,10 @@ else
          ORDER BY s.urlUID
          LIMIT 1";
 
+    // Find the link by its code and owner, and by its link number when the address gave one.
     $linkData = dbSelectOne($linkSQL, 'siii', [$shortCode, $userUID, $askedUrlUID, $askedUrlUID]);
 
+    // If no row was found or the database failed, show a load error and keep no link.
     if ($linkData === null || $linkData === false)
     {
         $loadError = 'Link not found or you do not have permission to edit it.';
@@ -99,6 +110,7 @@ $categories = dbSelect(
     [$currentUser['orgHandle']]
 );
 
+// If the query failed, offer no categories.
 if ($categories === false)
 {
     $categories = [];
@@ -124,9 +136,15 @@ $refillFields = ['destination_url', 'title', 'notes', 'category_id', 'start_date
 // True once typed values have been put back in this request.
 $formRefilled = false;
 
+// When a form was sent for a link that was loaded, handle it.
 if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // The security token sent with the form, or an empty one when none was sent.
+    $csrfToken = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked below.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'edit_link_form'))
     {
@@ -146,12 +164,43 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
     {
         // The token is good, so what was sent is this person's own typing; keep it until a save works.
         $keepTyped = true; // Switched on.
-        $destinationURL = trim($_POST['destination_url'] ?? '');
-        $title          = trim(g2ml_sanitiseInput($_POST['title'] ?? ''));
-        $notes          = trim(g2ml_sanitiseInput($_POST['notes'] ?? ''));
-        $categoryID     = g2ml_sanitiseInput($_POST['category_id'] ?? '');
-        $startDate      = g2ml_sanitiseInput($_POST['start_date'] ?? '');
-        $endDate        = g2ml_sanitiseInput($_POST['end_date'] ?? '');
+        // Each field as sent, or an empty one when it was not sent.
+        $postedDestination = '';
+        if (isset($_POST['destination_url']))
+        {
+            $postedDestination = $_POST['destination_url']; // Trimmed just below.
+        }
+        $postedTitle = '';
+        if (isset($_POST['title']))
+        {
+            $postedTitle = $_POST['title']; // Tags and blanks removed just below.
+        }
+        $postedNotes = '';
+        if (isset($_POST['notes']))
+        {
+            $postedNotes = $_POST['notes']; // Tags and blanks removed just below.
+        }
+        $postedCategoryID = '';
+        if (isset($_POST['category_id']))
+        {
+            $postedCategoryID = $_POST['category_id']; // Tags and blanks removed just below.
+        }
+        $postedStartDate = '';
+        if (isset($_POST['start_date']))
+        {
+            $postedStartDate = $_POST['start_date']; // Tags and blanks removed just below.
+        }
+        $postedEndDate = '';
+        if (isset($_POST['end_date']))
+        {
+            $postedEndDate = $_POST['end_date']; // Tags and blanks removed just below.
+        }
+        $destinationURL = trim($postedDestination);
+        $title          = trim(g2ml_sanitiseInput($postedTitle));
+        $notes          = trim(g2ml_sanitiseInput($postedNotes));
+        $categoryID     = g2ml_sanitiseInput($postedCategoryID);
+        $startDate      = g2ml_sanitiseInput($postedStartDate);
+        $endDate        = g2ml_sanitiseInput($postedEndDate);
         if (isset($_POST['is_active'])) {
             $isActive = 1;
         } else {
@@ -262,15 +311,18 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
             $switchGate = null;
             $limitError = '';
 
+            // When the link is being switched on, ask whether the plan's limit allows it.
             if ($isActive === 1)
             {
                 $switchGate = g2ml_linkLimitOpenForSwitchOn((int) $linkData['urlUID']);
 
+                // If the check says the switch may not go on, keep the stored state.
                 if ($switchGate['switchOn'] === false)
                 {
                     $switchSubmitted = 0;
                 }
 
+                // If the check refuses, prepare the message about the limit.
                 if ($switchGate['allowed'] === false)
                 {
                     $limitError = g2ml_linkLimitMessage($switchGate, 'switch_on');
@@ -303,6 +355,7 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 ]
             );
 
+            // Release the limit check, if one was made.
             if ($switchGate !== null)
             {
                 g2ml_linkLimitClose($switchGate);
@@ -316,10 +369,12 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 // since this page loaded it (#325).
                 $savedData = dbSelectOne($linkSQL, 'siii', [$shortCode, $userUID, (int) $linkData['urlUID'], (int) $linkData['urlUID']]);
 
+                // Show the stored values when they were read back.
                 if (is_array($savedData)) {
                     $linkData = $savedData;
                 }
 
+                // Show success only when the limit did not stop the switch-on; otherwise show the limit message.
                 if ($limitError === '')
                 {
                     $formSuccess = true;
@@ -330,6 +385,7 @@ if ($linkData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                     $formError = $limitError;
                 }
 
+                // Record the edit in the activity log.
                 logActivity('edit_link', 'success', 200, [
                     'userUID'   => $userUID,
                     'shortCode' => $shortCode,
@@ -419,38 +475,38 @@ if (function_exists('getDefaultShortDomain')) {
         <div class="d-flex justify-content-between align-items-center mb-4">
             <h1 id="edit-heading" class="h2 mb-0">
                 <i class="fas fa-edit" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('edit_link.heading'); } else { echo 'Edit Link'; } ?>
+                <?php if (function_exists('__')) { echo __('edit_link.heading'); } else { echo 'Edit Link'; } // The page heading, translated when possible. ?>
             </h1>
             <a href="/links" class="btn btn-outline-secondary">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Links
             </a>
         </div>
 
-        <?php if ($loadError !== '') { ?>
+        <?php if ($loadError !== '') { // Show the load error when the link could not be loaded. ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($loadError); ?>
         </div>
 
-        <?php } elseif ($linkData !== null) { ?>
+        <?php } elseif ($linkData !== null) { // Otherwise show the form for the loaded link. ?>
         <div class="row justify-content-center">
             <div class="col-lg-8">
 
-                <?php if ($formSuccess) { ?>
+                <?php if ($formSuccess) { // Say so when the change was saved. ?>
                 <div class="alert alert-success" role="status">
                     <i class="fas fa-check-circle" aria-hidden="true"></i>
                     Link updated successfully.
                 </div>
                 <?php } ?>
 
-                <?php if ($formError !== '') { ?>
+                <?php if ($formError !== '') { // Show the error when there is one. ?>
                 <div class="alert alert-danger" role="alert">
                     <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                     <?php echo g2ml_sanitiseOutput($formError); ?>
                 </div>
                 <?php } ?>
 
-                <?php if (!empty($linkData['staffDisabledAt'])) { ?>
+                <?php if (!empty($linkData['staffDisabledAt'])) { // Warn when staff have switched this link off. ?>
                 <div class="alert alert-warning" role="alert" id="staff-disabled-notice">
                     <i class="fas fa-ban" aria-hidden="true"></i>
                     <?php if (function_exists('__')) { echo __('edit_link.staff_disabled_notice'); } else { echo 'Go2My.Link staff have switched this link off, so it does not redirect. You cannot switch it back on. If you think this is a mistake, please contact us.'; } ?>
@@ -477,7 +533,14 @@ if (function_exists('getDefaultShortDomain')) {
                                     else
                                     {
                                         $windowClicks = g2ml_analyticsLinkClicksSince([(int) $linkData['urlUID']], g2ml_analyticsEarliestAllowed($windowDays, time()));
-                                        $shownClicks  = number_format($windowClicks[(int) $linkData['urlUID']] ?? 0);
+                                        // The clicks found for this link, or 0 when none were found.
+                                        $shownClickKey   = (int) $linkData['urlUID']; // The link number, worked out once.
+                                        $shownClickCount = 0;
+                                        if (isset($windowClicks[$shownClickKey]))
+                                        {
+                                            $shownClickCount = $windowClicks[$shownClickKey]; // The clicks inside the window.
+                                        }
+                                        $shownClicks  = number_format($shownClickCount);
                                         if (function_exists('__')) {
                                             $clicksLabel = __('edit_link.clicks_window', ['count' => $shownClicks, 'days' => $windowDays]);
                                         } else {
@@ -490,7 +553,7 @@ if (function_exists('getDefaultShortDomain')) {
                             </div>
                         </div>
 
-                        <form action="/links/edit?id=<?php echo urlencode($shortCode); ?>&amp;uid=<?php echo (int) $linkData['urlUID']; ?>" method="POST" id="edit-link-form" novalidate>
+                        <form action="/links/edit?id=<?php echo urlencode($shortCode); // The link's code. ?>&amp;uid=<?php echo (int) $linkData['urlUID']; ?>" method="POST" id="edit-link-form" novalidate>
                             <?php echo g2ml_csrfField('edit_link_form'); ?>
 
                             <?php

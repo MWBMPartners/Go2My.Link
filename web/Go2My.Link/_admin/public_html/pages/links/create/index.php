@@ -23,6 +23,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('create_link.title');
 } else {
@@ -34,6 +35,7 @@ if (function_exists('__')) {
     $pageDesc = 'Create a new short link with full options.';
 }
 
+// Find the signed-in person.
 $currentUser = getCurrentUser();
 
 // Load the shorturl_create.php if not already loaded. Five levels up from
@@ -41,6 +43,7 @@ $currentUser = getCurrentUser();
 // not exist, so every new link failed with "service unavailable" (#277).
 $shorturlPath = dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'shorturl_create.php';
 
+// Load the link maker only when its file exists and createShortURL is not already there.
 if (file_exists($shorturlPath) && !function_exists('createShortURL'))
 {
     require_once $shorturlPath;
@@ -53,6 +56,7 @@ $categories = dbSelect(
     [$currentUser['orgHandle']]
 );
 
+// If the query failed, offer no categories.
 if ($categories === false)
 {
     $categories = [];
@@ -76,17 +80,31 @@ $startDateShown = ''; // Empty on a first visit.
 $endDateShown   = ''; // Empty on a first visit.
 // Filled after the redirect that follows a link being made (#293).
 $formSuccess = isset($GLOBALS['_g2ml_saved']['url']);
-$resultURL   = (string) ($GLOBALS['_g2ml_saved']['url'] ?? '');
-$resultCode  = (string) ($GLOBALS['_g2ml_saved']['code'] ?? '');
+$resultURL   = '';
+if (isset($GLOBALS['_g2ml_saved']['url']))
+{
+    $resultURL = (string) $GLOBALS['_g2ml_saved']['url']; // The address of the link just made.
+}
+$resultCode  = '';
+if (isset($GLOBALS['_g2ml_saved']['code']))
+{
+    $resultCode = (string) $GLOBALS['_g2ml_saved']['code']; // The code of the link just made.
+}
 
 // The form's fields that may be put back after a refusal (D-094).
 $refillFields = ['destination_url', 'title', 'notes', 'category_id', 'custom_code', 'start_date', 'end_date', 'tags', 'is_active', 'date_zone'];
 // True once typed values have been put back in this request.
 $formRefilled = false;
 
+// When a form was sent, handle it.
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // The security token sent with the form, or an empty one when none was sent.
+    $csrfToken = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked below.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'create_link_form'))
     {
@@ -104,20 +122,61 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
     else
     {
-        $destinationURL = trim($_POST['destination_url'] ?? '');
-        $title          = trim(g2ml_sanitiseInput($_POST['title'] ?? ''));
-        $notes          = trim(g2ml_sanitiseInput($_POST['notes'] ?? ''));
-        $categoryID     = g2ml_sanitiseInput($_POST['category_id'] ?? '');
-        $startDate      = g2ml_sanitiseInput($_POST['start_date'] ?? '');
-        $endDate        = g2ml_sanitiseInput($_POST['end_date'] ?? '');
+        // Each field as sent, or an empty one when it was not sent.
+        $postedDestination = '';
+        if (isset($_POST['destination_url']))
+        {
+            $postedDestination = $_POST['destination_url']; // Trimmed just below.
+        }
+        $postedTitle = '';
+        if (isset($_POST['title']))
+        {
+            $postedTitle = $_POST['title']; // Tags and blanks removed just below.
+        }
+        $postedNotes = '';
+        if (isset($_POST['notes']))
+        {
+            $postedNotes = $_POST['notes']; // Tags and blanks removed just below.
+        }
+        $postedCategoryID = '';
+        if (isset($_POST['category_id']))
+        {
+            $postedCategoryID = $_POST['category_id']; // Tags and blanks removed just below.
+        }
+        $postedStartDate = '';
+        if (isset($_POST['start_date']))
+        {
+            $postedStartDate = $_POST['start_date']; // Tags and blanks removed just below.
+        }
+        $postedEndDate = '';
+        if (isset($_POST['end_date']))
+        {
+            $postedEndDate = $_POST['end_date']; // Tags and blanks removed just below.
+        }
+        $postedCustomCode = '';
+        if (isset($_POST['custom_code']))
+        {
+            $postedCustomCode = $_POST['custom_code']; // Tags and blanks removed just below.
+        }
+        $postedTags = '';
+        if (isset($_POST['tags']))
+        {
+            $postedTags = $_POST['tags']; // Tags and blanks removed just below.
+        }
+        $destinationURL = trim($postedDestination);
+        $title          = trim(g2ml_sanitiseInput($postedTitle));
+        $notes          = trim(g2ml_sanitiseInput($postedNotes));
+        $categoryID     = g2ml_sanitiseInput($postedCategoryID);
+        $startDate      = g2ml_sanitiseInput($postedStartDate);
+        $endDate        = g2ml_sanitiseInput($postedEndDate);
         // FG-001: optional custom alias (authenticated dashboard only). Empty
         // means "generate a random code"; full validation lives server-side in
         // createShortURL().
-        $customCode     = trim(g2ml_sanitiseInput($_POST['custom_code'] ?? ''));
+        $customCode     = trim(g2ml_sanitiseInput($postedCustomCode));
         // FG-002: optional comma-separated tags (authenticated dashboard only).
         // Normalisation (slug/name/dedupe/cap) and storage happen server-side in
         // createShortURL(); we pass the raw comma-separated string through.
-        $tags           = trim(g2ml_sanitiseInput($_POST['tags'] ?? ''));
+        $tags           = trim(g2ml_sanitiseInput($postedTags));
         if (isset($_POST['is_active'])) {
             $isActive = 1;
         } else {
@@ -173,6 +232,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             $customCodeVal = null;
         }
 
+        // The settings for the new link, passed to createShortURL together with the destination address.
         $options = [
             'userUID'    => $currentUser['userUID'],
             'orgHandle'  => $currentUser['orgHandle'],
@@ -202,19 +262,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 // by shortCode would deactivate another org's link that shares the
                 // same code (UQ_shortcode_org is per-org).
                 $formSuccess = true;
-                $resultURL   = $result['shortURL'] ?? '';
-                $resultCode  = $result['shortCode'] ?? '';
+                $resultURL   = ''; // The address, or an empty one when none came back.
+                if (isset($result['shortURL']))
+                {
+                    $resultURL = $result['shortURL']; // The new link's address.
+                }
+                $resultCode  = ''; // The code, or an empty one when none came back.
+                if (isset($result['shortCode']))
+                {
+                    $resultCode = $result['shortCode']; // The new link's code.
+                }
                 $GLOBALS['_g2ml_after_save'] = ['url' => $resultURL, 'code' => $resultCode];
             }
             else
             {
-                $formError = $result['error'] ?? g2ml_words('errors.link_create', 'Your link was not created. Please try again. If it keeps happening, contact us.');
+                // Use the reason that came back, or the usual words when none did.
+                if (isset($result['error']))
+                {
+                    $formError = $result['error']; // The reason given.
+                }
+                else
+                {
+                    $formError = g2ml_words('errors.link_create', 'Your link was not created. Please try again. If it keeps happening, contact us.');
+                }
 
-                if (($result['field'] ?? '') === 'custom_code')
+                // Which field the problem belongs to, and its code; each empty when not given.
+                $resultField = '';
+                if (isset($result['field']))
+                {
+                    $resultField = $result['field']; // The field named.
+                }
+                $resultErrorCode = '';
+                if (isset($result['errorCode']))
+                {
+                    $resultErrorCode = $result['errorCode']; // The code given.
+                }
+
+                // Show the problem under the field it belongs to.
+                if ($resultField === 'custom_code')
                 {
                     $aliasError = $formError;
                 }
-                elseif (in_array($result['errorCode'] ?? '', ['invalid_url', 'own_domain', 'blocked_destination'], true) || $destinationURL === '')
+                elseif (in_array($resultErrorCode, ['invalid_url', 'own_domain', 'blocked_destination'], true) || $destinationURL === '')
                 {
                     $destinationError = $formError;
                 }
@@ -261,7 +350,7 @@ if ($formRefilled)
         <div class="d-flex justify-content-between align-items-center mb-4">
             <h1 id="create-heading" class="h2 mb-0">
                 <i class="fas fa-plus-circle" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('create_link.heading'); } else { echo 'Create a New Link'; } ?>
+                <?php if (function_exists('__')) { echo __('create_link.heading'); } else { echo 'Create a New Link'; } // The page heading, translated when possible. ?>
             </h1>
             <a href="/links" class="btn btn-outline-secondary">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Links
@@ -300,12 +389,12 @@ if ($formRefilled)
                     </div>
                 </div>
 
-                <?php } else { ?>
+                <?php } else { // No link was made yet, so show the form. ?>
                 <!-- Create Form -->
                 <div class="card shadow-sm">
                     <div class="card-body p-4">
 
-                        <?php if ($formError !== '') { ?>
+                        <?php if ($formError !== '') { // Show the error when there is one. ?>
                         <div class="alert alert-danger" role="alert">
                             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                             <?php echo g2ml_sanitiseOutput($formError); ?>
@@ -313,9 +402,10 @@ if ($formRefilled)
                         <?php } ?>
 
                         <form action="/links/create" method="POST" id="create-link-form" novalidate>
-                            <?php echo g2ml_csrfField('create_link_form'); ?>
+                            <?php echo g2ml_csrfField('create_link_form'); // The form's security token. ?>
 
                             <?php
+                                // The destination address as sent, shown again after a refused save.
                                 if (isset($_POST['destination_url']) && is_string($_POST['destination_url'])) {
                                     $fieldValue = $_POST['destination_url'];
                                 } else {
@@ -333,6 +423,7 @@ if ($formRefilled)
                                 'value' => $fieldValue,
                             ]);
 
+                                // The title as sent, shown again after a refused save.
                                 if (isset($_POST['title']) && is_string($_POST['title'])) {
                                     $fieldValue = $_POST['title'];
                                 } else {

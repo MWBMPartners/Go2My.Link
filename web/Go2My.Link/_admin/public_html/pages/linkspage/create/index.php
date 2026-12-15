@@ -52,16 +52,19 @@
 // rather than a fatal error.
 // ============================================================================
 
+// Work out where the LinksPage renderer file is (six folders up, in the Lnks.Page site's folder).
 $linkspageRendererPath = dirname(__DIR__, 6)
     . DIRECTORY_SEPARATOR . 'Lnks.page'
     . DIRECTORY_SEPARATOR . '_functions'
     . DIRECTORY_SEPARATOR . 'linkspage_renderer.php';
 
+// Load the renderer only when its file exists and it is not already loaded.
 if (file_exists($linkspageRendererPath) && !function_exists('g2ml_renderLinksPage'))
 {
     require_once $linkspageRendererPath;
 }
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('linkspage.create_title');
 } else {
@@ -93,21 +96,32 @@ if (function_exists('__')) {
     $avatarUrlHelpText = 'Must start with https://';
 }
 
+// Find the signed-in person, their user number and their organisation.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 $orgHandle   = $currentUser['orgHandle'];
 
+// Load the page templates and the list of social networks to choose from.
 $systemTemplates = g2ml_linkspageManageListSystemTemplates();
 $socialNetworks  = G2ML_LINKSPAGE_MANAGE_SOCIAL_NETWORKS;
 
+// Count their active pages, then check that count against the plan's limit for LinksPages.
 $currentPageCount = g2ml_linkspageManageCountActivePagesForUser($userUID);
 $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCount);
 
 $formError   = '';
 // Filled after the redirect that follows a page being made (#293).
 $formSuccess = isset($GLOBALS['_g2ml_saved']['slug']);
-$createdSlug = (string) ($GLOBALS['_g2ml_saved']['slug'] ?? '');
-$createdUID  = (int) ($GLOBALS['_g2ml_saved']['pageUID'] ?? 0);
+$createdSlug = '';
+if (isset($GLOBALS['_g2ml_saved']['slug']))
+{
+    $createdSlug = (string) $GLOBALS['_g2ml_saved']['slug']; // The slug of the page just made.
+}
+$createdUID  = 0;
+if (isset($GLOBALS['_g2ml_saved']['pageUID']))
+{
+    $createdUID = (int) $GLOBALS['_g2ml_saved']['pageUID']; // The number of the page just made.
+}
 
 // Sticky form values (repopulated on a validation failure, or defaulted for
 // a first GET render).
@@ -156,9 +170,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$formSuccess)
 // may be put back BEFORE the boxes are filled from it (D-094).
 $csrfIsValid = false;
 
+// When a form was sent, read its security token and check it first.
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken   = $_POST['_csrf_token'] ?? '';
+    // The security token sent with the form, or an empty one when none was sent.
+    $csrfToken = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked just below.
+    }
     $csrfIsValid = g2ml_validateCSRFToken($csrfToken, 'linkspage_create_form');
 
     if (!$csrfIsValid) // Refused: keep only what passes the checks.
@@ -170,15 +190,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 // The boxes are filled from what was sent, or from what was put back.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' || $formRefilled)
 {
-    $formSlug = trim($_POST['slug'] ?? '');
-    $formPageTitle = trim($_POST['page_title'] ?? '');
-    $formPageDescription = trim($_POST['page_description'] ?? '');
-    $formAvatarPath = trim($_POST['avatar_path'] ?? '');
-    $formTemplateUID = trim($_POST['template_uid'] ?? '');
-    $formThemeColour = trim($_POST['theme_colour'] ?? '');
-    $formBackgroundColour = trim($_POST['background_colour'] ?? '');
-    $formFontFamily = trim($_POST['font_family'] ?? '');
+    // Each box as sent, or an empty one when it was not sent.
+    $postedSlug = '';
+    if (isset($_POST['slug']))
+    {
+        $postedSlug = $_POST['slug']; // Trimmed just below.
+    }
+    $postedPageTitle = '';
+    if (isset($_POST['page_title']))
+    {
+        $postedPageTitle = $_POST['page_title']; // Trimmed just below.
+    }
+    $postedPageDescription = '';
+    if (isset($_POST['page_description']))
+    {
+        $postedPageDescription = $_POST['page_description']; // Trimmed just below.
+    }
+    $postedAvatarPath = '';
+    if (isset($_POST['avatar_path']))
+    {
+        $postedAvatarPath = $_POST['avatar_path']; // Trimmed just below.
+    }
+    $postedTemplateUID = '';
+    if (isset($_POST['template_uid']))
+    {
+        $postedTemplateUID = $_POST['template_uid']; // Trimmed just below.
+    }
+    $postedThemeColour = '';
+    if (isset($_POST['theme_colour']))
+    {
+        $postedThemeColour = $_POST['theme_colour']; // Trimmed just below.
+    }
+    $postedBackgroundColour = '';
+    if (isset($_POST['background_colour']))
+    {
+        $postedBackgroundColour = $_POST['background_colour']; // Trimmed just below.
+    }
+    $postedFontFamily = '';
+    if (isset($_POST['font_family']))
+    {
+        $postedFontFamily = $_POST['font_family']; // Trimmed just below.
+    }
+    // Fill the boxes with those values, trimmed of surrounding blanks.
+    $formSlug = trim($postedSlug);
+    $formPageTitle = trim($postedPageTitle);
+    $formPageDescription = trim($postedPageDescription);
+    $formAvatarPath = trim($postedAvatarPath);
+    $formTemplateUID = trim($postedTemplateUID);
+    $formThemeColour = trim($postedThemeColour);
+    $formBackgroundColour = trim($postedBackgroundColour);
+    $formFontFamily = trim($postedFontFamily);
 
+    // Show the social icons only when that box was ticked.
     if (isset($_POST['show_social_icons']))
     {
         $formShowSocialIcons = true;
@@ -188,6 +251,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $formRefilled)
         $formShowSocialIcons = false;
     }
 
+    // Publish at once only when that box was ticked.
     if (isset($_POST['is_published']))
     {
         $formIsPublished = true;
@@ -197,8 +261,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || $formRefilled)
         $formIsPublished = false;
     }
 
+    // Start with no social links.
     $formSocialValues = [];
 
+    // Take each network's address that was sent as text, with surrounding blanks removed.
     if (isset($_POST['social']) && is_array($_POST['social']))
     {
         foreach ($socialNetworks as $networkKey => $networkLabel)
@@ -241,6 +307,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             'isPublished'      => $formIsPublished,
         ]);
 
+        // Remember the new page's slug and number when it was made; otherwise show why not.
         if ($createResult['success'] === true)
         {
             $formSuccess = true;
@@ -263,14 +330,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         <div class="d-flex justify-content-between align-items-center mb-4">
             <h1 id="linkspage-create-heading" class="h2 mb-0">
                 <i class="fas fa-plus-circle" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('linkspage.create_heading'); } else { echo 'Create LinksPage'; } ?>
+                <?php if (function_exists('__')) { echo __('linkspage.create_heading'); } else { echo 'Create LinksPage'; } // The page heading, translated when possible. ?>
             </h1>
             <a href="/linkspage" class="btn btn-outline-secondary">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to LinksPages
             </a>
         </div>
 
-        <?php if ($formSuccess === true) { ?>
+        <?php if ($formSuccess === true) { // A page was just made, so say so. ?>
         <div class="alert alert-success" role="status">
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             LinksPage created at <strong>lnks.page/<?php echo g2ml_sanitiseOutput($createdSlug); ?></strong>.
@@ -286,7 +353,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         </div>
         <?php } else { ?>
 
-        <?php if ($formError !== '') { ?>
+        <?php if ($formError !== '') { // Show the error when there is one. ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($formError); ?>
@@ -298,7 +365,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 <div class="card shadow-sm">
                     <div class="card-body p-4">
                         <form action="/linkspage/create" method="POST" novalidate>
-                            <?php echo g2ml_csrfField('linkspage_create_form'); ?>
+                            <?php echo g2ml_csrfField('linkspage_create_form'); // The form's security token. ?>
 
                             <div class="input-group mb-3">
                                 <span class="input-group-text">lnks.page/</span>
@@ -332,6 +399,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                             </div>
 
                             <?php
+                            // The page title box.
                             echo formField([
                                 'id'       => 'page-title',
                                 'name'     => 'page_title',
@@ -341,6 +409,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                 'value'    => $formPageTitle,
                             ]);
 
+                            // The description box.
                             echo formField([
                                 'id'       => 'page-description',
                                 'name'     => 'page_description',
@@ -351,6 +420,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                 'value'    => $formPageDescription,
                             ]);
 
+                            // The avatar address box.
                             echo formField([
                                 'id'          => 'avatar-path',
                                 'name'        => 'avatar_path',
@@ -365,7 +435,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
                             <fieldset class="mb-4">
                                 <legend class="form-label h6" id="template-picker-legend-create">
-                                    <?php if (function_exists('__')) { echo __('linkspage.template_picker_legend'); } else { echo 'Choose a Template'; } ?>
+                                    <?php if (function_exists('__')) { echo __('linkspage.template_picker_legend'); } else { echo 'Choose a Template'; } // The legend, translated when possible. ?>
                                 </legend>
                                 <div class="form-text mb-2">
                                     <?php if (function_exists('__')) { echo __('linkspage.template_picker_help'); } else { echo 'Each preview uses sample content so you can compare styles before choosing.'; } ?>
@@ -375,7 +445,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
                                     <div class="col">
                                         <input type="radio" class="visually-hidden lp-picker-radio" name="template_uid" id="template-uid-create-default" value=""
-                                            <?php if ($formTemplateUID === '') { echo 'checked'; } ?>>
+                                            <?php if ($formTemplateUID === '') { echo 'checked'; } // The site default is chosen when no template was picked. ?>>
                                         <label class="lp-picker-card" for="template-uid-create-default">
                                             <span class="lp-picker-thumb lp-picker-thumb-placeholder" aria-hidden="true">
                                                 <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
@@ -386,7 +456,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                         </label>
                                     </div>
 
-                                    <?php foreach ($systemTemplates as $templateRow) { ?>
+                                    <?php foreach ($systemTemplates as $templateRow) { // One choice for each system template. ?>
                                     <?php
                                     $pickerTemplateUID = (int) $templateRow['templateUID'];
                                     $pickerRadioID      = 'template-uid-create-' . $pickerTemplateUID;
@@ -413,6 +483,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                         <label for="theme-colour" class="form-label">Theme Colour (Optional)</label>
                                         <input type="color" class="form-control form-control-color" id="theme-colour"
                                                name="theme_colour" value="<?php
+                                                // Use the colour that was sent, or the default blue.
                                                 if ($formThemeColour !== '') {
                                                     echo g2ml_sanitiseOutput($formThemeColour);
                                                 } else {
@@ -437,6 +508,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                             </div>
 
                             <?php
+                            // The font family box.
                             echo formField([
                                 'id'          => 'font-family',
                                 'name'        => 'font_family',
@@ -451,24 +523,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
                             <div class="form-check form-switch mb-3">
                                 <input class="form-check-input" type="checkbox" id="show-social-icons" name="show_social_icons" value="1"
-                                    <?php if ($formShowSocialIcons === true) { echo 'checked'; } ?>>
+                                    <?php if ($formShowSocialIcons === true) { echo 'checked'; } // Ticked when the box was ticked. ?>>
                                 <label class="form-check-label" for="show-social-icons">Show social icons</label>
                             </div>
 
                             <fieldset class="mb-3">
                                 <legend class="form-label h6">Social Links (Optional)</legend>
                                 <div class="row">
-                                    <?php foreach ($socialNetworks as $networkKey => $networkLabel) { ?>
+                                    <?php foreach ($socialNetworks as $networkKey => $networkLabel) { // One box for each social network. ?>
                                     <div class="col-md-6">
                                         <?php
                                         $socialInputID = 'social-' . $networkKey;
                                         $socialValue    = '';
 
+                                        // Use the address typed for this network, when there is one.
                                         if (isset($formSocialValues[$networkKey]))
                                         {
                                             $socialValue = $formSocialValues[$networkKey];
                                         }
 
+                                        // The address box for this network.
                                         echo formField([
                                             'id'          => $socialInputID,
                                             'name'        => 'social[' . $networkKey . ']',
@@ -486,7 +560,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
                             <div class="form-check form-switch mb-4">
                                 <input class="form-check-input" type="checkbox" id="is-published" name="is_published" value="1"
-                                    <?php if ($formIsPublished === true) { echo 'checked'; } ?>>
+                                    <?php if ($formIsPublished === true) { echo 'checked'; } // Ticked when the box was ticked. ?>>
                                 <label class="form-check-label" for="is-published">Publish immediately</label>
                                 <div class="form-text">You can leave this as a draft and publish it later from the LinksPage list.</div>
                             </div>
