@@ -43,7 +43,7 @@ change again when it is back. After 5 reviews that are still not clean, ask the 
 | 5 | Open follow-up | #373 | Read the issue; the repository does not describe it |
 | 6 | Spelling sweep | #321 | Alone: it touches many files |
 | 7 | Leaked-password follow-up | #351, point 1 | Built on `wt/375-351` (not yet reviewed); the Privacy Policy paragraph needs legal review (D-014) |
-| 8 | Convert all code to the stricter writing rules | #336 | D-053. **Last of the code work, and alone.** **P** splits it into small mechanical steps; **B** on Sonnet |
+| 8 | Convert all code to the stricter writing rules | #336 | D-053. **Last of the code work, and alone.** Must bring `.github/lint/house-style-baseline.json` to empty (check: `php scripts/ci-house-style.php`), then delete the baseline file, `scripts/ci-house-style*.php` and their test (#341 piece D). **P** splits it into small mechanical steps; **B** on Sonnet |
 | 9 | Documentation sweep | #315 | Every `.md` file, in-app help, assistant notes, `openapi.yaml` against the code |
 | 10 | Codex catch-up reviews still owed | | The handoff says from which commit |
 | 11 | Browser check of the whole site | | Working rule 14. Includes the manual keyboard and screen-reader passes (#337) |

@@ -11,7 +11,7 @@
 # More of the checks the owner's standing rules ask for (.llm-rules/standards/
 # B11-automated-checks.md). The full list is in docs/CI_CHECKS.md.
 #
-# MEANT TO BLOCK: "Copied libraries listed" only. It needs no network and was
+# MEANT TO BLOCK: "Copied libraries listed" and "House style (shorthand baseline)". It needs no network and was
 # tried on a developer's machine. A job only blocks a merge once the owner adds
 # it to a ruleset as a required check.
 #
@@ -92,6 +92,37 @@ jobs:
 
       - name: Compare the library list with the files
         run: php scripts/ci-check-libraries.php files
+
+  # House style (D-053, #341): shorthand in web/ (??, match, ternaries, ifs
+  # without braces, alternative syntax, short tags). The count per file and kind
+  # may only go down, against .github/lint/house-style-baseline.json. Blocking
+  # from the start because the baseline was taken from the code as it stands.
+  # #336 brings the baseline to empty, then deletes the baseline and the script.
+  house-style:
+    name: House style (shorthand baseline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PHPCS_VERSION: "3.13.6"
+      PHPCS_SHA256: "aed4148cee26285a73e694a98d4675b84f81ef86b2581f811d3c402c0d3d7d23"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+
+      - name: Download PHP_CodeSniffer, checked against its fingerprint
+        run: |
+          curl -fsSL "https://github.com/PHPCSStandards/PHP_CodeSniffer/releases/download/${PHPCS_VERSION}/phpcs.phar" -o phpcs.phar
+          echo "${PHPCS_SHA256}  phpcs.phar" | sha256sum --check --strict
+
+      - name: Compare the shorthand count with the baseline
+        run: php scripts/ci-house-style.php --phpcs=phpcs.phar
 
   # On a pull request or push a finding only warns. The weekly scan in
   # security-scan.yml fails its run on a finding, so that it is noticed.

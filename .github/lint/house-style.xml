@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<!--
+  Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+  All rights reserved.
+
+  This source code is proprietary and confidential.
+  Unauthorised copying, modification, or distribution is strictly prohibited.
+-->
+
+<!-- ========================================================================
+     Go2My.Link: house-style check (#341, D-053)
+     ========================================================================
+
+     Reports the shorthand PHP the project does not allow. It does NOT judge
+     layout (the old PSR-12 rules disagreed with the project's Allman braces
+     and were removed). Run by scripts/ci-house-style.php, which compares the
+     counts with .github/lint/house-style-baseline.json.
+
+     Still left to review, because PHP_CodeSniffer cannot judge them: a
+     comment on every line that does something, and line length.
+     ======================================================================== -->
+
+<ruleset name="Go2MyLinkHouseStyle">
+    <description>Go2My.Link house style: no shorthand (D-053)</description>
+
+    <!-- Paths are relative to the repository root, where the check is run. -->
+    <file>web</file>
+
+    <!-- Copied libraries and secrets are not ours to restyle. -->
+    <exclude-pattern>web/_libraries/*</exclude-pattern>
+    <exclude-pattern>web/_auth_keys/*</exclude-pattern>
+
+    <arg name="extensions" value="php"/>
+
+    <!-- Ternaries (the question-mark choice and the Elvis form). -->
+    <rule ref="Squiz.PHP.DisallowInlineIf"/>
+
+    <!-- An if, else, foreach or while with no braces. -->
+    <rule ref="Generic.ControlStructures.InlineControlStructure"/>
+
+    <!-- The short open tag. -->
+    <rule ref="Generic.PHP.DisallowShortOpenTag"/>
+
+    <!-- ??, ??=, match, alternative syntax and the short echo tag. -->
+    <rule ref="./HouseStyle/Sniffs/Shorthand/NoShorthandSniff.php"/>
+</ruleset>

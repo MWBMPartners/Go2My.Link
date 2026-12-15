@@ -18,6 +18,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Changelog updated" stays on pull requests only. Warnings are still warnings; nothing was made blocking.
 - ✨ Two new unit tests keep these triggers from being undone. `docs/CI_CHECKS.md` describes the new behaviour.
   Not yet run on GitHub.
+### 🔎 A check that stops new shorthand code from being added (#341, D-053)
+
+- ✨ New check "House style (shorthand baseline)" in `quality.yml`. It finds `??`, `??=`, `match`, `? :` choices, ifs
+  without braces, the `endif` style of writing, and `<?=` and short open tags in `web/`. The old code still has 700 of
+  them (688 `??` and 12 `match`), so the check does not fail on those. It saves how many each file has in
+  `.github/lint/house-style-baseline.json` and fails when a file gets MORE, or when a file not in the list has any.
+  When the number falls it says how to lower the saved list; the list can never be raised by the tool.
+- ✨ New files: `.github/lint/house-style.xml`, `.github/lint/HouseStyle/Sniffs/Shorthand/NoShorthandSniff.php`,
+  `scripts/ci-house-style.php`, `scripts/ci-house-style-lib.php`, `tests/unit/ci_house_style_test.php`.
+- 🔄 PHP_CodeSniffer is now 3.13.6 (was 3.7.2), checked against its fingerprint before use.
+- 🗑️ The old warning-only PSR-12 style check and `phpcs.xml` are removed: PSR-12 asked for braces on the same line, which
+  the project does not use. Line length and "a comment on every line" stay with the reviewer.
+- 📌 #336 (convert all code to the stricter rules) must bring the saved list to empty, then delete the list and the script.
+- Not yet reviewed. The workflow job has not run on GitHub.
 
 ### 📜 Wording that now says what the code does: erasure and contact messages and the cookie banner (#356, #373)
 

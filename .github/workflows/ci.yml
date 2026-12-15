@@ -28,10 +28,10 @@
 # would change the check names and the required checks would stop reporting.
 #
 # Must-pass steps are syntax-level checks (JS parse, JSON validity, PHP lint)
-# plus PHPStan (level 5), all known-green on the current tree (#76). Style /
-# code-sniffer steps still run advisory (continue-on-error) so they surface
-# issues without blocking the gate; PHP_CodeSniffer can be promoted to a hard
-# failure once the tree is clean (tracked as a #76 follow-up).
+# plus PHPStan (level 5), all known-green on the current tree (#76). The old
+# advisory PHP_CodeSniffer step is gone (its PSR-12 rules disagreed with the
+# house style). The house-style check is "House style (shorthand baseline)" in
+# quality.yml (#341).
 #
 # @package    Go2My.Link
 # @author     MWBM Partners Ltd (MWservices)
@@ -171,17 +171,6 @@ jobs:
         continue-on-error: false
         run: |
           php tests/run.php
-
-      - name: PHP_CodeSniffer (advisory)
-        continue-on-error: true
-        env:
-          PHPCS_VERSION: "3.7.2"
-          PHPCS_SHA256: "204214c1ea5ba814fb0b2608c19cca2c10bf5ffcc9f0e3d4c34aadc0179517b7"
-        run: |
-          curl -sL "https://github.com/squizlabs/PHP_CodeSniffer/releases/download/${PHPCS_VERSION}/phpcs.phar" -o phpcs.phar
-          echo "${PHPCS_SHA256}  phpcs.phar" | sha256sum --check --strict
-          chmod +x phpcs.phar
-          php phpcs.phar --standard=phpcs.xml --report=summary
 
   # ===========================================================================
   # Tests (Integration) — mysql:8 service container.

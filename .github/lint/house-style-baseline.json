@@ -1,0 +1,419 @@
+{
+    "note": "House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline",
+    "total": 700,
+    "files": {
+        "web/G2My.Link/_functions/domain_resolver.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/G2My.Link/_functions/error_text.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/G2My.Link/_functions/linkspage_fallback.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/G2My.Link/_functions/redirect_resolver.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 11
+        },
+        "web/G2My.Link/public_html/expired.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/G2My.Link/public_html/favicon.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/G2My.Link/public_html/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/G2My.Link/public_html/validating.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/Go2My.Link/_admin/public_html/analytics-export.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/Go2My.Link/_admin/public_html/cron.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/Go2My.Link/_admin/public_html/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/Go2My.Link/_admin/public_html/pages/analytics/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
+        },
+        "web/Go2My.Link/_admin/public_html/pages/api-keys/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7
+        },
+        "web/Go2My.Link/_admin/public_html/pages/home.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/_admin/public_html/pages/links/create/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 16
+        },
+        "web/Go2My.Link/_admin/public_html/pages/links/edit/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 9
+        },
+        "web/Go2My.Link/_admin/public_html/pages/links/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 9
+        },
+        "web/Go2My.Link/_admin/public_html/pages/linkspage/create/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 11
+        },
+        "web/Go2My.Link/_admin/public_html/pages/linkspage/edit/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 31
+        },
+        "web/Go2My.Link/_admin/public_html/pages/linkspage/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
+        },
+        "web/Go2My.Link/_admin/public_html/pages/linkspage/preview/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/_admin/public_html/pages/org/create/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
+        },
+        "web/Go2My.Link/_admin/public_html/pages/org/domains/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5,
+            "HouseStyle.Shorthand.NoShorthand.Match": 1
+        },
+        "web/Go2My.Link/_admin/public_html/pages/org/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/Go2My.Link/_admin/public_html/pages/org/members/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 11,
+            "HouseStyle.Shorthand.NoShorthand.Match": 2
+        },
+        "web/Go2My.Link/_admin/public_html/pages/org/members/invite/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5
+        },
+        "web/Go2My.Link/_admin/public_html/pages/org/settings/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 10
+        },
+        "web/Go2My.Link/_admin/public_html/pages/org/short-domains/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 11
+        },
+        "web/Go2My.Link/_admin/public_html/pages/privacy/consent/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 8
+        },
+        "web/Go2My.Link/_admin/public_html/pages/privacy/delete/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 13
+        },
+        "web/Go2My.Link/_admin/public_html/pages/privacy/export/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 8,
+            "HouseStyle.Shorthand.NoShorthand.Match": 1
+        },
+        "web/Go2My.Link/_admin/public_html/pages/privacy/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7,
+            "HouseStyle.Shorthand.NoShorthand.Match": 2
+        },
+        "web/Go2My.Link/_admin/public_html/pages/profile/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 10
+        },
+        "web/Go2My.Link/_admin/public_html/pages/profile/sessions/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
+        },
+        "web/Go2My.Link/_admin/public_html/pages/security/breach-response.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5
+        },
+        "web/Go2My.Link/_admin/public_html/pages/staff/links/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/Go2My.Link/_admin/public_html/pages/staff/timed-jobs/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/Go2My.Link/_functions/info_display.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/_functions/link_limit.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/Go2My.Link/_functions/shorturl_create.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 20
+        },
+        "web/Go2My.Link/_functions/staff_links.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/public_html/api/consent/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/Go2My.Link/public_html/api/create/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/Go2My.Link/public_html/api/v1/handlers/account.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/public_html/api/v1/handlers/analytics.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5
+        },
+        "web/Go2My.Link/public_html/api/v1/handlers/org.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/public_html/api/v1/handlers/ping.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/public_html/api/v1/handlers/urls.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
+        },
+        "web/Go2My.Link/public_html/api/v1/handlers/urls_bulk.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/public_html/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/public_html/pages/contact/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 9
+        },
+        "web/Go2My.Link/public_html/pages/forgot-password/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/Go2My.Link/public_html/pages/invite/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/Go2My.Link/public_html/pages/login/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/Go2My.Link/public_html/pages/organisation-choice/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/public_html/pages/register/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
+        },
+        "web/Go2My.Link/public_html/pages/resend-verification/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Go2My.Link/public_html/pages/reset-password/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/Go2My.Link/public_html/pages/verify-email/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/Lnks.page/_functions/linkspage_public.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/Lnks.page/_functions/linkspage_renderer.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 15
+        },
+        "web/Lnks.page/_functions/linkspage_resolver.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
+        },
+        "web/Lnks.page/public_html/index.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
+        },
+        "web/_functions/account_types.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
+        },
+        "web/_functions/activity_logger.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 18,
+            "HouseStyle.Shorthand.NoShorthand.Match": 1
+        },
+        "web/_functions/adult_content.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/analytics.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/api_auth.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
+        },
+        "web/_functions/api_ratelimit.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/api_response.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/auth.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 20
+        },
+        "web/_functions/avatar.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/breach_response.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/_functions/cache_headers.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/captcha.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/cookie_consent.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
+        },
+        "web/_functions/cron.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
+        },
+        "web/_functions/data_rights.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7
+        },
+        "web/_functions/db_connect.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/db_query.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/debug_access.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/_functions/dnt.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/_functions/email.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/entitlements.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 17
+        },
+        "web/_functions/environment.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/_functions/error_handler.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 11,
+            "HouseStyle.Shorthand.NoShorthand.Match": 2
+        },
+        "web/_functions/error_page.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 9
+        },
+        "web/_functions/export.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/form_rate_limit.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/geolocation.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/html_sanitiser.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/i18n.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7
+        },
+        "web/_functions/json_validator.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2,
+            "HouseStyle.Shorthand.NoShorthand.Match": 2
+        },
+        "web/_functions/linkspage_manage.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/log_redaction.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/main_site_url.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/_functions/org.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 15
+        },
+        "web/_functions/php_support.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/pricing.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 24
+        },
+        "web/_functions/request_input.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/_functions/router.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/_functions/security.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/_functions/session.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/_functions/settings.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5,
+            "HouseStyle.Shorthand.NoShorthand.Match": 1
+        },
+        "web/_functions/setup/old_source.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        },
+        "web/_functions/text_fit.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/timed_jobs.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
+        },
+        "web/_functions/url_ascii.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_functions/user_time.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_includes/accessibility.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 13
+        },
+        "web/_includes/cookie_banner.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_includes/email_templates/amp/breach_notification.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
+        },
+        "web/_includes/email_templates/amp/data_deletion_requested.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7
+        },
+        "web/_includes/email_templates/amp/data_export_ready.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
+        },
+        "web/_includes/email_templates/amp/new_login_alert.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7
+        },
+        "web/_includes/email_templates/amp/org_invitation.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 9
+        },
+        "web/_includes/email_templates/amp/password_changed.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5
+        },
+        "web/_includes/email_templates/amp/password_reset.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5
+        },
+        "web/_includes/email_templates/amp/verify_email.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5
+        },
+        "web/_includes/email_templates/breach_notification.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
+        },
+        "web/_includes/email_templates/contact_message.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7
+        },
+        "web/_includes/email_templates/data_deletion_requested.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7
+        },
+        "web/_includes/email_templates/data_export_ready.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
+        },
+        "web/_includes/email_templates/new_login_alert.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7
+        },
+        "web/_includes/email_templates/org_choice_request.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
+        },
+        "web/_includes/email_templates/org_invitation.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 9
+        },
+        "web/_includes/email_templates/password_changed.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5
+        },
+        "web/_includes/email_templates/password_reset.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5
+        },
+        "web/_includes/email_templates/verify_email.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5
+        },
+        "web/_includes/footer.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
+        },
+        "web/_includes/header.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/_includes/language_switcher.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
+        },
+        "web/_includes/nav.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 9
+        },
+        "web/_includes/page_init.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 7
+        },
+        "web/_includes/translate_widget.php": {
+            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
+        }
+    }
+}
