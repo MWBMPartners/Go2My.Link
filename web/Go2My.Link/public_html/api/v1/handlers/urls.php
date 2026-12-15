@@ -490,7 +490,7 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
     $qrExternalId   = null;
     $qrExternalUuid = null;
 
-    // QR-link requests have two extra checks before anything else is validated.
+    // QR-link requests have two extra checks, made before the QR fields themselves are checked.
     if ($isQrLinkRequest === true)
     {
         if (getSetting('cuercode.integration_enabled', false) !== true)

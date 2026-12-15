@@ -37,7 +37,7 @@ if (function_exists('__')) {
     $pageDesc = 'A step-by-step guide to using your own domain name for your Go2My.Link short links.';
 }
 
-// The contact email from the settings, or hello@go2my.link when the settings function is not loaded.
+// The contact email from the settings, or hello@go2my.link when the settings function is not loaded or the setting itself is missing.
 if (function_exists('getSetting')) {
     $contactEmail = getSetting('site.contact_email', 'hello@go2my.link');
 } else {

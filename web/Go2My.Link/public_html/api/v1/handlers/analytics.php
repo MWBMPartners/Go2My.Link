@@ -163,7 +163,7 @@ function _g2ml_apiAnalyticsValidateDateParam(?string $raw, string $fieldName, bo
         return $trimmedValue . ' 00:00:00';
     }
 
-    // A full date and time, with a space or a T between them: store it with a space.
+    // A full date and time, with a space or a T between them: return it with a space.
     if (preg_match('/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/', $trimmedValue) === 1)
     {
         return str_replace('T', ' ', $trimmedValue);

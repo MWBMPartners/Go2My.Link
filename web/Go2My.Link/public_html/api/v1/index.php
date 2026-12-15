@@ -291,7 +291,7 @@ if ($g2mlApiPublicEnabled === false)
 $g2mlApiClientIP       = g2ml_getClientIP();
 $g2mlApiPreAuthBackoff = g2ml_apiCheckPreAuthBackoff($g2mlApiClientIP);
 
-// This address has had too many failed sign-ins recently: refuse with 429 and say when to try again.
+// This address has had too many failed API-key checks recently: refuse with 429 and say when to try again.
 if ($g2mlApiPreAuthBackoff['allowed'] === false)
 {
     g2mlApiV1FinishRequest(
@@ -418,7 +418,7 @@ if ($g2mlApiKeyRow === null)
     );
 }
 
-// The verified key's own number, used for the request log and the rate limit.
+// The verified key's own number, used for the request log only (the rate limit gets the whole key row).
 $g2mlApiKeyUID = (int) $g2mlApiKeyRow['apiKeyUID'];
 
 // ============================================================================
