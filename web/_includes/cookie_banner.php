@@ -53,7 +53,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -66,10 +75,12 @@ unset($g2mlGuardScriptPath);
 // ============================================================================
 $showBanner = false;
 
+// Ask the settings and consent helpers, when they are loaded, whether a banner is needed.
 if (function_exists('getSetting') && function_exists('g2ml_hasValidConsent'))
 {
     $consentEnabled = getSetting('compliance.cookie_consent_enabled', true);
 
+    // A banner is needed when consent is switched on and no valid consent is held yet.
     if ($consentEnabled && !g2ml_hasValidConsent())
     {
         $showBanner = true;
@@ -90,6 +101,7 @@ if (!$showBanner)
     return; // Don't render anything
 }
 
+// Get a one-time token for the consent form, or none when the token helper is not loaded.
 if (function_exists('g2ml_generateCSRFToken')) {
     $csrfToken = g2ml_generateCSRFToken('cookie_consent');
 } else {

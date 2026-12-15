@@ -50,7 +50,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -128,6 +137,7 @@ function g2ml_mainSiteURL(string $path): string
 // 📖 Reference: https://www.php.net/manual/en/function.date-default-timezone-set.php
 // ============================================================================
 
+// Make every date and time in the code use UTC.
 date_default_timezone_set('UTC');
 
 // Two examples of what this fixed: the breach-response cooldown (written
@@ -158,10 +168,12 @@ date_default_timezone_set('UTC');
 // 📖 Reference: https://www.php.net/manual/en/ini.core.php#ini.zend.exception-ignore-args
 // ============================================================================
 
+// Keep function arguments (which can hold passwords) out of error traces.
 if (function_exists('ini_set'))
 {
     ini_set('zend.exception_ignore_args', '1');
 
+    // Also keep them out of the messages PHP writes itself, where that setting exists.
     if (ini_get('error_include_args') !== false)
     {
         ini_set('error_include_args', '0');
@@ -183,6 +195,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions'
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions'
     . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
+// Clean the incoming request values before anything reads them.
 g2ml_normaliseRequestInput();
 
 // ============================================================================
@@ -255,7 +268,15 @@ define('G2ML_SQL',       G2ML_ROOT . DIRECTORY_SEPARATOR . '_sql');
 
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'environment.php';
 
-$hostname = $_SERVER['HTTP_HOST'] ?? 'localhost';
+// The host name the visitor used, or "localhost" when the server reported none.
+if (isset($_SERVER['HTTP_HOST'])) // The server reported the host name.
+{
+    $hostname = $_SERVER['HTTP_HOST']; // Use it.
+}
+else // Not reported, or null.
+{
+    $hostname = 'localhost'; // The fallback host name.
+}
 
 // Which copy is running is decided by where the code is (#158); a test copy is a
 // test copy whatever address reaches it. Only a copy known to be live runs timed
@@ -265,6 +286,7 @@ if (!defined('G2ML_COPY_CHANNEL'))
     define('G2ML_COPY_CHANNEL', g2ml_copyChannel(G2ML_ROOT));
 }
 
+// Fix the environment name for the rest of the request.
 define('G2ML_ENVIRONMENT', g2ml_resolveEnvironment(G2ML_COPY_CHANNEL, $hostname));
 
 /**
@@ -296,12 +318,14 @@ function g2ml_getEnvironment(): string
 // 📖 Reference: https://www.php.net/manual/en/function.header-remove.php
 // ============================================================================
 
+// Never print errors into the page.
 if (function_exists('ini_set'))
 {
     ini_set('display_errors', '0');
     ini_set('display_startup_errors', '0');
 }
 
+// Do not tell visitors which PHP version runs the site.
 if (function_exists('header_remove') && !headers_sent())
 {
     header_remove('X-Powered-By');
@@ -361,6 +385,7 @@ require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'error_handler.php';
 // Set aside for reporting a request that runs out of memory.
 $GLOBALS['_g2ml_reserved_memory'] = str_repeat('x', 262144);
 
+// Start the output guard and install the error, exception and shutdown handlers.
 g2ml_startOutputGuard();
 set_error_handler('g2ml_errorHandler');
 set_exception_handler('g2ml_exceptionHandler');
@@ -481,6 +506,7 @@ require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'linkspage_manage.php';
 // #290), its robots.txt and favicon, and the offline pages.
 // ============================================================================
 
+// Without a database show the failure page, unless this page may run without one.
 if (!defined('G2ML_ALLOW_NO_DATABASE') && getDB() === null)
 {
     g2ml_sendFailureResponse(503, false);
@@ -563,6 +589,7 @@ elseif (session_status() === PHP_SESSION_NONE)
     // 📖 Reference: https://www.php.net/manual/en/function.session-set-cookie-params.php
     $sessionComponentDomain = '';
 
+    // Use the component's domain when it is defined.
     if (defined('G2ML_COMPONENT_DOMAIN'))
     {
         $sessionComponentDomain = (string) G2ML_COMPONENT_DOMAIN;
@@ -611,6 +638,7 @@ elseif (session_status() === PHP_SESSION_NONE)
         'samesite' => 'Lax',                               // CSRF protection
     ]);
 
+    // Start the session with the cookie settings given above.
     session_start();
 
     // Regenerate session ID periodically to prevent session fixation
@@ -648,6 +676,7 @@ if (function_exists('g2ml_sendPrivatePageCacheHeaders'))
 // only the defaults written in the code.
 // ============================================================================
 
+// Load the site settings once for this request.
 loadSettingsCache();
 
 // Validate and refresh authenticated sessions against the database. With no
@@ -743,9 +772,20 @@ if (
 // this point on, and only for them.
 // ============================================================================
 
+// The debug request value, or null when none was sent.
+if (isset($_GET['debug'])) // A debug value was sent.
+{
+    $g2mlDebugRequest = $_GET['debug']; // Use it.
+}
+else // Not sent, or null.
+{
+    $g2mlDebugRequest = null; // No debug request.
+}
+
+// Apply debug mode where the helper is loaded.
 if (function_exists('g2ml_applyDebugMode'))
 {
-    g2ml_applyDebugMode(g2ml_getEnvironment(), $_GET['debug'] ?? null);
+    g2ml_applyDebugMode(g2ml_getEnvironment(), $g2mlDebugRequest);
 }
 else
 {
@@ -772,6 +812,7 @@ else
 // endpoint-only by design (web/Go2My.Link/_admin/public_html/cron.php).
 // ============================================================================
 
+// Now and then run the clean-up of old records, where that helper is loaded.
 if (function_exists('g2ml_cronMaybeRunProbabilisticRetention'))
 {
     g2ml_cronMaybeRunProbabilisticRetention();
@@ -821,6 +862,7 @@ if (g2ml_getComponent() === 'A' && !defined('G2ML_NO_LONG_SESSION') && file_exis
 // Accept-Language header, or default setting.
 // ============================================================================
 
+// Work out which language this visit uses.
 detectLocale();
 
 // Delete optional cookies the visitor has not allowed (or has since refused),
@@ -905,6 +947,37 @@ function g2ml_getDebugInfo(): array
         $debugComponentName = 'unknown';
     }
 
+    // The recorded database queries, or none.
+    if (isset($GLOBALS['_g2ml_query_log'])) // A log exists.
+    {
+        $debugQueries = $GLOBALS['_g2ml_query_log']; // Use it.
+    }
+    else // No log, or null.
+    {
+        $debugQueries = []; // No queries.
+    }
+
+    // The address asked for, or empty.
+    if (isset($_SERVER['REQUEST_URI'])) // The server reported it.
+    {
+        $debugRequestURI = $_SERVER['REQUEST_URI']; // Use it.
+    }
+    else // Not reported, or null.
+    {
+        $debugRequestURI = ''; // Empty.
+    }
+
+    // The HTTP method, or empty.
+    if (isset($_SERVER['REQUEST_METHOD'])) // The server reported it.
+    {
+        $debugRequestMethod = $_SERVER['REQUEST_METHOD']; // Use it.
+    }
+    else // Not reported, or null.
+    {
+        $debugRequestMethod = ''; // Empty.
+    }
+
+    // The panel's figures.
     return [
         'environment'    => G2ML_ENVIRONMENT,
         'component'      => $debugComponent,
@@ -914,10 +987,10 @@ function g2ml_getDebugInfo(): array
         'phpVersion'     => PHP_VERSION,
         'executionTime'  => round((microtime(true) - G2ML_START_TIME) * 1000, 2) . ' ms',
         'peakMemory'     => round(memory_get_peak_usage() / 1024 / 1024, 2) . ' MB',
-        'queryCount'     => count($GLOBALS['_g2ml_query_log'] ?? []),
-        'queries'        => $GLOBALS['_g2ml_query_log'] ?? [],
+        'queryCount'     => count($debugQueries),
+        'queries'        => $debugQueries,
         'sessionActive'  => (session_status() === PHP_SESSION_ACTIVE),
-        'requestURI'     => $_SERVER['REQUEST_URI'] ?? '',
-        'requestMethod'  => $_SERVER['REQUEST_METHOD'] ?? '',
+        'requestURI'     => $debugRequestURI,
+        'requestMethod'  => $debugRequestMethod,
     ];
 }

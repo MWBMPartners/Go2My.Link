@@ -37,7 +37,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -165,13 +174,16 @@ if (function_exists('g2ml_termsPending'))
                 ?>
                 <li class="nav-item">
                     <?php
+                    // Start by assuming the visitor is not in the help section.
                     $g2mlInHelpSection = false;
 
+                    // The help index itself is in the help section.
                     if ($currentRoute === 'help')
                     {
                         $g2mlInHelpSection = true;
                     }
 
+                    // So is every page beneath it.
                     if (strncmp($currentRoute, 'help/', 5) === 0)
                     {
                         $g2mlInHelpSection = true;
@@ -219,9 +231,75 @@ if (function_exists('g2ml_termsPending'))
                 <?php if ($isLoggedIn) { ?>
                 <?php // 👤 Logged-in User Dropdown ?>
                 <?php
-                $userAvatar      = $_SESSION['user_avatar'] ?? '';
-                $userDisplayName = $_SESSION['user_display_name'] ?? 'Account';
-                $userEmail       = $_SESSION['user_email'] ?? '';
+                // The signed-in user's picture, or none.
+                if (isset($_SESSION['user_avatar'])) // A picture is stored.
+                {
+                    $userAvatar = $_SESSION['user_avatar']; // Use it.
+                }
+                else // None stored, or null.
+                {
+                    $userAvatar = ''; // No picture.
+                }
+
+                // The signed-in user's name for the menu, or the word "Account".
+                if (isset($_SESSION['user_display_name'])) // A name is stored.
+                {
+                    $userDisplayName = $_SESSION['user_display_name']; // Use it.
+                }
+                else // None stored, or null.
+                {
+                    $userDisplayName = 'Account'; // The plain fallback word.
+                }
+
+                // The signed-in user's email address, or none.
+                if (isset($_SESSION['user_email'])) // An address is stored.
+                {
+                    $userEmail = $_SESSION['user_email']; // Use it.
+                }
+                else // None stored, or null.
+                {
+                    $userEmail = ''; // No address.
+                }
+
+                // The signed-in user's first name, or none (used for the avatar).
+                if (isset($_SESSION['user_first_name'])) // A first name is stored.
+                {
+                    $g2mlNavFirstName = $_SESSION['user_first_name']; // Use it.
+                }
+                else // None stored, or null.
+                {
+                    $g2mlNavFirstName = ''; // No first name.
+                }
+
+                // The signed-in user's last name, or none (used for the avatar).
+                if (isset($_SESSION['user_last_name'])) // A last name is stored.
+                {
+                    $g2mlNavLastName = $_SESSION['user_last_name']; // Use it.
+                }
+                else // None stored, or null.
+                {
+                    $g2mlNavLastName = ''; // No last name.
+                }
+
+                // The signed-in user's number, or 0 (used for the avatar).
+                if (isset($_SESSION['user_uid'])) // A number is stored.
+                {
+                    $g2mlNavUserUID = $_SESSION['user_uid']; // Use it.
+                }
+                else // None stored, or null.
+                {
+                    $g2mlNavUserUID = 0; // No user number.
+                }
+
+                // The signed-in user's role for the staff-only menu items, or "User".
+                if (isset($_SESSION['user_role'])) // A role is stored.
+                {
+                    $g2mlNavRole = $_SESSION['user_role']; // Use it.
+                }
+                else // None stored, or null.
+                {
+                    $g2mlNavRole = 'User'; // The least-privileged role.
+                }
 
                 // FG-005 — avatar priority cascade. Load the resolver/renderer
                 // once (page_init.php normally loads it; this guarded require
@@ -244,9 +322,9 @@ if (function_exists('g2ml_termsPending'))
                     'avatarPath'  => $userAvatar,
                     'displayName' => $userDisplayName,
                     'email'       => $userEmail,
-                    'firstName'   => $_SESSION['user_first_name'] ?? '',
-                    'lastName'    => $_SESSION['user_last_name'] ?? '',
-                    'userUID'     => $_SESSION['user_uid'] ?? 0,
+                    'firstName'   => $g2mlNavFirstName,
+                    'lastName'    => $g2mlNavLastName,
+                    'userUID'     => $g2mlNavUserUID,
                 ];
                 ?>
                 <li class="nav-item dropdown">
@@ -325,7 +403,7 @@ if (function_exists('g2ml_termsPending'))
                         </a></li>
 
                         <?php // Staff only: find and switch off any short link (#325) ?>
-                        <?php if (function_exists('hasMinimumRole') && hasMinimumRole($_SESSION['user_role'] ?? 'User', 'GlobalAdmin')) { ?>
+                        <?php if (function_exists('hasMinimumRole') && hasMinimumRole($g2mlNavRole, 'GlobalAdmin')) { ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/links'); ?>">
                             <i class="fas fa-shield-alt fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.staff_links'); } else { echo 'Staff: find a link'; } ?>
@@ -333,7 +411,7 @@ if (function_exists('g2ml_termsPending'))
                         <?php } ?>
 
                         <?php // Staff only: whether the timed jobs run, and how they are started (#178) ?>
-                        <?php if (function_exists('hasMinimumRole') && hasMinimumRole($_SESSION['user_role'] ?? 'User', 'GlobalAdmin')) { ?>
+                        <?php if (function_exists('hasMinimumRole') && hasMinimumRole($g2mlNavRole, 'GlobalAdmin')) { ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/timed-jobs'); ?>">
                             <i class="fas fa-clock fa-fw" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('nav.staff_timed_jobs'); } else { echo 'Staff: timed jobs'; } ?>

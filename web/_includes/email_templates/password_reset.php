@@ -30,15 +30,43 @@
  */
 
 // 🛡️ Ensure variables exist
-$firstName   = $firstName ?? 'there';
-$resetURL    = $resetURL ?? '#';
-$siteName    = $siteName ?? 'Go2My.Link';
-$siteURL     = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $firstName, used when the caller gave none.
+if (!isset($firstName)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $firstName = 'there'; // Use the default.
 }
-$preheader   = $preheader ?? '';
+
+// Default for $resetURL, used when the caller gave none.
+if (!isset($resetURL)) // Not given, or given as null.
+{
+    $resetURL = '#'; // Use the default.
+}
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -84,7 +112,7 @@ $preheader   = $preheader ?? '';
                     <tr>
                         <td class="g2ml-header" style="background-color:#0d6efd; padding:30px 40px; text-align:center;">
                             <h1 style="margin:0; color:#ffffff; font-size:24px; font-weight:700;">
-                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?>
                             </h1>
                         </td>
                     </tr>
@@ -97,18 +125,18 @@ $preheader   = $preheader ?? '';
                             </h2>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
-                                Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); ?>,
+                                Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); // Show $firstName, made safe for HTML. ?>,
                             </p>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
-                                We received a request to reset the password on your <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> account. Click the button below to choose a new password.
+                                We received a request to reset the password on your <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?> account. Click the button below to choose a new password.
                             </p>
 
                             <!-- CTA Button -->
                             <table role="presentation" cellpadding="0" cellspacing="0" style="margin:30px 0;">
                                 <tr>
                                     <td style="background-color:#0d6efd; border-radius:6px;">
-                                        <a href="<?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); ?>"
+                                        <a href="<?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); // Show $resetURL, made safe for HTML. ?>"
                                            style="display:inline-block; padding:14px 32px; color:#ffffff; text-decoration:none; font-size:16px; font-weight:600;">
                                             Reset Password
                                         </a>
@@ -120,7 +148,7 @@ $preheader   = $preheader ?? '';
                                 If the button doesn't work, copy and paste this link into your browser:
                             </p>
                             <p class="g2ml-link" style="margin:0 0 20px; color:#0d6efd; font-size:14px; word-break:break-all;">
-                                <?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); // Show $resetURL, made safe for HTML. ?>
                             </p>
 
                             <p class="g2ml-text-secondary" style="margin:0 0 10px; color:#6c757d; font-size:14px; line-height:1.6;">
@@ -133,7 +161,7 @@ $preheader   = $preheader ?? '';
                     <tr>
                         <td class="g2ml-footer" style="background-color:#f8f9fa; padding:20px 40px; text-align:center; border-top:1px solid #dee2e6;">
                             <p class="g2ml-footer-text" style="margin:0; color:#5a6268; font-size:12px;">
-                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
+                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); // Show $currentYear, made safe for HTML. ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
                                 <br>
                                 <a href="<?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>" style="color:#5a6268;">
                                     <?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>

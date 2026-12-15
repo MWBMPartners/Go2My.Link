@@ -135,6 +135,7 @@ function g2ml_displayParse(mixed $value): ?array
         $settings           = g2ml_displayDefaults(); // Everything else follows the device.
         $settings['scheme'] = $value;                 // The chosen scheme.
 
+        // Hand back the settings with the chosen scheme.
         return $settings;
     }
 
@@ -614,6 +615,7 @@ function g2ml_displayConsentAccepted(): void
         g2ml_displayCookieSet(g2ml_displayEncode($settings)); // Keep it for a year.
         unset($_SESSION['g2ml_display']); // The cookie holds it now.
 
+        // The session choice has been moved to the cookie, so stop here.
         return;
     }
 
@@ -698,6 +700,7 @@ function g2ml_displayAccountRemember(array $row): void
     {
         unset($_SESSION['user_display_prefs']); // No account choice.
 
+        // Nothing more to do when there was no choice.
         return;
     }
 

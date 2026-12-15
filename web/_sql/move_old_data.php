@@ -220,6 +220,7 @@ function g2ml_move_fill_names(string $sql, string $oldDatabase): string
 {
     $filled = preg_replace('/\b' . G2ML_MOVE_OLD_NAME_IN_FILES . '\b/', $oldDatabase, $sql);
 
+    // A failed replacement is an error, so stop instead of running unfilled SQL.
     if (!is_string($filled))
     {
         throw new RuntimeException('Could not fill in the old database name.');
@@ -242,10 +243,12 @@ function g2ml_move_run_sql(mysqli $db, string $sql): array
     $resultSets = [];
     $error      = '';
 
+    // Run the whole text; the database refuses it by raising an exception.
     try
     {
         $started = mysqli_multi_query($db, $sql);
 
+        // The database refused to start the statements, so keep its message.
         if ($started === false)
         {
             $error = mysqli_error($db);
@@ -256,31 +259,38 @@ function g2ml_move_run_sql(mysqli $db, string $sql): array
             {
                 $result = mysqli_store_result($db);
 
+                // A statement that returns rows: read them all into a list.
                 if ($result instanceof mysqli_result)
                 {
                     $rows = [];
 
+                    // Read the rows one at a time.
                     while (true)
                     {
                         $row = mysqli_fetch_assoc($result);
 
+                        // No more rows: stop reading.
                         if (!is_array($row))
                         {
                             break;
                         }
 
+                        // Keep the row.
                         $rows[] = $row;
                     }
 
+                    // Keep this result set and free the database's copy of it.
                     $resultSets[] = $rows;
                     mysqli_free_result($result);
                 }
 
+                // Stop when there are no more result sets.
                 if (mysqli_more_results($db) === false)
                 {
                     break;
                 }
 
+                // Move on to the next result set; if that fails, keep the message and stop.
                 if (mysqli_next_result($db) === false)
                 {
                     $error = mysqli_error($db);
@@ -288,6 +298,7 @@ function g2ml_move_run_sql(mysqli $db, string $sql): array
                 }
             }
 
+            // A statement that failed after the last result set still leaves an error number to report.
             if ($error === '' && mysqli_errno($db) !== 0)
             {
                 $error = mysqli_error($db);
@@ -311,6 +322,7 @@ function g2ml_move_run_sql(mysqli $db, string $sql): array
             // The connection may already be unusable; the error above is the one to report.
         }
 
+        // Everything ran: report success with every result set.
         return ['ok' => false, 'error' => $error, 'resultSets' => $resultSets];
     }
 
@@ -332,11 +344,13 @@ function g2ml_move_run_file(mysqli $db, string $sqlDir, string $relative, string
     $path = $sqlDir . DIRECTORY_SEPARATOR . $relative;
     $sql  = @file_get_contents($path);
 
+    // The file could not be read, so report that.
     if (!is_string($sql))
     {
         return ['ok' => false, 'error' => 'Could not read ' . $path, 'resultSets' => [], 'file' => $relative];
     }
 
+    // Run the file with the old database's name filled in, and note which file it was.
     $result         = g2ml_move_run_sql($db, g2ml_move_fill_names($sql, $oldDatabase));
     $result['file'] = $relative;
 
@@ -361,8 +375,10 @@ function g2ml_move_find(array $resultSets, string $labelStart): ?array
             continue;
         }
 
+        // The first column of the first row carries the label.
         $first = reset($rows[0]);
 
+        // This is the wanted result set.
         if (is_string($first) && str_starts_with($first, $labelStart))
         {
             return $rows;
@@ -412,24 +428,30 @@ function g2ml_move_check(mysqli $db, string $sqlDir, string $oldDatabase, string
         return ['ok' => false, 'error' => 'The columns to accept must be TABLE.COLUMN names separated by commas', 'resultSets' => [], 'file' => 'dry_run.sql'];
     }
 
+    // Pass the list of accepted columns to the SQL as a prepared value, never as SQL text.
     $statement = mysqli_prepare($db, 'SET @g2ml_dry_accept_columns = ?');
 
+    // Preparing the statement failed.
     if ($statement === false)
     {
         return ['ok' => false, 'error' => 'Could not prepare the accepted columns: ' . mysqli_error($db), 'resultSets' => [], 'file' => 'dry_run.sql'];
     }
 
+    // Give the database the list and close the statement.
     mysqli_stmt_bind_param($statement, 's', $acceptColumns);
     mysqli_stmt_execute($statement);
     mysqli_stmt_close($statement);
 
+    // The check reads 1 when the owner has accepted the request-data count, else 0.
     $acceptRequestDataValue = 0;
 
+    // The owner accepted it.
     if ($acceptRequestData)
     {
         $acceptRequestDataValue = 1;
     }
 
+    // Hand the choice to the check's SQL through a session variable.
     mysqli_query($db, 'SET @g2ml_dry_accept_request_data = ' . $acceptRequestDataValue);
 
     return g2ml_move_run_file($db, $sqlDir, 'dry_run.sql', $oldDatabase);
@@ -454,11 +476,13 @@ function g2ml_move_move(mysqli $db, string $sqlDir, string $oldDatabase, ?string
     $check   = g2ml_move_check($db, $sqlDir, $oldDatabase, $acceptColumns, $acceptRequestData);
     $results[] = $check;
 
+    // Tell the caller about the check's result, when it asked to hear.
     if ($progress !== null)
     {
         $progress($check);
     }
 
+    // A failed check stops the move before anything is changed.
     if (!$check['ok'])
     {
         return ['ok' => false, 'error' => 'The check before moving stopped: ' . $check['error'], 'results' => $results, 'batches' => 0];
@@ -468,17 +492,21 @@ function g2ml_move_move(mysqli $db, string $sqlDir, string $oldDatabase, ?string
     // through a prepared statement, so the name is never part of the SQL.
     $owner = mysqli_prepare($db, 'SET @g2ml_move_links_owner = ?');
 
+    // The prepared statement could not be made.
     if ($owner === false)
     {
         return ['ok' => false, 'error' => 'Could not prepare the links owner: ' . mysqli_error($db), 'results' => $results, 'batches' => 0];
     }
 
+    // Hand the links owner to the SQL through the session variable, then close the statement.
     mysqli_stmt_bind_param($owner, 's', $linksOwner);
     mysqli_stmt_execute($owner);
     mysqli_stmt_close($owner);
 
+    // No activity-history batches have run yet.
     $batches = 0;
 
+    // Run each file of the move in order.
     foreach (g2ml_move_files() as $relative)
     {
         if ($relative !== 'migrations/007_migrate_activity_log.sql')
@@ -486,16 +514,19 @@ function g2ml_move_move(mysqli $db, string $sqlDir, string $oldDatabase, ?string
             $result    = g2ml_move_run_file($db, $sqlDir, $relative, $oldDatabase);
             $results[] = $result;
 
+            // Tell the caller about this file's result, when it asked to hear.
             if ($progress !== null)
             {
                 $progress($result);
             }
 
+            // A file that failed stops the move; what ran before stays.
             if (!$result['ok'])
             {
                 return ['ok' => false, 'error' => $relative . ' stopped: ' . $result['error'], 'results' => $results, 'batches' => $batches];
             }
 
+            // This file is done; go to the next one.
             continue;
         }
 
@@ -506,33 +537,40 @@ function g2ml_move_move(mysqli $db, string $sqlDir, string $oldDatabase, ?string
             $results[] = $result;
             $batches   = $batches + 1;
 
+            // Tell the caller about this batch, when it asked to hear.
             if ($progress !== null)
             {
                 $progress($result);
             }
 
+            // A batch that failed stops the move.
             if (!$result['ok'])
             {
                 return ['ok' => false, 'error' => $relative . ' stopped: ' . $result['error'], 'results' => $results, 'batches' => $batches];
             }
 
+            // Read the file's own report of how many rows it copied and how many are left.
             $report = g2ml_move_find($result['resultSets'], 'Old data move 007');
 
+            // No report means the batch cannot be trusted, so stop.
             if ($report === null)
             {
                 return ['ok' => false, 'error' => $relative . ' did not print its report', 'results' => $results, 'batches' => $batches];
             }
 
+            // Nothing is left: the whole history is copied.
             if ((int) $report[0]['rowsLeft'] === 0)
             {
                 break;
             }
 
+            // Rows are left but none were copied, so another run would loop for ever; stop.
             if ((int) $report[0]['rowsCopied'] === 0)
             {
                 return ['ok' => false, 'error' => $relative . ' copied nothing but says rows are left', 'results' => $results, 'batches' => $batches];
             }
 
+            // Give up after the largest number of batches allowed.
             if ($batches >= G2ML_MOVE_MAX_BATCHES)
             {
                 return ['ok' => false, 'error' => 'Stopped after ' . $batches . ' batches of the activity history', 'results' => $results, 'batches' => $batches];
@@ -564,11 +602,13 @@ function g2ml_move_verify(mysqli $db, string $sqlDir, string $oldDatabase, bool 
     $acceptLinks   = 0;
     $acceptHistory = 0;
 
+    // The verification SQL reads 1 when link decisions are accepted, else 0.
     if ($acceptLinkDecisions)
     {
         $acceptLinks = 1;
     }
 
+    // The same for the history decisions.
     if ($acceptHistoryDecisions)
     {
         $acceptHistory = 1;
@@ -580,26 +620,33 @@ function g2ml_move_verify(mysqli $db, string $sqlDir, string $oldDatabase, bool 
     mysqli_query($db, 'SET @g2ml_verify_accept_links = ' . $acceptLinks . ', @g2ml_verify_accept_history = ' . $acceptHistory
         . ', @g2ml_verify_old_from = NULL, @g2ml_verify_old_to = NULL, @g2ml_verify_new_from = NULL, @g2ml_verify_new_to = NULL');
 
+    // Run the verification file; assume no decision is needed until its overall line says so.
     $result                  = g2ml_move_run_file($db, $sqlDir, 'verify_old_data_move.sql', $oldDatabase);
     $result['needsDecision'] = false;
 
+    // The file itself failed to run, so hand that back.
     if (!$result['ok'])
     {
         return $result;
     }
 
+    // Find the overall result set.
     $overall = g2ml_move_find($result['resultSets'], '5. Overall');
 
+    // No overall line means the result cannot be judged.
     if ($overall === null)
     {
         $result['ok']    = false;
         $result['error'] = 'The verification did not print its overall line';
 
+        // Hand back the failure.
         return $result;
     }
 
+    // The overall line's verdict.
     $verdict = (string) $overall[0]['result'];
 
+    // Everything is accounted for, but some questions still wait for the owner.
     if ($verdict === 'NEEDS YOUR DECISION')
     {
         $result['ok']            = false;
@@ -608,9 +655,11 @@ function g2ml_move_verify(mysqli $db, string $sqlDir, string $oldDatabase, bool 
             . (string) $overall[0]['historyQuestions'] . ' history question(s) (section 4). Decide each one; to accept them as they are, '
             . 'run again with --accept-link-decisions and/or --accept-history-decisions';
 
+        // Hand back the result with the message about what to decide.
         return $result;
     }
 
+    // Any verdict other than a pass is a failure.
     if ($verdict !== 'PASS' && $verdict !== 'PASS (accepted)')
     {
         $result['ok']    = false;
@@ -636,14 +685,17 @@ function g2ml_move_write_sql(string $sqlDir, string $oldDatabase, string $outDir
         throw new RuntimeException('Could not make the folder ' . $outDir);
     }
 
+    // The list of paths written, the files to write, and a counter for the file numbers.
     $written = [];
     $files   = array_merge(['dry_run.sql'], g2ml_move_files(), ['verify_old_data_move.sql']);
     $number  = 0;
 
+    // Write each file in turn.
     foreach ($files as $relative)
     {
         $sql = file_get_contents($sqlDir . DIRECTORY_SEPARATOR . $relative);
 
+        // A file that cannot be read stops the writing.
         if (!is_string($sql))
         {
             throw new RuntimeException('Could not read ' . $relative);
@@ -653,11 +705,13 @@ function g2ml_move_write_sql(string $sqlDir, string $oldDatabase, string $outDir
         $number = $number + 1;
         $target = $outDir . DIRECTORY_SEPARATOR . sprintf('%02d_', $number) . basename($relative);
 
+        // Write the copy; a failed write stops the program.
         if (file_put_contents($target, g2ml_move_fill_names($sql, $oldDatabase)) === false)
         {
             throw new RuntimeException('Could not write ' . $target);
         }
 
+        // Remember where this copy went.
         $written[] = $target;
     }
 
@@ -677,20 +731,25 @@ function g2ml_move_format_rows(array $rows): string
         return '';
     }
 
+    // The columns come from the first row.
     $columns = array_keys($rows[0]);
     $widths  = [];
 
+    // Each column starts as wide as its heading.
     foreach ($columns as $column)
     {
         $widths[$column] = mb_strlen((string) $column);
     }
 
+    // The text of every cell, row by row.
     $cells = [];
 
+    // Go through each row.
     foreach ($rows as $row)
     {
         $line = [];
 
+        // Go through each column of the row.
         foreach ($columns as $column)
         {
             if ($row[$column] === null)
@@ -702,41 +761,51 @@ function g2ml_move_format_rows(array $rows): string
                 $text = str_replace(["\r", "\n"], ' ', (string) $row[$column]);
             }
 
+            // Cut a long cell short so the table stays readable.
             if (mb_strlen($text) > 80)
             {
                 $text = mb_substr($text, 0, 77) . '...';
             }
 
+            // Keep the text for this cell.
             $line[$column] = $text;
 
+            // Widen the column to fit the longest cell.
             if (mb_strlen($text) > $widths[$column])
             {
                 $widths[$column] = mb_strlen($text);
             }
         }
 
+        // Keep the finished row.
         $cells[] = $line;
     }
 
+    // The text so far, and the column headings.
     $output = '';
     $header = [];
 
+    // Pad each heading to its column's width (multi-byte letters count as one).
     foreach ($columns as $column)
     {
         $header[] = str_pad((string) $column, $widths[$column] + (strlen((string) $column) - mb_strlen((string) $column)));
     }
 
+    // Add the heading line.
     $output = $output . '  ' . implode(' | ', $header) . PHP_EOL;
 
+    // Build one line of text for each row.
     foreach ($cells as $line)
     {
         $parts = [];
 
+        // Pad each cell to its column's width.
         foreach ($columns as $column)
         {
             $parts[] = str_pad($line[$column], $widths[$column] + (strlen($line[$column]) - mb_strlen($line[$column])));
         }
 
+        // Add the row's line.
         $output = $output . '  ' . implode(' | ', $parts) . PHP_EOL;
     }
 
@@ -753,11 +822,13 @@ function g2ml_move_print_result(array $result): void
 {
     echo PHP_EOL . '--- ' . $result['file'] . PHP_EOL;
 
+    // Print each result set as a table.
     foreach ($result['resultSets'] as $rows)
     {
         echo g2ml_move_format_rows($rows);
     }
 
+    // Say whether the file finished or stopped, and why.
     if ($result['ok'])
     {
         echo 'OK' . PHP_EOL;
@@ -795,11 +866,13 @@ function g2ml_move_parse_options(array $arguments): array
                 return ['options' => [], 'error' => 'Not understood: ' . $namePart];
             }
 
+            // A single dash is not a known form, so say only that.
             if (str_starts_with($argument, '-'))
             {
                 return ['options' => [], 'error' => 'An option was not understood.'];
             }
 
+            // Anything else that is not an option is not understood.
             return ['options' => [], 'error' => 'Not understood: ' . $argument];
         }
 
@@ -811,23 +884,28 @@ function g2ml_move_parse_options(array $arguments): array
             return ['options' => [], 'error' => 'A password is never taken from the command line. Set the environment variable G2ML_OLD_PASSWORD (old database) or G2ML_ADMIN_PASSWORD (global administrator), or leave the password out so the program asks you to type it.'];
         }
 
+        // Only the listed options are accepted.
         if (!in_array($matches[1], $known, true))
         {
             return ['options' => [], 'error' => 'Unknown option: --' . $matches[1]];
         }
 
+        // An option without "=" has an empty value.
         $value = '';
 
+        // Take the text after the equals sign.
         if (isset($matches[2]))
         {
             $value = $matches[2];
         }
 
+        // Switches that stand alone must not be given a value.
         if (in_array($matches[1], $flags, true) && $value !== '')
         {
             return ['options' => [], 'error' => 'Option --' . $matches[1] . ' does not take a value.'];
         }
 
+        // Keep the option and its value.
         $options[$matches[1]] = $value;
     }
 
@@ -855,9 +933,11 @@ function g2ml_move_old_settings(array $options): array
         'ca_file'         => g2ml_move_option($options, 'old-ca-file'),
     ];
 
+    // Check the old server's settings against the program's rules and collect the sentences to show.
     $checked = g2ml_oldSourceCheckSettings($settings);
     $lines   = [];
 
+    // Add a sentence for each rule that was broken.
     if ($checked['ok'] !== true)
     {
         foreach ($checked['errors'] as $code)
@@ -866,11 +946,13 @@ function g2ml_move_old_settings(array $options): array
         }
     }
 
+    // A named certificate file must exist.
     if ($settings['ca_file'] !== '' && !is_file($settings['ca_file']))
     {
         $lines[] = 'The certificate file ' . $settings['ca_file'] . ' cannot be found.';
     }
 
+    // Any broken rule means the settings cannot be used.
     if (count($lines) > 0)
     {
         return ['ok' => false, 'message' => implode(PHP_EOL, $lines), 'settings' => []];
@@ -891,6 +973,7 @@ function g2ml_move_option(array $options, string $name, string $default = ''): s
 {
     $value = $default;
 
+    // Use the given value when it is not empty.
     if (isset($options[$name]) && $options[$name] !== '')
     {
         $value = $options[$name];
@@ -910,6 +993,7 @@ function g2ml_move_has_old_source_options(array $options): bool
 {
     $names = ['temp-db', 'old-host', 'old-port', 'old-user', 'old-encryption', 'old-ca-file', 'old-private-network', 'then-move', 'new-encryption', 'new-ca-file'];
 
+    // Report whether any of the old-server options was given.
     foreach ($names as $name)
     {
         if (isset($options[$name]))
@@ -933,8 +1017,10 @@ function g2ml_move_new_settings(array $options): array
 {
     $settings = ['ok' => false, 'message' => '', 'host' => '', 'port' => 3306, 'user' => '', 'pass' => '', 'socket' => '', 'name' => ''];
 
+    // The connection may come from the environment, for a throwaway local database.
     $environmentUser = getenv('G2ML_MOVE_DB_USER');
 
+    // A user name in the environment means every setting comes from the environment.
     if (is_string($environmentUser) && $environmentUser !== '')
     {
         $settings['user']   = $environmentUser;
@@ -943,6 +1029,7 @@ function g2ml_move_new_settings(array $options): array
         $settings['socket'] = (string) getenv('G2ML_MOVE_DB_SOCKET');
         $portText           = (string) getenv('G2ML_MOVE_DB_PORT');
 
+        // A port in the environment replaces the default.
         if ($portText !== '')
         {
             $settings['port'] = (int) $portText;
@@ -960,54 +1047,66 @@ function g2ml_move_new_settings(array $options): array
         $authFolder = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_auth_keys';
         $credsPath  = $authFolder . DIRECTORY_SEPARATOR . 'auth_creds.php';
 
+        // A credentials file given on the command line replaces the shared one.
         if (isset($options['creds']) && $options['creds'] !== '')
         {
             $credsPath = $options['creds'];
         }
 
+        // The credentials file must exist.
         if (!is_file($credsPath))
         {
             $settings['message'] = 'No credentials file at ' . $credsPath . ' (or set G2ML_MOVE_DB_USER and the others).';
 
+            // Report that no file was found.
             return $settings;
         }
 
         require_once $credsPath;
 
+        // The file must define the host, user and password.
         if (!defined('DB_HOST') || !defined('DB_USER') || !defined('DB_PASS'))
         {
             $settings['message'] = 'The credentials file does not define DB_HOST, DB_USER and DB_PASS.';
 
+            // Report what is missing.
             return $settings;
         }
 
+        // Read the host, user and password the file defines.
         $settings['host'] = (string) constant('DB_HOST');
         $settings['user'] = (string) constant('DB_USER');
         $settings['pass'] = (string) constant('DB_PASS');
 
+        // The port is optional in the file.
         if (defined('DB_PORT'))
         {
             $settings['port'] = (int) constant('DB_PORT');
         }
 
+        // So is the database name.
         if (defined('DB_NAME'))
         {
             $settings['name'] = (string) constant('DB_NAME');
         }
     }
 
+    // The --new-db option overrides the name in the file.
     if (isset($options['new-db']) && $options['new-db'] !== '')
     {
         $settings['name'] = $options['new-db'];
     }
 
+    // The name must be safe to put into SQL.
     if (!g2ml_move_valid_name($settings['name']))
     {
         $settings['message'] = 'Give the new database with --new-db=NAME (letters, digits and _ only).';
 
+        // Report the bad name.
         return $settings;
     }
 
+    // All settings are good.
     $settings['ok'] = true;
 
     return $settings;
@@ -1025,25 +1124,30 @@ function g2ml_move_connect(array $settings): mysqli|false
     mysqli_report(MYSQLI_REPORT_OFF);
     $db = mysqli_init();
 
+    // Without the mysqli extension nothing can connect.
     if ($db === false)
     {
         fwrite(STDERR, 'mysqli is not available.' . PHP_EOL);
         return false;
     }
 
+    // A socket is used only when one was given.
     $socketArgument = null;
 
+    // A socket given in the settings replaces host and port.
     if ((string) $settings['socket'] !== '')
     {
         $socketArgument = (string) $settings['socket'];
     }
 
+    // Connect with the settings; a failure is reported on the error stream.
     if (@mysqli_real_connect($db, (string) $settings['host'], (string) $settings['user'], (string) $settings['pass'], (string) $settings['name'], (int) $settings['port'], $socketArgument) === false)
     {
         fwrite(STDERR, 'Could not connect to the new database ' . (string) $settings['name'] . ': ' . mysqli_connect_error() . PHP_EOL);
         return false;
     }
 
+    // Use the full Unicode character set.
     mysqli_set_charset($db, 'utf8mb4');
 
     return $db;
@@ -1065,6 +1169,7 @@ function g2ml_move_password_source(string $fromEnvironment, bool $terminal): str
         return 'environment';
     }
 
+    // With no environment variable, a terminal can be asked.
     if ($terminal)
     {
         return 'prompt';
@@ -1085,6 +1190,7 @@ function g2ml_move_terminal_pending(?string $setTo = null): string
 {
     static $pending = '';
 
+    // A new value replaces what is saved.
     if ($setTo !== null)
     {
         $pending = $setTo;
@@ -1103,11 +1209,13 @@ function g2ml_move_terminal_restore(): void
 {
     $saved = g2ml_move_terminal_pending();
 
+    // Nothing saved means the terminal needs no restoring.
     if ($saved === '')
     {
         return;
     }
 
+    // Forget the saved settings and put the terminal back as it was.
     g2ml_move_terminal_pending('');
     shell_exec('stty ' . escapeshellarg($saved) . ' 2>/dev/null');
 }
@@ -1144,11 +1252,13 @@ function g2ml_move_read_hidden_line(string $prompt = 'Old database password (typ
     // Save the terminal's settings so they can be put back exactly.
     $saved = shell_exec('stty -g 2>/dev/null');
 
+    // No saved settings means this is not a terminal that can hide typing.
     if (!is_string($saved) || trim($saved) === '')
     {
         return false;
     }
 
+    // Remember the settings so they can be restored on any way out.
     g2ml_move_terminal_pending(trim($saved));
 
     if ($registered === false)
@@ -1158,6 +1268,7 @@ function g2ml_move_read_hidden_line(string $prompt = 'Old database password (typ
         $registered = true;
     }
 
+    // Signals can be handled only when both signal functions exist.
     $signals = function_exists('pcntl_signal') && function_exists('pcntl_async_signals');
 
     if ($signals)
@@ -1168,6 +1279,7 @@ function g2ml_move_read_hidden_line(string $prompt = 'Old database password (typ
         pcntl_signal(SIGTERM, 'g2ml_move_on_interrupt');
     }
 
+    // Nothing has been read yet.
     $line = false;
 
     try
@@ -1180,15 +1292,18 @@ function g2ml_move_read_hidden_line(string $prompt = 'Old database password (typ
     {
         g2ml_move_terminal_restore(); // Put the terminal back, even if reading failed.
 
+        // Put the default signal handling back.
         if ($signals)
         {
             pcntl_signal(SIGINT, SIG_DFL);
             pcntl_signal(SIGTERM, SIG_DFL);
         }
 
+        // Move to a new line, because the typed Enter was not shown.
         fwrite(STDERR, PHP_EOL);
     }
 
+    // Nothing could be read.
     if (!is_string($line))
     {
         return false;
@@ -1207,6 +1322,7 @@ function g2ml_move_tries_file_path(): string
 {
     $who = 'user';
 
+    // Use the numeric user id when the function exists, else the account name.
     if (function_exists('posix_geteuid'))
     {
         $who = (string) posix_geteuid();
@@ -1216,6 +1332,7 @@ function g2ml_move_tries_file_path(): string
         $name = (string) get_current_user();
         $safe = (string) preg_replace('/[^A-Za-z0-9]/', '', $name);
 
+        // Use the name only when something is left after removing odd characters.
         if ($safe !== '')
         {
             $who = $safe;
@@ -1240,11 +1357,13 @@ function g2ml_move_tries_file_problem(string $path): string
         return 'The file that counts connection tries is a link, so it is not used. Remove that link and run the command again.';
     }
 
+    // No file yet is fine.
     if (!file_exists($path))
     {
         return '';
     }
 
+    // A file owned by another user must not be trusted.
     if (function_exists('posix_geteuid') && fileowner($path) !== posix_geteuid())
     {
         return 'The file that counts connection tries belongs to another user, so it is not used. Remove it and run the command again.';
@@ -1287,46 +1406,55 @@ function g2ml_move_new_encryption(array $options, string $host, string $socket):
     $local   = g2ml_move_is_local_host($host, $socket);
     $default = 'verify';
 
+    // A local server needs no encryption by default.
     if ($local)
     {
         $default = 'none';
     }
 
+    // Read the options and prepare the answer to give when they are wrong.
     $encryption = g2ml_move_option($options, 'new-encryption', $default);
     $caFile     = g2ml_move_option($options, 'new-ca-file');
     $failure    = ['ok' => false, 'message' => '', 'encryption' => '', 'ca_file' => '', 'warning' => ''];
 
+    // Only the three listed settings are known.
     if (!in_array($encryption, ['verify', 'noverify', 'none'], true))
     {
         $failure['message'] = 'Choose one of --new-encryption=verify, --new-encryption=noverify or --new-encryption=none.';
         return $failure;
     }
 
+    // A socket never leaves the computer, so it cannot be encrypted.
     if ($socket !== '' && $encryption !== 'none')
     {
         $failure['message'] = 'A connection through a local socket is not encrypted, because it never leaves this computer. Use --new-encryption=none with the socket.';
         return $failure;
     }
 
+    // A certificate file means nothing unless the certificate is checked.
     if ($caFile !== '' && $encryption !== 'verify')
     {
         $failure['message'] = 'The certificate file is used only with --new-encryption=verify.';
         return $failure;
     }
 
+    // The named certificate file must exist.
     if ($caFile !== '' && !is_file($caFile))
     {
         $failure['message'] = 'The certificate file ' . $caFile . ' cannot be found.';
         return $failure;
     }
 
+    // No warning unless one of the cases below applies.
     $warning = '';
 
+    // An unencrypted connection to another computer is risky, so warn.
     if ($encryption === 'none' && $local === false)
     {
         $warning = 'WARNING: the connection to the NEW server is not encrypted, and that server is not this computer. The database password and every copied record cross the network readable by anyone who can see the traffic. Use this only if you understand that risk.';
     }
 
+    // An unchecked certificate is risky, so warn.
     if ($encryption === 'noverify')
     {
         $warning = 'WARNING: the certificate of the NEW server is not checked, so a fake server could receive the data. Use verify when the server supports it.';
@@ -1374,12 +1502,14 @@ function g2ml_move_connect_copy(array $settings): mysqli|false
     {
         $opened = g2ml_oldSourceOpenEncrypted((string) $settings['host'], (int) $settings['port'], (string) $settings['user'], (string) $settings['pass'], (string) $settings['name'], (string) $settings['ca_file']);
 
+        // The checked connection failed.
         if ($opened['ok'] !== true || !($opened['link'] instanceof mysqli))
         {
             fwrite(STDERR, 'Could not connect to the new database ' . (string) $settings['name'] . ' with a checked certificate: ' . $opened['message'] . PHP_EOL);
             return false;
         }
 
+        // Hand back the open connection.
         return $opened['link'];
     }
 
@@ -1387,52 +1517,64 @@ function g2ml_move_connect_copy(array $settings): mysqli|false
     mysqli_report(MYSQLI_REPORT_OFF);
     $db = mysqli_init();
 
+    // Without the mysqli extension nothing can connect.
     if ($db === false)
     {
         fwrite(STDERR, 'mysqli is not available.' . PHP_EOL);
         return false;
     }
 
+    // No special connection flags unless the certificate is not to be checked.
     $flags = 0;
 
+    // Encrypt but do not check the server's certificate.
     if ($encryption === 'noverify')
     {
         $flags = MYSQLI_CLIENT_SSL | MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT;
     }
 
+    // Set how long to wait to connect and to read.
     $db->options(MYSQLI_OPT_CONNECT_TIMEOUT, G2ML_OLD_SOURCE_CONNECT_SECONDS);
     $db->options(MYSQLI_OPT_READ_TIMEOUT, G2ML_OLD_SOURCE_READ_SECONDS);
 
+    // A socket is used only when one was given.
     $socketArgument = null;
 
+    // Use the socket given in the settings.
     if ($socket !== '')
     {
         $socketArgument = $socket;
     }
 
+    // Connect with the flags; a failure is reported on the error stream.
     if (@mysqli_real_connect($db, (string) $settings['host'], (string) $settings['user'], (string) $settings['pass'], (string) $settings['name'], (int) $settings['port'], $socketArgument, $flags) === false)
     {
         fwrite(STDERR, 'Could not connect to the new database ' . (string) $settings['name'] . ' (the connection was ' . $encryption . '): ' . mysqli_connect_error() . PHP_EOL);
         return false;
     }
 
+    // With an unchecked certificate, confirm that the connection is encrypted anyway.
     if ($encryption === 'noverify' && $socket === '')
     {
         $cipher = '';
         $status = $db->query("SHOW SESSION STATUS LIKE 'Ssl_cipher'");
 
+        // Ask the server which cipher this connection uses.
         if ($status instanceof mysqli_result)
         {
             $row = $status->fetch_row();
 
+            // The second column holds the cipher name.
             if (is_array($row) && isset($row[1]))
             {
                 $cipher = (string) $row[1];
             }
 
+            // Release the result.
             $status->free();
         }
 
+        // Stop when the server did not give an encrypted connection.
         if (g2ml_move_cipher_ok($encryption, $cipher) === false)
         {
             fwrite(STDERR, 'The new server did not give an encrypted connection, so nothing was copied. Check the server before trying again.' . PHP_EOL);
@@ -1441,6 +1583,7 @@ function g2ml_move_connect_copy(array $settings): mysqli|false
         }
     }
 
+    // Use the full Unicode character set.
     $db->set_charset('utf8mb4');
 
     return $db;
@@ -1457,39 +1600,48 @@ function g2ml_move_old_password(): array
     $fromEnvironment = '';
     $value           = getenv('G2ML_OLD_PASSWORD');
 
+    // Use the password from the environment when it is set.
     if (is_string($value))
     {
         $fromEnvironment = $value;
     }
 
+    // Find out whether this program is run from a terminal.
     $terminal = false;
 
+    // A terminal can ask for the password.
     if (function_exists('stream_isatty') && stream_isatty(STDIN))
     {
         $terminal = true;
     }
 
+    // Decide where the password comes from.
     $source = g2ml_move_password_source($fromEnvironment, $terminal);
 
+    // It came from the environment.
     if ($source === 'environment')
     {
         return ['ok' => true, 'password' => $fromEnvironment, 'message' => ''];
     }
 
+    // Ask for it with the typing hidden.
     if ($source === 'prompt')
     {
         $typed = g2ml_move_read_hidden_line();
 
+        // The typing could not be hidden, so do not ask.
         if (!is_string($typed))
         {
             return ['ok' => false, 'password' => '', 'message' => 'The password could not be typed in with the typing hidden, so nothing was connected. Set G2ML_OLD_PASSWORD instead.'];
         }
 
+        // Nothing was typed.
         if ($typed === '')
         {
             return ['ok' => false, 'password' => '', 'message' => 'No old database password was typed, so nothing was connected.'];
         }
 
+        // A password was typed.
         return ['ok' => true, 'password' => $typed, 'message' => ''];
     }
 
@@ -1525,44 +1677,53 @@ function g2ml_move_admin_credentials(): array
     $fromUser = getenv('G2ML_ADMIN_USER');
     $fromPass = getenv('G2ML_ADMIN_PASSWORD');
 
+    // Use the administrator's name from the environment when it is set.
     if (is_string($fromUser))
     {
         $username = $fromUser;
     }
 
+    // Use the administrator's password from the environment when it is set.
     if (is_string($fromPass))
     {
         $password = $fromPass;
     }
 
+    // Find out whether this program is run from a terminal.
     $terminal = false;
 
+    // A terminal can ask for what is missing.
     if (function_exists('stream_isatty') && stream_isatty(STDIN))
     {
         $terminal = true;
     }
 
+    // Ask for the user name when none was given.
     if ($username === '' && $terminal)
     {
         fwrite(STDERR, 'Global administrator user name: ');
         $typedName = fgets(STDIN);
 
+        // Use what was typed, without surrounding blank characters.
         if (is_string($typedName))
         {
             $username = trim($typedName);
         }
     }
 
+    // Ask for the password with the typing hidden when none was given.
     if ($password === '' && $terminal)
     {
         $typed = g2ml_move_read_hidden_line('Global administrator password (typing is hidden): ');
 
+        // Use what was typed.
         if (is_string($typed))
         {
             $password = $typed;
         }
     }
 
+    // Both are needed; a missing one means the administrator cannot be checked.
     if ($username === '' || $password === '')
     {
         return ['ok' => false, 'username' => '', 'password' => '', 'message' => 'This site is already installed, so a global administrator must prove who they are. Set G2ML_ADMIN_USER and G2ML_ADMIN_PASSWORD, or run this in a terminal so the program asks.'];
@@ -1586,27 +1747,33 @@ function g2ml_move_gate(mysqli $db, string $siteDatabase): int
     $lockFile = g2ml_move_lock_file_path();
     $first    = g2ml_oldImportAllowed($db, $lockFile, ['site_database' => $siteDatabase, 'channel' => 'command_line']);
 
+    // A first install, or an import the gate allows without credentials, may go on.
     if ($first['allowed'] === true)
     {
         return 0;
     }
 
+    // A second try needs the administrator's name and password.
     $credentials = g2ml_move_admin_credentials();
 
+    // Without them the import is refused.
     if ($credentials['ok'] !== true)
     {
         fwrite(STDERR, $credentials['message'] . PHP_EOL);
         return 4;
     }
 
+    // Ask the gate again, this time with the administrator's details.
     $decision = g2ml_oldImportAllowed($db, $lockFile, ['site_database' => $siteDatabase, 'channel' => 'command_line', 'username' => $credentials['username'], 'password' => $credentials['password']]);
 
+    // The gate said no, so report why and refuse.
     if ($decision['allowed'] !== true)
     {
         fwrite(STDERR, $decision['message'] . PHP_EOL);
         return 4;
     }
 
+    // The gate said yes.
     echo 'Signed in as a global administrator for this import.' . PHP_EOL;
 
     return 0;
@@ -1628,28 +1795,34 @@ function g2ml_move_run_steps(mysqli $db, string $sqlDir, string $oldDatabase, st
     $acceptRequest = isset($options['accept-request-data']);
     $linksOwner    = null;
 
+    // A links owner given on the command line is used.
     if (g2ml_move_option($options, 'links-owner') !== '')
     {
         $linksOwner = g2ml_move_option($options, 'links-owner');
     }
 
+    // Success unless a step below says otherwise.
     $exitCode = 0;
 
+    // The check step runs the dry run and prints it.
     if ($step === 'check')
     {
         $check = g2ml_move_check($db, $sqlDir, $oldDatabase, $acceptColumns, $acceptRequest);
         g2ml_move_print_result($check);
 
+        // A failed check makes the program exit with 1.
         if (!$check['ok'])
         {
             $exitCode = 1;
         }
     }
 
+    // The move step (also part of "all") runs the whole move.
     if ($step === 'move' || $step === 'all')
     {
         $moved = g2ml_move_move($db, $sqlDir, $oldDatabase, $linksOwner, 'g2ml_move_print_result', $acceptColumns, $acceptRequest);
 
+        // A stopped move makes the program exit with 1.
         if (!$moved['ok'])
         {
             echo PHP_EOL . 'THE MOVE STOPPED: ' . $moved['error'] . PHP_EOL;
@@ -1661,11 +1834,13 @@ function g2ml_move_run_steps(mysqli $db, string $sqlDir, string $oldDatabase, st
         }
     }
 
+    // The verify step runs only when nothing failed before it.
     if ($exitCode === 0 && ($step === 'verify' || $step === 'all'))
     {
         $verify = g2ml_move_verify($db, $sqlDir, $oldDatabase, isset($options['accept-link-decisions']), isset($options['accept-history-decisions']));
         g2ml_move_print_result($verify);
 
+        // Questions the owner has not accepted make the program exit with 3.
         if ($verify['needsDecision'])
         {
             $exitCode = 3;
@@ -1696,25 +1871,30 @@ function g2ml_move_copy_all(mysqli $old, mysqli $new, string $oldDatabase, strin
 {
     $runs = 0;
 
+    // Copy one slice at a time until the copier says it is finished.
     while (true)
     {
         $run  = g2ml_oldCopyRun($old, $new, $oldDatabase, $tempDb, $newName, $allow, G2ML_MOVE_COPY_SLICE_SECONDS);
         $runs = $runs + 1;
 
+        // A failed slice stops the copy.
         if ($run['ok'] !== true)
         {
             fwrite(STDERR, 'THE COPY STOPPED: ' . $run['message'] . PHP_EOL);
             return false;
         }
 
+        // The last slice finished the copy.
         if ($run['done'] === true)
         {
             echo 'The copy is finished (100% done).' . PHP_EOL;
             return true;
         }
 
+        // Say how far the copy has got.
         echo 'Copying... ' . (string) $run['percent'] . '% done so far.' . PHP_EOL;
 
+        // Give up after the largest number of runs allowed.
         if ($runs >= G2ML_MOVE_MAX_BATCHES)
         {
             fwrite(STDERR, 'The copy has not finished after many runs. Run the same command again to carry on.' . PHP_EOL);
@@ -1743,6 +1923,7 @@ function g2ml_move_old_work(mysqli $old, string $oldDatabase, string $sqlDir, ar
     $newName  = (string) $newSettings['name'];
     $accepted = [];
 
+    // Old columns the owner accepted, as a list.
     if (g2ml_move_option($options, 'accept-columns') !== '')
     {
         $accepted = explode(',', g2ml_move_option($options, 'accept-columns'));
@@ -1751,47 +1932,58 @@ function g2ml_move_old_work(mysqli $old, string $oldDatabase, string $sqlDir, ar
     // Does the old database fit the move? Reads only; changes nothing.
     $fit = g2ml_oldSourceFitRun($old, $oldDatabase, $accepted);
 
+    // The old database could not be examined.
     if ($fit['ok'] !== true)
     {
         fwrite(STDERR, $fit['message'] . PHP_EOL);
         return 1;
     }
 
+    // The result of the examination.
     $check = $fit['check'];
 
+    // Print what the examination found, one sentence each.
     foreach ($check['sentences'] as $sentence)
     {
         echo $sentence . PHP_EOL;
     }
 
+    // A missing old database cannot be copied.
     if ($check['database_found'] !== true)
     {
         return 1;
     }
 
+    // Something is wrong with the old database's shape.
     if ($check['ok'] !== true)
     {
         $blocking = count($check['missing_tables']) + count($check['missing_columns']) + count($check['wrong_columns']);
 
+        // Missing tables or wrong columns stop the copy for good.
         if ($blocking > 0)
         {
             fwrite(STDERR, 'The old database does not fit the move, so nothing was copied.' . PHP_EOL);
             return 1;
         }
 
+        // Only columns that need the owner's say-so are left.
         echo 'Nothing was copied. Look at the columns listed above. If they are harmless, run the same command again with --accept-columns=TABLE.COLUMN,... (the names listed).' . PHP_EOL;
         return 3;
     }
 
+    // The old database fits the move.
     echo 'The old database fits the move.' . PHP_EOL;
 
+    // Connect to the new server for the copy.
     $new = g2ml_move_connect_copy($newSettings);
 
+    // Could not connect.
     if ($new === false)
     {
         return 1;
     }
 
+    // Success unless a step below says otherwise.
     $exitCode = 0;
 
     // Before the long copy: does every old value fit its new column? (#402)
@@ -1833,6 +2025,7 @@ function g2ml_move_old_work(mysqli $old, string $oldDatabase, string $sqlDir, ar
         }
     }
 
+    // Copy the old tables into the temporary database.
     if ($copying)
     {
         if (!g2ml_move_copy_all($old, $new, $oldDatabase, $tempDb, $newName, $check['allow_list']))
@@ -1841,23 +2034,27 @@ function g2ml_move_old_work(mysqli $old, string $oldDatabase, string $sqlDir, ar
             return 1;
         }
 
+        // Carry on with the move when --then-move was given.
         if (isset($options['then-move']))
         {
             $exitCode = g2ml_move_run_steps($new, $sqlDir, $tempDb, 'all', $options);
         }
     }
 
+    // Empty the temporary database.
     if ($finishing)
     {
         $emptied = g2ml_oldCopyEmpty($new, $tempDb, $newName, $oldDatabase, $check['allow_list']);
         echo $emptied['message'] . PHP_EOL;
 
+        // A failed emptying makes the program exit with 1.
         if ($emptied['ok'] !== true)
         {
             $exitCode = 1;
         }
     }
 
+    // Done with the new server connection.
     mysqli_close($new);
 
     return $exitCode;
@@ -1879,60 +2076,72 @@ function g2ml_move_old_source_main(array $options, string $oldDatabase, string $
     $copying   = isset($options['copy-from-old']);
     $finishing = isset($options['finish']);
 
+    // Copy and finish are separate runs.
     if ($copying && $finishing)
     {
         fwrite(STDERR, '--copy-from-old and --finish cannot be used together. Copy first, then run --finish on its own.' . PHP_EOL);
         return 2;
     }
 
+    // These options belong to the other kind of run.
     if (isset($options['step']) || isset($options['write-sql']))
     {
         fwrite(STDERR, '--step and --write-sql are not used with --copy-from-old or --finish.' . PHP_EOL);
         return 2;
     }
 
+    // --then-move runs after a copy only.
     if ($finishing && isset($options['then-move']))
     {
         fwrite(STDERR, '--then-move is used only with --copy-from-old (it runs after the copy).' . PHP_EOL);
         return 2;
     }
 
+    // The old server's settings, checked against the program's rules.
     $oldSettings = g2ml_move_old_settings($options);
 
+    // Bad settings stop the run.
     if ($oldSettings['ok'] !== true)
     {
         fwrite(STDERR, $oldSettings['message'] . PHP_EOL);
         return 2;
     }
 
+    // The temporary database's name must be safe to put into SQL.
     $tempDb = g2ml_move_option($options, 'temp-db');
 
+    // Reject an unsafe name.
     if (!g2ml_move_valid_name($tempDb))
     {
         fwrite(STDERR, 'Give the temporary database with --temp-db=NAME (letters, digits and _ only).' . PHP_EOL);
         return 2;
     }
 
+    // The temporary database must not be the old one.
     if (strcasecmp($tempDb, $oldDatabase) === 0)
     {
         fwrite(STDERR, 'The temporary and old databases must be different.' . PHP_EOL);
         return 2;
     }
 
+    // The new database's settings.
     $newSettings = g2ml_move_new_settings($options);
 
+    // Bad settings stop the run.
     if ($newSettings['ok'] !== true)
     {
         fwrite(STDERR, $newSettings['message'] . PHP_EOL);
         return 2;
     }
 
+    // The temporary database must not be the new site's own database.
     if (strcasecmp((string) $newSettings['name'], $tempDb) === 0)
     {
         fwrite(STDERR, 'The temporary database must not be the new site\'s own database.' . PHP_EOL);
         return 2;
     }
 
+    // The list of accepted columns must have the right shape.
     if (!g2ml_move_valid_column_list(g2ml_move_option($options, 'accept-columns')))
     {
         fwrite(STDERR, 'Give --accept-columns as TABLE.COLUMN names separated by commas.' . PHP_EOL);
@@ -1942,17 +2151,20 @@ function g2ml_move_old_source_main(array $options, string $oldDatabase, string $
     // How the NEW server connection is encrypted (the default depends on whether the host is this computer).
     $newEncryption = g2ml_move_new_encryption($options, (string) $newSettings['host'], (string) $newSettings['socket']);
 
+    // A bad encryption choice stops the run.
     if ($newEncryption['ok'] !== true)
     {
         fwrite(STDERR, $newEncryption['message'] . PHP_EOL);
         return 2;
     }
 
+    // Show a warning when the choice is risky.
     if ($newEncryption['warning'] !== '')
     {
         fwrite(STDERR, $newEncryption['warning'] . PHP_EOL);
     }
 
+    // Keep the chosen encryption for the connection.
     $newSettings['encryption'] = $newEncryption['encryption'];
     $newSettings['ca_file']    = $newEncryption['ca_file'];
 
@@ -1960,6 +2172,7 @@ function g2ml_move_old_source_main(array $options, string $oldDatabase, string $
     $dailyFile = g2ml_move_tries_file_path();
     $problem   = g2ml_move_tries_file_problem($dailyFile);
 
+    // A bad tries file stops the run.
     if ($problem !== '')
     {
         fwrite(STDERR, $problem . PHP_EOL);
@@ -1969,6 +2182,7 @@ function g2ml_move_old_source_main(array $options, string $oldDatabase, string $
     // The password is asked for only now, when every name has been checked.
     $password = g2ml_move_old_password();
 
+    // Without the old password nothing can connect.
     if ($password['ok'] !== true)
     {
         fwrite(STDERR, $password['message'] . PHP_EOL);
@@ -1978,35 +2192,43 @@ function g2ml_move_old_source_main(array $options, string $oldDatabase, string $
     // Who may run the import (D-134): checked before the old server is connected to.
     $gateLink = g2ml_move_connect_copy($newSettings);
 
+    // Could not connect to the new server.
     if ($gateLink === false)
     {
         return 1;
     }
 
+    // Check whether this person may run the import, then close the connection used for the check.
     $gate = g2ml_move_gate($gateLink, (string) $newSettings['name']);
     mysqli_close($gateLink);
 
+    // Refused: stop with the gate's exit code.
     if ($gate !== 0)
     {
         return $gate;
     }
 
+    // Say which databases are used.
     echo 'Old database: ' . $oldDatabase . PHP_EOL . 'Temporary database (on the new server): ' . $tempDb . PHP_EOL;
 
     // The tries file holds only a count per day.
     $session = [];
     $opened    = g2ml_oldSourceOpen($oldSettings['settings'], $password['password'], $session, $dailyFile);
 
+    // The old server could not be reached.
     if ($opened['ok'] !== true || !($opened['link'] instanceof mysqli))
     {
         fwrite(STDERR, $opened['message'] . PHP_EOL);
         return 1;
     }
 
+    // Connected: say so.
     echo 'Connected to the old database (read-only).' . PHP_EOL;
 
+    // Do the copy or the emptying.
     $exitCode = g2ml_move_old_work($opened['link'], $oldDatabase, $sqlDir, $options, $newSettings, $copying, $finishing);
 
+    // Done with the old server connection.
     mysqli_close($opened['link']);
 
     return $exitCode;
@@ -2025,14 +2247,17 @@ function g2ml_move_main(array $arguments): int
     // Checked before anything else, and long before any connection.
     $parsed = g2ml_move_parse_options($arguments);
 
+    // Bad options stop the run.
     if ($parsed['error'] !== '')
     {
         fwrite(STDERR, $parsed['error'] . ' (see --help)' . PHP_EOL);
         return 2;
     }
 
+    // The options that were understood.
     $options = $parsed['options'];
 
+    // Show the usage text when asked, or when the old database was not named.
     if (isset($options['help']) || !isset($options['old-db']))
     {
         echo 'Usage: php web/_sql/move_old_data.php --old-db=OLD_NAME [--new-db=NEW_NAME]' . PHP_EOL
@@ -2048,22 +2273,27 @@ function g2ml_move_main(array $arguments): int
             . '       [--new-encryption=verify|noverify|none] [--new-ca-file=PATH]' . PHP_EOL
             . 'See the top of this file and docs/MIGRATION_PLAN.md.' . PHP_EOL;
 
+        // Asked for help: success. Otherwise the call was wrong.
         if (isset($options['help']))
         {
             return 0;
         }
 
+        // The old database was not named: report a wrong call.
         return 2;
     }
 
+    // The old database's name.
     $oldDatabase = $options['old-db'];
 
+    // The name must be safe to put into SQL.
     if (!g2ml_move_valid_name($oldDatabase))
     {
         fwrite(STDERR, 'The old database name may only hold letters, digits and _.' . PHP_EOL);
         return 2;
     }
 
+    // The folder that holds the SQL files.
     $sqlDir = __DIR__;
 
     // The copy from an old server and the emptying of its copy are their own runs.
@@ -2072,12 +2302,14 @@ function g2ml_move_main(array $arguments): int
         return g2ml_move_old_source_main($options, $oldDatabase, $sqlDir);
     }
 
+    // The old-server options mean nothing without a copy or finish run.
     if (g2ml_move_has_old_source_options($options))
     {
         fwrite(STDERR, 'The --old-... options, --temp-db and --then-move are used only with --copy-from-old or --finish.' . PHP_EOL);
         return 2;
     }
 
+    // Write the SQL files for running by hand, then stop.
     if (isset($options['write-sql']))
     {
         if ($options['write-sql'] === '')
@@ -2086,52 +2318,64 @@ function g2ml_move_main(array $arguments): int
             return 2;
         }
 
+        // Print where each file was written.
         foreach (g2ml_move_write_sql($sqlDir, $oldDatabase, $options['write-sql']) as $path)
         {
             echo $path . PHP_EOL;
         }
 
+        // Say in which order to run them.
         echo 'Run them in that order with the NEW database selected. Run 09_007_migrate_activity_log.sql again until its rowsLeft is 0.' . PHP_EOL;
         return 0;
     }
 
+    // Run every step unless one was chosen.
     $step = 'all';
 
+    // Use the chosen step.
     if (isset($options['step']))
     {
         $step = $options['step'];
     }
 
+    // Only the listed steps exist.
     if (!in_array($step, ['check', 'move', 'verify', 'all'], true))
     {
         fwrite(STDERR, 'Unknown step: ' . $step . PHP_EOL);
         return 2;
     }
 
+    // The new database's settings.
     $newSettings = g2ml_move_new_settings($options);
 
+    // Bad settings stop the run.
     if ($newSettings['ok'] !== true)
     {
         fwrite(STDERR, $newSettings['message'] . PHP_EOL);
         return 2;
     }
 
+    // The new database's name.
     $name = (string) $newSettings['name'];
 
+    // Both databases must be different.
     if (strcasecmp($name, $oldDatabase) === 0)
     {
         fwrite(STDERR, 'The old and new databases must be different.' . PHP_EOL);
         return 2;
     }
 
+    // The list of accepted columns must have the right shape.
     if (!g2ml_move_valid_column_list(g2ml_move_option($options, 'accept-columns')))
     {
         fwrite(STDERR, 'Give --accept-columns as TABLE.COLUMN names separated by commas.' . PHP_EOL);
         return 2;
     }
 
+    // Connect to the new database.
     $db = g2ml_move_connect($newSettings);
 
+    // Could not connect.
     if ($db === false)
     {
         return 1;
@@ -2142,6 +2386,7 @@ function g2ml_move_main(array $arguments): int
     {
         $gate = g2ml_move_gate($db, $name);
 
+        // Refused: close the connection and stop with the gate's exit code.
         if ($gate !== 0)
         {
             mysqli_close($db);
@@ -2149,15 +2394,19 @@ function g2ml_move_main(array $arguments): int
         }
     }
 
+    // Say which databases are used.
     echo 'New database: ' . $name . PHP_EOL . 'Old database: ' . $oldDatabase . PHP_EOL;
 
+    // Run the chosen step or steps.
     $exitCode = g2ml_move_run_steps($db, $sqlDir, $oldDatabase, $step, $options);
 
+    // Done with the database connection.
     mysqli_close($db);
 
     return $exitCode;
 }
 
+// Run only from the command line, and only when not loaded just for its functions.
 if (!defined('G2ML_MOVE_FUNCTIONS_ONLY'))
 {
     if (PHP_SAPI !== 'cli')
@@ -2166,5 +2415,6 @@ if (!defined('G2ML_MOVE_FUNCTIONS_ONLY'))
         exit;
     }
 
+    // Run the program with the arguments after the script name and use its result as the exit code.
     exit(g2ml_move_main(array_slice($argv, 1)));
 }

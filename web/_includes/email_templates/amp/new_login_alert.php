@@ -35,21 +35,62 @@
  */
 
 // 🛡️ Ensure variables exist
-$firstName   = $firstName ?? 'there';
-$deviceInfo  = $deviceInfo ?? 'Unknown device';
-$ipAddress   = $ipAddress ?? 'Unknown';
-if (!isset($loginAt))
+
+// Default for $firstName, used when the caller gave none.
+if (!isset($firstName)) // Not given, or given as null.
 {
-    $loginAt = date('j M Y, H:i T');
+    $firstName = 'there'; // Use the default.
 }
-$siteName    = $siteName ?? 'Go2My.Link';
-$siteURL      = $siteURL ?? 'https://go2my.link';
-$dashboardURL = $dashboardURL ?? 'https://admin.go2my.link';
-if (!isset($currentYear))
+
+// Default for $deviceInfo, used when the caller gave none.
+if (!isset($deviceInfo)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $deviceInfo = 'Unknown device'; // Use the default.
 }
-$preheader   = $preheader ?? '';
+
+// Default for $ipAddress, used when the caller gave none.
+if (!isset($ipAddress)) // Not given, or given as null.
+{
+    $ipAddress = 'Unknown'; // Use the default.
+}
+
+// Default for $loginAt, used when the caller gave none.
+if (!isset($loginAt)) // Not given, or given as null.
+{
+    $loginAt = date('j M Y, H:i T'); // Use the default.
+}
+
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $dashboardURL, used when the caller gave none.
+if (!isset($dashboardURL)) // Not given, or given as null.
+{
+    $dashboardURL = 'https://admin.go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
 ?>
 <!doctype html>
 <html ⚡4email data-css-strict>
@@ -95,17 +136,17 @@ $preheader   = $preheader ?? '';
             <div class="content">
                 <h2>New Login to Your Account</h2>
 
-                <p>Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); ?>,</p>
+                <p>Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); // Show $firstName, made safe for HTML. ?>,</p>
 
                 <p>
                     We detected a new sign-in to your
-                    <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> account.
+                    <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?> account.
                     Here are the details:
                 </p>
 
                 <div class="details">
                     <p>
-                        <strong>Device:</strong> <?php echo htmlspecialchars($deviceInfo, ENT_QUOTES, 'UTF-8'); ?>
+                        <strong>Device:</strong> <?php echo htmlspecialchars($deviceInfo, ENT_QUOTES, 'UTF-8'); // Show $deviceInfo, made safe for HTML. ?>
                     </p>
                     <p>
                         <strong>IP Address:</strong> <?php echo htmlspecialchars($ipAddress, ENT_QUOTES, 'UTF-8'); ?>
@@ -123,7 +164,7 @@ $preheader   = $preheader ?? '';
                 </p>
 
                 <div class="cta-group">
-                    <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); ?>" class="cta-btn cta-btn-danger">
+                    <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); // Show $siteURL, made safe for HTML. ?>" class="cta-btn cta-btn-danger">
                         Change Password
                     </a>
                     <a href="<?php echo htmlspecialchars($dashboardURL, ENT_QUOTES, 'UTF-8'); ?>/profile/sessions" class="cta-btn cta-btn-secondary">

@@ -43,7 +43,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -73,7 +82,10 @@ if (!isset($pageDesc)) {
         $pageDesc = 'Shorten. Track. Manage.';
     }
 }
-$bodyClass = $bodyClass ?? '';
+if (!isset($bodyClass)) // No extra body class was given, or it was null.
+{
+    $bodyClass = ''; // Use none.
+}
 if (function_exists('getLocale')) {
     $locale = getLocale();
 } else {
@@ -110,7 +122,7 @@ if (function_exists('g2ml_getComponent') && g2ml_getComponent() === 'Admin') {
 // names its own path in $pageURLPath. When no page was found, og:url falls
 // back to the address typed (no canonical is printed then).
 $requestPath = '/';
-if (isset($resolved) && is_array($resolved) && isset($resolved['file']) && is_array($resolved['segments'] ?? null)) {
+if (isset($resolved) && is_array($resolved) && isset($resolved['file']) && isset($resolved['segments']) && is_array($resolved['segments'])) {
     if (count($resolved['segments']) > 0) {
         $requestPath = '/' . implode('/', $resolved['segments']);
     }
@@ -187,7 +199,7 @@ if (function_exists('g2ml_displayChoice'))
     <?php } ?>
 
     <meta property="og:type" content="website">
-    <meta property="og:title" content="<?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8'); ?>">
+    <meta property="og:title" content="<?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8'); // Show $pageTitle, made safe for HTML. ?>">
     <meta property="og:description" content="<?php echo htmlspecialchars($pageDesc, ENT_QUOTES, 'UTF-8'); ?>">
     <meta property="og:url" content="<?php echo htmlspecialchars($pageURL, ENT_QUOTES, 'UTF-8'); ?>">
     <meta property="og:site_name" content="<?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>">
@@ -201,7 +213,7 @@ if (function_exists('g2ml_displayChoice'))
     <link rel="canonical" href="<?php echo htmlspecialchars($pageURL, ENT_QUOTES, 'UTF-8'); ?>">
     <?php } ?>
 
-    <title><?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8'); ?></title>
+    <title><?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8'); // Show $pageTitle, made safe for HTML. ?></title>
 
 <?php
 // Favicons, then the web app manifest and the iPhone and iPad home-screen
@@ -218,7 +230,7 @@ if (function_exists('g2ml_displayChoice'))
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="<?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>">
+    <meta name="apple-mobile-web-app-title" content="<?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?>">
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
 
 <?php

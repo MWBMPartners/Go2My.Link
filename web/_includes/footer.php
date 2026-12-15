@@ -34,7 +34,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -42,6 +51,7 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The year shown in the page footer.
 $currentYear = date('Y');
 
 // The Quick Links and Legal links below point at pages that exist only on
@@ -126,6 +136,7 @@ if (function_exists('getSetting')) {
 <?php if (function_exists('ariaLiveRegion')) { echo ariaLiveRegion('global-status', '', 'polite', 'status'); } ?>
 
 <?php
+// Add the interim translation widget when its file is present.
 if (file_exists(G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'translate_widget.php'))
 {
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'translate_widget.php';
@@ -180,7 +191,7 @@ if (function_exists('g2ml_debugOutputAllowed') && g2ml_debugOutputAllowed() && f
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
             <strong style="color:#e94560;">🐛 Debug Panel</strong>
             <span>
-                <?php echo htmlspecialchars($debug['environment'], ENT_QUOTES, 'UTF-8'); ?> |
+                <?php echo htmlspecialchars($debug['environment'], ENT_QUOTES, 'UTF-8'); // The environment name. ?> |
                 <?php echo htmlspecialchars($debug['component'], ENT_QUOTES, 'UTF-8'); ?> |
                 PHP <?php echo htmlspecialchars($debug['phpVersion'], ENT_QUOTES, 'UTF-8'); ?> |
                 <?php echo htmlspecialchars($debug['executionTime'], ENT_QUOTES, 'UTF-8'); ?> |
@@ -194,7 +205,7 @@ if (function_exists('g2ml_debugOutputAllowed') && g2ml_debugOutputAllowed() && f
                     aria-label="Close debug panel">&times;</button>
         </div>
 
-        <?php if (!empty($debug['queries'])) { ?>
+        <?php if (!empty($debug['queries'])) { // Show the query list only when there were queries. ?>
         <details>
             <summary style="cursor:pointer;color:#0abde3;">Queries (<?php echo $debug['queryCount']; ?>)</summary>
             <table style="width:100%;border-collapse:collapse;margin-top:5px;">

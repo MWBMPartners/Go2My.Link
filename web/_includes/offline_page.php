@@ -49,10 +49,12 @@
  */
 function g2ml_offlinePageText(string $key, string $english): string
 {
+    // Use the translation when the lookup is loaded and it found one.
     if (function_exists('__'))
     {
         $translated = __($key);
 
+        // A real translation was found, so show it.
         if ($translated !== '' && $translated !== $key)
         {
             return $translated;
@@ -62,10 +64,12 @@ function g2ml_offlinePageText(string $key, string $english): string
     return $english;
 }
 
+// The three texts of the page, translated when the lookup is loaded.
 $offlineTitle   = g2ml_offlinePageText('offline.title', 'You are offline');
 $offlineMessage = g2ml_offlinePageText('offline.message', 'This page needs an internet connection. Check your connection, then try again.');
 $offlineRetry   = g2ml_offlinePageText('offline.retry', 'Try again');
 
+// The language of the page, or British English when it is unknown.
 if (function_exists('getLocale'))
 {
     $offlineLocale = getLocale();
@@ -75,6 +79,7 @@ else
     $offlineLocale = 'en-GB';
 }
 
+// Send the page as HTML and ask search engines to leave it out.
 header('Content-Type: text/html; charset=UTF-8');
 header('X-Robots-Tag: noindex, nofollow');
 ?>

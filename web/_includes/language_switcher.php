@@ -39,7 +39,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -47,6 +56,7 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// The languages the site offers, and the language of this visit.
 if (function_exists('getActiveLanguages')) {
     $activeLanguages = getActiveLanguages();
 } else {
@@ -60,7 +70,16 @@ if (function_exists('getLocale')) {
 
 // Only show the switcher if there are multiple active languages
 if (count($activeLanguages) > 1) {
-    $currentLang = $activeLanguages[$currentLocale] ?? ['nativeName' => 'English', 'name' => 'English (UK)'];
+    // The names of the current language, or British English when it is not in the list.
+    if (isset($activeLanguages[$currentLocale])) // The current language is in the list.
+    {
+        $currentLang = $activeLanguages[$currentLocale]; // Use its names.
+    }
+    else // Not in the list, or listed as null.
+    {
+        $currentLang = ['nativeName' => 'English', 'name' => 'English (UK)']; // The fallback names.
+    }
+
 ?>
 <li class="nav-item dropdown">
     <a class="nav-link dropdown-toggle" href="#" id="languageSwitcher"
@@ -74,7 +93,14 @@ if (count($activeLanguages) > 1) {
         <?php foreach ($activeLanguages as $localeCode => $langInfo) { ?>
             <?php
             // Build the URL with the lang parameter
-            $currentURL = $_SERVER['REQUEST_URI'] ?? '/';
+            if (isset($_SERVER['REQUEST_URI'])) // The server reported the address asked for.
+            {
+                $currentURL = $_SERVER['REQUEST_URI']; // Use it.
+            }
+            else // Not reported.
+            {
+                $currentURL = '/'; // Fall back to the home page.
+            }
             // Remove any existing lang= parameter
             $cleanURL   = preg_replace('/([?&])lang=[^&]*(&|$)/', '$1', $currentURL);
             $cleanURL   = rtrim($cleanURL, '?&');

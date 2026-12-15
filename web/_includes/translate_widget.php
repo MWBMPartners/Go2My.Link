@@ -44,7 +44,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -59,7 +68,16 @@ if (function_exists('getLocale')) {
 } else {
     $currentLocale = 'en-GB';
 }
-$defaultLocale   = $GLOBALS['_g2ml_default_locale'] ?? 'en-GB';
+
+// The site's default language, or British English when none is recorded.
+if (isset($GLOBALS['_g2ml_default_locale'])) // The default language is recorded.
+{
+    $defaultLocale = $GLOBALS['_g2ml_default_locale']; // Use it.
+}
+else // Not recorded, or null.
+{
+    $defaultLocale = 'en-GB'; // The fallback language.
+}
 
 // Don't show widget for the default language (English already complete)
 if ($currentLocale === $defaultLocale)

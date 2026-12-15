@@ -32,16 +32,53 @@
  */
 
 // 🛡️ Ensure variables exist
-$orgName   = $orgName ?? '';
-$answerURL = $answerURL ?? '#';
-$days      = (int) ($days ?? 30);
-$siteName  = $siteName ?? 'Go2My.Link';
-$siteURL   = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $orgName, used when the caller gave none.
+if (!isset($orgName)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $orgName = ''; // Use the default.
 }
-$preheader = $preheader ?? '';
+
+// Default for $answerURL, used when the caller gave none.
+if (!isset($answerURL)) // Not given, or given as null.
+{
+    $answerURL = '#'; // Use the default.
+}
+
+// Default for $days, used when the caller gave none; always a whole number.
+if (isset($days)) // A value was given.
+{
+    $days = (int) $days; // Make it a whole number.
+}
+else // Not given, or given as null.
+{
+    $days = 30; // Use the default.
+}
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
 
 if (function_exists('__'))
 {
@@ -65,7 +102,7 @@ else
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?php echo htmlspecialchars($mailHeading, ENT_QUOTES, 'UTF-8'); ?> — <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></title>
+    <title><?php echo htmlspecialchars($mailHeading, ENT_QUOTES, 'UTF-8'); // Show $mailHeading, made safe for HTML. ?> — <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></title>
     <!--[if !mso]><!-->
     <style>
         @media (prefers-color-scheme: dark) {
@@ -104,7 +141,7 @@ else
                     <tr>
                         <td class="g2ml-header" style="background-color:#0d6efd; padding:30px 40px; text-align:center;">
                             <h1 style="margin:0; color:#ffffff; font-size:24px; font-weight:700;">
-                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?>
                             </h1>
                         </td>
                     </tr>
@@ -113,18 +150,18 @@ else
                     <tr>
                         <td style="padding:40px;">
                             <h2 class="g2ml-heading" style="margin:0 0 20px; color:#212529; font-size:20px;">
-                                <?php echo htmlspecialchars($mailHeading, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($mailHeading, ENT_QUOTES, 'UTF-8'); // Show $mailHeading, made safe for HTML. ?>
                             </h2>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
-                                <?php echo htmlspecialchars($mailIntro, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($mailIntro, ENT_QUOTES, 'UTF-8'); // Show $mailIntro, made safe for HTML. ?>
                             </p>
 
                             <!-- CTA Button -->
                             <table role="presentation" cellpadding="0" cellspacing="0" style="margin:30px 0;">
                                 <tr>
                                     <td style="background-color:#0d6efd; border-radius:6px;">
-                                        <a href="<?php echo htmlspecialchars($answerURL, ENT_QUOTES, 'UTF-8'); ?>"
+                                        <a href="<?php echo htmlspecialchars($answerURL, ENT_QUOTES, 'UTF-8'); // Show $answerURL, made safe for HTML. ?>"
                                            style="display:inline-block; padding:14px 32px; color:#ffffff; text-decoration:none; font-size:16px; font-weight:600;">
                                             <?php echo htmlspecialchars($mailButton, ENT_QUOTES, 'UTF-8'); ?>
                                         </a>
@@ -133,14 +170,14 @@ else
                             </table>
 
                             <p class="g2ml-text-secondary" style="margin:0 0 20px; color:#6c757d; font-size:14px; line-height:1.6;">
-                                <?php echo htmlspecialchars($mailCopy, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($mailCopy, ENT_QUOTES, 'UTF-8'); // Show $mailCopy, made safe for HTML. ?>
                             </p>
                             <p class="g2ml-link" style="margin:0 0 20px; color:#0d6efd; font-size:14px; word-break:break-all;">
                                 <?php echo htmlspecialchars($answerURL, ENT_QUOTES, 'UTF-8'); ?>
                             </p>
 
                             <p class="g2ml-text-secondary" style="margin:0 0 10px; color:#6c757d; font-size:14px; line-height:1.6;">
-                                <?php echo htmlspecialchars($mailExpiry, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($mailExpiry, ENT_QUOTES, 'UTF-8'); // Show $mailExpiry, made safe for HTML. ?>
                             </p>
                         </td>
                     </tr>
@@ -149,7 +186,7 @@ else
                     <tr>
                         <td class="g2ml-footer" style="background-color:#f8f9fa; padding:20px 40px; text-align:center; border-top:1px solid #dee2e6;">
                             <p class="g2ml-footer-text" style="margin:0; color:#5a6268; font-size:12px;">
-                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
+                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); // Show $currentYear, made safe for HTML. ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
                                 <br>
                                 <a href="<?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>" style="color:#5a6268;">
                                     <?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>

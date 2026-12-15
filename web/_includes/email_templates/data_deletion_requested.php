@@ -32,17 +32,55 @@
  * ============================================================================
  */
 
-$displayName = $displayName ?? 'User';
-$graceDays   = $graceDays ?? 30;
-$cancelURL   = $cancelURL ?? '#';
-$siteName    = $siteName ?? 'Go2My.Link';
-$siteURL     = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $displayName, used when the caller gave none.
+if (!isset($displayName)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $displayName = 'User'; // Use the default.
 }
-$preheader   = $preheader ?? '';
-$linkChoiceText = $linkChoiceText ?? '';
+
+// Default for $graceDays, used when the caller gave none.
+if (!isset($graceDays)) // Not given, or given as null.
+{
+    $graceDays = 30; // Use the default.
+}
+
+// Default for $cancelURL, used when the caller gave none.
+if (!isset($cancelURL)) // Not given, or given as null.
+{
+    $cancelURL = '#'; // Use the default.
+}
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
+
+// Default for $linkChoiceText, used when the caller gave none.
+if (!isset($linkChoiceText)) // Not given, or given as null.
+{
+    $linkChoiceText = ''; // Use the default.
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -88,7 +126,7 @@ $linkChoiceText = $linkChoiceText ?? '';
                     <tr>
                         <td class="g2ml-header" style="background-color:#dc3545; padding:30px 40px; text-align:center;">
                             <h1 style="margin:0; color:#ffffff; font-size:24px; font-weight:700;">
-                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?>
                             </h1>
                         </td>
                     </tr>
@@ -101,7 +139,7 @@ $linkChoiceText = $linkChoiceText ?? '';
                             </h2>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
-                                Hi <?php echo htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8'); ?>,
+                                Hi <?php echo htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8'); // Show $displayName, made safe for HTML. ?>,
                             </p>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
@@ -119,7 +157,7 @@ $linkChoiceText = $linkChoiceText ?? '';
                                             <li>You have <strong><?php echo (int) $graceDays; ?> days</strong> to cancel this request</li>
                                             <li>After the grace period, your account will be erased</li>
                                             <?php if ($linkChoiceText !== '') { ?>
-                                            <li><?php echo htmlspecialchars($linkChoiceText, ENT_QUOTES, 'UTF-8'); ?></li>
+                                            <li><?php echo htmlspecialchars($linkChoiceText, ENT_QUOTES, 'UTF-8'); // Show $linkChoiceText, made safe for HTML. ?></li>
                                             <?php } ?>
                                             <li>This action is <strong>irreversible</strong> once completed</li>
                                         </ul>
@@ -135,7 +173,7 @@ $linkChoiceText = $linkChoiceText ?? '';
                             <table role="presentation" cellpadding="0" cellspacing="0" style="margin:30px 0;">
                                 <tr>
                                     <td style="background-color:#6c757d; border-radius:6px;">
-                                        <a href="<?php echo htmlspecialchars($cancelURL, ENT_QUOTES, 'UTF-8'); ?>"
+                                        <a href="<?php echo htmlspecialchars($cancelURL, ENT_QUOTES, 'UTF-8'); // Show $cancelURL, made safe for HTML. ?>"
                                            style="display:inline-block; padding:14px 32px; color:#ffffff; text-decoration:none; font-size:16px; font-weight:600;">
                                             Cancel Deletion Request
                                         </a>
@@ -154,7 +192,7 @@ $linkChoiceText = $linkChoiceText ?? '';
                     <tr>
                         <td class="g2ml-footer" style="background-color:#f8f9fa; padding:20px 40px; text-align:center; border-top:1px solid #dee2e6;">
                             <p class="g2ml-footer-text" style="margin:0; color:#5a6268; font-size:12px;">
-                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
+                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); // Show $currentYear, made safe for HTML. ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
                                 <br>
                                 <a href="<?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>" style="color:#5a6268;">
                                     <?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>

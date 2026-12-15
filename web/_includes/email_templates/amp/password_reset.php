@@ -32,15 +32,43 @@
  */
 
 // 🛡️ Ensure variables exist
-$firstName   = $firstName ?? 'there';
-$resetURL    = $resetURL ?? '#';
-$siteName    = $siteName ?? 'Go2My.Link';
-$siteURL     = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $firstName, used when the caller gave none.
+if (!isset($firstName)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $firstName = 'there'; // Use the default.
 }
-$preheader   = $preheader ?? '';
+
+// Default for $resetURL, used when the caller gave none.
+if (!isset($resetURL)) // Not given, or given as null.
+{
+    $resetURL = '#'; // Use the default.
+}
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
 ?>
 <!doctype html>
 <html ⚡4email data-css-strict>
@@ -82,16 +110,16 @@ $preheader   = $preheader ?? '';
             <div class="content">
                 <h2>Reset Your Password</h2>
 
-                <p>Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); ?>,</p>
+                <p>Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); // Show $firstName, made safe for HTML. ?>,</p>
 
                 <p>
                     We received a request to reset the password on your
-                    <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> account.
+                    <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?> account.
                     Click the button below to choose a new password.
                 </p>
 
                 <div class="cta">
-                    <a href="<?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); ?>">
+                    <a href="<?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); // Show $resetURL, made safe for HTML. ?>">
                         Reset Password
                     </a>
                 </div>
@@ -100,7 +128,7 @@ $preheader   = $preheader ?? '';
                     If the button doesn't work, copy and paste this link into your browser:
                 </p>
                 <p class="fallback-link">
-                    <?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); // Show $resetURL, made safe for HTML. ?>
                 </p>
 
                 <p class="text-secondary">
@@ -110,7 +138,7 @@ $preheader   = $preheader ?? '';
             </div>
             <div class="footer">
                 <p>
-                    &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
+                    &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); // Show $currentYear, made safe for HTML. ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
                     <br>
                     <a href="<?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>

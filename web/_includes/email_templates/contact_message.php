@@ -54,17 +54,55 @@
 
 // 🛡️ Ensure variables exist — a template is rendered with extract($data),
 // so any key the caller omitted simply never becomes a variable here.
-$contactName    = $contactName ?? '';
-$contactEmail   = $contactEmail ?? '';
-$contactSubject = $contactSubject ?? '';
-$contactMessage = $contactMessage ?? '';
-$siteName       = $siteName ?? 'Go2My.Link';
-$siteURL        = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $contactName, used when the caller gave none.
+if (!isset($contactName)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $contactName = ''; // Use the default.
 }
-$preheader = $preheader ?? '';
+
+// Default for $contactEmail, used when the caller gave none.
+if (!isset($contactEmail)) // Not given, or given as null.
+{
+    $contactEmail = ''; // Use the default.
+}
+
+// Default for $contactSubject, used when the caller gave none.
+if (!isset($contactSubject)) // Not given, or given as null.
+{
+    $contactSubject = ''; // Use the default.
+}
+
+// Default for $contactMessage, used when the caller gave none.
+if (!isset($contactMessage)) // Not given, or given as null.
+{
+    $contactMessage = ''; // Use the default.
+}
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
 
 // A blank subject reads better as "(no subject)" than as an empty heading.
 if (trim($contactSubject) === '')
@@ -116,7 +154,7 @@ else
                     <tr>
                         <td class="g2ml-header" style="background-color:#0d6efd; padding:30px 40px; text-align:center;">
                             <h1 style="margin:0; color:#ffffff; font-size:24px; font-weight:700;">
-                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?>
                             </h1>
                         </td>
                     </tr>
@@ -133,7 +171,7 @@ else
                                 <tr>
                                     <td style="padding:20px;">
                                         <p class="g2ml-text" style="margin:0 0 8px; color:#495057; font-size:14px;">
-                                            <strong>From:</strong> <?php echo htmlspecialchars($contactName, ENT_QUOTES, 'UTF-8'); ?>
+                                            <strong>From:</strong> <?php echo htmlspecialchars($contactName, ENT_QUOTES, 'UTF-8'); // Show $contactName, made safe for HTML. ?>
                                         </p>
                                         <p class="g2ml-text" style="margin:0 0 8px; color:#495057; font-size:14px;">
                                             <strong>Email:</strong> <?php echo htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8'); ?>
@@ -162,7 +200,7 @@ else
                             </p>
 
                             <p class="g2ml-text-secondary" style="margin:0; color:#6c757d; font-size:13px; line-height:1.5;">
-                                Reply directly to this email to respond to <?php echo htmlspecialchars($contactName, ENT_QUOTES, 'UTF-8'); ?> — the Reply-To address on this message is theirs, not <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>'s own.
+                                Reply directly to this email to respond to <?php echo htmlspecialchars($contactName, ENT_QUOTES, 'UTF-8'); // Show $contactName, made safe for HTML. ?> — the Reply-To address on this message is theirs, not <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>'s own.
                             </p>
                         </td>
                     </tr>
@@ -171,7 +209,7 @@ else
                     <tr>
                         <td class="g2ml-footer" style="background-color:#f8f9fa; padding:20px 40px; text-align:center; border-top:1px solid #dee2e6;">
                             <p class="g2ml-footer-text" style="margin:0; color:#5a6268; font-size:12px;">
-                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
+                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); // Show $currentYear, made safe for HTML. ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
                                 <br>
                                 <a href="<?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>" style="color:#5a6268;">
                                     <?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>

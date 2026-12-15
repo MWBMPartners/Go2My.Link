@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔄 House style: pieces of #336
 
+- 🔄 Piece 12: the shared page parts in `web/_includes` (accessibility, page start, navigation, header, footer, cookie banner, language switcher, offline page, translate widget and the 18 email templates), `display.php`, `effective_role.php`, the lnks.page landing page and the old-data move program `web/_sql/move_old_data.php` now follow the house style completely (D-053, D-156): no `??` (152 gone) and a comment on every group of lines (409 added). The rendered email text was compared before and after for every template with six sets of sample values and is identical. The behaviour is meant to be exactly the same. The saved house-style list went down from 11,900 to 11,339. NOT yet reviewed.
 - 🔄 Piece 2: `settings.php`, `json_validator.php`, `error_handler.php` and `activity_logger.php` now follow the house
   style completely (D-053, D-156): no `??` (36 gone), no `match` (6 gone), no `fn` arrow (1 gone), a comment above every
   function, and a comment on every group of lines (119 added). The behaviour is meant to be exactly the same. The saved
