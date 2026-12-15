@@ -52,6 +52,7 @@
 // 🔒 Signed in (the dashboard's front controller checks this too)
 requireAuth('User');
 
+// The timed jobs functions, loaded from the shared function folder.
 require_once dirname(__DIR__, 6) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'timed_jobs.php';
 
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
@@ -59,36 +60,60 @@ require_once dirname(__DIR__, 6) . DIRECTORY_SEPARATOR . '_functions' . DIRECTOR
 
 // 🔒 GlobalAdmin only, refused inside the dashboard's own page with a 403, like
 // the other staff pages. Nothing below this block runs for anyone else.
-$timedJobsUserRole = $_SESSION['user_role'] ?? 'User';
+// The signed-in person's role; an ordinary user when the session holds none.
+if (isset($_SESSION['user_role']))
+{
+    $timedJobsUserRole = $_SESSION['user_role']; // The role held.
+}
+else
+{
+    $timedJobsUserRole = 'User'; // None held.
+}
 
+// Anyone below GlobalAdmin is refused here.
 if (!hasMinimumRole($timedJobsUserRole, 'GlobalAdmin'))
 {
+    // The signed-in person's number for the log; null when the session holds none.
+    if (isset($_SESSION['user_uid']))
+    {
+        $timedJobsLogUserUID = $_SESSION['user_uid']; // The number held.
+    }
+    else
+    {
+        $timedJobsLogUserUID = null; // None held.
+    }
+
+    // Record the refused attempt in the activity log.
     logActivity('auth', 'insufficient_role', 403, [
-        'userUID' => $_SESSION['user_uid'] ?? null,
+        'userUID' => $timedJobsLogUserUID,
         'logData' => ['required' => 'GlobalAdmin', 'actual' => $timedJobsUserRole],
     ]);
 
-    $pageTitle = g2ml_timedJobsText('access.denied_heading', 'Access Denied');
+    $pageTitle = g2ml_timedJobsText('access.denied_heading', 'Access Denied'); // The heading of the refusal page.
 
+    // Show the 403 page inside the dashboard.
     g2ml_renderAccessDenied(g2ml_timedJobsText(
         'error.403_message',
         'You don\'t have permission to access this page. If you believe this is an error, please contact support.'
     ));
 
-    return;
+    return; // Stop here: nothing below runs for a refused person.
 }
 
 // A new token may be on this page, so it is never kept by a browser or a proxy.
 header('Cache-Control: no-store, private');
 header('Pragma: no-cache');
 
+// The page's title and description for the header.
 $pageTitle = g2ml_timedJobsText('timed_jobs.title', 'Timed Jobs');
 $pageDesc  = g2ml_timedJobsText('timed_jobs.description', 'Staff only: see whether account erasure and the clean-up of old records are running, and choose what starts them.');
 
+// Who is signed in, and the owner name under which a repeated form's result is kept.
 $currentUser = getCurrentUser();
 $staffUID    = (int) $currentUser['userUID'];
 $resultOwner = 'timed_jobs:' . $staffUID;
 
+// The messages shown above the page; all start empty.
 $actionSuccess = '';
 $actionWarning = '';
 $actionError   = '';
@@ -113,11 +138,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET')
 {
     $typedBack = g2ml_formTypedBack(['actor_email', 'action'], ['action' => 'actor']); // The account form.
 
+    // Not the account form: try the periods form.
     if ($typedBack === null) // Not that form: perhaps the periods.
     {
         $typedBack = g2ml_formTypedBack(['period', 'action'], ['action' => 'periods']);
     }
 
+    // Show what was typed again, with a notice saying what happened.
     if ($typedBack !== null) // Put back: say so.
     {
         $keptActorEmail = g2ml_formRefillText($typedBack, 'actor_email'); // As typed.
@@ -136,15 +163,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET')
 // ============================================================================
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
+    // The security token, the kind of change and the change named, each as text from the form.
     $csrfToken = g2ml_postedText('_csrf_token');
     $postedAction = g2ml_postedText('action');
     $postedChange = g2ml_postedText('change');
 
+    // An unknown kind of change is treated as none.
     if (!in_array($postedAction, ['change', 'method', 'actor', 'periods', 'periods_confirm'], true))
     {
         $postedAction = '';
     }
 
+    // A "change" that names no known change is treated as none.
     if ($postedAction === 'change' && !in_array($postedChange, g2ml_timedJobsChangeNames(), true))
     {
         $postedAction = '';
@@ -164,8 +194,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     {
         // Each change has its own form name, so one form's token cannot be
         // used for another (#147).
-        $csrfFormName = 'timed_jobs_' . $postedAction;
+        $csrfFormName = 'timed_jobs_' . $postedAction; // The usual form name.
 
+        // A named change has a form name of its own.
         if ($postedAction === 'change')
         {
             $csrfFormName = 'timed_jobs_change_' . $postedChange;
@@ -178,12 +209,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             $postedAction = 'periods'; // Saved the same way.
         }
 
-        $outcome = null;
+        $outcome = null; // Nothing done yet.
 
+        // A good token: carry out the change. Otherwise look for a repeat of a change just made.
         if (g2ml_validateCSRFToken($csrfToken, $csrfFormName))
         {
-            $result = ['success' => false, 'errorCode' => 'invalid', 'logged' => false];
+            $result = ['success' => false, 'errorCode' => 'invalid', 'logged' => false]; // Assume the worst until a change reports.
 
+            // Carry out the kind of change that was sent.
             if ($postedAction === 'change')
             {
                 $result = g2ml_timedJobsApplyChange($postedChange, $staffUID, g2ml_postedText('understood') === '1');
@@ -198,8 +231,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             }
             else
             {
-                $postedPeriods = [];
+                $postedPeriods = []; // No periods unless the form sent a list.
 
+                // Take the periods when the form sent a list.
                 if (isset($_POST['period']) && is_array($_POST['period']))
                 {
                     $postedPeriods = $_POST['period'];
@@ -218,11 +252,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $keptPeriods = $_POST['period']; // As typed.
             }
 
+            // The change worked: keep what is needed to say so. Otherwise say why not.
             if ($result['success'])
             {
                 $outcome = ['action' => $postedAction, 'change' => $postedChange, 'logged' => $result['logged'], 'repeat' => false];
 
-                if (isset($result['token']) && is_string($result['token']))
+                // A new secret token, when one was made, is shown once on this page.
+                if (isset($result['token']))
                 {
                     $newToken = $result['token'];
                 }
@@ -273,8 +309,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             }
             elseif ($postedAction === 'periods' && $result['errorCode'] === 'invalid')
             {
-                $badPeriod = G2ML_TIMED_JOBS_PERIODS[$result['field']];
+                $badPeriod = G2ML_TIMED_JOBS_PERIODS[$result['field']]; // The period that was refused.
 
+                // Say which period was wrong and what the allowed range is.
                 $actionError = g2ml_timedJobsText('timed_jobs.error_period_invalid', 'Enter a whole number from {min} to {max} for: {label}', [
                     'min'   => (string) $badPeriod['min'],
                     'max'   => (string) $badPeriod['max'],
@@ -292,13 +329,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         }
         else
         {
-            $recalled = g2ml_csrfRecallResult($csrfToken, $csrfFormName, $resultOwner);
+            $recalled = g2ml_csrfRecallResult($csrfToken, $csrfFormName, $resultOwner); // The result of the first copy of this form, if it was kept.
 
+            // A repeated form (a double click) gets the first copy's result.
             if ($recalled !== null)
             {
                 $outcome = json_decode($recalled, true);
             }
 
+            // No usable earlier result: nothing was done.
             if (!is_array($outcome) || !isset($outcome['action'], $outcome['change'], $outcome['logged']))
             {
                 $outcome   = null;
@@ -315,6 +354,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     $typedBack = g2ml_formTypedBack(['period']);
                 }
 
+                // Show what was typed again, or the usual words when nothing could be put back.
                 if ($typedBack !== null) // Put back: say so.
                 {
                     $keptActorEmail = g2ml_formRefillText($typedBack, 'actor_email'); // As typed.
@@ -337,8 +377,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             }
         }
 
+        // A change was made (now or by the first copy of the form): choose the words that say what happened.
         if ($outcome !== null)
         {
+            // The success sentence for each kind of change.
             $successTexts = [
                 'jobs_on'          => g2ml_timedJobsText('timed_jobs.success_jobs_on', 'Timed jobs are switched on. A timer that sends the right token can now start them.'),
                 'jobs_off'         => g2ml_timedJobsText('timed_jobs.success_jobs_off', 'Timed jobs are switched off. Every timer call is now answered "not found".'),
@@ -362,13 +404,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $successTexts['deletion_live'] = g2ml_timedJobsText('timed_jobs.success_deletion_live_waiting', 'Report-only is switched off. Nothing is erased yet, because timed jobs, account erasure or both are switched off. Once both are on, accounts are really erased.'); // The true wording.
             }
 
-            $successKey = $outcome['action'];
+            $successKey = $outcome['action']; // The kind of change, which names its sentence.
 
+            // A named change uses its own name as the key.
             if ($successKey === 'change')
             {
                 $successKey = $outcome['change'];
             }
 
+            // A repeated "new token" form cannot show the token again, so it warns. Otherwise show the sentence.
             if ($successKey === 'token_create' && $outcome['repeat'] === true)
             {
                 $actionWarning = g2ml_timedJobsText('timed_jobs.warning_token_repeat', 'This form was sent twice. The new token was shown only in answer to the first time and cannot be shown again. If you do not have it, make another one.');
@@ -378,6 +422,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $actionSuccess = $successTexts[$successKey];
             }
 
+            // Warn when the activity log could not be written (unless a warning is already shown).
             if ($outcome['logged'] !== true && $actionWarning === '')
             {
                 $actionWarning = g2ml_timedJobsText('timed_jobs.warning_not_logged', 'The change was made, but it could not be written to the activity log. Tell whoever looks after the server.');
@@ -389,6 +434,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 // ============================================================================
 // 📊 How things stand now (read after any change above)
 // ============================================================================
+// Read the current settings, now that any change above has been saved.
 $jobsOn          = (getSetting('cron.enabled', false) === true);
 $retentionOn     = (getSetting('retention.enforcement_enabled', false) === true);
 $deletionEnabled = (getSetting('gdpr.deletion_job_enabled', false) === true);
@@ -401,33 +447,37 @@ $warningHours    = g2ml_timedJobsWarningHours();
 $periods         = g2ml_timedJobsAvailablePeriods();
 
 // Added to every input on a copy that does not allow changes (D-058).
-$disabledAttribute = '';
+$disabledAttribute = ''; // Nothing is disabled on the live copy.
 
+// A copy that is not the live one disables the inputs.
 if (!$isLiveCopy) // A test copy, or a copy not marked live.
 {
     $disabledAttribute = ' disabled="disabled"'; // Shown, but not usable.
 }
 
-$chosenMethod = getSetting('cron.trigger_method', null);
+$chosenMethod = getSetting('cron.trigger_method', null); // The method chosen, if any.
 
+// A stored value that is not a known method counts as none chosen.
 if (!is_string($chosenMethod) || !in_array($chosenMethod, G2ML_TIMED_JOBS_METHODS, true))
 {
     $chosenMethod = '';
 }
 
-$runs         = g2ml_timedJobsRecentRuns(10);
+$runs         = g2ml_timedJobsRecentRuns(10); // The last ten runs; false when they cannot be read.
 $runsReadable = true;
 
+// Runs that cannot be read are shown as none, with a note.
 if ($runs === false)
 {
     $runs         = [];
     $runsReadable = false;
 }
 
-$lastRunAt     = null;
+$lastRunAt     = null; // No run known yet.
 $lastRunResult = null;
 $lastRunSource = '';
 
+// The newest run is the first one in the list.
 if (count($runs) > 0)
 {
     $lastRunAt     = (string) $runs[0]['startedAt'];
@@ -435,23 +485,28 @@ if (count($runs) > 0)
     $lastRunSource = (string) $runs[0]['triggerSource'];
 }
 
+// Whether the jobs look healthy, from the settings and the last run.
 $health = g2ml_timedJobsHealth($jobsOn, $lastRunAt, $lastRunResult, $warningHours, time());
 
+// The words for each way of starting the jobs.
 $methodLabels = [
     'dreamhost' => g2ml_timedJobsText('timed_jobs.method_dreamhost', 'DreamHost Panel timer'),
     'github'    => g2ml_timedJobsText('timed_jobs.method_github', 'GitHub scheduled task'),
     'webcron'   => g2ml_timedJobsText('timed_jobs.method_webcron', 'Outside web timer'),
 ];
 
+// A short explanation of each way of starting the jobs.
 $methodDescriptions = [
     'dreamhost' => g2ml_timedJobsText('timed_jobs.method_dreamhost_help', 'A cron job set up in the DreamHost panel, on the server that hosts this site.'),
     'github'    => g2ml_timedJobsText('timed_jobs.method_github_help', 'A scheduled task in this project\'s GitHub repository (the workflow file timed-jobs.yml).'),
     'webcron'   => g2ml_timedJobsText('timed_jobs.method_webcron_help', 'A web timer service, such as cron-job.org, that visits the address every hour.'),
 ];
 
+// A run's source is named like a method, plus "not stated".
 $sourceLabels = $methodLabels;
 $sourceLabels['unspecified'] = g2ml_timedJobsText('timed_jobs.source_unspecified', 'Not stated');
 
+// The badge colour and words for each result of a run.
 $resultLabels = [
     'ok'      => ['bg-success', g2ml_timedJobsText('timed_jobs.result_ok', 'Finished')],
     'partial' => ['bg-warning text-dark', g2ml_timedJobsText('timed_jobs.result_partial', 'Stopped early: out of time, the rest is done next run')],
@@ -459,6 +514,7 @@ $resultLabels = [
     'skipped' => ['bg-secondary', g2ml_timedJobsText('timed_jobs.result_skipped', 'Not run: another run was still going')],
 ];
 
+// The words for each job.
 $jobLabels = [
     'all'       => g2ml_timedJobsText('timed_jobs.job_all', 'All jobs'),
     'deletion'  => g2ml_timedJobsText('timed_jobs.job_deletion', 'Account erasure only'),
@@ -482,8 +538,9 @@ $changeIsAlready = [
 // ============================================================================
 // ❓ A change waiting to be confirmed (GET only: it changes nothing)
 // ============================================================================
-$confirmChange = '';
+$confirmChange = ''; // Nothing waiting for confirmation.
 
+// Only a visit that names a known change asks for confirmation.
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' && isset($_GET['confirm']) && is_string($_GET['confirm'])
     && in_array($_GET['confirm'], g2ml_timedJobsChangeNames(), true))
 {
@@ -502,6 +559,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' && isset($_GET['confirm']) && is_strin
     }
 }
 
+// For each change: the heading, the explanation, the button words and the button colour.
 $confirmTexts = [
     'jobs_on' => [
         g2ml_timedJobsText('timed_jobs.confirm_jobs_on_heading', 'Switch timed jobs on?'),
@@ -573,6 +631,7 @@ $confirmErases = ($confirmChange !== '' && g2ml_timedJobsAllowsRealErasure($conf
 // no tick and no account, and says why instead (#342).
 $confirmReplaceOnly = ($confirmErases && g2ml_timedJobsReplacementOnly($confirmChange, $tokenState, g2ml_timedJobsActorUsable($actor)));
 
+// Replacing a token only needs no tick box and no refusal.
 if ($confirmReplaceOnly) // Only replacing a token.
 {
     $confirmErases = false; // No tick box and no refusal.
@@ -617,10 +676,12 @@ if ($erasureWaiting) // Say so instead of "from the next run".
     }
 }
 
+// A change that lets accounts really be erased gets a red button.
 if ($confirmErases)
 {
     $confirmTexts[$confirmChange][3] = 'btn-danger';
 
+    // Switching erasure on while it is not report-only says it will really erase.
     if ($confirmChange === 'deletion_on')
     {
         $confirmTexts[$confirmChange][1] = g2ml_timedJobsText('timed_jobs.confirm_deletion_on_live_text', 'Report-only is switched off, so account erasure will really erase. From the next timer call while timed jobs are on, every erasure request that has waited its {days}-day waiting period is carried out: the person\'s details are removed for good. This cannot be undone.', ['days' => (string) $graceDays]);
@@ -697,25 +758,30 @@ $confirmNow = '';
 if (in_array($confirmChange, ['jobs_on', 'jobs_off', 'deletion_on', 'deletion_off', 'deletion_live', 'deletion_dry_run'], true)
     || ($confirmChange === 'token_create' && ($confirmErases || $confirmReplaceOnly))) // A token that restarts real erasure shows the mode too.
 {
+    // Start from the "off" and "report-only" words, then change each one that is not true.
     $jobsStateText     = g2ml_timedJobsText('timed_jobs.state_off', 'Off');
     $deletionStateText = g2ml_timedJobsText('timed_jobs.state_off', 'Off');
     $modeText          = g2ml_timedJobsText('timed_jobs.state_dry_run', 'Report-only');
 
+    // Timed jobs are on.
     if ($jobsOn)
     {
         $jobsStateText = g2ml_timedJobsText('timed_jobs.state_on', 'On');
     }
 
+    // Account erasure is on.
     if ($deletionEnabled)
     {
         $deletionStateText = g2ml_timedJobsText('timed_jobs.state_on', 'On');
     }
 
+    // Account erasure really erases, rather than only reporting.
     if ($deletionLive)
     {
         $modeText = g2ml_timedJobsText('timed_jobs.state_live', 'Really erases');
     }
 
+    // The sentence that gives all three.
     $confirmNow = g2ml_timedJobsText('timed_jobs.confirm_now', 'Now: timed jobs: {jobs}. Account erasure: {erasure}. Erasure mode: {mode}.', [
         'jobs'    => $jobsStateText,
         'erasure' => $deletionStateText,
@@ -734,11 +800,11 @@ $cancelLink  = '/staff/timed-jobs';
 <section class="py-4" aria-labelledby="timed-jobs-heading">
     <div class="container">
         <h1 id="timed-jobs-heading" class="h2 mb-2">
-            <i class="fas fa-clock me-2" aria-hidden="true"></i><?php echo g2ml_sanitiseOutput($pageTitle); ?>
+            <i class="fas fa-clock me-2" aria-hidden="true"></i><?php echo g2ml_sanitiseOutput($pageTitle); // The page's heading. ?>
         </h1>
         <p class="text-body-secondary mb-4"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.intro', 'Staff only. Account erasure and the clean-up of old records run when a timer visits a secret address with the right token. This page shows whether that is happening, and sets it up.')); ?></p>
 
-        <?php if ($actionSuccess !== '') { ?>
+        <?php /* Show the success message only when there is one. */ if ($actionSuccess !== '') { ?>
         <div class="alert alert-success" role="status"><?php echo g2ml_sanitiseOutput($actionSuccess); ?></div>
         <?php } ?>
         <?php if ($actionWarning !== '') { ?>
@@ -748,7 +814,7 @@ $cancelLink  = '/staff/timed-jobs';
         <div class="alert alert-danger" role="alert"><?php echo g2ml_sanitiseOutput($actionError); ?></div>
         <?php } ?>
 
-        <?php if ($newToken !== null) { ?>
+        <?php /* A new token is shown once, only when one was just made. */ if ($newToken !== null) { ?>
         <div class="card border-success shadow-sm mb-4">
             <div class="card-body">
                 <h2 class="h4"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.new_token_heading', 'Your new token')); ?></h2>
@@ -847,7 +913,7 @@ $cancelLink  = '/staff/timed-jobs';
         </div>
         <?php } // End of the periods confirmation. ?>
 
-        <?php if (!$isLiveCopy) { ?>
+        <?php /* A copy that is not the live one says it can only be looked at. */ if (!$isLiveCopy) { ?>
         <div class="alert alert-info" role="note"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.not_live_copy', 'This is not the live copy of the site, so timed jobs never run from here. The copies share one database, so this page can only be looked at here: make changes on the live site.')); ?></div>
         <?php } ?>
 
@@ -858,7 +924,7 @@ $cancelLink  = '/staff/timed-jobs';
             <div class="card-body">
                 <h2 id="timed-jobs-status-heading" class="h4"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.status_heading', 'Are the jobs running?')); ?></h2>
 
-                <?php if (!$runsReadable) { ?>
+                <?php /* Say so when the record of runs cannot be read. */ if (!$runsReadable) { ?>
                 <div class="alert alert-danger" role="alert"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.runs_unreadable', 'The record of runs cannot be read. Apply migration 051 (web/_sql/migrations/051_scheduled_job_runs.sql) to the database.')); ?></div>
                 <?php } ?>
 
@@ -866,7 +932,7 @@ $cancelLink  = '/staff/timed-jobs';
                 <div class="alert alert-danger" role="alert"><?php echo g2ml_sanitiseOutput($actorWarningText); // Chosen above. ?></div>
                 <?php } // End of the account warnings. ?>
 
-                <?php if ($health === 'off') { ?>
+                <?php /* The health note: one case for each state. */ if ($health === 'off') { ?>
                 <div class="alert alert-secondary" role="status"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.health_off', 'Timed jobs are switched off. Every timer call is answered "not found", so nothing runs.')); ?></div>
                 <?php } elseif ($health === 'never') { ?>
                 <div class="alert alert-warning" role="status"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.health_never', 'Timed jobs are switched on, but no run has been recorded yet. Check the timer, following the steps for your method below.')); ?></div>
@@ -878,13 +944,13 @@ $cancelLink  = '/staff/timed-jobs';
                 <div class="alert alert-success" role="status"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.health_ok', 'Running: a run has been recorded in the last {hours} hours.', ['hours' => (string) $warningHours])); ?></div>
                 <?php } ?>
 
-                <?php if ($chosenMethod === '') { ?>
+                <?php /* Say so when no method has been chosen yet. */ if ($chosenMethod === '') { ?>
                 <p><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.no_method', 'No method has been chosen yet. Choose one below.')); ?></p>
                 <?php } elseif ($lastRunSource !== '' && $lastRunSource !== 'unspecified' && $lastRunSource !== $chosenMethod) { ?>
                 <div class="alert alert-warning" role="status"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.other_source', 'The last run was started by: {source}. The method chosen here is: {method}. If you have changed methods, switch the old timer off too, or two timers keep calling.', ['source' => $sourceLabels[$lastRunSource], 'method' => $methodLabels[$chosenMethod]])); ?></div>
                 <?php } ?>
 
-                <?php if (count($runs) === 0) { ?>
+                <?php /* Say so when no run has been recorded. */ if (count($runs) === 0) { ?>
                 <p class="mb-0"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.no_runs', 'No run has been recorded in the last 180 days.')); ?></p>
                 <?php } else { ?>
                 <div class="table-responsive">
@@ -902,22 +968,25 @@ $cancelLink  = '/staff/timed-jobs';
                         <tbody>
                             <?php foreach ($runs as $run) { ?>
                             <?php
-                            $runSource = (string) $run['triggerSource'];
+                            $runSource = (string) $run['triggerSource']; // What started the run.
 
+                            // A source with no words of its own is shown as "not stated".
                             if (!isset($sourceLabels[$runSource]))
                             {
                                 $runSource = 'unspecified';
                             }
 
-                            $runResult = (string) $run['runResult'];
+                            $runResult = (string) $run['runResult']; // How the run ended.
 
+                            // A result with no words of its own is shown as a problem.
                             if (!isset($resultLabels[$runResult]))
                             {
                                 $runResult = 'error';
                             }
 
-                            $runJob = (string) $run['jobName'];
+                            $runJob = (string) $run['jobName']; // Which job the run did.
 
+                            // A known job shows its words; any other shows its stored name.
                             if (isset($jobLabels[$runJob]))
                             {
                                 $runJobText = $jobLabels[$runJob];
@@ -927,9 +996,10 @@ $cancelLink  = '/staff/timed-jobs';
                                 $runJobText = $runJob;
                             }
 
-                            $runCounts = '';
-                            $decodedSummary = json_decode((string) $run['summary'], true);
+                            $runCounts = ''; // No counts unless the summary decodes to a list.
+                            $decodedSummary = json_decode((string) $run['summary'], true); // The run's own summary of what it did.
 
+                            // Show the counts, laid out for reading, when the summary was readable.
                             if (is_array($decodedSummary))
                             {
                                 $runCounts = (string) json_encode($decodedSummary, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
@@ -982,7 +1052,7 @@ $cancelLink  = '/staff/timed-jobs';
                     <?php } // End of the live-copy button. ?>
                 </form>
 
-                <h3 class="h5"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.steps_heading', 'Steps for each method')); ?></h3>
+                <h3 class="h5"><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.steps_heading', 'Steps for each method')); // The heading of the steps. ?></h3>
                 <p><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.steps_intro', 'Each one visits the same address once an hour and sends the token in a request header named {header}. Wherever a step says YOUR-TOKEN, put the token from the "Secret token" part of this page.', ['header' => G2ML_TIMED_JOBS_TOKEN_HEADER])); ?></p>
 
                 <?php // DreamHost Panel timer ?>
@@ -1074,6 +1144,7 @@ $cancelLink  = '/staff/timed-jobs';
                 <p><?php echo g2ml_sanitiseOutput(g2ml_timedJobsText('timed_jobs.switches_intro', 'Everything starts switched off. Each switch asks you to confirm it first. The account below is saved at once.')); ?></p>
 
                 <?php
+                // The words "On" and "Off", used by every switch below.
                 $onText  = g2ml_timedJobsText('timed_jobs.state_on', 'On');
                 $offText = g2ml_timedJobsText('timed_jobs.state_off', 'Off');
 

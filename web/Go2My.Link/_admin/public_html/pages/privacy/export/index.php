@@ -26,8 +26,9 @@
  * ============================================================================
  */
 
-requireAuth();
+requireAuth(); // Only a signed-in person may ask for their data.
 
+// Choose the page title: the translated text when translations are loaded, else English.
 if (function_exists('__')) {
     $pageTitle = __('export.title');
 } else {
@@ -39,6 +40,7 @@ if (function_exists('__')) {
     $pageDesc = 'Request a copy of your personal data.';
 }
 
+// Find out who is signed in, because only their own data may be exported.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
@@ -49,12 +51,30 @@ $userUID     = $currentUser['userUID'];
 // False on a test copy: no file is made or sent there (#371).
 $downloadsAllowed = g2ml_dataDownloadsAllowed();
 
-$actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
+// Start with the message kept from the last change (shown after the redirect), if there is one.
+if (isset($GLOBALS['_g2ml_saved']['message']))
+{
+    $exportSavedMessage = $GLOBALS['_g2ml_saved']['message']; // The message kept from the last change.
+}
+else
+{
+    $exportSavedMessage = ''; // Nothing was kept, so there is no message.
+}
+$actionSuccess = (string) $exportSavedMessage; // Always text, never null.
 $actionError   = '';
 
+// A submitted form: check the security token, then make the export.
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // Take the security token from the form; an empty one will fail the check below.
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // The token the form carried.
+    }
+    else
+    {
+        $csrfToken = ''; // The form carried none.
+    }
 
     if (!$downloadsAllowed) // A form sent again, or from an old page (#371).
     {
@@ -71,8 +91,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
     else
     {
-        $result = g2ml_requestDataExport($userUID);
+        $result = g2ml_requestDataExport($userUID); // Make the export for this person.
 
+        // Say it worked, or show why it did not.
         if ($result['success'])
         {
             if (function_exists('__')) {
@@ -84,7 +105,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         else
         {
             $errorMsg = g2ml_words('errors.data_export', 'Your data export was not made. Please try again later. If it keeps happening, contact us.');
-            $actionError = g2ml_sanitiseOutput($result['error'] ?? $errorMsg);
+            // Show the reason the export gave; when it gave none, show the general message above.
+            if (isset($result['error']))
+            {
+                $exportErrorText = $result['error']; // The reason the export gave.
+            }
+            else
+            {
+                $exportErrorText = $errorMsg; // No reason given, so the general message.
+            }
+            $actionError = g2ml_sanitiseOutput($exportErrorText); // Made safe for the page.
         }
     }
 }
@@ -121,19 +151,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['export_error']) && $dow
 // Fetch existing data requests (filtered to export type)
 // ============================================================================
 
+// Read the person's data requests, when that function is loaded.
 if (function_exists('g2ml_getUserDataRequests')) {
     $allRequests = g2ml_getUserDataRequests($userUID);
 } else {
     $allRequests = [];
 }
-$exportRequests = array_filter($allRequests, fn(array $r) => ($r['requestType'] ?? '') === 'export');
+
+// Keep only the export requests; a row with no kind is not one. Keys are kept, as before.
+$exportRequests = array_filter($allRequests, function (array $r) // Called once for each request.
+{
+    if (isset($r['requestType']) && $r['requestType'] === 'export') // The row says it is an export.
+    {
+        return true; // Keep it.
+    }
+
+    return false; // Not an export, or no kind given.
+});
 
 // Check for a pending or processing export
 $pendingExport = null;
 
+// Look for the first export that is still waiting or being made.
 foreach ($exportRequests as $req)
 {
-    if (in_array($req['status'] ?? '', ['pending', 'processing'], true))
+    // The request's status; blank when the row has none.
+    if (isset($req['status']))
+    {
+        $reqStatusValue = $req['status']; // The status in the row.
+    }
+    else
+    {
+        $reqStatusValue = ''; // The row has none.
+    }
+
+    // Remember the first one found and stop looking.
+    if (in_array($reqStatusValue, ['pending', 'processing'], true))
     {
         $pendingExport = $req;
         break;
@@ -143,9 +196,10 @@ foreach ($exportRequests as $req)
 // Check for a completed export with a valid download link
 $downloadableExport = null;
 
+// Look for the first finished export whose download link has not run out.
 foreach ($exportRequests as $req)
 {
-    if (($req['status'] ?? '') === 'completed'
+    if (isset($req['status']) && $req['status'] === 'completed'
         && !empty($req['exportExpiresAt'])
         && strtotime($req['exportExpiresAt']) > time())
     {
@@ -164,22 +218,22 @@ foreach ($exportRequests as $req)
         <!-- Breadcrumb -->
         <nav aria-label="breadcrumb" class="mb-3">
             <ol class="breadcrumb">
-                <li class="breadcrumb-item"><a href="/privacy"><?php if (function_exists('__')) { echo __('export.breadcrumb_privacy'); } else { echo 'Privacy & Data'; } ?></a></li>
+                <li class="breadcrumb-item"><a href="/privacy"><?php /* Breadcrumb text, translated when possible. */ if (function_exists('__')) { echo __('export.breadcrumb_privacy'); } else { echo 'Privacy & Data'; } ?></a></li>
                 <li class="breadcrumb-item active" aria-current="page"><?php if (function_exists('__')) { echo __('export.breadcrumb_export'); } else { echo 'Export Your Data'; } ?></li>
             </ol>
         </nav>
 
         <h1 id="export-heading" class="h2 mb-4">
             <i class="fas fa-download" aria-hidden="true"></i>
-            <?php if (function_exists('__')) { echo __('export.heading'); } else { echo 'Export Your Data'; } ?>
+            <?php /* Page heading, translated when possible. */ if (function_exists('__')) { echo __('export.heading'); } else { echo 'Export Your Data'; } ?>
         </h1>
 
         <p class="text-body-secondary mb-4">
-            <?php echo g2ml_sanitiseOutput(g2ml_words('export.intro_v2', 'Under data protection laws such as GDPR and CCPA, you can ask for a copy of the personal data held about you. This page makes a JSON file, a format other programs can read, holding the items listed below. It does not hold everything: what is left out is listed under "What\'s Not Included".')); ?>
+            <?php /* Introduction. */ echo g2ml_sanitiseOutput(g2ml_words('export.intro_v2', 'Under data protection laws such as GDPR and CCPA, you can ask for a copy of the personal data held about you. This page makes a JSON file, a format other programs can read, holding the items listed below. It does not hold everything: what is left out is listed under "What\'s Not Included".')); ?>
         </p>
 
         <!-- Alerts -->
-        <?php if ($actionSuccess !== '') { ?>
+        <?php /* Show the success message only when there is one. */ if ($actionSuccess !== '') { ?>
         <div class="alert alert-success alert-dismissible fade show" role="status">
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionSuccess); ?>
@@ -187,7 +241,7 @@ foreach ($exportRequests as $req)
         </div>
         <?php } ?>
 
-        <?php if ($actionError !== '') { ?>
+        <?php /* Show the error message only when there is one. */ if ($actionError !== '') { ?>
         <div class="alert alert-danger alert-dismissible fade show" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionError); ?>
@@ -233,7 +287,7 @@ foreach ($exportRequests as $req)
             <div class="card-header">
                 <h2 class="h5 mb-0">
                     <i class="fas fa-ban" aria-hidden="true"></i>
-                    <?php echo g2ml_sanitiseOutput(g2ml_words('export.left_out_heading', 'What\'s Not Included')); ?>
+                    <?php /* Card heading. */ echo g2ml_sanitiseOutput(g2ml_words('export.left_out_heading', 'What\'s Not Included')); ?>
                 </h2>
             </div>
             <div class="card-body">
@@ -260,7 +314,7 @@ foreach ($exportRequests as $req)
             <div class="card-header">
                 <h2 class="h5 mb-0">
                     <i class="fas fa-cloud-download-alt" aria-hidden="true"></i>
-                    <?php if (function_exists('__')) { echo __('export.action_heading'); } else { echo 'Request or Download'; } ?>
+                    <?php /* Card heading, translated when possible. */ if (function_exists('__')) { echo __('export.action_heading'); } else { echo 'Request or Download'; } ?>
                 </h2>
             </div>
             <div class="card-body">
@@ -292,7 +346,7 @@ foreach ($exportRequests as $req)
                     </small>
                 </div>
 
-                <?php } elseif ($downloadableExport !== null) { ?>
+                <?php /* A finished export that can still be downloaded. */ } elseif ($downloadableExport !== null) { ?>
                 <!-- Download available -->
                 <div class="alert alert-success mb-3" role="status">
                     <i class="fas fa-check-circle" aria-hidden="true"></i>
@@ -328,7 +382,7 @@ foreach ($exportRequests as $req)
 
                 <!-- Allow requesting a new export even if one exists -->
                 <p class="text-body-secondary small mb-2">
-                    <?php if (function_exists('__')) { echo __('export.request_new_note'); } else { echo 'Need a fresh copy? You can request a new export below.'; } ?>
+                    <?php /* Short note above the button, translated when possible. */ if (function_exists('__')) { echo __('export.request_new_note'); } else { echo 'Need a fresh copy? You can request a new export below.'; } ?>
                 </p>
                 <form action="/privacy/export" method="POST" class="d-inline">
                     <?php echo g2ml_csrfField('data_export'); ?>
@@ -338,7 +392,7 @@ foreach ($exportRequests as $req)
                     </button>
                 </form>
 
-                <?php } else { ?>
+                <?php /* No export yet: offer the request button. */ } else { ?>
                 <!-- No export — show request button -->
                 <p class="mb-3">
                     <?php echo g2ml_sanitiseOutput(g2ml_words('export.no_export_message_v2', 'You have not requested a data export yet. Click the button below to make a copy of the items listed above.')); ?>
@@ -389,13 +443,37 @@ foreach ($exportRequests as $req)
                             <tr>
                                 <td>
                                     <?php
-                                    echo match ($request['status'] ?? '') {
-                                        'pending'    => '<span class="badge bg-warning text-dark">Pending</span>',
-                                        'processing' => '<span class="badge bg-info text-dark">Processing</span>',
-                                        'completed'  => '<span class="badge bg-success">Completed</span>',
-                                        'rejected'   => '<span class="badge bg-secondary">Cancelled</span>',
-                                        default      => '<span class="badge bg-secondary">' . g2ml_sanitiseOutput($request['status'] ?? '') . '</span>',
-                                    };
+                                    // The request's status; blank when the row has none.
+                                    if (isset($request['status']))
+                                    {
+                                        $requestStatusText = $request['status']; // The status in the row.
+                                    }
+                                    else
+                                    {
+                                        $requestStatusText = ''; // The row has none.
+                                    }
+
+                                    // Each known status has its own coloured badge; any other is shown as stored, made safe.
+                                    if ($requestStatusText === 'pending')
+                                    {
+                                        echo '<span class="badge bg-warning text-dark">Pending</span>'; // Waiting to be made.
+                                    }
+                                    elseif ($requestStatusText === 'processing')
+                                    {
+                                        echo '<span class="badge bg-info text-dark">Processing</span>'; // Being made now.
+                                    }
+                                    elseif ($requestStatusText === 'completed')
+                                    {
+                                        echo '<span class="badge bg-success">Completed</span>'; // Ready.
+                                    }
+                                    elseif ($requestStatusText === 'rejected')
+                                    {
+                                        echo '<span class="badge bg-secondary">Cancelled</span>'; // Stopped.
+                                    }
+                                    else
+                                    {
+                                        echo '<span class="badge bg-secondary">' . g2ml_sanitiseOutput($requestStatusText) . '</span>'; // Anything else.
+                                    }
                                     ?>
                                 </td>
                                 <td>
@@ -445,7 +523,7 @@ foreach ($exportRequests as $req)
         <div class="mt-4">
             <a href="/privacy" class="btn btn-outline-secondary">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('export.back_privacy'); } else { echo 'Back to Privacy & Data'; } ?>
+                <?php /* Label of the back link. */ if (function_exists('__')) { echo __('export.back_privacy'); } else { echo 'Back to Privacy & Data'; } ?>
             </a>
         </div>
     </div>

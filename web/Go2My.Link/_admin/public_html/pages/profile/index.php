@@ -22,6 +22,7 @@
  * ============================================================================
  */
 
+// Choose the page title: the translated text when translations are loaded, else English.
 if (function_exists('__')) {
     $pageTitle = __('profile.title');
 } else {
@@ -33,6 +34,7 @@ if (function_exists('__')) {
     $pageDesc = 'Manage your account settings.';
 }
 
+// Find out who is signed in, because only their own profile may be shown or changed.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
@@ -45,6 +47,7 @@ $userData = dbSelectOne(
     [$userUID]
 );
 
+// No row (or a database failure): show a plain message and stop the page here.
 if ($userData === null || $userData === false)
 {
     echo '<div class="container py-5"><div class="alert alert-danger" role="alert">User data not found.</div></div>';
@@ -55,6 +58,7 @@ if ($userData === null || $userData === false)
 // Handle profile info update
 // ============================================================================
 
+// Show "Profile updated" when the last change was saved just before the redirect.
 $infoSuccess = !empty($GLOBALS['_g2ml_saved']['info']);
 $infoError   = '';
 // True when a save was refused, so the boxes keep what was typed (#337, WCAG 3.3.7).
@@ -70,10 +74,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$infoSuccess && g2ml_formRefillPost
     $infoError = g2ml_formRefillNotice(); // Says what happened.
 }
 
+// The profile form was sent: check the security token, then validate and save.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'profile_info')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // Take the security token from the form; an empty one will fail the check below.
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // The token the form carried.
+    }
+    else
+    {
+        $csrfToken = ''; // The form carried none.
+    }
 
+    // Refuse the change when the token is wrong or missing.
     if (!g2ml_validateCSRFToken($csrfToken, 'profile_info_form'))
     {
         // Put back what passes the checks in form_refill.php (D-094).
@@ -92,10 +106,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
     {
         // The token is good; keep the typing until a save works.
         $keepInfo = true; // Switched on.
-        $firstName   = trim(g2ml_sanitiseInput($_POST['first_name'] ?? ''));
-        $lastName    = trim(g2ml_sanitiseInput($_POST['last_name'] ?? ''));
-        $displayName = trim(g2ml_sanitiseInput($_POST['display_name'] ?? ''));
-        $timezone    = trim(g2ml_sanitiseInput($_POST['timezone'] ?? 'UTC'));
+
+        // Take each typed value from the form; a box that was not sent counts as empty.
+        if (isset($_POST['first_name']))
+        {
+            $postedFirstName = $_POST['first_name']; // As sent.
+        }
+        else
+        {
+            $postedFirstName = ''; // Not sent.
+        }
+        if (isset($_POST['last_name']))
+        {
+            $postedLastName = $_POST['last_name']; // As sent.
+        }
+        else
+        {
+            $postedLastName = ''; // Not sent.
+        }
+        if (isset($_POST['display_name']))
+        {
+            $postedDisplayName = $_POST['display_name']; // As sent.
+        }
+        else
+        {
+            $postedDisplayName = ''; // Not sent.
+        }
+        if (isset($_POST['timezone']))
+        {
+            $postedTimezone = $_POST['timezone']; // As sent.
+        }
+        else
+        {
+            $postedTimezone = 'UTC'; // Not sent: the default zone.
+        }
+
+        // Remove HTML tags and blank characters from the ends of each value.
+        $firstName   = trim(g2ml_sanitiseInput($postedFirstName));
+        $lastName    = trim(g2ml_sanitiseInput($postedLastName));
+        $displayName = trim(g2ml_sanitiseInput($postedDisplayName));
+        $timezone    = trim(g2ml_sanitiseInput($postedTimezone));
 
         // The full list, plus whatever is already stored, so that saving the
         // form never changes a zone the person did not touch (#293).
@@ -110,17 +160,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
         }
         else
         {
+            // An empty display name defaults to the first and last name.
             if ($displayName === '')
             {
                 $displayName = $firstName . ' ' . $lastName;
             }
 
+            // Save the new values for this account.
             $result = dbUpdate(
                 "UPDATE tblUsers SET firstName = ?, lastName = ?, displayName = ?, timezone = ? WHERE userUID = ?",
                 'ssssi',
                 [$firstName, $lastName, $displayName, $timezone, $userUID]
             );
 
+            // The save worked: refresh the session and the page's own copy. Otherwise show an error.
             if ($result !== false)
             {
                 // Update session
@@ -140,7 +193,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                 $keepInfo = false; // Nothing to keep.
                 $GLOBALS['_g2ml_after_save'] = ['info' => true];
 
-                logActivity('update_profile', 'success', 200, ['userUID' => $userUID]);
+                logActivity('update_profile', 'success', 200, ['userUID' => $userUID]); // Record the change in the activity log.
             }
             else
             {
@@ -154,24 +207,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
 // Handle password change
 // ============================================================================
 
+// Show "Password changed" when the last change was saved just before the redirect.
 $pwSuccess = !empty($GLOBALS['_g2ml_saved']['password']);
 $pwError   = '';
 $confirmError = '';
 
+// The password form was sent: check the security token, then change the password.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'change_password')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // Take the security token from the form; an empty one will fail the check below.
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // The token the form carried.
+    }
+    else
+    {
+        $csrfToken = ''; // The form carried none.
+    }
 
+    // Refuse the change when the token is wrong or missing.
     if (!g2ml_validateCSRFToken($csrfToken, 'change_password_form'))
     {
         $pwError = 'Session expired. Please try again.';
     }
     else
     {
-        $currentPassword = $_POST['current_password'] ?? '';
-        $newPassword     = $_POST['new_password'] ?? '';
-        $confirmPassword = $_POST['confirm_password'] ?? '';
+        // Take the three typed passwords from the form; a box that was not sent counts as empty.
+        if (isset($_POST['current_password']))
+        {
+            $currentPassword = $_POST['current_password']; // As sent.
+        }
+        else
+        {
+            $currentPassword = ''; // Not sent.
+        }
+        if (isset($_POST['new_password']))
+        {
+            $newPassword = $_POST['new_password']; // As sent.
+        }
+        else
+        {
+            $newPassword = ''; // Not sent.
+        }
+        if (isset($_POST['confirm_password']))
+        {
+            $confirmPassword = $_POST['confirm_password']; // As sent.
+        }
+        else
+        {
+            $confirmPassword = ''; // Not sent.
+        }
 
+        // The two new passwords must match before anything is changed.
         if ($newPassword !== $confirmPassword)
         {
             $pwError      = g2ml_words('register.error_password_mismatch', 'Passwords do not match.');
@@ -179,8 +266,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
         }
         else
         {
+            // Try the change; it checks the current password itself.
             $result = changePassword($userUID, $currentPassword, $newPassword);
 
+            // Say it worked, or show the reason it did not.
             if ($result['success'])
             {
                 $pwSuccess = true;
@@ -226,7 +315,7 @@ if ($keepInfo) // A refused save.
     <div class="container">
         <h1 id="profile-heading" class="h2 mb-4">
             <i class="fas fa-user-cog" aria-hidden="true"></i>
-            <?php if (function_exists('__')) { echo __('profile.heading'); } else { echo 'Profile Settings'; } ?>
+            <?php /* Page heading, translated when possible. */ if (function_exists('__')) { echo __('profile.heading'); } else { echo 'Profile Settings'; } ?>
         </h1>
 
         <div class="row g-4">
@@ -242,13 +331,13 @@ if ($keepInfo) // A refused save.
                     </div>
                     <div class="card-body">
 
-                        <?php if ($infoSuccess) { ?>
+                        <?php /* Show the success note only after a save. */ if ($infoSuccess) { ?>
                         <div class="alert alert-success" role="status">
                             <i class="fas fa-check-circle" aria-hidden="true"></i> Profile updated.
                         </div>
                         <?php } ?>
 
-                        <?php if ($infoError !== '') { ?>
+                        <?php /* Show the error note only when there is an error. */ if ($infoError !== '') { ?>
                         <div class="alert alert-danger" role="alert">
                             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                             <?php echo g2ml_sanitiseOutput($infoError); ?>
@@ -256,7 +345,7 @@ if ($keepInfo) // A refused save.
                         <?php } ?>
 
                         <form action="/profile" method="POST" novalidate>
-                            <?php echo g2ml_csrfField('profile_info_form'); ?>
+                            <?php echo g2ml_csrfField('profile_info_form'); // The hidden security token for this form. ?>
                             <input type="hidden" name="form_type" value="profile_info">
 
                             <div class="row">
@@ -304,7 +393,7 @@ if ($keepInfo) // A refused save.
                             <!-- Email (read-only) -->
                             <div class="mb-3">
                                 <label for="email-address" class="form-label">Email Address</label>
-                                <input type="email" class="form-control" id="email-address" value="<?php echo g2ml_sanitiseOutput($userData['email']); ?>" readonly disabled>
+                                <input type="email" class="form-control" id="email-address" value="<?php echo g2ml_sanitiseOutput($userData['email']); // The address, shown but not editable. ?>" readonly disabled>
                                 <!-- Only a confirmed address can be signed in (#350). -->
                                 <small class="text-success"><i class="fas fa-check-circle" aria-hidden="true"></i> Verified</small>
                             </div>
@@ -314,13 +403,24 @@ if ($keepInfo) // A refused save.
                                 <label for="timezone" class="form-label">Timezone</label>
                                 <select class="form-select" id="timezone" name="timezone" aria-describedby="timezone-help">
                                     <?php
+                                    // The list of zones, then the zone stored for this person (empty when none).
                                     $timezones      = DateTimeZone::listIdentifiers();
-                                    $storedTimezone = (string) ($userData['timezone'] ?? '');
+                                    if (isset($userData['timezone']))
+                                    {
+                                        $storedTimezoneValue = $userData['timezone']; // The stored zone.
+                                    }
+                                    else
+                                    {
+                                        $storedTimezoneValue = ''; // None stored.
+                                    }
+                                    $storedTimezone = (string) $storedTimezoneValue; // Always text.
 
+                                    // A stored zone that is not in the list is added at the top, so saving never changes it.
                                     if ($storedTimezone !== '' && !in_array($storedTimezone, $timezones, true)) {
                                         array_unshift($timezones, $storedTimezone);
                                     }
 
+                                    // One option for each zone.
                                     foreach ($timezones as $tz) {
                                     ?>
                                     <option value="<?php echo g2ml_sanitiseOutput($tz); ?>" <?php if ($shown['timezone'] === $tz) { echo 'selected'; } // Stored, or as chosen. ?>>
@@ -351,13 +451,13 @@ if ($keepInfo) // A refused save.
                     </div>
                     <div class="card-body">
 
-                        <?php if ($pwSuccess) { ?>
+                        <?php /* Show the success note only after a change. */ if ($pwSuccess) { ?>
                         <div class="alert alert-success" role="status">
                             <i class="fas fa-check-circle" aria-hidden="true"></i> Password changed. Other sessions have been signed out.
                         </div>
                         <?php } ?>
 
-                        <?php if ($pwError !== '') { ?>
+                        <?php /* Show the error note only when there is an error. */ if ($pwError !== '') { ?>
                         <div class="alert alert-danger" role="alert">
                             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                             <?php echo g2ml_sanitiseOutput($pwError); ?>
@@ -365,10 +465,11 @@ if ($keepInfo) // A refused save.
                         <?php } ?>
 
                         <form action="/profile" method="POST" novalidate>
-                            <?php echo g2ml_csrfField('change_password_form'); ?>
+                            <?php echo g2ml_csrfField('change_password_form'); // The hidden security token for this form. ?>
                             <input type="hidden" name="form_type" value="change_password">
 
                             <?php
+                            // The three password boxes: current, new and the new one again.
                             echo formField([
                                 'id'           => 'current-password',
                                 'name'         => 'current_password',
@@ -378,6 +479,7 @@ if ($keepInfo) // A refused save.
                                 'autocomplete' => 'current-password',
                             ]);
 
+                            // The box for the new password, with the rule it must meet.
                             echo formField([
                                 'id'           => 'new-password',
                                 'name'         => 'new_password',
@@ -388,6 +490,7 @@ if ($keepInfo) // A refused save.
                                 'helpText'     => 'Minimum 8 characters with at least one uppercase letter, one lowercase letter, and one number.',
                             ]);
 
+                            // The box for typing the new password again, with any mismatch error.
                             echo formField([
                                 'id'           => 'confirm-password',
                                 'error'        => $confirmError,
@@ -445,6 +548,7 @@ if ($keepInfo) // A refused save.
                         <p class="text-body-secondary small mb-0">
                             <strong>Account Types:</strong>
                             <?php
+                            // The account types this person holds, when that function is loaded.
                             if (function_exists('getUserAccountTypes'))
                             {
                                 $profileTypes = getUserAccountTypes($currentUser['userUID'], $currentUser['orgHandle']);
@@ -454,6 +558,7 @@ if ($keepInfo) // A refused save.
                                 $profileTypes = [];
                             }
 
+                            // Show the account type names when there are any, otherwise the role.
                             if (!empty($profileTypes))
                             {
                                 $typeNames = array_column($profileTypes, 'accountTypeName');

@@ -28,11 +28,12 @@
  * ============================================================================
  */
 
-requireAuth();
+requireAuth(); // Only a signed-in person may ask for their account to be erased.
 
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
 require_once dirname(__DIR__, 6) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Loaded here too.
 
+// Choose the page title: the translated text when translations are loaded, else English.
 if (function_exists('__')) {
     $pageTitle = __('delete.title');
 } else {
@@ -44,10 +45,20 @@ if (function_exists('__')) {
     $pageDesc = 'Request permanent deletion of your account.';
 }
 
+// Find out who is signed in, because the request is about their own account.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
-$actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
+// Start with the message kept from the last change (shown after the redirect), if there is one.
+if (isset($GLOBALS['_g2ml_saved']['message']))
+{
+    $deleteSavedMessage = $GLOBALS['_g2ml_saved']['message']; // The message kept from the last change.
+}
+else
+{
+    $deleteSavedMessage = ''; // Nothing was kept, so there is no message.
+}
+$actionSuccess = (string) $deleteSavedMessage; // Always text, never null.
 $actionError   = '';
 
 // The link choice shown as selected in the form. Kept after a failed submit
@@ -60,10 +71,12 @@ $selectedLinkChoice = 'off';
 $soleOrganisation  = null;
 $selectedOrgChoice = 'remove';
 
+// Look for an organisation this person is the only active member of; a failure only logs.
 try
 {
-    $deleteDB = getDB();
+    $deleteDB = getDB(); // The database connection.
 
+    // Ask only when the connection works and the function is loaded.
     if ($deleteDB !== null && function_exists('g2ml_soleOrganisationFor'))
     {
         $soleOrganisation = g2ml_soleOrganisationFor($deleteDB, (int) $userUID);
@@ -81,7 +94,16 @@ $keptReason = ''; // Empty until a request is refused.
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $postAction = (string) ($_POST['action'] ?? 'request');
+    // The button pressed; a form that says nothing counts as a deletion request.
+    if (isset($_POST['action']))
+    {
+        $postedAction = $_POST['action']; // The action the form sent.
+    }
+    else
+    {
+        $postedAction = 'request'; // None sent: the usual request.
+    }
+    $postAction = (string) $postedAction; // Always text.
 }
 
 // Fills the deletion form from typed values put back (D-094): the reason as
@@ -131,8 +153,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET')
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'cancel')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // Take the security token from the form; an empty one will fail the check below.
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // The token the form carried.
+    }
+    else
+    {
+        $csrfToken = ''; // The form carried none.
+    }
 
+    // Refuse the cancellation when the token is wrong or missing.
     if (!g2ml_validateCSRFToken($csrfToken, 'account_delete_cancel'))
     {
         if (function_exists('__')) {
@@ -143,8 +174,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'cancel')
     }
     else
     {
-        $cancelRequestUID = (int) ($_POST['requestUID'] ?? 0);
+        // The number of the request to cancel; zero when none was sent.
+        if (isset($_POST['requestUID']))
+        {
+            $postedRequestUID = $_POST['requestUID']; // The number the form sent.
+        }
+        else
+        {
+            $postedRequestUID = 0; // None sent.
+        }
+        $cancelRequestUID = (int) $postedRequestUID; // Always a whole number.
 
+        // No usable number means there is nothing to cancel.
         if ($cancelRequestUID <= 0)
         {
             if (function_exists('__')) {
@@ -163,6 +204,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'cancel')
                 [$cancelRequestUID, $userUID]
             );
 
+            // No row (or a database failure) means the request is not this person's.
             if ($cancelRequest === null || $cancelRequest === false)
             {
                 if (function_exists('__')) {
@@ -190,6 +232,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'cancel')
                     [$cancelRequestUID]
                 );
 
+                // Say it worked and log it, or show why it did not.
                 if ($updateResult !== false)
                 {
                     if (function_exists('__')) {
@@ -198,6 +241,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'cancel')
                         $actionSuccess = 'Deletion request cancelled. Your account will not be deleted.';
                     }
 
+                    // Record the cancellation in the activity log, when logging is loaded.
                     if (function_exists('logActivity'))
                     {
                         logActivity('data_deletion_cancelled', 'success', 200, [
@@ -223,13 +267,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
 {
     // No choice sent means the default, 'off'. Anything that is not one of the
     // five choices is refused by g2ml_requestDataDeletion().
-    $postedLinkChoice = $_POST['link_choice'] ?? 'off';
+    if (isset($_POST['link_choice']))
+    {
+        $postedLinkChoice = $_POST['link_choice']; // The choice the form sent.
+    }
+    else
+    {
+        $postedLinkChoice = 'off'; // None sent: the default.
+    }
 
+    // Anything that is not text is treated as an empty choice, which is refused later.
     if (!is_string($postedLinkChoice))
     {
         $postedLinkChoice = '';
     }
 
+    // Show the choice as selected again only when it is one the form offers.
     if (g2ml_isValidLinkChoice($postedLinkChoice))
     {
         $selectedLinkChoice = $postedLinkChoice;
@@ -243,10 +296,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
     // Which organisation the page asked about (#379); none when the page did not say.
     $postedOrgHandle = null;
 
+    // Take the organisation answer only when it was sent as text.
     if (isset($_POST['org_choice']) && is_string($_POST['org_choice']))
     {
-        $postedOrgChoice = $_POST['org_choice'];
+        $postedOrgChoice = $_POST['org_choice']; // As sent.
 
+        // Show it as selected again only when it is one the form offers.
         if (g2ml_isValidOrgChoice($postedOrgChoice))
         {
             $selectedOrgChoice = $postedOrgChoice;
@@ -260,8 +315,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
         $postedOrgHandle = $_POST['org_choice_org'];
     }
 
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // Take the security token from the form; an empty one will fail the check below.
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // The token the form carried.
+    }
+    else
+    {
+        $csrfToken = ''; // The form carried none.
+    }
 
+    // Refuse the request when the token is wrong or missing.
     if (!g2ml_validateCSRFToken($csrfToken, 'account_delete'))
     {
         // The choices read above came from the refused form: back to the
@@ -282,8 +346,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
     }
     else
     {
-        $password = $_POST['confirm_password'] ?? '';
-        $reason   = trim(g2ml_sanitiseInput($_POST['delete_reason'] ?? ''));
+        // The password typed to confirm; blank when none was sent.
+        if (isset($_POST['confirm_password']))
+        {
+            $password = $_POST['confirm_password']; // As sent.
+        }
+        else
+        {
+            $password = ''; // None sent.
+        }
+
+        // The reason typed, if any; blank when none was sent.
+        if (isset($_POST['delete_reason']))
+        {
+            $postedDeleteReason = $_POST['delete_reason']; // As sent.
+        }
+        else
+        {
+            $postedDeleteReason = ''; // None sent.
+        }
+        $reason   = trim(g2ml_sanitiseInput($postedDeleteReason)); // HTML tags removed, blank characters trimmed off both ends.
         // Put back in the box if the request is refused, for example by a wrong password (#337).
         $keptReason = g2ml_postedText('delete_reason'); // As typed.
 
@@ -305,6 +387,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                 [$userUID]
             );
 
+            // No row (or a database failure) means the account cannot be checked.
             if ($userData === null || $userData === false)
             {
                 if (function_exists('__')) {
@@ -338,10 +421,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                 }
                 $result = g2ml_requestDataDeletion($userUID, $reasonParam, $postedLinkChoice, $postedOrgChoice, $postedOrgHandle);
 
+                // Say it was submitted, or show why it was not.
                 if ($result['success'])
                 {
-                    $graceDays = $result['graceDays'] ?? 30;
+                    // The days to cancel; 30 when the result does not say.
+                    if (isset($result['graceDays']))
+                    {
+                        $graceDays = $result['graceDays']; // The number given.
+                    }
+                    else
+                    {
+                        $graceDays = 30; // The published default.
+                    }
 
+                    // Build the success message, translated when possible.
                     if (function_exists('__')) {
                         // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- a translated message, not SQL
                         $actionSuccess = sprintf(__('delete.success_message'), $graceDays);
@@ -369,7 +462,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                 else
                 {
                     $errorMsg = g2ml_words('errors.deletion_submit', 'Your deletion request was not submitted. Please try again later. If it keeps happening, contact us.');
-                    $actionError = g2ml_sanitiseOutput($result['error'] ?? $errorMsg);
+                    // Show the reason given; when none was given, show the general message above.
+                    if (isset($result['error']))
+                    {
+                        $deleteErrorText = $result['error']; // The reason given.
+                    }
+                    else
+                    {
+                        $deleteErrorText = $errorMsg; // No reason given, so the general message.
+                    }
+                    $actionError = g2ml_sanitiseOutput($deleteErrorText); // Made safe for the page.
                 }
             }
         }
@@ -386,6 +488,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionErr
 // Check for existing pending deletion request
 // ============================================================================
 
+// Read the person's data requests, when that function is loaded.
 if (function_exists('g2ml_getUserDataRequests')) {
     $allRequests = g2ml_getUserDataRequests($userUID);
 } else {
@@ -404,9 +507,11 @@ if (function_exists('getSetting')) {
     $graceDaysSetting = 30;
 }
 
+// Find the first deletion request that is still waiting.
 foreach ($allRequests as $req)
 {
-    if (($req['requestType'] ?? '') === 'deletion' && ($req['status'] ?? '') === 'pending')
+    // A row missing either field cannot match.
+    if (isset($req['requestType']) && $req['requestType'] === 'deletion' && isset($req['status']) && $req['status'] === 'pending')
     {
         $pendingDeletion = $req;
         break;
@@ -445,18 +550,18 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
         <!-- Breadcrumb -->
         <nav aria-label="breadcrumb" class="mb-3">
             <ol class="breadcrumb">
-                <li class="breadcrumb-item"><a href="/privacy"><?php if (function_exists('__')) { echo __('delete.breadcrumb_privacy'); } else { echo 'Privacy & Data'; } ?></a></li>
+                <li class="breadcrumb-item"><a href="/privacy"><?php /* Breadcrumb text, translated when possible. */ if (function_exists('__')) { echo __('delete.breadcrumb_privacy'); } else { echo 'Privacy & Data'; } ?></a></li>
                 <li class="breadcrumb-item active" aria-current="page"><?php if (function_exists('__')) { echo __('delete.breadcrumb_delete'); } else { echo 'Delete Account'; } ?></li>
             </ol>
         </nav>
 
         <h1 id="delete-heading" class="h2 mb-4 text-danger">
             <i class="fas fa-trash-alt" aria-hidden="true"></i>
-            <?php if (function_exists('__')) { echo __('delete.heading'); } else { echo 'Delete Your Account'; } ?>
+            <?php /* Page heading, translated when possible. */ if (function_exists('__')) { echo __('delete.heading'); } else { echo 'Delete Your Account'; } ?>
         </h1>
 
         <!-- Alerts -->
-        <?php if ($actionSuccess !== '') { ?>
+        <?php /* Show the success message only when there is one. */ if ($actionSuccess !== '') { ?>
         <div class="alert alert-success alert-dismissible fade show" role="status">
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionSuccess); ?>
@@ -464,7 +569,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
         </div>
         <?php } ?>
 
-        <?php if ($actionError !== '') { ?>
+        <?php /* Show the error message only when there is one. */ if ($actionError !== '') { ?>
         <div class="alert alert-danger alert-dismissible fade show" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionError); ?>
@@ -501,7 +606,18 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
                         <?php echo $graceDaysSetting; ?> <?php if (function_exists('__')) { echo __('delete.days'); } else { echo 'days'; } ?>
                     </li>
                     <li>
-                        <?php echo g2ml_sanitiseOutput(g2ml_linkChoiceSummary((string) ($pendingDeletion['linkChoice'] ?? 'off'))); ?>
+                        <?php
+                        // What happens to the short links; "off" when the request records no choice.
+                        if (isset($pendingDeletion['linkChoice']))
+                        {
+                            $pendingLinkChoice = $pendingDeletion['linkChoice']; // The choice recorded.
+                        }
+                        else
+                        {
+                            $pendingLinkChoice = 'off'; // None recorded: the default.
+                        }
+                        echo g2ml_sanitiseOutput(g2ml_linkChoiceSummary((string) $pendingLinkChoice)); // Show it as a sentence.
+                        ?>
                     </li>
                     <?php
                     // What will really happen about organisations (#379, D-113): one sentence each.
@@ -520,7 +636,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
                 </p>
 
                 <form action="/privacy/delete" method="POST"
-                      onsubmit="return confirm('<?php if (function_exists('__')) { echo __('delete.cancel_confirm'); } else { echo 'Cancel your deletion request and keep your account?'; } ?>');">
+                      onsubmit="return confirm('<?php /* The question asked before cancelling. */ if (function_exists('__')) { echo __('delete.cancel_confirm'); } else { echo 'Cancel your deletion request and keep your account?'; } ?>');">
                     <?php echo g2ml_csrfField('account_delete_cancel'); ?>
                     <input type="hidden" name="action" value="cancel">
                     <input type="hidden" name="requestUID" value="<?php echo (int) $pendingDeletion['requestUID']; ?>">
@@ -540,7 +656,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
             <div class="card-header bg-danger text-white">
                 <h2 class="h5 mb-0">
                     <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
-                    <?php if (function_exists('__')) { echo __('delete.warning_heading'); } else { echo 'Warning: This Action is Permanent'; } ?>
+                    <?php /* Card heading, translated when possible. */ if (function_exists('__')) { echo __('delete.warning_heading'); } else { echo 'Warning: This Action is Permanent'; } ?>
                 </h2>
             </div>
             <div class="card-body">
@@ -605,7 +721,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
 
                 <div class="alert alert-info mb-0" role="note">
                     <i class="fas fa-clock" aria-hidden="true"></i>
-                    <strong><?php if (function_exists('__')) { echo __('delete.grace_info_title'); } else { echo 'Grace Period'; } ?>:</strong>
+                    <strong><?php /* Heading of the grace period note. */ if (function_exists('__')) { echo __('delete.grace_info_title'); } else { echo 'Grace Period'; } ?>:</strong>
                     <?php if (function_exists('__')) { echo sprintf(__('delete.grace_info_message'), $graceDaysSetting); } else { echo 'After submitting your request, you have ' . $graceDaysSetting . ' days to change your mind. During this period, you can cancel the request from this page. After the grace period, deletion is irreversible.'; } ?>
                 </div>
             </div>
@@ -618,7 +734,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
             <div class="card-header">
                 <h2 class="h5 mb-0">
                     <i class="fas fa-key" aria-hidden="true"></i>
-                    <?php if (function_exists('__')) { echo __('delete.confirm_heading'); } else { echo 'Confirm Account Deletion'; } ?>
+                    <?php /* Card heading, translated when possible. */ if (function_exists('__')) { echo __('delete.confirm_heading'); } else { echo 'Confirm Account Deletion'; } ?>
                 </h2>
             </div>
             <div class="card-body">
@@ -627,18 +743,19 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
                 </p>
 
                 <form action="/privacy/delete" method="POST" novalidate
-                      onsubmit="return confirm('<?php if (function_exists('__')) { echo __('delete.submit_confirm'); } else { echo 'Are you sure you want to request account deletion? You can cancel within the grace period.'; } ?>');">
+                      onsubmit="return confirm('<?php /* The question asked before sending. */ if (function_exists('__')) { echo __('delete.submit_confirm'); } else { echo 'Are you sure you want to request account deletion? You can cancel within the grace period.'; } ?>');">
                     <?php echo g2ml_csrfField('account_delete'); ?>
 
                     <!-- What happens to short links (#246) -->
                     <fieldset class="mb-4" aria-describedby="link-choice-help link-choice-kept link-choice-address link-choice-org">
                         <legend class="fs-6 fw-semibold">
-                            <?php if (function_exists('__')) { echo __('delete.links_legend'); } else { echo 'What should happen to your short links?'; } ?>
+                            <?php /* Question above the choices, translated when possible. */ if (function_exists('__')) { echo __('delete.links_legend'); } else { echo 'What should happen to your short links?'; } ?>
                         </legend>
                         <p id="link-choice-help" class="form-text mt-0">
                             <?php if (function_exists('__')) { echo __('delete.links_help'); } else { echo 'One choice covers all of your links. It takes effect when your account is erased, not today, and any period is counted from that day. A link that already expires sooner keeps its own expiry date. A link that is switched off stays off.'; } ?>
                         </p>
                         <?php
+                        // The five choices for the short links, with the English words used when no translation is loaded.
                         $linkChoiceLabels = [
                             'off'     => 'Switch them off (default)',
                             '30_days' => 'Keep them working for 30 days',
@@ -647,6 +764,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
                             'forever' => 'Keep them working for ever',
                         ];
 
+                        // One radio button for each choice.
                         foreach ($linkChoiceLabels as $choiceValue => $choiceFallback)
                         {
                         ?>
@@ -672,7 +790,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
                         </p>
                     </fieldset>
 
-                    <?php if ($soleOrganisation !== null) { ?>
+                    <?php /* Ask about the organisation only when this person is its only active member. */ if ($soleOrganisation !== null) { ?>
                     <!-- What happens to an organisation they are the only member of (#247, D-031) -->
                     <fieldset class="mb-4" aria-describedby="org-choice-help org-choice-domains org-choice-recheck org-choice-moved">
                         <!-- Which organisation this question is about, so the answer is stored only for it (#379). -->
@@ -684,11 +802,13 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
                             <?php if (function_exists('__')) { echo __('delete.org_help'); } else { echo 'You are its only active member, so you decide what happens to its details when your account is erased: its name, description, notes, web addresses and custom domains.'; } ?>
                         </p>
                         <?php
+                        // The two choices for the organisation, with the English words used when no translation is loaded.
                         $orgChoiceLabels = [
                             'remove' => 'Remove its details (default)',
                             'keep'   => 'Keep its details',
                         ];
 
+                        // One radio button for each choice.
                         foreach ($orgChoiceLabels as $orgChoiceValue => $orgChoiceFallback)
                         {
                         ?>
@@ -718,7 +838,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
                     <!-- Password Confirmation -->
                     <div class="mb-3">
                         <label for="confirm-password" class="form-label">
-                            <?php if (function_exists('__')) { echo __('delete.password_label'); } else { echo 'Your Password'; } ?>
+                            <?php /* Label of the password box, translated when possible. */ if (function_exists('__')) { echo __('delete.password_label'); } else { echo 'Your Password'; } ?>
                             <span class="text-danger" aria-hidden="true">*</span>
                             <span class="visually-hidden">(<?php if (function_exists('__')) { echo __('common.required'); } else { echo 'required'; } ?>)</span>
                         </label>
@@ -749,7 +869,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
 
                     <button type="submit" class="btn btn-danger">
                         <i class="fas fa-trash-alt" aria-hidden="true"></i>
-                        <?php if (function_exists('__')) { echo __('delete.submit_button'); } else { echo 'Request Account Deletion'; } ?>
+                        <?php /* Label of the submit button. */ if (function_exists('__')) { echo __('delete.submit_button'); } else { echo 'Request Account Deletion'; } ?>
                     </button>
                 </form>
             </div>
@@ -760,7 +880,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
         <div class="mt-4">
             <a href="/privacy" class="btn btn-outline-secondary">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('delete.back_privacy'); } else { echo 'Back to Privacy & Data'; } ?>
+                <?php /* Label of the back link. */ if (function_exists('__')) { echo __('delete.back_privacy'); } else { echo 'Back to Privacy & Data'; } ?>
             </a>
         </div>
     </div>

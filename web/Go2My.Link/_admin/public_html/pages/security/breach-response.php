@@ -32,15 +32,36 @@ requireAuth('User');
 // 🔒 GlobalAdmin only. Anyone else is refused inside the dashboard's own
 // page, with a 403, like the organisation pages. Asking requireAuth() for
 // GlobalAdmin would print a bare page with no menu instead (#306).
-$breachUserRole = $_SESSION['user_role'] ?? 'User';
+// The signed-in person's role; an ordinary user when the session holds none.
+if (isset($_SESSION['user_role']))
+{
+    $breachUserRole = $_SESSION['user_role']; // The role held.
+}
+else
+{
+    $breachUserRole = 'User'; // None held.
+}
 
+// Anyone below GlobalAdmin is refused here.
 if (!hasMinimumRole($breachUserRole, 'GlobalAdmin'))
 {
+    // The signed-in person's number for the log; null when the session holds none.
+    if (isset($_SESSION['user_uid']))
+    {
+        $breachLogUserUID = $_SESSION['user_uid']; // The number held.
+    }
+    else
+    {
+        $breachLogUserUID = null; // None held.
+    }
+
+    // Record the refused attempt in the activity log.
     logActivity('auth', 'insufficient_role', 403, [
-        'userUID' => $_SESSION['user_uid'] ?? null,
+        'userUID' => $breachLogUserUID,
         'logData' => ['required' => 'GlobalAdmin', 'actual' => $breachUserRole],
     ]);
 
+    // The heading of the refusal page, translated when possible.
     if (function_exists('__'))
     {
         $pageTitle = __('access.denied_heading');
@@ -50,6 +71,7 @@ if (!hasMinimumRole($breachUserRole, 'GlobalAdmin'))
         $pageTitle = 'Access Denied';
     }
 
+    // The refusal message, translated when possible.
     if (function_exists('__'))
     {
         $breachDeniedMessage = __('error.403_message');
@@ -59,9 +81,9 @@ if (!hasMinimumRole($breachUserRole, 'GlobalAdmin'))
         $breachDeniedMessage = 'You don\'t have permission to access this page. If you believe this is an error, please contact support.';
     }
 
-    g2ml_renderAccessDenied($breachDeniedMessage);
+    g2ml_renderAccessDenied($breachDeniedMessage); // Show the 403 page inside the dashboard.
 
-    return;
+    return; // Stop here: nothing below runs for a refused person.
 }
 
 // 🛡️ Prevent caching of this sensitive page (salt may be displayed)
@@ -124,8 +146,17 @@ if (!$breachAllowed && $_SERVER['REQUEST_METHOD'] === 'POST')
 elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'breach_response')
 {
     // Validate CSRF token
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // Take the security token from the form; an empty one will fail the check below.
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // The token the form carried.
+    }
+    else
+    {
+        $csrfToken = ''; // The form carried none.
+    }
 
+    // Refuse the run when the token is wrong or missing.
     if (!function_exists('g2ml_validateCSRFToken') || !g2ml_validateCSRFToken($csrfToken, 'breach_response_form'))
     {
         // Put back the reason, if it passes the checks in form_refill.php (D-094).
@@ -156,9 +187,29 @@ elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $
         else
         {
             // Get form inputs
-            $reason     = trim($_POST['breach_reason'] ?? '');
+            // The reason typed; blank when none was sent.
+            if (isset($_POST['breach_reason']))
+            {
+                $postedBreachReason = $_POST['breach_reason']; // As sent.
+            }
+            else
+            {
+                $postedBreachReason = ''; // Not sent.
+            }
+
+            // The salt typed or shown in the form; blank when none was sent.
+            if (isset($_POST['new_salt']))
+            {
+                $postedNewSalt = $_POST['new_salt']; // As sent.
+            }
+            else
+            {
+                $postedNewSalt = ''; // Not sent.
+            }
+
+            $reason     = trim($postedBreachReason); // Blank characters trimmed off both ends.
             $rotateSalt = isset($_POST['rotate_salt']);
-            $newSalt    = trim($_POST['new_salt'] ?? '');
+            $newSalt    = trim($postedNewSalt); // Blank characters trimmed off both ends.
 
             // 🛡️ Enforce length limit on reason (prevent abuse via mass emails)
             if (mb_strlen($reason) > 500)
@@ -210,6 +261,7 @@ elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $
                         $saltForBreachResponse = null;
                     }
 
+                    // Run the breach response; this is the step that resets credentials.
                     $result = g2ml_breachResponse(
                         $adminUID,
                         $reason,
@@ -371,7 +423,7 @@ else
     <div class="container">
         <h1 id="breach-response-heading" class="h2 mb-2">
             <i class="fas fa-shield-alt text-danger me-2" aria-hidden="true"></i>
-            <?php echo g2ml_sanitiseOutput($pageTitle); ?>
+            <?php echo g2ml_sanitiseOutput($pageTitle); // The page's heading. ?>
         </h1>
         <p class="text-body-secondary mb-4">
             <?php echo g2ml_sanitiseOutput($pageDescription); ?>
@@ -476,7 +528,7 @@ else
             }
             ?>
 
-            <?php if (!empty($formStats['new_salt'])) { ?>
+            <?php /* Show the new salt only when the run produced one. */ if (!empty($formStats['new_salt'])) { ?>
             <hr>
             <div class="alert alert-warning mb-0" role="alert">
                 <h6 class="alert-heading">
@@ -528,7 +580,7 @@ else
         }
         ?>
 
-        <?php } else { ?>
+        <?php /* No result to show yet: show the form. */ } else { ?>
         <!-- ============================================================ -->
         <!-- 📋 Breach Response Form -->
         <!-- ============================================================ -->
@@ -540,7 +592,7 @@ else
         </div>
         <?php } ?>
 
-        <?php if ($formError !== '') { ?>
+        <?php /* Show the error message only when there is one. */ if ($formError !== '') { ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle me-2" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($formError); ?>

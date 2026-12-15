@@ -26,6 +26,7 @@
  * ============================================================================
  */
 
+// Choose the page title: the translated text when translations are loaded, else English.
 if (function_exists('__')) {
     $pageTitle = __('sessions.title');
 } else {
@@ -37,6 +38,7 @@ if (function_exists('__')) {
     $pageDesc = 'View and manage your active sessions.';
 }
 
+// Find out who is signed in, because only their own sign-ins may be listed or ended.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
@@ -55,14 +57,47 @@ $sessionsCannotTellText = g2ml_words('sessions.test_site_cannot_tell', 'This tes
 // Handle session revocation (POST)
 // ============================================================================
 
-$actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
+// Start with the message kept from the last change (shown after the redirect), if there is one.
+if (isset($GLOBALS['_g2ml_saved']['message']))
+{
+    $sessionsSavedMessage = $GLOBALS['_g2ml_saved']['message']; // The message kept from the last change.
+}
+else
+{
+    $sessionsSavedMessage = ''; // Nothing was kept, so there is no message.
+}
+$actionSuccess = (string) $sessionsSavedMessage; // Always text, never null.
 $actionError   = '';
 
+// A submitted form: work out which button was pressed and check its security token.
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken  = $_POST['_csrf_token'] ?? '';
-    $action     = $_POST['action'] ?? '';
-    $sessionUID = (int) ($_POST['session_uid'] ?? 0);
+    // Take the security token, the action and the session number from the form; a missing one counts as empty (or zero).
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // The token the form carried.
+    }
+    else
+    {
+        $csrfToken = ''; // The form carried none.
+    }
+    if (isset($_POST['action']))
+    {
+        $action = $_POST['action']; // The button pressed.
+    }
+    else
+    {
+        $action = ''; // None sent.
+    }
+    if (isset($_POST['session_uid']))
+    {
+        $postedSessionUID = $_POST['session_uid']; // The session the button was for.
+    }
+    else
+    {
+        $postedSessionUID = 0; // None sent.
+    }
+    $sessionUID = (int) $postedSessionUID; // Always a whole number.
 
     // ========================================================================
     // 🔒 #147 — CSRF form-name namespacing
@@ -80,6 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     // sharing one with every row.
     // ========================================================================
 
+    // Work out the name of the form's security token from the action.
     if ($action === 'revoke_one')
     {
         $csrfFormName = 'session_revoke_' . $sessionUID;
@@ -93,6 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         $csrfFormName = '';
     }
 
+    // Refuse the action when it cannot work here, is unknown, or has a bad token; otherwise carry it out.
     if ($sessionsCannotTell)
     {
         // Nothing can be ended here, and "try again" would never help (#382).
@@ -130,6 +167,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     // Said in words that can be translated (#372).
                     $actionSuccess = g2ml_words('sessions.revoked_one', 'That device has been signed out.');
 
+                    // Record the sign-out in the activity log.
                     logActivity('revoke_session', 'success', 200, [
                         'userUID' => $userUID,
                         'logData' => ['sessionUID' => $sessionUID],
@@ -147,8 +185,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         // --------------------------------------------------------------------
         elseif ($action === 'revoke_all_others')
         {
-            $currentToken = $_SESSION['session_token'] ?? '';
+            // This device's own sign-in token; blank when there is none.
+            if (isset($_SESSION['session_token']))
+            {
+                $currentToken = $_SESSION['session_token']; // The token held.
+            }
+            else
+            {
+                $currentToken = ''; // None held.
+            }
 
+            // Without it, the other devices cannot be told apart from this one.
             if ($currentToken === '')
             {
                 // This device's sign-in cannot be told apart (#372: was English only).
@@ -238,10 +285,10 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
         <div class="d-flex justify-content-between align-items-center mb-4">
             <h1 id="sessions-heading" class="h2 mb-0">
                 <i class="fas fa-desktop" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('sessions.heading'); } else { echo 'Active Sessions'; } ?>
+                <?php /* Page heading, translated when possible. */ if (function_exists('__')) { echo __('sessions.heading'); } else { echo 'Active Sessions'; } ?>
             </h1>
 
-            <?php if (count($sessions) > 1) { ?>
+            <?php /* Offer "sign out all others" only when there are others. */ if (count($sessions) > 1) { ?>
             <!-- Revoke All Others button -->
             <form action="/profile/sessions" method="POST" class="d-inline"
                   onsubmit="return confirm(<?php echo g2ml_sanitiseOutput($revokeAllQuestion); // JavaScript text, made safe for the attribute. ?>);">
@@ -255,7 +302,7 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
         </div>
 
         <p class="text-body-secondary mb-4">
-            <?php if (function_exists('__')) { echo __('sessions.intro'); } else { echo 'These are the devices currently signed in to your account. If you see a device you don\'t recognise, revoke it and change your password.'; } ?>
+            <?php /* Introduction, translated when possible. */ if (function_exists('__')) { echo __('sessions.intro'); } else { echo 'These are the devices currently signed in to your account. If you see a device you don\'t recognise, revoke it and change your password.'; } ?>
         </p>
 
         <?php if ($sessionsCannotTell) { // A test site that cannot tell: say why nothing is listed (#382). ?>
@@ -265,7 +312,7 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
         <?php } // End of the test-site note. ?>
 
         <!-- Alerts -->
-        <?php if ($actionSuccess !== '') { ?>
+        <?php /* Show the success message only when there is one. */ if ($actionSuccess !== '') { ?>
         <div class="alert alert-success" role="status">
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionSuccess); ?>
@@ -285,12 +332,12 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
 
         <?php if ($sessionsCannotTell) { // The reason is given above; "none found" would be untrue (#382). ?>
 
-        <?php } elseif (empty($sessions)) { ?>
+        <?php /* No sign-ins found: say so plainly. */ } elseif (empty($sessions)) { ?>
         <div class="alert alert-info" role="status">
             <i class="fas fa-info-circle" aria-hidden="true"></i> <?php echo g2ml_sanitiseOutput(g2ml_words('sessions.none', 'No signed-in devices were found.')); // Said plainly. ?>
         </div>
 
-        <?php } else { ?>
+        <?php /* There are sign-ins to list: one card for each. */ } else { ?>
         <div class="row g-3">
             <?php foreach ($sessions as $session) { ?>
             <div class="col-12">
@@ -304,9 +351,17 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
                                     <div class="me-3 text-body-secondary" style="font-size: 1.5rem;">
                                         <?php
                                         // Choose icon based on device info
-                                        $deviceInfo = $session['deviceInfo'] ?? '';
+                                        if (isset($session['deviceInfo']))
+                                        {
+                                            $deviceInfo = $session['deviceInfo']; // The description saved for the device.
+                                        }
+                                        else
+                                        {
+                                            $deviceInfo = ''; // None saved.
+                                        }
                                         $deviceIcon = 'fa-desktop';
 
+                                        // iOS or Android gets the phone icon; otherwise iPad or Tablet gets the tablet icon; anything else keeps the desktop icon.
                                         if (stripos($deviceInfo, 'iOS') !== false || stripos($deviceInfo, 'Android') !== false)
                                         {
                                             $deviceIcon = 'fa-mobile-alt';
@@ -316,6 +371,7 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
                                             $deviceIcon = 'fa-tablet-alt';
                                         }
 
+                                        // Show the saved description, or a plain "Unknown device" when there is none.
                                         if ($deviceInfo)
                                         {
                                             $deviceInfoDisplay = $deviceInfo;
@@ -348,6 +404,7 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
                                 <p class="small text-body-secondary mb-1">
                                     <strong><?php echo g2ml_sanitiseOutput(g2ml_words('sessions.last_active', 'Last used:')); // The label. ?></strong><br>
                                     <?php
+                                    // Say how long ago the device was last used, or "Unknown" when that is not recorded.
                                     if ($session['lastActivityAt'])
                                     {
                                         $lastActive = strtotime($session['lastActivityAt']);
@@ -383,7 +440,7 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
                                 </p>
                                 <p class="small text-body-secondary mb-0">
                                     <strong><?php echo g2ml_sanitiseOutput(g2ml_words('sessions.signed_in', 'Signed in:')); // The label. ?></strong><br>
-                                    <?php if ($session['createdAt']) { echo g2ml_sanitiseOutput(g2ml_userDateTime($session['createdAt'])); /* In the person's time zone (#353). */ } else { echo g2ml_sanitiseOutput(g2ml_words('sessions.unknown', 'Unknown')); /* Not recorded. */ } ?>
+                                    <?php /* The date and time of sign-in, or "Unknown". */ if ($session['createdAt']) { echo g2ml_sanitiseOutput(g2ml_userDateTime($session['createdAt'])); /* In the person's time zone (#353). */ } else { echo g2ml_sanitiseOutput(g2ml_words('sessions.unknown', 'Unknown')); /* Not recorded. */ } ?>
                                 </p>
                             </div>
 
@@ -393,7 +450,7 @@ $revokeOneQuestion = (string) json_encode(g2ml_words('sessions.revoke_one_confir
                                 <span class="text-body-secondary small">
                                     <i class="fas fa-check-circle text-success" aria-hidden="true"></i> <?php echo g2ml_sanitiseOutput(g2ml_words('sessions.current', 'You are using this one')); // The current device. ?>
                                 </span>
-                                <?php } else { ?>
+                                <?php /* Any other device gets its own sign-out button. */ } else { ?>
                                 <form action="/profile/sessions" method="POST" class="d-inline"
                                       onsubmit="return confirm(<?php echo g2ml_sanitiseOutput($revokeOneQuestion); // JavaScript text, made safe for the attribute. ?>);">
                                     <?php echo g2ml_csrfField('session_revoke_' . (int) $session['sessionUID']); ?>

@@ -97,6 +97,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where it sat inside another expression), no `match` (3 gone, now strict `===` if/elseif chains) and a comment on every
   group of lines (224 added). The behaviour is meant to be exactly the same. The saved house-style list went down from
   11,900 to 11,592.
+- 🔄 Piece 11c: nine dashboard pages in `web/Go2My.Link/_admin/public_html/pages/` (`privacy` index, consent, delete and
+  export; `profile` and its sessions page; `security/breach-response.php`; `staff/links` and `staff/timed-jobs`) now
+  follow the house style completely (D-053, D-156): no `??` (61 gone), no `match` (3 gone, now `if`/`elseif`), no `fn`
+  arrow (1 gone) and a comment on every group of lines (233 added). The behaviour is meant to be exactly the same. The
+  saved house-style list went down from 11,900 to 11,603.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)
