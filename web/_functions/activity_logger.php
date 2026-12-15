@@ -88,6 +88,7 @@ function g2ml_activityStaffActions(): array
         'captcha_settings_changed',   // Staff changed the anti-robot check's keys (#374).
         'test_copy_value_changed',    // Staff changed a test site's own value (#158).
         'test_copy_value_reset',      // Staff put a test site's values back to live (#158).
+        'update_action',              // Staff used the Updates screen: check, prepare, install, roll back or the install switch (#384).
     ];
 }
 

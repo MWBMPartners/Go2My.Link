@@ -314,11 +314,11 @@ test('#293: the deployment guide counts the seeds in its table correctly', funct
     }
 
     // The two numbers written in words below the table.
-    assert_same(68, count($rows[1])); // Seed 130 added for the upgrade banner's words (#383 W9).
-    assert_same(55, $plain);
+    assert_same(69, count($rows[1])); // Seed 131 added for the Updates screen (#384 U8).
+    assert_same(56, $plain);
     assert_same(array('057', '074', '080', '092', '093', '097', '103', '107', '116', '117'), $updating);
-    assert_contains('All sixty-eight are safe to run more than once', $guide);
-    assert_contains('Fifty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117`', $guide);
+    assert_contains('All sixty-nine are safe to run more than once', $guide);
+    assert_contains('Fifty-six are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117`', $guide);
 });
 
 test('#293: the unusable-dates notice does not say which period is shown instead', function (): void

@@ -22,6 +22,9 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## In flight
 
+- **U8 (Updates screen, #384) is built and NOT yet reviewed:** branch `wt/384-u8` (from `1e95470`), seed 131, page
+  `/staff/updates`, route marker check in `scripts/sftp-deploy.sh`. Never looked at in a browser. Needs an Opus review,
+  then merging into the working branch.
 - **API manual (D-152):** its Copy menu is hidden and Redoc's logo is blocked; seed `129` goes with it (#421).
 
 - **Code scanning alerts fixed on all four branches** (#412 to #415, merged 2026-12-14 with the owner's approval,

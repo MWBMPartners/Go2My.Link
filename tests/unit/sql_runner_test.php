@@ -911,7 +911,7 @@ test('sql classify: re-scanning every repository .sql file keeps the class the f
         }
     }
 
-    assert_same(131, $stateless); // Seed 130 (#383 W9) added.
+    assert_same(132, $stateless); // Seed 131 (#384 U8) added.
 });
 
 test('sql classify: autocommit off then commit then more statements is stateful and never cut', function ()

@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🖥️ The Updates screen: check, prepare, install and roll back from the dashboard (#384, U8, D-103, D-123 to D-129, D-139)
+
+- ✨ New dashboard page **Staff: updates** (`/staff/updates`) for global administrators only. It shows the installed
+  version and build, the channel, the answer of the daily check and when it ran, and has *Check now* (once every
+  five minutes), *Prepare*, *Install*, *Roll back*, a button to delete a swap that was set aside, and the switch
+  for the install button. Database steps never run from it; after an install it links to the setup wizard (D-129).
+- 🔒 Every action needs the form's own token and the administrator's password typed again; five wrong passwords lock
+  the screen for 15 minutes. The install button is OFF until it is switched on (the setting `updates.install_button`
+  and this copy's own marker `_auth_keys/.update-mode`) and installs only signed releases. Nothing in a request can
+  set U7's test options or the page prober.
+- 🔒 The GitHub upload (`scripts/sftp-deploy.sh`) now reads that marker on the server first and refuses to
+  overwrite a copy that updates itself with the install button, also on a rehearsal; a marker it does not know, or
+  a listing that fails, stops it too.
+- ✨ After an install the escape hatch's address and one-time code are shown once (never kept, logged or e-mailed).
+  The page's header, menu and footer are made before the swap, so the answer loads nothing from the new release.
+- ✨ Every event goes to `_logs/upgrade.log` (names from a release are cleaned, hexadecimal runs hidden) and, for a
+  release prepared, installed, rolled back or failed, an e-mail to the global administrators (new template
+  `update_event.php`). The activity log keeps one staff action, `update_action`.
+- 🗃️ New seed `131_updates_screen_words.sql`: the setting (off) and the words of the screen, its menu entry and
+  its e-mails. Listed in `web/_sql/steps.json`.
+- 🧪 New `tests/unit/update_updates_screen_test.php` (27 tests over the rules, the page run in its own PHP
+  process, the upload's marker check with a stand-in `lftp`, the seed and the menu). Not checked: how the page
+  looks in a browser, and the real page prober on real addresses.
+
 ### 🔀 Putting a prepared release in place, and going back (#384, U7, D-103, D-127, D-129)
 
 - ✨ New `web/_functions/update_switch.php` and `update_switch_core.php`: put the copy U6 prepared in place of the

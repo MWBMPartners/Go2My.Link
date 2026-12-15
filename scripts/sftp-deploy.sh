@@ -297,6 +297,60 @@ fi
 
 TARGET="${BASE}/${CHANNEL}"
 
+# -----------------------------------------------------------------------------
+# Never overwrite a copy that updates itself (#384, U8, D-124).
+#
+# A copy that is updated with the dashboard's install button has the file
+# _auth_keys/.update-mode on the server, holding "install-button". The upload
+# must not touch such a copy, or the two routes would fight over the same
+# files. A missing file, or "github-upload", means the normal route. Anything
+# else, or a listing that fails for any reason other than "no such folder",
+# stops the run: when unsure, change nothing. This only reads; it also runs on
+# a rehearsal, so the rehearsal tells the truth.
+# -----------------------------------------------------------------------------
+write_header "${WORK}/route-list.lftp"
+{
+    echo "cls -1 \"${TARGET}/_auth_keys/\""
+    echo "bye"
+} >> "${WORK}/route-list.lftp"
+
+ROUTE_LIST_STATUS=0
+lftp -f "${WORK}/route-list.lftp" > "${WORK}/route-list.out" 2> "${WORK}/route-list.err" || ROUTE_LIST_STATUS=$?
+
+ROUTE="github-upload"
+if [[ "${ROUTE_LIST_STATUS}" -ne 0 ]]
+then
+    if ! grep -qiE 'no such file|not found|does not exist' "${WORK}/route-list.err"
+    then
+        fail "Could not look for the route marker ${TARGET}/_auth_keys/.update-mode (the listing failed for a reason other than a missing folder). Nothing was uploaded or removed."
+    fi
+elif grep -qE '(^|/)\.update-mode$' "${WORK}/route-list.out"
+then
+    write_header "${WORK}/route-get.lftp"
+    {
+        echo "get \"${TARGET}/_auth_keys/.update-mode\" -o \"${WORK}/route\""
+        echo "bye"
+    } >> "${WORK}/route-get.lftp"
+
+    if ! lftp -f "${WORK}/route-get.lftp" > /dev/null 2>&1
+    then
+        fail "The route marker ${TARGET}/_auth_keys/.update-mode is there but could not be read. Nothing was uploaded or removed."
+    fi
+
+    ROUTE="$(head -c 64 "${WORK}/route" | tr -d '[:space:]')"
+fi
+
+case "${ROUTE}" in
+    github-upload)
+        ;;
+    install-button)
+        fail "The ${CHANNEL} copy is updated with the dashboard's install button (_auth_keys/.update-mode says install-button), so the upload will not overwrite it. Nothing was uploaded or removed. To go back to the GitHub upload, use 'Go back to the GitHub upload' on the dashboard's Updates screen, or delete that file."
+        ;;
+    *)
+        fail "The route marker ${TARGET}/_auth_keys/.update-mode says something this script does not know. Nothing was uploaded or removed."
+        ;;
+esac
+
 echo "Copy on the server: ${CHANNEL}"
 if [[ -n "${DRY}" ]]
 then

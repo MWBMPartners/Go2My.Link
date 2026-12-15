@@ -974,7 +974,7 @@ or change the file in the repository.
 
 ## 📦 Making a signed release (#384)
 
-The site's install button (not built yet) will accept only releases signed with a key listed in
+The site's install button (the Updates screen, below) accepts only releases signed with a key listed in
 `web/_functions/update_keys.php`. That list is empty and no key has been made, so **no release can be made yet**. The
 GitHub upload above is unaffected.
 
@@ -1164,9 +1164,10 @@ reference. No migration is part of a new installation.
    `127_maintenance_mode.sql`,
    `128_cuercode_staff_words.sql`,
    `129_privacy_direct_contact_words.sql`,
-   `130_upgrade_notice_words.sql` (see the table below for
+   `130_upgrade_notice_words.sql`,
+   `131_updates_screen_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 89 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 90 without needing to
    know about the gaps in the numbers.
 
 > 📝 Counts as at 2026-12-01: 23 schema files, 2 stored procedures, 87 seeds,
@@ -1358,9 +1359,10 @@ key names instead of words:
 | `128_cuercode_staff_words.sql` | #359 and #362: the words of the staff page for one API key's per-minute limit, its menu entry, and two words of the find-a-link page. No table change | Those places show the English written in the code, or the key name in the menu |
 | `129_privacy_direct_contact_words.sql` | D-152: the Privacy Policy sentence about who a browser contacts directly, without Redocly. New legal wording. No table change | The page shows the same words from the code |
 | `130_upgrade_notice_words.sql` | #383 (W9): the 3 strings of the dashboard banner for waiting upgrade steps. No table change | The banner shows the same words from the code |
+| `131_updates_screen_words.sql` | #384 (U8): the setting `updates.install_button` (0, off; added only when missing) and the words of the dashboard's Updates screen, its menu entry and its e-mails. No table change | The screen shows the same words from the code, and the install button stays off |
 
-All sixty-eight are safe to run more than once and safe on a database that already has them.
-Fifty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All sixty-nine are safe to run more than once and safe on a database that already has them.
+Fifty-six are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -2069,8 +2071,8 @@ anything.
 #### 🔀 Putting the prepared copy in place, and going back (#384, U7)
 
 `web/_functions/update_switch.php` (with `update_switch_core.php`) puts the copy U6 prepared in place of the live
-site's code, checks the site, and puts the old code back if anything is wrong. **Nothing calls it yet**: the
-Updates screen, the password check and the e-mails are U8. It uses only PHP's own folder renames, so it needs no
+site's code, checks the site, and puts the old code back if anything is wrong. The dashboard's Updates screen (U8, below) is
+the only thing that calls it. It uses only PHP's own folder renames, so it needs no
 command line (D-103). It never touches the database: after a switch the administrator is sent to the setup
 wizard (`/setup/`) to run any waiting upgrade steps, which never run by themselves (D-129).
 
@@ -2130,6 +2132,49 @@ wizard (`/setup/`) to run any waiting upgrade steps, which never run by themselv
   folder is never copied. The dashboard measures the live site again with U6's rules; the escape hatch uses the
   list in the kept release's `release.json`. A kept release without that list is not put back automatically.
 - **Needs** what U6 needs, plus curl or `allow_url_fopen` for the self-check pages.
+
+#### 🖥️ The Updates screen (#384, U8)
+
+The dashboard page **Staff: updates** (`/staff/updates`, global administrators only; anyone else gets the usual
+"no permission" page) is the only door to U5, U6 and U7. The rules are in `web/_functions/update_admin.php`.
+
+- **What it shows.** The version and build this copy runs, its channel, how the code arrived, the answer of the
+  daily check (the newest release this copy may take, or none) and when it was last checked, the prepared release,
+  the last change made here, and whether the install button is on (and if not, why).
+- **What it does.** *Check now* (once every five minutes), *Prepare* (download, check the signature, unpack and
+  self-test; a big download may need more than one press), *Install*, *Roll back*, a button to delete a swap that
+  was set aside (after ticking that the folders were checked by hand), and the switch for the install button.
+  Install shows only when a release is prepared and the button is on; Roll back only when an earlier version is
+  kept. Database steps never run here: after an install the answer links to the setup wizard (D-129).
+- **Every action needs** the page's own token (a different one for each button) **and the signed-in
+  administrator's password typed again.** Five wrong passwords lock the whole screen for 15 minutes, even for the
+  right password afterwards; the counts are in `_auth_keys/.update_reauth` (numbers and times, never a password).
+  If that file cannot be written, no action is allowed.
+- **The install button is off until it is switched on (D-124).** It works only when all three are true: the setting
+  `updates.install_button` is on (it starts off; test copies share the live database, so it is shared), **this
+  copy's own marker** `_auth_keys/.update-mode` says `install-button`, and the server can check signatures
+  (`sodium`). The *Switch the install button on for this copy* button writes the marker and the setting together;
+  *Go back to the GitHub upload* removes the marker only, so other copies keep theirs. A copy's marker missing, or
+  saying `github-upload`, means the normal GitHub upload. Only signed releases can ever be installed.
+- **The upload never overwrites a copy marked `install-button`.** `scripts/sftp-deploy.sh` looks for the marker on
+  the server before it builds anything, also on a rehearsal. A missing marker or `github-upload` carries on; an
+  `install-button` marker, a marker it does not know, or a listing that fails for any reason other than "no such
+  folder" stops the run with a message and uploads and removes nothing. To let the upload update that copy again,
+  use *Go back to the GitHub upload* or delete `_auth_keys/.update-mode` by hand.
+- **After an install** the answer is printed once: the escape hatch's address (on the dashboard's own address) and
+  its one-time code, valid for an hour. **The code is not kept, logged or e-mailed**; write it down. The page's
+  header, menu and footer and every word of that answer are read before the folders are swapped, so the answer
+  never loads a file of the new release.
+- **The log** is `_logs/upgrade.log` (one line per event: time, event, account number, plain words; names from a
+  release are cleaned of line breaks and control characters, and any run of 32 or more hexadecimal digits is
+  replaced, so a code cannot be written there). It works when the database does not, is moved to
+  `upgrade.log.1` at 1 MB, and is never uploaded. The activity log also gets one staff record (`update_action`).
+- **E-mails.** Every active global administrator is e-mailed (one message each, plain words, a link to the screen,
+  no secret) when a release is prepared, installed or rolled back, or when one of those fails. A failed send never
+  stops the work. After an install the e-mail is made by the template of the newly installed release
+  (`update_event.php`), so a release that removes it would send none.
+- **Needs** what U5, U6 and U7 need, a writable `_auth_keys/` and `_logs/`, and seed 131 for the translations
+  (without it the screen shows the same English from the code).
 
 ##### If the update button stops part-way
 
