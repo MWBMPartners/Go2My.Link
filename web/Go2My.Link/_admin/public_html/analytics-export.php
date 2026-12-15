@@ -346,7 +346,7 @@ if (isset($_GET['to']) && is_string($_GET['to']))
     $rawToParam = $_GET['to'];
 }
 
-// Work out the date range from those three values; bad input falls back to the 30-day default.
+// Work out the date range from those three values; unusable dates are ignored, and an unknown period becomes 30 days.
 $range = g2ml_analyticsDashboardResolveRange($rawRangeParam, $rawFromParam, $rawToParam);
 
 // The plan's statistics window (#259): older dates are never exported.

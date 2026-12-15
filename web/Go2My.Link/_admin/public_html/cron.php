@@ -185,7 +185,7 @@ require_once G2ML_ROOT
 // before any setting is read, with the same generic 404 as every other refusal.
 // ============================================================================
 
-// Refuse the request when this copy of the site is not the live one.
+// Refuse the request unless this copy is the live one and the address is not a test address.
 if (!g2ml_cleanupAllowed())
 {
     if (g2ml_currentCopyChannel() === 'unknown')
@@ -335,7 +335,8 @@ if (g2ml_maintenanceSkipsBackgroundWork())
     exit;
 }
 
-// If another run holds the lock, record that this call was skipped, answer 200 and stop.
+// If the lock cannot be taken (normally because another run holds it; a database failure does the same),
+// record that this call was skipped, answer 200 and stop.
 if (g2ml_cronAcquireLock() !== true)
 {
     g2ml_timedJobsRecordRun(gmdate('Y-m-d H:i:s'), $jobName, $triggerSource, 'skipped', ['reason' => 'already_running'], 0);
@@ -379,7 +380,7 @@ $problemJobs = g2ml_timedJobsProblemJobs($report); // Names of the jobs that had
 $actorProblem = (isset($report['jobs']['deletion']['error']) && $report['jobs']['deletion']['error'] === 'actor_not_configured');
 $report['jobs'] = g2ml_timedJobsRunSummary($report['jobs']);
 
-// Record the run for the staff screen, with counts only.
+// Record the run for the staff screen, with the short summary only (lists become counts, text is cut short).
 g2ml_timedJobsRecordRun(
     (string) $report['startedAt'],
     $jobName,
