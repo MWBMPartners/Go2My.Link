@@ -82,8 +82,8 @@ unset($g2mlGuardScriptPath);
  *
  * @param  string $domain  The request domain (for example 'g2my.link').
  * @return string|null     The org handle, '[default]' when no row claims the
- *                         host, or null when the host is claimed but not yet
- *                         verified and active.
+ *                         host or the database failed, or null when the host is
+ *                         claimed but not yet verified and active.
  */
 function getOrgByDomain(string $domain): ?string
 {

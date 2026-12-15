@@ -396,7 +396,7 @@ function g2ml_formRateLimitRelease(?int $attemptUID): void
     // Delete the record.
     $deleted = dbDelete('DELETE FROM `tblFormAttempts` WHERE `attemptUID` = ?', 'i', [$attemptUID]);
 
-    // The delete failed (or nothing answered): log it, and leave the record to count.
+    // The delete failed: log it, and leave the record to count.
     if ($deleted === false)
     {
         g2ml_serverLog('[Go2My.Link] WARNING: g2ml_formRateLimitRelease() could not remove an attempt record.');

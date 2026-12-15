@@ -539,9 +539,9 @@ function g2ml_appendUtmToDestination(string $destinationURL, array $linkUtm): st
 /**
  * Pick the allowed tracking values out of a visit's query string.
  *
- * Only a fixed list of names is read. Each value is cut to 255 bytes and the
- * values together to 2000 bytes; once the total would pass the cap, the
- * remaining names are dropped.
+ * Only a fixed list of names is read. Each value is cut to 255 bytes. The values
+ * together may not pass 2000 bytes: the value that would cross the limit, and
+ * every name after it, is dropped whole.
  *
  * @param  array $queryParams  Typically $_GET.
  * @return array               Allowed name => capped text value.
@@ -792,7 +792,7 @@ function g2ml_buildPinnedDestinationUrl(array $urlParts, string $pinnedIp): stri
 // for shared hosting compatibility.
 //
 // Results are cached in the session to avoid re-validating the same URL
-// within a single user session (configurable TTL).
+// within a single user session (kept for a fixed 5 minutes).
 //
 // ⚠️ This adds 100–500ms latency per redirect — OFF by default (see
 //     redirect.validate_destination setting). Only enable if needed.
@@ -1081,13 +1081,13 @@ function g2ml_shortlinkNoStoreHeaders(): void
 //
 // @param  string $destination  The URL to redirect to
 // @param  int    $statusCode   HTTP status code (default: 302 Found)
-// @return void                 This function does not return — it calls exit()
+// @return void                 Normally does not return: it calls exit() after sending the redirect
 // ============================================================================
 /**
  * Send the redirect to a destination and stop the script.
  *
- * Does nothing (and returns) when headers were already sent or the address is
- * not http or https; in the second case the answer is a 404. A status code
+ * Writes a warning to the log and returns when headers were already sent; when
+ * the address is not http or https the answer is a 404. A status code
  * that is not a redirect code becomes 302.
  *
  * @param  string $destination  The address to send the visitor to.
