@@ -110,7 +110,7 @@ require_once $componentFunctionsDir . DIRECTORY_SEPARATOR . 'shorturl_create.php
 // 📖 Reference: https://developer.mozilla.org/en-US/docs/Web/API/XMLHttpRequest
 // ============================================================================
 
-// An XHR or fetch call says so in the X-Requested-With header.
+// An XHR call says so in the X-Requested-With header (a fetch call only does if the script adds it).
 $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
     && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
 
@@ -271,7 +271,7 @@ if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
 // 📖 Reference: web/Go2My.Link/_functions/shorturl_create.php — g2ml_anonymousLinkReserve()
 // ============================================================================
 
-// Take a place under the hourly and daily limits for anonymous links.
+// Take a place under the hourly and daily limits for this address (counted for every request to this page).
 $rateCheck = g2ml_anonymousLinkReserve();
 
 // The limit could not be checked at all: refuse the request.

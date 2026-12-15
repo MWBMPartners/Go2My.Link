@@ -835,7 +835,7 @@ function g2ml_linkspageRenderSocial(?string $socialLinksJSON, bool $showSocialIc
             continue;
         }
 
-        // Ignore capitals and blank characters in the network name.
+        // Ignore capitals, and blanks at either end, in the network name.
         $networkKey = strtolower(trim($network));
 
         // A network we do not offer is skipped.

@@ -223,7 +223,7 @@ function g2ml_slugifyTag(string $tag): string
 // @return array<int, array{name: string, slug: string}>
 // ============================================================================
 /**
- * Turn a comma-separated string or a list of tag texts into a list of name and slug pairs. Blank tags, tags with no letters or digits and repeated slugs are skipped, and the list stops at the cap.
+ * Turn a comma-separated string or a list of tag texts into a list of name and slug pairs. Blank tags, tags with no plain letters or digits (a-z, 0-9) and repeated slugs are skipped, and the list stops at the cap.
  *
  * @param  string|array $tags     Comma-separated string or list of raw tags.
  * @param  int          $maxTags  The most tags to keep (0 for no cap).
@@ -270,7 +270,7 @@ function g2ml_normaliseTags(string|array $tags, int $maxTags = G2ML_MAX_TAGS_PER
         // Work out the slug for this name.
         $slug = g2ml_slugifyTag($name);
 
-        // Skip a name with no letters or digits in it.
+        // Skip a name with no plain letters or digits (a-z, 0-9) in it.
         if ($slug === '')
         {
             continue;

@@ -152,7 +152,7 @@ function g2ml_linkLimitOpen(string $orgHandle, ?int $ownerUserUID): array
             [$ownerUserUID]
         );
 
-        // The owner could not be read (no row or a database failure), so allow the link rather than block it.
+        // The owner could not be read (a database failure), so allow the link rather than block it.
         if ($ownerRow === false)
         {
             g2ml_serverLog('[Go2My.Link] ERROR: link limit — could not look up user ' . $ownerUserUID . ' — allowing the link (fail OPEN).');

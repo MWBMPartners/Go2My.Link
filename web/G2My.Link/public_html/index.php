@@ -605,7 +605,7 @@ if ($status === 'success' && $destination !== null && $destination !== '')
             $geoCityName    = $geoResult['cityName'];
         }
 
-        // Write the detailed row for this click; the result is true only when the row was written.
+        // Write the detailed row for this click; the result is true when the call went through, which does not always mean a row was written (logging may be off, the visitor may have asked not to be tracked, or the record may be capped).
         $clickWasLogged = logActivity('redirect', 'success', $redirectCode, [
             'orgHandle'        => $orgHandle,
             'shortCode'        => $shortCode,

@@ -444,7 +444,7 @@ if (!g2ml_linkspageIsValidSlug($slug))
 // Look the page up by its name.
 $pageModel = g2ml_resolveLinksPage($slug);
 
-// No such visible page: log it and answer not found.
+// No visible page was found (none exists, the lookup failed or the service is off): log it and answer not found.
 if ($pageModel === null)
 {
     logActivity('linkspage_view', 'not_found', 404, [
