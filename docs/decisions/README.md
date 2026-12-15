@@ -73,7 +73,7 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-050](D-050-purge-may-keep-a-row-one-day-longer.md) | 2026-11-29 | The optional purge may keep a record up to one day longer | In force |
 | [D-051](D-051-adopt-llm-standing-rules.md) | 2026-11-29 | The owner's LLM Standing Rules are adopted for this project now | In force |
 | [D-052](D-052-rules-copy-without-personal-details.md) | 2026-11-29 | The rules copy in this public repository has the personal details removed | In force |
-| [D-053](D-053-convert-all-code-before-launch.md) | 2026-11-29 | All existing code is brought up to the stricter code-writing rules before launch | In force |
+| [D-053](D-053-convert-all-code-before-launch.md) | 2026-11-29 | All existing code is brought up to the stricter code-writing rules before launch | In force; "a comment on every line" for old code superseded by D-156 |
 | [D-054](D-054-remaining-standards-gaps-before-launch.md) | 2026-11-29 | The remaining standards gaps are all closed before launch | In force |
 | [D-055](D-055-routine-merge-clashes-fixed-and-reported.md) | 2026-11-29 | Routine clashes when combining work are fixed and reported | In force |
 | [D-056](D-056-test-copies-of-four-kinds-of-data.md) | 2026-11-29 | Test sites keep their own copy of settings, plans, wording and LinksPage designs | In force; narrowed by D-112 |
@@ -176,3 +176,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-153](D-153-the-repository-stays-public.md) | 2026-12-15 | The repository stays public (replaces the "private" part of D-142) | In force |
 | [D-154](D-154-public-for-now-owner-makes-it-private-later.md) | 2026-12-15 | Public for now; the owner will make it private later | In force |
 | [D-155](D-155-font-awesome-and-geolite2-licences-accepted.md) | 2026-12-15 | Font Awesome Free and MaxMind GeoLite2 are accepted, with credits | In force |
+| [D-156](D-156-old-code-comments-per-group-of-lines.md) | 2026-12-15 | Old code gets a comment on every group of lines, not every line (replaces that part of D-053) | In force |
