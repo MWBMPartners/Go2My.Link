@@ -162,7 +162,7 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-139](D-139-build-numbers-count-up-for-ever.md) | 2026-12-14 | Build numbers count up for ever and are never reset | In force |
 | [D-140](D-140-ownerless-organisation-links-go-to-its-administrator.md) | 2026-12-14 | Moved links with an organisation but no person go to that organisation's administrator | In force |
 | [D-141](D-141-site-stays-closed-until-the-import-check-passes.md) | 2026-12-14 | Finishing set-up does not open the site while an import has not passed its check | In force |
-| [D-142](D-142-private-repository-free-security-tools-only.md) | 2026-12-14 | The repository stays private and uses free security tools only | In force |
+| [D-142](D-142-private-repository-free-security-tools-only.md) | 2026-12-14 | The repository stays private and uses free security tools only | In force; "stays private" superseded by D-153 |
 | [D-143](D-143-dependabot-pull-requests-merge-themselves.md) | 2026-12-14 | Dependabot update pull requests merge themselves on all four branches once every check has passed | In force |
 | [D-144](D-144-a-later-administrator-takes-over-unedited-links.md) | 2026-12-14 | An administrator who arrives on a later run takes over the unedited links | In force |
 | [D-145](D-145-github-security-trial-is-switched-on.md) | 2026-12-14 | GitHub's paid security features are used during a 30-day trial | In force |
