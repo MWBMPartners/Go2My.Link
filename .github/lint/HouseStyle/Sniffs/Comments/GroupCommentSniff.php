@@ -89,6 +89,7 @@ class GroupCommentSniff implements Sniff
         $exemptLine  = array(); // Line => true when its statement is one that needs no comment.
         $lastLine    = 1; // The last line seen.
         $inExempt    = false; // Whether we are inside a declare, use, require or similar statement.
+        $atStart     = true; // Whether the next real token begins a statement.
 
         foreach ($tokens as $index => $token) // One token at a time.
         {
@@ -98,6 +99,13 @@ class GroupCommentSniff implements Sniff
             }
 
             $startLine = $token['line']; // Where it starts.
+            $begins    = $atStart; // Whether this token begins a statement.
+
+            if (!in_array($token['code'], array(T_COMMENT, T_DOC_COMMENT_OPEN_TAG, T_DOC_COMMENT_CLOSE_TAG, T_DOC_COMMENT_STAR, T_DOC_COMMENT_STRING, T_DOC_COMMENT_TAG, T_INLINE_HTML), true)) // A real token (comments do not change it).
+            {
+                $atStart = in_array($token['code'], array(T_SEMICOLON, T_OPEN_CURLY_BRACKET, T_CLOSE_CURLY_BRACKET, T_OPEN_TAG, T_CLOSE_TAG), true); // Only after these does a new statement begin.
+            }
+
             $isComment = in_array($token['code'], $commentCode, true); // Whether it is a comment.
             $isMarker  = in_array($token['code'], $markers, true); // Whether it is a tag or plain HTML.
             $isMember  = false; // Whether it is a class member heading.
@@ -117,7 +125,7 @@ class GroupCommentSniff implements Sniff
                     }
                 }
 
-                if (!$inExempt && in_array($token['code'], $exemptWords, true) === true) // The start of a declare, use or require statement.
+                if (!$inExempt && $begins && in_array($token['code'], $exemptWords, true) === true) // A declare, use or require that begins a statement.
                 {
                     $previous = $phpcsFile->findPrevious(T_WHITESPACE, $index - 1, null, true); // The token before.
 

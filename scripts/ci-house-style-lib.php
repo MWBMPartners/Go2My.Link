@@ -279,6 +279,27 @@ function g2mlHouseStyle_rulesChanged(int $oldVersion, int $newVersion): bool
 }
 
 /**
+ * Whether the changed paths include a file under .github/lint/ other than the baseline itself.
+ *
+ * @param  array<int, string> $paths The changed paths.
+ * @return bool
+ */
+function g2mlHouseStyle_lintChanged(array $paths): bool
+{
+    foreach ($paths as $path) // Each changed path.
+    {
+        $path = trim($path); // Without stray space.
+
+        if (strncmp($path, '.github/lint/', 13) === 0 && $path !== '.github/lint/house-style-baseline.json') // A rules file.
+        {
+            return true; // The rules changed.
+        }
+    }
+
+    return false; // Nothing but the baseline (or unrelated files).
+}
+
+/**
  * Read the counts back from the baseline file's text.
  *
  * @param  string $text The file's text.

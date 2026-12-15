@@ -108,7 +108,7 @@ function loadSettingsCache(): void
         []
     );
 
-    // When the query fails, log it and leave the cache empty so callers use their defaults.
+    // When the query fails, log it and return. The cache is left as it was and is not marked as loaded, so the next call tries again and callers use their defaults meanwhile.
     if ($rows === false)
     {
         g2ml_serverLog('[Go2My.Link] WARNING: Failed to load settings cache from database.');

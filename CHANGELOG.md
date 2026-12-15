@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   allowed only with a higher version (`--new-rules-version=N`), and the comparison with the target branch lets a rise
   pass only when this branch's version is higher, saying so for the reviewer. Equal versions: any rise fails. The baseline
   was written once under version 2 (now 17,546).
+- 🔒 The baseline comparison now fails when the target branch does not exist, and on a push also compares with the commit
+  before the push. A higher rules version shows a pull request warning and fails unless a rules file under
+  `.github/lint/` changed too. `phpcs:disable` comments can no longer hide a finding.
+- 🔧 Comment corrections in `error_handler.php` and `settings.php`; a `require` inside an assignment or condition is no
+  longer exempt from the group-comment rule.
 - 🔄 The job is now named "House style (shorthand, headers and comments baseline)".
 - 🔧 `web/assets/index.php` and `web/assets/BrandKit/index.php` now carry the standard copyright header.
 - ✨ New unit tests for each kind and for the wider scan. The tests that run PHP_CodeSniffer say NOT RUN when no phar is

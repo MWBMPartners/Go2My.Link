@@ -421,7 +421,7 @@ function g2ml_logError(
     }
     else // No address reported.
     {
-        $rawRemoteAddress = null; // The helper will use its own default.
+        $rawRemoteAddress = null; // On purpose: this replaces the helper's own '0.0.0.0' default, so if g2ml_getClientIP() is not loaded yet, null is stored as the address.
     }
 
     $ipAddress = g2ml_fitCharacters(g2ml_clientIpOrDefault($rawRemoteAddress), 45); // Uses the proxy-aware client address when that helper is loaded, else the value given; then cut to the column width.
@@ -714,7 +714,7 @@ function g2ml_failureStatusFor(\Throwable $exception): int
     // down (1053), and the lost-connection numbers db_connect.php lists.
     $unreachableCodes = [1040, 1053, 2002, 2006, 2013, 2055, 4031];
 
-    // Only a database exception with a connection-lost code means "try again later".
+    // Only a database exception with one of the codes above (cannot connect, lost connection, too many connections 1040, or server shutting down 1053) means "try again later".
     if ($exception instanceof \mysqli_sql_exception && in_array($exception->getCode(), $unreachableCodes, true))
     {
         return 503;

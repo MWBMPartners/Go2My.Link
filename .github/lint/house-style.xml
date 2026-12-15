@@ -38,6 +38,9 @@
 
     <arg name="extensions" value="php"/>
 
+    <!-- A phpcs:disable or phpcs:ignore comment must not hide a finding. -->
+    <arg name="ignore-annotations"/>
+
     <!-- Ternaries (the question-mark choice and the Elvis form). -->
     <rule ref="Squiz.PHP.DisallowInlineIf"/>
 

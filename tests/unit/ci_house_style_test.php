@@ -286,8 +286,12 @@ test('House style: the baseline of a branch is compared with the target branch, 
     unlink($base); // Tidy up.
     $workflow = (string) file_get_contents($root . '/.github/workflows/quality.yml'); // The workflow.
     assert_contains('--compare-base=', $workflow); // The job runs the comparison.
-    assert_contains('origin/${BASE}:.github/lint/house-style-baseline.json', $workflow); // Against the target branch.
+    assert_contains('git show "${REV}:${FILE}"', $workflow); // The target's copy is read, and a failure of that stops the job.
+    assert_contains('compare_with "origin/${BASE}"', $workflow); // Against the target branch.
     assert_contains('fetch-depth: 0', $workflow); // With its history.
+    assert_contains('git rev-parse --verify --quiet "origin/${BASE}^{commit}"', $workflow); // A missing target branch fails.
+    assert_contains('github.event.before', $workflow); // A push is also compared with the commit before it.
+    assert_contains('--changed-files=', $workflow); // The list of changed files is passed.
 });
 
 /**
@@ -389,6 +393,10 @@ test('House style: a rise over the target branch passes only when the rules vers
     $some   = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 2)); // The target branch's counts.
     $more   = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 3)); // This branch's counts: a rise.
     $theirs = tempnam(sys_get_temp_dir(), 'g2mlbase'); // The target's copy.
+    $listed = tempnam(sys_get_temp_dir(), 'g2mlchg'); // A list of changed paths that includes a rules file.
+    $only   = tempnam(sys_get_temp_dir(), 'g2mlonl'); // A list with only the baseline.
+    file_put_contents($listed, ".github/lint/baseline-note.txt\n.github/lint/HouseStyle/Sniffs/Comments/GroupCommentSniff.php\n.github/lint/house-style-baseline.json\n"); // Rules and baseline changed.
+    file_put_contents($only, ".github/lint/house-style-baseline.json\nweb/a.php\n"); // Only the baseline.
     $cases  = array(
         array('equal version, a rise', 1, 1, 1), // Fails.
         array('higher version, a rise', 1, 2, 0), // Passes.
@@ -401,16 +409,25 @@ test('House style: a rise over the target branch passes only when the rules vers
     {
         $scratch = _g2mlHouseStyleTestScratch(g2mlHouseStyle_encode($more, '', $case[2], 'Rules changed.')); // This branch.
         file_put_contents($theirs, g2mlHouseStyle_encode($some, '', $case[1], 'Target.')); // The target.
-        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scratch . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($theirs) . ' 2>&1', $output, $status); // Compare.
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scratch . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($theirs) . ' --changed-files=' . escapeshellarg($listed) . ' 2>&1', $output, $status); // Compare.
         assert_same($case[3], $status, $case[0] . ': ' . implode(' ', $output)); // As expected.
         $output = array(); // Reset for the next case.
     }
 
     $scratch = _g2mlHouseStyleTestScratch(g2mlHouseStyle_encode($more, '', 2, 'Rules changed.')); // Higher version, with a rise.
     file_put_contents($theirs, g2mlHouseStyle_encode($some, '', 1, 'Target.')); // Lower version on the target.
-    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scratch . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($theirs) . ' 2>&1', $output2, $status2); // Compare.
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scratch . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($theirs) . ' --changed-files=' . escapeshellarg($listed) . ' 2>&1', $output2, $status2); // Compare.
+    assert_same(0, $status2, 'A higher version with a changed rules file passes.'); // Passes.
+    assert_contains('::warning::', implode(' ', $output2)); // A pull request annotation.
     assert_contains('rules version', implode(' ', $output2)); // It says the rules changed.
     assert_contains('reviewer', implode(' ', $output2)); // And that a person must look.
+
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scratch . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($theirs) . ' --changed-files=' . escapeshellarg($only) . ' 2>&1', $outputA, $statusA); // Only the baseline changed.
+    assert_same(1, $statusA, 'A higher version with only the baseline changed must fail.'); // Fails.
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scratch . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($theirs) . ' 2>&1', $outputB, $statusB); // No list at all.
+    assert_same(1, $statusB, 'A higher version with no list of changed files must fail.'); // Fails.
+    assert_true(g2mlHouseStyle_lintChanged(array('.github/lint/vnu-filter.txt')), 'Another lint file counts.'); // Counts.
+    assert_false(g2mlHouseStyle_lintChanged(array('.github/lint/house-style-baseline.json', 'web/a.php')), 'The baseline alone does not count.'); // Does not.
 
     $fall = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 1)); // A fall.
     file_put_contents($theirs, g2mlHouseStyle_encode($some, '', 1, 'Target.')); // The target.
@@ -419,6 +436,8 @@ test('House style: a rise over the target branch passes only when the rules vers
     assert_same(0, $status3, 'A fall passes.'); // Passes.
 
     unlink($theirs); // Tidy up.
+    unlink($listed); // Tidy up.
+    unlink($only); // Tidy up.
 });
 
 test('House style: the file header check, the function doc block check and the group comment check find what they should (#336)', function (): void
@@ -470,4 +489,10 @@ test('House style: the file header check, the function doc block check and the g
     $template = $header . "\n// Set up.\n\$a = 1;\n?>\n<div>\n    <?php echo \$a; // Shown. ?>\n</div>\n\n<p>text</p>\n\n<section>\n    <?php echo \$a; ?>\n</section>\n\n<?php // Another. ?>\n<footer><?php echo \$a; ?></footer>\n"; // Blocks separated by blank lines, one echo without a comment.
     assert_same(1, _g2mlHouseStyleTestRun($phar, $g, $template), 'An inline echo with no comment in its own HTML block must be found.'); // One finding.
     assert_same(0, _g2mlHouseStyleTestRun($phar, $g, $header . "\n// Set up.\n\$a = 1;\n?>\n\n\n<p>text</p>\n"), 'Blank lines inside plain HTML are blank lines, and HTML alone is not a statement.'); // Nothing.
+
+    // Statements that only look like a require, and annotations.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, $g, $header . "\n\$x = require 'f.php';\n"), 'A require that is part of an assignment is not exempt.'); // Counted.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, $g, $header . "\nif (\$a) require 'f.php';\n"), 'A require inside a condition is not exempt.'); // Counted.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, $g, $header . "\nrequire 'a.php';\n\$y = 1;\n"), 'Only up to its own semicolon is exempt.'); // Counted.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Shorthand.NoShorthand', $header . "\n// phpcs:disable\n\$a = \$b ?? 1; // Hidden?\n"), 'A phpcs:disable comment must not hide a finding.'); // Found.
 });

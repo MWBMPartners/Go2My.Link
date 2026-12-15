@@ -13,7 +13,8 @@
  * ============================================================================
  *
  * D-053 says every file has a copyright header. This check looks at the first
- * comment block of a PHP file (the first comment after the opening tag, or after a declare line such as declare(strict_types=1) on the first line) and
+ * comment block of a PHP file (the first comment after the opening tag, or after
+ * any number of declare statements such as declare(strict_types=1)) and
  * reports the file when that block does not contain the word "Copyright", or
  * when the file has no comment at the top at all. A file with no PHP in it is
  * not looked at.

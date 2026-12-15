@@ -130,17 +130,45 @@ jobs:
         run: php scripts/ci-house-style.php --phpcs=phpcs.phar
 
       # The baseline in this branch may not be higher than the one on the branch
-      # it goes into (a pull request's target, or alpha for a push). Where the
-      # target has no baseline yet (first introduction) this passes and says so.
+      # it goes into (a pull request's target, or alpha for a push), and on a
+      # push not higher than the commit before the push either. A target branch
+      # that does not exist is a failure. Only "the file is not on a branch
+      # that does exist" counts as first introduction. When the rules version
+      # went up, something else under .github/lint/ must have changed too.
       - name: The baseline must not be higher than the target branch's
         env:
           BASE_REF: ${{ github.base_ref }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
+          set -u
+          FILE=".github/lint/house-style-baseline.json"
           BASE="${BASE_REF:-alpha}"
-          if git show "origin/${BASE}:.github/lint/house-style-baseline.json" > base-baseline.json 2>/dev/null; then
-            php scripts/ci-house-style.php --compare-base=base-baseline.json
-          else
-            echo "origin/${BASE} has no .github/lint/house-style-baseline.json (first introduction), so there is nothing to compare with."
+
+          compare_with() {
+            LABEL="$1"; REV="$2"; RANGE="$3"
+            if git cat-file -e "${REV}:${FILE}" 2>/dev/null; then
+              git show "${REV}:${FILE}" > base-baseline.json
+              git diff --name-only ${RANGE} > changed-files.txt
+              echo "Comparing with ${LABEL}."
+              php scripts/ci-house-style.php --compare-base=base-baseline.json --changed-files=changed-files.txt
+            else
+              echo "${LABEL} has no ${FILE} (first introduction), so there is nothing to compare with."
+            fi
+          }
+
+          if ! git rev-parse --verify --quiet "origin/${BASE}^{commit}" > /dev/null; then
+            echo "The branch origin/${BASE} does not exist, so the baseline cannot be compared. Failing."
+            exit 1
+          fi
+          compare_with "origin/${BASE}" "origin/${BASE}" "origin/${BASE}...HEAD"
+
+          if [ "${EVENT_NAME}" = "push" ] && [ -n "${BEFORE_SHA}" ] && [ "${BEFORE_SHA}" != "0000000000000000000000000000000000000000" ]; then
+            if git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              compare_with "the commit before the push" "${BEFORE_SHA}" "${BEFORE_SHA} HEAD"
+            else
+              echo "The commit before the push (${BEFORE_SHA}) is not available, so only the branch comparison was made."
+            fi
           fi
 
   # On a pull request or push a finding only warns. The weekly scan in

@@ -29,6 +29,9 @@
  *       branch (a copy saved in <file>). Fails when any count is higher, unless
  *       this branch's rulesVersion is higher than the target's (the rules
  *       changed; the reviewer then looks at the rise). Needs no PHP_CodeSniffer.
+ *       With --changed-files=<file> (a list of the paths changed in the same
+ *       range, one per line) a higher rulesVersion also needs a change under
+ *       .github/lint/ other than the baseline itself; without it, it fails.
  *
  * Exit status: 0 nothing wrong, 1 problems found, 2 the check could not run.
  *
@@ -48,6 +51,7 @@ $reportPath   = ''; // A report already made, if given.
 $write        = false; // Whether to write the baseline.
 $newVersion   = -1; // The rules version given for a reviewed rise, if any.
 $rulesNote    = ''; // What changed in the rules, if given.
+$changedFiles = ''; // A list of changed paths, if given.
 $compareBase  = ''; // A copy of the target branch's baseline, if given.
 
 foreach (array_slice($argv, 1) as $argument) // Each word after the script name.
@@ -63,6 +67,10 @@ foreach (array_slice($argv, 1) as $argument) // Each word after the script name.
     elseif (strncmp($argument, '--rules-note=', 13) === 0) // What changed.
     {
         $rulesNote = substr($argument, 13); // Take the text.
+    }
+    elseif (strncmp($argument, '--changed-files=', 16) === 0) // The paths changed in the range.
+    {
+        $changedFiles = substr($argument, 16); // Take the path.
     }
     elseif (strncmp($argument, '--compare-base=', 15) === 0) // The target branch's baseline.
     {
@@ -105,9 +113,28 @@ if ($compareBase !== '') // Only compare the two baseline files.
 
     echo count($raises) . ' count(s) in the baseline are higher than on the target branch.' . PHP_EOL; // The total.
 
-    if (count($raises) > 0 && g2mlHouseStyle_rulesChanged(g2mlHouseStyle_rulesVersion($theirsText), g2mlHouseStyle_rulesVersion($mineText))) // Rises, but the rules changed.
+    if (count($raises) > 0 && g2mlHouseStyle_rulesChanged(g2mlHouseStyle_rulesVersion($theirsText), g2mlHouseStyle_rulesVersion($mineText))) // Rises, but the rules version went up.
     {
-        echo 'The rules version went from ' . g2mlHouseStyle_rulesVersion($theirsText) . ' to ' . g2mlHouseStyle_rulesVersion($mineText) . ' (' . g2mlHouseStyle_rulesNote($mineText) . '). The rises come from changed rules and need the reviewer\'s eye.' . PHP_EOL; // Say so.
+        $message = 'The rules version went from ' . g2mlHouseStyle_rulesVersion($theirsText) . ' to ' . g2mlHouseStyle_rulesVersion($mineText) . ' (' . g2mlHouseStyle_rulesNote($mineText) . '). The rises come from changed rules and need the reviewer\'s eye.'; // What to say.
+        echo '::warning::' . $message . PHP_EOL; // Shows in the pull request.
+        $paths = array(); // The changed paths, if a list was given.
+
+        if ($changedFiles !== '' && is_file($changedFiles)) // A list was given.
+        {
+            $paths = preg_split('/\R/', (string) file_get_contents($changedFiles)); // One per line.
+
+            if ($paths === false) // Could not split.
+            {
+                $paths = array(); // Nothing known.
+            }
+        }
+
+        if (!g2mlHouseStyle_lintChanged($paths)) // Nothing under .github/lint/ changed.
+        {
+            echo 'FAIL The rules version went up, but nothing under .github/lint/ (other than the baseline file) changed in the same range, so the rules did not change.' . PHP_EOL; // Say so.
+            exit(1); // Fail.
+        }
+
         exit(0); // Allowed.
     }
 
@@ -126,7 +153,7 @@ if ($reportPath !== '') // A report was given.
 }
 else // Make the report now.
 {
-    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phpcs) . ' --standard=' . escapeshellarg($root . '/.github/lint/house-style.xml') . ' --report=json -q ' . escapeshellarg($root . '/web') . ' ' . escapeshellarg($root . '/tests') . ' ' . escapeshellarg($root . '/scripts'); // Check web/, tests/ and scripts/ (#336). Run it from the root so paths match.
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phpcs) . ' --standard=' . escapeshellarg($root . '/.github/lint/house-style.xml') . ' --ignore-annotations --report=json -q ' . escapeshellarg($root . '/web') . ' ' . escapeshellarg($root . '/tests') . ' ' . escapeshellarg($root . '/scripts'); // Check web/, tests/ and scripts/ (#336). Run it from the root so paths match.
     $text    = shell_exec('cd ' . escapeshellarg($root) . ' && ' . $command . ' 2>/dev/null'); // Its exit status is 1 whenever it finds something, so only the text matters.
 }
 
