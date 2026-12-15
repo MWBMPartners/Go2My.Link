@@ -982,7 +982,9 @@ protects against and what it does not; this section is the owner's step-by-step.
 ### Once only (the owner)
 
 1. `php scripts/release-keygen.php --secret-file=$HOME/g2ml-release.key` makes the key. The secret half goes only to
-   that file.
+   that file. ⚠️ **When you store it (step 3) always type `--env release`.** Without it GitHub makes a
+   **repository** secret that a workflow on any branch can read. If that happened by mistake, delete the secret and
+   make a new key.
 2. In **Settings → Environments**, make an environment called `release`. Set **both** of these:
    - **Required reviewers: yourself.** Without this rule the key has no real protection: any workflow run on an allowed
      branch that names the environment is handed the key at once, so anyone who can get a workflow onto one of those
@@ -1037,8 +1039,12 @@ version in each channel is in `channels.json` and `channels.json.sig` on the rel
   it) instead.
 - **A new signing key needs a release on every channel first.** The key must be trusted by the last release of each
   channel in the published list. Add the new key beside the old one, release every channel that has one (signed with
-  the old key), and only then change the secret. The workflow signs with **one** key, whatever the older comment
-  in `update_keys.php` says about signing with both.
+  the old key), and only then change the secret. The workflow signs with **one** key (the comment in
+  `update_keys.php` now says the same). Afterwards destroy your private backup of the old secret key.
+- **A stolen key must be revoked by the GitHub upload, and the upload refuses copies marked `install-button`.**
+  In this order: (1) on each such copy press *Go back to the GitHub upload* on its Updates screen (or delete
+  `_auth_keys/.update-mode` by SFTP); (2) nobody presses *Prepare* or *Install* there until the revocation has
+  arrived; (3) then run the upload. Details: [UPDATES.md](UPDATES.md), "A lost or stolen key".
 - **If the old key is lost, that check can never pass.** The only way past is to delete the `update-index` release and
   tick "start_channel_list". Copies must then get the new key by the GitHub upload.
 
@@ -2150,8 +2156,8 @@ The dashboard page **Staff: updates** (`/staff/updates`, global administrators o
   Install shows only when a release is prepared and the button is on; Roll back only when an earlier version is
   kept. Database steps never run here: after an install the answer links to the setup wizard (D-129).
 - **Every action needs** the page's own token (a different one for each button) **and the signed-in
-  administrator's password typed again.** Five wrong passwords within 15 minutes lock the whole screen for 15 minutes, even for the
-  right password afterwards; older wrong passwords are forgotten, two requests cannot count at once (a lock file), and the counts are in `_auth_keys/.update_reauth` (numbers and times, never a password).
+  administrator's password typed again.** Five wrong passwords for **one account**, each within 15 minutes of the last, lock that account out of the screen
+  for 15 minutes, even for the right password afterwards (other administrators are not locked); older wrong passwords are forgotten, two requests cannot count at once (a lock file), and the counts are in `_auth_keys/.update_reauth` (numbers and times, never a password).
   If that file cannot be written, no action is allowed.
 - **The install button is off until it is switched on (D-124).** It works only when all three are true: the setting
   `updates.install_button` is on (it starts off; on the live copy it is the live setting, and a test copy keeps its own value unless it follows live's, #158), **this

@@ -183,8 +183,8 @@ Old SQL is not rewritten wholesale.
 - **Backtick every identifier** in hand-written SQL, table and column names alike: `` `tblUsers` ``, `` `userUID` ``.
   A database reserves some words, ignores capitals when matching them, and the reserved set grows between versions and
   differs between MySQL and MariaDB. A bare name that is a reserved word does not parse, and no linter sees it because
-  the SQL is a string (a column called `fullText` is the reserved word `FULLTEXT`; saving a transcript failed after an
-  outside provider had been called and charged). Backticks need no version or engine check. **Do not** add quoting by
+  the SQL is a string (this happened in another of the owner's projects: a column called `fullText` is the reserved word
+  `FULLTEXT`, and saving a transcript failed after an outside provider had been called and charged). Backticks need no version or engine check. **Do not** add quoting by
   rewriting SQL at run time, and **do not** build a reserved-word list from a hosting company's pages: ask the
   database (`SELECT WORD FROM INFORMATION_SCHEMA.KEYWORDS WHERE RESERVED = 1` works on MySQL; MariaDB has the table but
   no reserved flag, so it cannot answer). *Not yet checked by a test:* no check for bare names was found in `tests/`
@@ -193,13 +193,16 @@ Old SQL is not rewritten wholesale.
   code must cope when a step has not run yet. Anything that changes or removes existing data is a deliberate,
   separate step marked as such in `web/_sql/steps.json`.
 - **Every statement can run twice without harm** (`CREATE TABLE IF NOT EXISTS`, add a column only while it is missing,
-  `INSERT … ON DUPLICATE KEY UPDATE` only in a seed that is meant to be re-run).
+  `INSERT … ON DUPLICATE KEY UPDATE` only in a seed that is meant to be re-run, and only where its `steps.json`
+  entry allows it by name).
 - **A file is frozen once it has been applied anywhere.** The setup wizard keeps a fingerprint of each applied file and
   reports one that changed afterwards; it never runs it again. A fix comes as a **new** file with the next number.
 - **Every new `.sql` file is listed once in `web/_sql/steps.json`** with its kind, when it runs, whether it is safe to
   run twice, whether it only adds (so a test copy may run it), and a read-only "has it run?" check. A unit test fails if
-  a file is missing or listed twice, and a scan fails if a file marked as only adding contains `UPDATE`, `DELETE`,
-  `REPLACE` or `ON DUPLICATE KEY UPDATE`.
+  a file is missing or listed twice, and a scan fails if a file marked as only adding contains a statement that changes or
+  removes existing rows (`UPDATE`, `DELETE`, `REPLACE`, or an `ON DUPLICATE KEY UPDATE` that changes values), and for
+  every other file the changing statements found must be exactly the ones its entry allows by name
+  (`tests/unit/steps_manifest_test.php`).
 - **Changes to large tables say `ALGORITHM` and `LOCK`** so a long change cannot stop the site unseen.
   *(From the plan; no test checks it.)*
 - Every migration gets an undo file in `web/_sql/migrations_undo/`. Undo files stay off the server (#340); the wizard

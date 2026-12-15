@@ -39,8 +39,10 @@
  *    prints the public key, the key ID and the entry to paste below:
  *
  *      php scripts/release-keygen.php --secret-file=$HOME/g2ml-release.key
- * 2. Put the SECRET line into a GitHub Actions secret for the release workflow,
- *    then delete it from your screen and your terminal history.
+ * 2. Put the SECRET line into the secret of the GitHub environment "release"
+ *    (gh secret set G2ML_RELEASE_SECRET_KEY --env release < FILE), never a
+ *    repository secret (a workflow on any branch can read that), then delete it
+ *    from your screen and your terminal history.
  * 3. Work out the key ID: the first 16 hexadecimal characters of the SHA-256
  *    of the raw 32-byte public key:
  *
@@ -81,21 +83,25 @@
  *
  * 1. Make the new pair on your own computer, as above. Keep the secret half
  *    yourself.
- * 2. Add the NEW key here beside the old one, and make a release SIGNED WITH
- *    THE OLD KEY. A copy that installs it now trusts both keys.
- * 3. For a while, sign each release with BOTH keys (the signature file can
- *    hold up to four signatures, one per line, and the manifest lists every key
- *    that signed it). A copy that has not yet installed step 2's release still
- *    recognises the old key's signature, so nobody is stranded.
- * 4. When every copy has the new key, stop signing with the old one, and in a
- *    later release set the old entry's 'validUntil' to a date, or 'revoked' to
- *    true. Remove the GitHub secret.
+ * 2. Add the NEW key here beside the old one. Then make a release on EVERY
+ *    channel that has one, each SIGNED WITH THE OLD KEY (the release workflow
+ *    signs with one key, and refuses a key that the last release of any channel
+ *    does not already trust). A copy that installs these now trusts both keys.
+ * 3. Only then replace the secret in the "release" environment with the new
+ *    key. From now on sign with the new key.
+ * 4. When every copy has a release that trusts the new key, set the old entry's
+ *    'validUntil' to a date, or 'revoked' to true, in a later release. Destroy
+ *    your private backup of the old secret key.
  *
  * IF A SECRET KEY IS LOST OR STOLEN
  *
  * Set 'revoked' => true on its entry (and add a new key), and send that change
  * out by the GitHub upload, not the install button: a thief holding the old key
- * could otherwise sign a release that undoes the change.
+ * could otherwise sign a release that undoes the change. The upload refuses a
+ * copy whose _auth_keys/.update-mode says install-button, and those are the very
+ * copies at risk. So FIRST, on each such copy, press "Go back to the GitHub
+ * upload" on the Updates screen (or delete that file by SFTP), and let nobody
+ * press Prepare or Install there until the change has arrived. Then upload.
  *
  * Every key change also goes in docs/decisions/ and on issue #384.
  *

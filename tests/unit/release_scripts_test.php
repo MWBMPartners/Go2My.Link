@@ -424,3 +424,19 @@ test('#384 U3: a secret key file that is a link is refused', function (): void
     unlink($folder . '/key'); // Tidy the link.
     _g2mlRelRemove($folder); // And the folder.
 });
+
+test('#384: release-keygen.php tells the owner to put the key in the release environment, never a repository secret', function (): void
+{
+    if (!_g2mlRelCan('make a key')) // Tools missing.
+    {
+        return; // Skip.
+    }
+
+    $keys   = _g2mlRelTemp(); // Outside any repository.
+    $script = dirname(__DIR__, 2) . '/scripts/release-keygen.php'; // The script.
+    $output = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' --secret-file=' . escapeshellarg($keys . '/k.key') . ' 2>&1'); // Run it.
+
+    assert_contains('gh secret set G2ML_RELEASE_SECRET_KEY --env release', $output, 'The environment form is printed'); // Right form.
+    assert_contains('REPOSITORY secret', $output, 'A warning about the repository secret is printed'); // Warned.
+    assert_false(preg_match('/gh secret set G2ML_RELEASE_SECRET_KEY\s*<(?!.*--env)/', $output) === 1, 'The bare repository form is not printed'); // Not the bare form.
+});

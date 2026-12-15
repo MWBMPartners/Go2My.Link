@@ -57,7 +57,9 @@ echo "        'validUntil' => ''," . PHP_EOL; // No end date.
 echo "        'revoked'    => false," . PHP_EOL; // Trusted.
 echo "        'note'       => 'Release key held by GitHub, made " . gmdate('Y-m-d') . "'," . PHP_EOL; // A note for people.
 echo '    ],' . PHP_EOL . PHP_EOL; // Entry ends.
-echo 'The secret key is in the file you named. Put it into the GitHub Actions secret' . PHP_EOL; // Next steps.
-echo '(for example: gh secret set G2ML_RELEASE_SECRET_KEY < THAT-FILE), keep a safe copy' . PHP_EOL; // Next steps.
+echo 'The secret key is in the file you named. Put it into the GitHub environment "release"' . PHP_EOL; // Next steps.
+echo '(gh secret set G2ML_RELEASE_SECRET_KEY --env release < THAT-FILE), keep a safe copy' . PHP_EOL; // Next steps.
 echo 'somewhere private, then delete the file. Never commit it or send it to anyone.' . PHP_EOL; // Next steps.
+echo 'WARNING: without --env release this makes a REPOSITORY secret, which a workflow on any' . PHP_EOL; // Warning.
+echo 'branch can read. Never leave the key as a repository secret.' . PHP_EOL; // Warning.
 exit(0); // Made.

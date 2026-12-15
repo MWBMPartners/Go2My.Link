@@ -28,8 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version and build, the channel, the answer of the daily check and when it ran, and has *Check now* (once every
   five minutes), *Prepare*, *Install*, *Roll back*, a button to delete a swap that was set aside, and the switch
   for the install button. Database steps never run from it; after an install it links to the setup wizard (D-129).
-- 🔒 Every action needs the form's own token and the administrator's password typed again; five wrong passwords lock
-  the screen for 15 minutes. The install button is OFF until it is switched on (the setting `updates.install_button`
+- 🔒 Every action needs the form's own token and the administrator's password typed again; five wrong passwords for one
+  account lock that account out of the screen for 15 minutes. The install button is OFF until it is switched on (the setting `updates.install_button`
   and this copy's own marker `_auth_keys/.update-mode`) and installs only signed releases. Nothing in a request can
   set U7's test options or the page prober.
 - 🔒 The GitHub upload (`scripts/sftp-deploy.sh`) now reads that marker on the server first and refuses to
