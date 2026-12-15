@@ -37,11 +37,18 @@ name: Standards
 
 on:
   push:
+    # Every branch, so the working branch (which has no pull request by design)
+    # gets the checks too (#341, piece A).
     branches:
-      - main
-      - alpha
-      - beta
-      - release-candidate
+      - '**'
+    # Pushes that only touch notes and documents skip the run. This is on the
+    # push trigger ONLY: a filter on pull_request would leave a required check
+    # waiting for ever on a pull request that touches only these files.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
+      - '.OpenAI/**'
   pull_request:
 
 permissions:
@@ -105,7 +112,6 @@ jobs:
 
   commit-messages:
     name: Commit messages
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     continue-on-error: ${{ github.base_ref == 'main' }}
     steps:
@@ -115,13 +121,43 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # On a push there is no pull request, so the starting point is where this
+      # branch left alpha: the commits the branch has and alpha does not. If
+      # origin/alpha is missing (it should not be, as the whole history is
+      # fetched), fall back to the commit before this push, and if that is not
+      # usable either, to the parent of the newest commit, so that at least the
+      # newest commit is checked.
+      - name: Work out where to start checking
+        id: start
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -eu
+          if [ "${EVENT_NAME}" = "pull_request" ]
+          then
+              start="${PR_BASE_SHA}"
+          elif start="$(git merge-base origin/alpha HEAD 2>/dev/null)"
+          then
+              echo "Starting from where this branch left origin/alpha."
+          elif [ "${PUSH_BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null
+          then
+              echo "origin/alpha was not found; starting from the commit before this push."
+              start="${PUSH_BEFORE_SHA}"
+          else
+              echo "origin/alpha and the previous commit were not found; checking only the newest commit."
+              start="$(git rev-parse HEAD^)"
+          fi
+          echo "start=${start}" >> "${GITHUB_OUTPUT}"
+
       - name: Check commit message form
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_BRANCH: ${{ github.head_ref }}
+          START_SHA: ${{ steps.start.outputs.start }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: sh scripts/ci-check-commits.sh "${BASE_SHA}" "${HEAD_SHA}" "${HEAD_BRANCH}" "${PR_AUTHOR}"
+        run: sh scripts/ci-check-commits.sh "${START_SHA}" "${HEAD_SHA}" "${HEAD_BRANCH}" "${PR_AUTHOR}"
 
   javascript-lint:
     name: JavaScript lint (warning only)

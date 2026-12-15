@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔧 The automatic checks now run on the working branch too (#341, piece A)
+
+- 🔄 `ci.yml`, `standards.yml` and `quality.yml` used to start only on pushes to `main`, `alpha`, `beta` and
+  `release-candidate` and on pull requests, so the working branch (which has no pull request on purpose) never got
+  them. They now start on a push to any branch. A push that changes only notes and documents (`**.md`, `docs/**`,
+  `.claude/**`, `.OpenAI/**`) skips them; pull requests are never filtered, so required checks cannot wait for ever.
+- ✨ "Commit messages" and "Changed code coverage" now also run on a push. With no pull request to say where to
+  start, they start from where the branch left `origin/alpha`, and say in the log if they had to fall back.
+  "Changelog updated" stays on pull requests only. Warnings are still warnings; nothing was made blocking.
+- ✨ Two new unit tests keep these triggers from being undone. `docs/CI_CHECKS.md` describes the new behaviour.
+  Not yet run on GitHub.
+
 ### 📜 Wording that now says what the code does: erasure and contact messages and the cookie banner (#356, #373)
 
 - 🔄 Privacy Policy Section 7, account data row: it no longer says erased records are "kept only with everything that

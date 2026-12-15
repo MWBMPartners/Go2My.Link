@@ -333,3 +333,46 @@ test('no workflow starts on pull_request_target, which GitHub blocks by default'
         assert_same(0, preg_match('/^\s*pull_request_target\s*:/m', $text), basename($file)); // Never used as a trigger.
     }
 });
+
+test('ci, standards and quality run on a push to every branch, with the documents-only filter on push only (#341)', function (): void
+{
+    $folder = dirname(__DIR__, 2) . '/.github/workflows'; // Where the workflows are.
+
+    foreach (array('ci', 'standards', 'quality') as $name) // The three that must reach the working branch.
+    {
+        $text = (string) file_get_contents($folder . '/' . $name . '.yml'); // Its text.
+        $text = preg_replace('/^\s*#.*$/m', '', $text); // Comments cannot satisfy a rule.
+        $head = substr($text, (int) strpos($text, "\non:"), (int) strpos($text, "\npermissions:") - (int) strpos($text, "\non:")); // Only the "on:" block.
+
+        assert_same(1, preg_match("/^  push:\\s*\n\\s+branches:\\s*\n\\s+- '\\*\\*'/m", $head), $name . ': push must run on every branch'); // All branches.
+        assert_same(0, preg_match('/^\s+- (main|alpha|beta|release-candidate)\s*$/m', $head), $name . ': no fixed branch list on push'); // Old list gone.
+        assert_same(1, preg_match('/^    paths-ignore:/m', $head), $name . ': the documents-only filter is on the push trigger'); // Filter present.
+        assert_same(0, preg_match('/^  pull_request:[ \t]*\n    /m', $head), $name . ': pull_request must have no paths or branches filter'); // Required checks would wait for ever.
+        assert_contains('cancel-in-progress: true', $text, $name . ': the per-branch cancel setting stays'); // Kept.
+        foreach (array('\*\*\.md', 'docs/\*\*', '\.claude/\*\*', '\.OpenAI/\*\*') as $pattern) // The four ignored paths.
+        {
+            assert_same(1, preg_match('#- \'' . $pattern . '\'#', $head), $name . ': ignores ' . $pattern); // Each present.
+        }
+    }
+});
+
+test('commit messages and changed code coverage also run on a push, from the merge base with origin/alpha (#341)', function (): void
+{
+    $folder = dirname(__DIR__, 2) . '/.github/workflows'; // Where the workflows are.
+    $standards = (string) file_get_contents($folder . '/standards.yml'); // Its text.
+    $quality   = (string) file_get_contents($folder . '/quality.yml'); // Its text.
+
+    foreach (array('commit-messages' => $standards, 'changed-code-coverage' => $quality) as $job => $text) // The two jobs.
+    {
+        $start = strpos($text, "\n  " . $job . ':'); // Where the job begins.
+        assert_true($start !== false, $job . ' exists'); // Found.
+        $end  = strpos($text, "\n\n  # ", $start + 1); // Next commented job.
+        $block = substr($text, (int) $start, ($end === false ? strlen($text) : $end) - (int) $start); // Just this job.
+        assert_same(0, preg_match('/^    if:/m', $block), $job . ' has no pull-request-only condition'); // Runs on both.
+        assert_contains('git merge-base origin/alpha HEAD', $block, $job . ' starts from the merge base'); // Push starting point.
+        assert_contains('fetch-depth: 0', $block, $job . ' fetches the whole history'); // Needed for the merge base.
+    }
+
+    $changelog = substr($standards, (int) strpos($standards, "\n  changelog:"), 400); // The changelog job's top.
+    assert_contains("if: github.event_name == 'pull_request'", $changelog, 'Changelog updated stays pull-request only'); // Unchanged.
+});

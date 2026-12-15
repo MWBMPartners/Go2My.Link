@@ -79,9 +79,20 @@ registry); Semgrep's rule sets; the runner's Chrome; the unversioned Stylelint i
 the older advisory step of `ci.yml`; the `lftp` package in `sftp-deploy.yml`. Dependabot does not
 update the version numbers or the actionlint fingerprint added here.
 
-**Run on every push?** `ci.yml`, `standards.yml` and `quality.yml` run on pushes to `main`, `alpha`, `beta` and
-`release-candidate` and on every pull request, not on pushes to a working branch. `lint.yml` runs on
-every push.
+**Run on every push?** Yes. `ci.yml`, `standards.yml` and `quality.yml` run on a push to **any** branch
+(including the working branch, which has no pull request by design) and on every pull request. A push that
+changes only notes and documents (`**.md`, `docs/**`, `.claude/**`, `.OpenAI/**`) does not start them; that
+filter is on the push trigger only, never on a pull request, because a required check on a pull request that
+touched only those files would then wait for ever. `lint.yml` runs on every push as before. A push to a branch
+that also has an open pull request runs the checks twice (once for the push, once for the pull request); that is
+accepted. A newer push to the same branch cancels the older run.
+
+On a push there is no pull request to give a starting point, so two jobs work it out themselves: "Commit
+messages" and "Changed code coverage" start from `git merge-base origin/alpha HEAD` (where the branch left
+`alpha`), with the whole history fetched. If `origin/alpha` is missing they fall back to the commit before the
+push, and failing that to the parent of the newest commit, and say so in the log. On a push to `alpha` itself
+that range is empty, so the commit check has nothing to check. "Changelog updated" still runs on pull requests
+only. Not tried on GitHub (see below).
 
 ## 🧪 What was tried (2026-11-30, on the owner's Mac)
 
