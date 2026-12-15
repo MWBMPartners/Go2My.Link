@@ -95,6 +95,7 @@ test('formField: a value containing an apostrophe and an ampersand is escaped ex
         'value' => "Jane's & Co",
     ]);
 
+    // Check the value was escaped exactly once.
     assert_contains('value="Jane&#039;s &amp; Co"', $html, 'formField() must htmlspecialchars() the raw value exactly once');
 
     // If the caller (wrongly) escaped the value first, the ampersand's own
@@ -109,6 +110,7 @@ test('formField: a value containing an apostrophe and an ampersand is escaped ex
     assert_false(str_contains($html, '&amp;#039;'), 'A double-escaped apostrophe ("&amp;#039;") must never appear');
 });
 
+// Render a textarea whose value holds an ampersand and an apostrophe.
 test('formField: a textarea value is also escaped exactly once, not zero or twice', function (): void
 {
     $html = formField([
@@ -126,6 +128,7 @@ test('formField: a textarea value is also escaped exactly once, not zero or twic
     assert_false(str_contains($html, '&amp;amp;'), 'A textarea value must never be double-escaped');
 });
 
+// Render a field with an empty value.
 test('formField: an empty value renders a plain, unescaped-looking empty attribute', function (): void
 {
     $html = formField([
@@ -135,6 +138,7 @@ test('formField: an empty value renders a plain, unescaped-looking empty attribu
         'value' => '',
     ]);
 
+    // Check an empty value is shown as a plain empty attribute.
     assert_contains('value=""', $html, 'An empty value must render as a plain empty attribute, not a missing one');
 });
 
@@ -174,18 +178,22 @@ function g2ml_testLinkspageAdminPageFormFieldCallBodies(string $filePath): array
 {
     $source = file_get_contents($filePath);
 
+    // Report an error when the file cannot be read.
     if ($source === false)
     {
         return ['error' => 'file_unreadable'];
     }
 
+    // Find every formField call in the file and count them.
     $callCount = preg_match_all('/formField\(\s*\[(.*?)\]\);/s', $source, $callMatches);
 
+    // Report an error when the pattern search itself failed.
     if ($callCount === false)
     {
         return ['error' => 'regex_error'];
     }
 
+    // Report an error when no call was found, because then the test's own assumption is wrong.
     if ($callCount === 0)
     {
         return ['error' => 'no_formfield_calls_found'];
@@ -210,14 +218,27 @@ $g2mlTestLinkspageAdminPagesFixedByLp12 = [
     'LinksPage edit page'   => dirname(__DIR__, 2) . '/web/Go2My.Link/_admin/public_html/pages/linkspage/edit/index.php',
 ];
 
+// For each admin page, check that no formField call escapes its value before formField does.
 foreach ($g2mlTestLinkspageAdminPagesFixedByLp12 as $g2mlTestPageLabel => $g2mlTestPagePath)
 {
     test($g2mlTestPageLabel . ' (#220): no formField() call pre-escapes its value with g2ml_sanitiseOutput()', function () use ($g2mlTestPageLabel, $g2mlTestPagePath): void
     {
         $result = g2ml_testLinkspageAdminPageFormFieldCallBodies($g2mlTestPagePath);
+
+        // Use the scan's error text in the failure message, or a general phrase when there is none.
+        if (isset($result['error']))
+        {
+            $scanErrorText = $result['error'];
+        }
+        else
+        {
+            $scanErrorText = 'unknown error';
+        }
+
+        // Fail with that message when the scan reported an error.
         assert_true(
             !isset($result['error']),
-            $g2mlTestPageLabel . ': could not scan file for formField() calls: ' . ($result['error'] ?? 'unknown error')
+            $g2mlTestPageLabel . ': could not scan file for formField() calls: ' . $scanErrorText
         );
 
         $doubleEscapedCallBodies = [];
@@ -236,6 +257,7 @@ foreach ($g2mlTestLinkspageAdminPagesFixedByLp12 as $g2mlTestPageLabel => $g2mlT
             }
         }
 
+        // Fail, and show the offending calls, when any call pre-escapes its value.
         assert_true(
             $doubleEscapedCallBodies === [],
             $g2mlTestPageLabel . ": found a formField() call whose 'value' is pre-escaped with g2ml_sanitiseOutput() — this is the #220 double-escape bug. Offending call(s): "

@@ -68,31 +68,37 @@ if (!defined('DB_HOST'))
     define('DB_HOST', $host);
 }
 
+// Set the database port when it is not set yet.
 if (!defined('DB_PORT'))
 {
     define('DB_PORT', $port);
 }
 
+// Set the database user when it is not set yet.
 if (!defined('DB_USER'))
 {
     define('DB_USER', $user);
 }
 
+// Set the database password when it is not set yet.
 if (!defined('DB_PASS'))
 {
     define('DB_PASS', $password);
 }
 
+// Set the database name when it is not set yet.
 if (!defined('DB_NAME'))
 {
     define('DB_NAME', $database);
 }
 
+// Set the character set when it is not set yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
 }
 
+// Find the folder holding the application's function files.
 $g2mlSgcFunctionsDir = dirname(__DIR__, 2) . '/web/_functions/';
 
 require_once $g2mlSgcFunctionsDir . 'db_connect.php';
@@ -125,11 +131,13 @@ function g2ml_sgc_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop with an error, showing the SQL, when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
     }
 
+    // Free the result when there is one.
     if ($result instanceof mysqli_result)
     {
         mysqli_free_result($result);
@@ -149,20 +157,24 @@ function g2ml_sgc_prepared(mysqli $db, string $sql, string $types, array $params
 {
     $statement = mysqli_prepare($db, $sql);
 
+    // Stop with an error when the statement could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
     }
 
+    // Attach the values to the statement when there are any.
     if ($types !== '')
     {
         mysqli_stmt_bind_param($statement, $types, ...$params);
     }
 
+    // Run the statement, keep any error and close it.
     $ok = mysqli_stmt_execute($statement);
     $error = mysqli_stmt_error($statement);
     mysqli_stmt_close($statement);
 
+    // Stop with an error when the statement failed.
     if ($ok === false)
     {
         throw new RuntimeException('Statement failed: ' . $error . ' — SQL: ' . $sql);
@@ -182,37 +194,45 @@ function g2ml_sgc_rows(mysqli $db, string $sql, string $types, array $params): a
 {
     $statement = mysqli_prepare($db, $sql);
 
+    // Stop with an error when the statement could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
     }
 
+    // Attach the values to the statement when there are any.
     if ($types !== '')
     {
         mysqli_stmt_bind_param($statement, $types, ...$params);
     }
 
+    // Run the statement and start the list of rows.
     mysqli_stmt_execute($statement);
     $result = mysqli_stmt_get_result($statement);
     $rows   = [];
 
+    // Read the rows when the statement gave a result.
     if ($result !== false)
     {
         while (true)
         {
             $row = mysqli_fetch_assoc($result);
 
+            // Stop reading when there are no more rows.
             if ($row === null || $row === false)
             {
                 break;
             }
 
+            // Keep the row.
             $rows[] = $row;
         }
 
+        // Free the result.
         mysqli_free_result($result);
     }
 
+    // Close the statement.
     mysqli_stmt_close($statement);
 
     return $rows;
@@ -246,11 +266,13 @@ function g2ml_sgc_seed(mysqli $db, string $orgHandle, string $shortCode, ?string
 {
     $destinationType = 'url';
 
+    // Make the link an alias link when it points to another code.
     if ($redirectAlias !== null)
     {
         $destinationType = 'alias';
     }
 
+    // Insert the test link.
     g2ml_sgc_prepared(
         $db,
         'INSERT INTO `tblShortURLs` '
@@ -279,6 +301,7 @@ function g2ml_sgc_link(mysqli $db, string $orgHandle, string $shortCode): ?array
         [$orgHandle, $shortCode]
     );
 
+    // Give nothing when there are no rows.
     if (count($rows) === 0)
     {
         return null;
@@ -327,11 +350,13 @@ function g2ml_sgc_errno_of(mysqli $connection, string $sql): int
         return (int) $refused->getCode();
     }
 
+    // Give the error number when the query failed.
     if ($result === false)
     {
         return mysqli_errno($connection);
     }
 
+    // Free the result when there is one.
     if ($result instanceof mysqli_result)
     {
         mysqli_free_result($result);
@@ -358,11 +383,13 @@ function g2ml_sgc_reap_errno(mysqli $connection): int
         return (int) $refused->getCode();
     }
 
+    // Give the error number when the query failed.
     if ($result === false)
     {
         return mysqli_errno($connection);
     }
 
+    // Free the result when there is one.
     if ($result instanceof mysqli_result)
     {
         mysqli_free_result($result);
@@ -388,11 +415,13 @@ function g2ml_sgc_connect(array $settings): mysqli
         $settings['password']
     );
 
+    // Stop with an error when the second connection could not be opened.
     if ($connection === null)
     {
         throw new RuntimeException('Could not open a second connection to the test database.');
     }
 
+    // Use the site's character set on the second connection.
     mysqli_set_charset($connection, 'utf8mb4');
 
     return $connection;
@@ -412,6 +441,7 @@ g2ml_sgc_exec(
     . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
 );
 
+// Make sure the test organisations exist.
 g2ml_sgc_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) VALUES "
@@ -423,6 +453,7 @@ g2ml_sgc_exec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`), `isActive` = 1"
 );
 
+// Make sure the shared domain and the own domain are set up and verified.
 g2ml_sgc_exec(
     $db,
     "INSERT INTO `tblOrgShortDomains` (`orgHandle`, `shortDomain`, `isDefault`, `isActive`, `verificationStatus`, `verifiedAt`) VALUES "
@@ -440,6 +471,7 @@ g2ml_sgc_exec(
     . "ON DUPLICATE KEY UPDATE `isActive` = 0, `verificationStatus` = 'pending'"
 );
 
+// Start from a clean set of test links.
 g2ml_sgc_clean($db);
 
 // ============================================================================
@@ -449,43 +481,53 @@ test('#289: an organisation member without a short domain gets a g2my.link link 
 {
     g2ml_sgc_clean($db);
 
+    // Create a link with its own code for a member organisation.
     $created = createShortURL('https://example.com/sgc-member-link', [
         'orgHandle'  => 'sgcorga',
         'userUID'    => null,
         'customCode' => 'sgcmember1',
     ]);
 
+    // Check the link was created and its address is on the shared domain.
     assert_true($created['success'], 'The link is created');
     assert_same('https://g2my.link/sgcmember1', $created['shortURL'], 'The address handed back is on g2my.link');
 
+    // Check the row belongs to the organisation and holds its code among the shared codes.
     $row = g2ml_sgc_link($db, 'sgcorga', 'sgcmember1');
     assert_true($row !== null, 'The row belongs to the member\'s organisation');
     assert_same('sgcmember1', $row['sharedShortCode'], 'The row holds its code among the shared g2my.link codes');
 
+    // Check the shared address opens the link and counts it for the owning organisation.
     $resolved = resolveShortCode('g2my.link', 'sgcmember1');
     assert_same('success', $resolved['status'], 'Following g2my.link/sgcmember1 opens the link (it used to be not_found)');
     assert_same('https://example.com/sgc-member-link', $resolved['destination'], 'It goes to the member\'s destination');
     assert_same('sgcorga', $resolved['orgHandle'], 'The click is counted for the organisation that owns the link, not [default]');
 
+    // Remove the test links.
     g2ml_sgc_clean($db);
 });
 
+// Test: #289: a random code for an organisation member opens on g2my.link too
 test('#289: a random code for an organisation member opens on g2my.link too', function () use ($db): void
 {
     g2ml_sgc_clean($db);
 
+    // Create a link with a random code for a member organisation.
     $created = createShortURL('https://example.com/sgc-member-random', [
         'orgHandle' => 'sgcorga',
         'userUID'   => null,
     ]);
 
+    // Check the link was created with an address on the shared domain.
     assert_true($created['success'], 'The link is created');
     $code = (string) $created['shortCode'];
     assert_same('https://g2my.link/' . $code, $created['shortURL'], 'The address handed back is on g2my.link');
 
+    // Check the random code is held among the shared codes.
     $row = g2ml_sgc_link($db, 'sgcorga', $code);
     assert_same($code, $row['sharedShortCode'], 'The random code is held among the shared codes');
 
+    // Check the address opens and is counted for the owning organisation.
     $resolved = resolveShortCode('g2my.link', $code);
     assert_same('success', $resolved['status'], 'The random-code address opens');
     assert_same('sgcorga', $resolved['orgHandle'], 'It is counted for the owning organisation');
@@ -502,12 +544,14 @@ test('#289: a code an organisation member holds on g2my.link cannot be taken by 
 {
     g2ml_sgc_clean($db);
 
+    // Let the first organisation take the code and check it worked.
     $first = createShortURL('https://example.com/sgc-once-a', [
         'orgHandle'  => 'sgcorga',
         'customCode' => 'sgconce',
     ]);
     assert_true($first['success'], 'Organisation A takes the code');
 
+    // Check a second organisation is refused the same code with the usual message.
     $second = createShortURL('https://example.com/sgc-once-b', [
         'orgHandle'  => 'sgcorgb',
         'customCode' => 'sgconce',
@@ -515,28 +559,34 @@ test('#289: a code an organisation member holds on g2my.link cannot be taken by 
     assert_false($second['success'], 'Organisation B (also without a short domain) is refused the same code');
     assert_contains('already taken', (string) $second['error'], 'With the usual "already taken" message, which the API turns into 409');
 
+    // Check the default organisation is refused it too.
     $third = createShortURL('https://example.com/sgc-once-default', [
         'orgHandle'  => '[default]',
         'customCode' => 'sgconce',
     ]);
     assert_false($third['success'], 'Somebody with no organisation is refused it too');
 
+    // Check exactly one link holds the code and the shared address opens the first one.
     assert_same(1, g2ml_sgc_shared_count($db, 'sgconce'), 'Exactly one link holds the code on g2my.link');
     assert_same('https://example.com/sgc-once-a', resolveShortCode('g2my.link', 'sgconce')['destination'], 'And g2my.link opens organisation A\'s link');
 
+    // Remove the test links.
     g2ml_sgc_clean($db);
 });
 
+// Test: #289: a code the default organisation holds cannot be taken by an organisation member
 test('#289: a code the default organisation holds cannot be taken by an organisation member', function () use ($db): void
 {
     g2ml_sgc_clean($db);
 
+    // Let the default organisation take the code first.
     $first = createShortURL('https://example.com/sgc-default-first', [
         'orgHandle'  => '[default]',
         'customCode' => 'sgcdeffirst',
     ]);
     assert_true($first['success'], 'The default organisation takes the code');
 
+    // Check an organisation member is refused the same code, also through the API.
     $second = createShortURL('https://example.com/sgc-member-second', [
         'orgHandle'  => 'sgcorga',
         'customCode' => 'sgcdeffirst',
@@ -546,6 +596,7 @@ test('#289: a code the default organisation holds cannot be taken by an organisa
     assert_contains('already taken', (string) $second['error'], 'As "already taken"');
     assert_true(g2ml_sgc_link($db, 'sgcorga', 'sgcdeffirst') === null, 'No row was written for the refused link');
 
+    // Remove the test links.
     g2ml_sgc_clean($db);
 });
 
@@ -556,12 +607,14 @@ test('#289: an organisation with its own verified domain keeps its own codes the
 {
     g2ml_sgc_clean($db);
 
+    // Let the first organisation take the code on the shared domain.
     $shared = createShortURL('https://example.com/sgc-shared-holder', [
         'orgHandle'  => 'sgcorga',
         'customCode' => 'sgcownsame',
     ]);
     assert_true($shared['success'], 'Organisation A holds the code on g2my.link');
 
+    // Check an organisation with its own domain may use the same code there, on its own address.
     $own = createShortURL('https://example.com/sgc-own-domain', [
         'orgHandle'  => 'sgcown',
         'customCode' => 'sgcownsame',
@@ -569,17 +622,21 @@ test('#289: an organisation with its own verified domain keeps its own codes the
     assert_true($own['success'], 'The organisation with its own domain may use the same code on its own domain');
     assert_same('https://sgc-own.test/sgcownsame', $own['shortURL'], 'Its address is on its own domain');
 
+    // Check that link does not use up a shared code.
     $row = g2ml_sgc_link($db, 'sgcown', 'sgcownsame');
     assert_true($row['sharedShortCode'] === null, 'Its link does not use up a g2my.link code');
 
+    // Check its own domain opens its own link and counts it for it.
     $onOwnDomain = resolveShortCode('sgc-own.test', 'sgcownsame');
     assert_same('success', $onOwnDomain['status'], 'Its own domain opens its own link');
     assert_same('https://example.com/sgc-own-domain', $onOwnDomain['destination'], 'With its own destination');
     assert_same('sgcown', $onOwnDomain['orgHandle'], 'Counted for it');
 
+    // Check the shared domain still opens the first organisation's link.
     $onShared = resolveShortCode('g2my.link', 'sgcownsame');
     assert_same('https://example.com/sgc-shared-holder', $onShared['destination'], 'g2my.link still opens organisation A\'s link');
 
+    // Check a code used only on the own domain does not open on the shared domain.
     $onlyOwn = createShortURL('https://example.com/sgc-own-only', [
         'orgHandle'  => 'sgcown',
         'customCode' => 'sgcownonly',
@@ -587,9 +644,11 @@ test('#289: an organisation with its own verified domain keeps its own codes the
     assert_true($onlyOwn['success'], 'A code only the own-domain organisation uses');
     assert_same('not_found', resolveShortCode('g2my.link', 'sgcownonly')['status'], 'does not open on g2my.link');
 
+    // Remove the test links.
     g2ml_sgc_clean($db);
 });
 
+// Test: #289: a g2my.link link made before an organisation had its own domain also opens on that domain
 test('#289: a g2my.link link made before an organisation had its own domain also opens on that domain', function () use ($db): void
 {
     g2ml_sgc_clean($db);
@@ -597,9 +656,11 @@ test('#289: a g2my.link link made before an organisation had its own domain also
     // Made while the organisation used the shared codes.
     g2ml_sgc_seed($db, 'sgcown', 'sgcbefore', 'sgcbefore', 'https://example.com/sgc-before-domain', 1);
 
+    // Check the older link opens on the shared domain and on the organisation's own domain.
     assert_same('success', resolveShortCode('g2my.link', 'sgcbefore')['status'], 'It still opens on g2my.link, the address people were given');
     assert_same('success', resolveShortCode('sgc-own.test', 'sgcbefore')['status'], 'And on the organisation\'s own domain');
 
+    // Remove the test links.
     g2ml_sgc_clean($db);
 });
 
@@ -610,12 +671,14 @@ test('#289: a click on an organisation member\'s g2my.link link appears in the o
 {
     g2ml_sgc_clean($db);
 
+    // Create a link and check it worked.
     $created = createShortURL('https://example.com/sgc-stats', [
         'orgHandle'  => 'sgcorga',
         'customCode' => 'sgcstats',
     ]);
     assert_true($created['success'], 'The link is created');
 
+    // Resolve it and check it opens.
     $resolved = resolveShortCode('g2my.link', 'sgcstats');
     assert_same('success', $resolved['status'], 'It opens');
 
@@ -626,6 +689,7 @@ test('#289: a click on an organisation member\'s g2my.link link appears in the o
         'destinationURL' => $resolved['destination'],
     ]);
 
+    // Check the click-count update finds exactly the organisation's row.
     $updated = dbUpdate(
         'UPDATE `tblShortURLs` SET `clickCount` = `clickCount` + 1, `lastClickAt` = NOW() WHERE `shortCode` = ? AND `orgHandle` = ?',
         'ss',
@@ -634,14 +698,17 @@ test('#289: a click on an organisation member\'s g2my.link link appears in the o
     assert_same(1, $updated, 'The redirect page\'s click-count update finds exactly the organisation\'s row');
     assert_same(1, (int) g2ml_sgc_link($db, 'sgcorga', 'sgcstats')['clickCount'], 'Its click count went up');
 
+    // Check the organisation's statistics show the click.
     $from   = gmdate('Y-m-d H:i:s', time() - 172800);
     $to     = gmdate('Y-m-d H:i:s', time() + 172800);
     $totals = g2ml_analyticsTotals('sgcorga', 'sgcstats', $from, $to);
     assert_same(1, $totals['totalClicks'], 'The organisation\'s statistics show the click');
 
+    // Check the default organisation does not get the click.
     $defaultTotals = g2ml_analyticsTotals('[default]', 'sgcstats', $from, $to);
     assert_same(0, $defaultTotals['totalClicks'], 'The default organisation does not get it');
 
+    // Remove the test links.
     g2ml_sgc_clean($db);
 });
 
@@ -657,6 +724,7 @@ test('#289: an alias on a shared link only follows the owner\'s own links', func
     g2ml_sgc_seed($db, '[default]', 'sgcaliast', 'sgcaliast', 'https://example.com/sgc-default-target', 1);
     g2ml_sgc_seed($db, 'sgcorga', 'sgcaliasa', 'sgcaliasa', null, 1, 'sgcaliast');
 
+    // Check an alias to a code the owner does not have does not jump into the default organisation's link.
     $jump = resolveShortCode('g2my.link', 'sgcaliasa');
     assert_same('not_found', $jump['status'], 'It does not jump into the default organisation\'s link');
     assert_same('sgcorga', $jump['orgHandle'], 'And reports the owner');
@@ -664,32 +732,40 @@ test('#289: an alias on a shared link only follows the owner\'s own links', func
     // Now A has its own target: the alias reaches it.
     g2ml_sgc_seed($db, 'sgcorga', 'sgcaliast', null, 'https://example.com/sgc-own-target', 1);
 
+    // Check the alias reaches the owner's own target and not the default organisation's.
     $own = resolveShortCode('g2my.link', 'sgcaliasa');
     assert_same('success', $own['status'], 'The alias reaches the owner\'s own target');
     assert_same('https://example.com/sgc-own-target', $own['destination'], 'Not the default organisation\'s');
 
+    // Remove the test links.
     g2ml_sgc_clean($db);
 });
 
+// Test: #289: a disabled shared link sends visitors to its owner's fallback address, or the default one when it has none
 test('#289: a disabled shared link sends visitors to its owner\'s fallback address, or the default one when it has none', function () use ($db): void
 {
     g2ml_sgc_clean($db);
 
+    // Add two disabled links, one whose owner has a fallback address and one whose owner has none.
     g2ml_sgc_seed($db, 'sgcorga', 'sgcoff', 'sgcoff', 'https://example.com/sgc-off', 0);
     g2ml_sgc_seed($db, 'sgcnofb', 'sgcoffnofb', 'sgcoffnofb', 'https://example.com/sgc-off-nofb', 0);
 
+    // Check the disabled link sends the visitor to the owner's fallback address.
     $withFallback = resolveShortCode('g2my.link', 'sgcoff');
     assert_same('inactive', $withFallback['status'], 'The link is reported disabled');
     assert_same('https://example.com/sgcorga-fallback', $withFallback['destination'], 'The visitor goes to the owner\'s fallback');
 
+    // Check an owner with no fallback leaves the visitor on the default fallback.
     $withoutFallback = resolveShortCode('g2my.link', 'sgcoffnofb');
     assert_same('inactive', $withoutFallback['status'], 'Disabled');
     assert_same('https://go2my.link/fallback', $withoutFallback['destination'], 'An owner without a fallback leaves the default one');
 
+    // Check an unknown code is not found and is reported under the default organisation.
     $missing = resolveShortCode('g2my.link', 'sgcnobodyhasthis');
     assert_same('not_found', $missing['status'], 'An unknown code is not found');
     assert_same('[default]', $missing['orgHandle'], 'and reported under [default], as before');
 
+    // Remove the test links.
     g2ml_sgc_clean($db);
 });
 
@@ -700,23 +776,28 @@ test('#289: the info page finds an organisation member\'s g2my.link link, and an
 {
     g2ml_sgc_clean($db);
 
+    // Add three links: two with the same code on different domains, and one for another organisation.
     g2ml_sgc_seed($db, 'sgcorga', 'sgcinfo', 'sgcinfo', 'https://example.com/sgc-info-shared', 1);
     g2ml_sgc_seed($db, 'sgcown', 'sgcinfo', null, 'https://example.com/sgc-info-own', 1);
     g2ml_sgc_seed($db, 'sgcorgb', 'sgcinfob', 'sgcinfob', 'https://example.com/sgc-info-b', 1);
 
+    // Check the shared address finds the shared link.
     $shared = g2ml_findLinkForInfo('sgcinfo', '');
     assert_true(is_array($shared), 'g2my.link/sgcinfo is found (it used to be "no link found")');
     assert_same('https://example.com/sgc-info-shared', $shared['destinationURL'], 'It is the link g2my.link opens');
     assert_same('g2my.link', $shared['shortDomain'], 'Shown on g2my.link');
 
+    // Check the own domain finds the own link.
     $own = g2ml_findLinkForInfo('sgcinfo', 'sgc-own.test');
     assert_true(is_array($own), 'sgc-own.test/sgcinfo is found');
     assert_same('https://example.com/sgc-info-own', $own['destinationURL'], 'It is the own-domain link');
     assert_same('sgc-own.test', $own['shortDomain'], 'Shown on the organisation\'s domain');
 
+    // Check an unverified domain finds nothing and the shared domain finds the shared link.
     assert_true(g2ml_findLinkForInfo('sgcinfob', 'sgc-unverified.test') === null, 'An unverified domain finds nothing, as following it would');
     assert_true(g2ml_findLinkForInfo('sgcinfob', 'g2my.link') !== null, 'g2my.link given as the domain finds the shared link');
 
+    // Remove the test links.
     g2ml_sgc_clean($db);
 });
 
@@ -727,6 +808,7 @@ test('#289: two creations of the same g2my.link code at once — the second wait
 {
     g2ml_sgc_clean($db);
 
+    // Open two database connections.
     $first  = g2ml_sgc_connect($g2mlSgcConnection);
     $second = g2ml_sgc_connect($g2mlSgcConnection);
 
@@ -762,10 +844,13 @@ test('#289: two creations of the same g2my.link code at once — the second wait
         $ready    = mysqli_poll($readable, $errors, $rejected, 0, 500000);
         assert_same(0, $ready, 'The second creation is waiting on the first, not racing past it');
 
+        // Let the first creation finish.
         mysqli_commit($first);
 
+        // Check the second then fails with a duplicate-key error.
         assert_same(1062, g2ml_sgc_reap_errno($second), 'Once the first is committed, the second fails with a duplicate-key error, which createShortURL() turns into "taken" or a retry');
 
+        // Check exactly one link holds the code.
         assert_same(1, g2ml_sgc_shared_count($db, 'sgcrace'), 'Exactly one link holds the code');
     }
     finally
@@ -776,12 +861,15 @@ test('#289: two creations of the same g2my.link code at once — the second wait
     }
 });
 
+// Test: #289: the database itself refuses a second row with the same g2my.link code, and a mismatched code
 test('#289: the database itself refuses a second row with the same g2my.link code, and a mismatched code', function () use ($db): void
 {
     g2ml_sgc_clean($db);
 
+    // Add a link that holds the shared code.
     g2ml_sgc_seed($db, 'sgcorga', 'sgcdup', 'sgcdup', 'https://example.com/sgc-dup-a', 1);
 
+    // Try to give the same shared code to another organisation.
     $duplicate = g2ml_sgc_errno_of(
         $db,
         "INSERT INTO `tblShortURLs` (`orgHandle`, `shortCode`, `sharedShortCode`, `destinationURL`, `destinationType`, `isActive`) "
@@ -795,11 +883,13 @@ test('#289: the database itself refuses a second row with the same g2my.link cod
     // else. Nothing in the product reads this number.
     $checkBrokenErrno = 3819;
 
+    // MariaDB reports a broken check with a different error number, so use that one for it.
     if (g2ml_test_db_is_mariadb($db))
     {
         $checkBrokenErrno = 4025;
     }
 
+    // Try to add a row that opens under a code other than its own.
     $mismatch = g2ml_sgc_errno_of(
         $db,
         "INSERT INTO `tblShortURLs` (`orgHandle`, `shortCode`, `sharedShortCode`, `destinationURL`, `destinationType`, `isActive`) "
@@ -807,6 +897,7 @@ test('#289: the database itself refuses a second row with the same g2my.link cod
     );
     assert_same($checkBrokenErrno, $mismatch, 'A row cannot open on g2my.link under a code other than its own: refused by CK_url_shared_code_matches');
 
+    // Remove the test links.
     g2ml_sgc_clean($db);
 });
 
@@ -828,6 +919,7 @@ function g2ml_sgc_run_sql_file(mysqli $db, string $path, string $database): arra
 {
     $sql = file_get_contents($path);
 
+    // Stop with an error when the migration file could not be read.
     if ($sql === false)
     {
         throw new RuntimeException('Could not read ' . $path);
@@ -841,48 +933,59 @@ function g2ml_sgc_run_sql_file(mysqli $db, string $path, string $database): arra
         throw new RuntimeException('Could not select ' . $database . ': ' . mysqli_error($db));
     }
 
+    // Start an empty list of result sets.
     $resultSets = [];
 
+    // Run the whole file, stopping with an error when its first statement fails.
     if (mysqli_multi_query($db, $sql) === false)
     {
         throw new RuntimeException('Migration failed at the first statement: ' . mysqli_error($db));
     }
 
+    // Read each result the file gives.
     while (true)
     {
         $result = mysqli_store_result($db);
 
+        // Keep the rows of a result that has rows.
         if ($result instanceof mysqli_result)
         {
             $rows = [];
 
+            // Read each row.
             while (true)
             {
                 $row = mysqli_fetch_assoc($result);
 
+                // Stop reading when there are no more rows.
                 if ($row === null || $row === false)
                 {
                     break;
                 }
 
+                // Keep the row.
                 $rows[] = $row;
             }
 
+            // Keep the rows and free the result.
             $resultSets[] = $rows;
             mysqli_free_result($result);
         }
 
+        // Stop when there are no more results.
         if (mysqli_more_results($db) === false)
         {
             break;
         }
 
+        // Move to the next result, stopping with an error when it fails.
         if (mysqli_next_result($db) === false)
         {
             throw new RuntimeException('Migration failed part-way: ' . mysqli_error($db));
         }
     }
 
+    // Stop with an error when the file ended in an error.
     if (mysqli_errno($db) !== 0)
     {
         throw new RuntimeException('Migration failed: ' . mysqli_error($db));
@@ -913,13 +1016,16 @@ function g2ml_sgc_report(array $resultSets, string $labelStart): ?array
     return null;
 }
 
+// Test: #289: migration 044 brings an old table up to date, keeps working links, and lists clashing codes
 test('#289: migration 044 brings an old table up to date, keeps working links, and lists clashing codes', function () use ($db, $database): void
 {
     $scratch       = 'g2ml_sgc_migration_test';
     $migrationPath = dirname(__DIR__, 2) . '/web/_sql/migrations/044_shared_g2my_codes.sql';
 
+    // Check the migration file exists.
     assert_true(is_file($migrationPath), 'web/_sql/migrations/044_shared_g2my_codes.sql exists');
 
+    // Make a fresh scratch database.
     g2ml_sgc_exec($db, 'DROP DATABASE IF EXISTS `' . $scratch . '`');
     g2ml_sgc_exec($db, 'CREATE DATABASE `' . $scratch . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
 
@@ -930,6 +1036,7 @@ test('#289: migration 044 brings an old table up to date, keeps working links, a
         g2ml_sgc_exec($db, 'CREATE TABLE `' . $scratch . '`.`tblShortURLs` LIKE `' . $database . '`.`tblShortURLs`');
         g2ml_sgc_exec($db, 'CREATE TABLE `' . $scratch . '`.`tblOrgShortDomains` LIKE `' . $database . '`.`tblOrgShortDomains`');
 
+        // Find the names of the check constraints on the copy.
         $checks = g2ml_sgc_rows(
             $db,
             "SELECT `CONSTRAINT_NAME` FROM information_schema.TABLE_CONSTRAINTS "
@@ -949,6 +1056,7 @@ test('#289: migration 044 brings an old table up to date, keeps working links, a
             g2ml_sgc_exec($db, 'ALTER TABLE `' . $scratch . '`.`tblShortURLs` DROP CONSTRAINT `' . $check['CONSTRAINT_NAME'] . '`');
         }
 
+        // Take the copied table back to its shape before the change.
         g2ml_sgc_exec($db, 'ALTER TABLE `' . $scratch . '`.`tblShortURLs` DROP INDEX `UQ_url_shared_code`');
         g2ml_sgc_exec($db, 'ALTER TABLE `' . $scratch . '`.`tblShortURLs` DROP COLUMN `sharedShortCode`');
 
@@ -969,13 +1077,16 @@ test('#289: migration 044 brings an old table up to date, keeps working links, a
             . "('mgorgc', 'mgcode4', 'https://example.com/c4', 0), "
             . "('mgorgd', 'mgcode4', 'https://example.com/d4', 1)");
 
+        // Add the verified domains the migration reads.
         g2ml_sgc_exec($db, 'INSERT INTO `' . $scratch . '`.`tblOrgShortDomains` (`orgHandle`, `shortDomain`, `isDefault`, `isActive`, `verificationStatus`) VALUES '
             . "('[default]', 'g2my.link', 1, 1, 'verified'), "
             . "('mgown', 'mg-own.test', 1, 1, 'verified'), "
             . "('mgorgb', 'mg-pending.test', 1, 0, 'pending')");
 
+        // Run the migration the first time.
         $firstRun = g2ml_sgc_run_sql_file($db, $migrationPath, $scratch);
 
+        // Read where each old row ended up.
         $placement = g2ml_sgc_rows(
             $db,
             'SELECT `orgHandle`, `shortCode`, `sharedShortCode` FROM `' . $scratch . '`.`tblShortURLs` ORDER BY `urlUID`',
@@ -983,6 +1094,7 @@ test('#289: migration 044 brings an old table up to date, keeps working links, a
             []
         );
 
+        // List where each row should end up.
         $expected = [
             ['[default]', 'mgcode1', 'mgcode1'],
             ['mgorga', 'mgcode1', null],
@@ -993,14 +1105,17 @@ test('#289: migration 044 brings an old table up to date, keeps working links, a
             ['mgorgd', 'mgcode4', 'mgcode4'],
         ];
 
+        // Check every old row is still there.
         assert_same(count($expected), count($placement), 'Every old row is still there');
 
+        // Check each row's organisation and shared code are as expected.
         foreach ($expected as $index => $expectedRow)
         {
             assert_same($expectedRow[0], $placement[$index]['orgHandle'], 'Row ' . $index . ' organisation');
             assert_same($expectedRow[2], $placement[$index]['sharedShortCode'], 'Row ' . $index . ' (' . $expectedRow[0] . ' ' . $expectedRow[1] . ') g2my.link code');
         }
 
+        // Check the migration printed the three links it left out and who holds each code.
         $leftOut = g2ml_sgc_report($firstRun, 'Migration 044 — links left off');
         assert_true($leftOut !== null, 'The migration prints the left-out links');
         assert_same(3, count($leftOut), 'Three links are left out: mgorga mgcode1, mgorgb mgcode2, mgorgc mgcode4');
@@ -1008,9 +1123,11 @@ test('#289: migration 044 brings an old table up to date, keeps working links, a
         assert_same('mgorga', $leftOut[1]['holderOrgHandle'], 'mgcode2 is held by mgorga');
         assert_same('mgorgd', $leftOut[2]['holderOrgHandle'], 'mgcode4 is held by mgorgd, the active one');
 
+        // Check no code was left mismatched.
         $mismatched = g2ml_sgc_report($firstRun, 'Migration 044 — mismatched');
         assert_same(0, (int) $mismatched[0]['mismatched'], 'No mismatched codes');
 
+        // Count the column, the unique key and the check the migration should have added.
         $structure = g2ml_sgc_rows(
             $db,
             "SELECT "
@@ -1032,8 +1149,10 @@ test('#289: migration 044 brings an old table up to date, keeps working links, a
             . "('mgorgb', 'mgcode5', 'https://example.com/b5', 1), "
             . "('[default]', 'mgcode2', 'https://example.com/d2', 1)");
 
+        // Run the migration a second time.
         $secondRun = g2ml_sgc_run_sql_file($db, $migrationPath, $scratch);
 
+        // Read the shared code of the late row.
         $late = g2ml_sgc_rows(
             $db,
             'SELECT `sharedShortCode` FROM `' . $scratch . "`.`tblShortURLs` WHERE `orgHandle` = 'mgorgb' AND `shortCode` = 'mgcode5'",
@@ -1042,11 +1161,13 @@ test('#289: migration 044 brings an old table up to date, keeps working links, a
         );
         assert_same('mgcode5', $late[0]['sharedShortCode'], 'A second run puts the late row on g2my.link');
 
+        // Check the second run lists the earlier three plus the late default-organisation row.
         $leftOutAgain = g2ml_sgc_report($secondRun, 'Migration 044 — links left off');
         assert_same(4, count($leftOutAgain), 'The second run lists the same three plus the late default-organisation row');
         assert_same('[default]', $leftOutAgain[2]['leftOutOrgHandle'], 'The late [default] mgcode2 row is listed');
         assert_same('mgorga', $leftOutAgain[2]['holderOrgHandle'], 'beside mgorga, which holds the code');
 
+        // Check the default organisation still keeps its code.
         $unchanged = g2ml_sgc_rows(
             $db,
             'SELECT `sharedShortCode` FROM `' . $scratch . "`.`tblShortURLs` WHERE `orgHandle` = '[default]' AND `shortCode` = 'mgcode1'",

@@ -40,6 +40,7 @@
 
 declare(strict_types=1);
 
+// Do nothing when there is no database connection.
 if (!isset($db) || !($db instanceof mysqli))
 {
     return;
@@ -54,25 +55,30 @@ function g2mlAgeServeTest_ports(): array
 {
     static $ports = null;
 
+    // Find the test site.
     $site = g2mlDebugTest_site();
 
     // Other tests rewrite the credentials in the shared copy (one points them
     // at an address with no database), so write the good ones each time.
     g2mlDebugTest_credentials($site['web'], g2ml_test_env('G2ML_TEST_DB_HOST', '127.0.0.1'));
 
+    // Return the ports already found when the servers are running.
     if ($ports !== null)
     {
         return $ports;
     }
 
+    // List the two web roots to serve.
     $roots = array(
         'short' => $site['web'] . '/G2My.Link/public_html',
         'pages' => $site['web'] . '/Lnks.page/public_html',
     );
 
+    // Start empty lists of ports and server processes.
     $ports     = array();
     $processes = array();
 
+    // For each web root, find a free port.
     foreach ($roots as $name => $root)
     {
         $probe = stream_socket_server('tcp://127.0.0.1:0');
@@ -99,22 +105,27 @@ function g2mlAgeServeTest_ports(): array
             $pipes
         );
 
+        // Count the tries to reach the server.
         $tries = 0;
 
+        // Try to connect to the new server, up to 100 times.
         while ($tries < 100)
         {
             $connection = @fsockopen('127.0.0.1', $port);
 
+            // Stop trying once the server answers.
             if ($connection !== false)
             {
                 fclose($connection);
                 break;
             }
 
+            // Wait briefly and count the try.
             usleep(50000);
             $tries++;
         }
 
+        // Remember the port and the process for this web root.
         $ports[$name] = $port;
         $processes[]  = $process;
     }
@@ -145,18 +156,22 @@ function g2mlAgeServeTest_request(string $root, string $host, string $path, arra
     $ports   = g2mlAgeServeTest_ports();
     $headers = 'Host: ' . $host . "\r\n";
 
+    // Add a cookie header when there are cookies to send.
     if (count($cookies) > 0)
     {
         $pairs = array();
 
+        // Join each cookie name and value.
         foreach ($cookies as $name => $value)
         {
             $pairs[] = $name . '=' . $value;
         }
 
+        // Add the joined cookies to the headers.
         $headers .= 'Cookie: ' . implode('; ', $pairs) . "\r\n";
     }
 
+    // Start with a plain GET request that does not follow redirects.
     $options = array(
         'method'          => 'GET',
         'ignore_errors'   => true,
@@ -164,6 +179,7 @@ function g2mlAgeServeTest_request(string $root, string $host, string $path, arra
         'timeout'         => 20,
     );
 
+    // Turn it into a form POST when there is data to send.
     if ($post !== null)
     {
         $options['method']  = 'POST';
@@ -171,8 +187,10 @@ function g2mlAgeServeTest_request(string $root, string $host, string $path, arra
         $headers           .= "Content-Type: application/x-www-form-urlencoded\r\n";
     }
 
+    // Add the headers to the options.
     $options['header'] = $headers;
 
+    // Open the address on the local server.
     $stream = fopen(
         'http://127.0.0.1:' . $ports[$root] . $path,
         'r',
@@ -180,19 +198,30 @@ function g2mlAgeServeTest_request(string $root, string $host, string $path, arra
         stream_context_create(array('http' => $options))
     );
 
+    // Stop with an error when there was no answer.
     if ($stream === false)
     {
         throw new RuntimeException('No answer for ' . $host . $path);
     }
 
+    // Read the headers and body, then close the stream.
     $meta = stream_get_meta_data($stream);
     $body = (string) stream_get_contents($stream);
     fclose($stream);
 
+    // Read the status code from the first header line.
     preg_match('/^HTTP\/\S+ (\d{3})/', (string) $meta['wrapper_data'][0], $matches);
 
+    // Use the status code the pattern found, or 0 when it found none.
+    $statusCode = 0; // No status code found yet.
+    if (isset($matches[1]))
+    {
+        $statusCode = (int) $matches[1]; // The code from the first header line.
+    }
+
+    // Give back the status, the headers and the body.
     return array(
-        'status'  => (int) ($matches[1] ?? 0),
+        'status'  => $statusCode,
         'headers' => $meta['wrapper_data'],
         'body'    => $body,
     );
@@ -208,6 +237,7 @@ function g2mlAgeServeTest_setCookieLine(array $response, string $name): string
 {
     $found = '';
 
+    // Find the last Set-Cookie line for this cookie name.
     foreach ($response['headers'] as $line)
     {
         if (stripos($line, 'Set-Cookie: ' . $name . '=') === 0)
@@ -226,7 +256,17 @@ function g2mlAgeServeTest_cookieValue(string $line): string
 {
     $pair = explode(';', substr($line, strlen('Set-Cookie: ')))[0];
 
-    return explode('=', $pair, 2)[1] ?? '';
+    // Split the pair at the first equals sign.
+    $cookiePairParts = explode('=', $pair, 2);
+
+    // Give back the value part when there is one.
+    if (isset($cookiePairParts[1]))
+    {
+        return $cookiePairParts[1]; // The value after the equals sign.
+    }
+
+    // There was no equals sign, so there is no value.
+    return '';
 }
 
 /**
@@ -255,15 +295,19 @@ function g2mlAgeServeTest_fixture(mysqli $db, string $domain, string $slug, int 
         . "ON DUPLICATE KEY UPDATE `orgName` = VALUES(`orgName`)"
     );
 
+    // Remove any earlier test domain and page.
     g2ml_lpcdf_delete_short_domain($db, $domain);
     g2ml_lpcdf_delete_page($db, $slug);
 
+    // Make a template and a published page.
     $templateUID = g2ml_lpcdf_insert_template($db, 'lpcdf-test-template');
     $pageUID     = g2ml_lpcdf_insert_page($db, 'agegateserveorg', $slug, 'Age Serve Page Title', $templateUID, 1, 1);
 
+    // Add one plain link and one link that will be marked.
     g2ml_lpcdf_insert_item($db, $pageUID, 'Plain Link Title', 'https://example.com/plain-destination');
     g2ml_lpcdf_insert_item($db, $pageUID, 'Marked Link Title', 'https://example.com/marked-destination');
 
+    // Mark the second link as needing the age check, using the given flag.
     $statement = mysqli_prepare(
         $db,
         'UPDATE `tblLinksPageItems` SET `requiresAgeGate` = ? WHERE `pageUID` = ? AND `itemTitle` = ?'
@@ -273,6 +317,7 @@ function g2mlAgeServeTest_fixture(mysqli $db, string $domain, string $slug, int 
     mysqli_stmt_execute($statement);
     mysqli_stmt_close($statement);
 
+    // Add a verified domain for the page.
     g2ml_lpcdf_insert_verified_domain($db, 'agegateserveorg', $domain, $pageUID);
 }
 
@@ -296,6 +341,7 @@ function g2mlAgeServeTest_assertGated(array $response, string $label): void
     assert_same(200, $response['status'], $label . ': status');
     assert_contains('lp-agegate-confirm', $response['body'], $label . ': the confirmation step is shown');
 
+    // Check none of the hidden texts appear before the visitor confirms.
     foreach (array('plain-destination', 'marked-destination', 'Plain Link Title', 'Marked Link Title', 'Age Serve Page Title') as $hidden)
     {
         assert_true(strpos($response['body'], $hidden) === false, $label . ': must not show "' . $hidden . '" before confirmation');
@@ -318,6 +364,7 @@ function g2mlAgeServeTest_visit(string $root, string $host, string $entryPath, s
     $sessionName = g2ml_sessionCookieName(g2ml_environmentForHost($host));
     $label       = $host . $entryPath;
 
+    // Visit the entry address, check the age gate is shown and the form posts to the right address.
     $first = g2mlAgeServeTest_request($root, $host, $entryPath);
     g2mlAgeServeTest_assertGated($first, $label . ' first visit');
     assert_contains('<form method="POST" action="' . $confirmPath . '">', $first['body'], $label . ': form address');
@@ -329,9 +376,11 @@ function g2mlAgeServeTest_visit(string $root, string $host, string $entryPath, s
     assert_true(stripos($sessionLine, '; secure') !== false, $label . ': the session cookie is Secure');
     assert_true(stripos($sessionLine, 'HttpOnly') !== false, $label . ': the session cookie is HttpOnly');
 
+    // Read the form's token.
     $token = g2mlAgeServeTest_formToken($first['body']);
     assert_true($token !== '', $label . ': the form carries a token');
 
+    // Keep the session cookie the first visit gave.
     $cookies = array($sessionName => g2mlAgeServeTest_cookieValue($sessionLine));
 
     // A confirmation with no token, a wrong token, a token sent as a list, or
@@ -343,10 +392,12 @@ function g2mlAgeServeTest_visit(string $root, string $host, string $entryPath, s
         'no session'    => array(array(), array('g2ml_agegate_confirm' => '1', '_csrf_token' => $token)),
     );
 
+    // Try each refused confirmation.
     foreach ($refused as $name => $case)
     {
         $response = g2mlAgeServeTest_request($root, $host, $confirmRequest, $case[0], $case[1]);
 
+        // Check the refusal sets no confirmation cookie, shows no link and redirects.
         assert_same('', g2mlAgeServeTest_setCookieLine($response, 'g2ml_agegate'), $label . ' ' . $name . ': no confirmation cookie');
         assert_true(strpos($response['body'], 'destination') === false, $label . ' ' . $name . ': no link in the answer');
         assert_true($response['status'] >= 300 && $response['status'] < 400, $label . ' ' . $name . ': redirects, got ' . $response['status']);
@@ -361,6 +412,7 @@ function g2mlAgeServeTest_visit(string $root, string $host, string $entryPath, s
     $again = g2mlAgeServeTest_request($root, $host, $entryPath, $cookies);
     $token = g2mlAgeServeTest_formToken($again['body']);
 
+    // Send a good confirmation with the token and the session.
     $confirmed = g2mlAgeServeTest_request(
         $root,
         $host,
@@ -369,28 +421,35 @@ function g2mlAgeServeTest_visit(string $root, string $host, string $entryPath, s
         array('g2ml_agegate_confirm' => '1', '_csrf_token' => $token)
     );
 
+    // Check the good confirmation redirects to the right place.
     assert_true($confirmed['status'] >= 300 && $confirmed['status'] < 400, $label . ': a good confirmation redirects, got ' . $confirmed['status']);
     assert_true(in_array('Location: ' . $confirmPath, $confirmed['headers'], true), $label . ': redirects to ' . $confirmPath);
 
+    // Check the confirmation cookie is set, and has no Domain, and is Secure and HttpOnly.
     $gateLine = g2mlAgeServeTest_setCookieLine($confirmed, 'g2ml_agegate');
     assert_true($gateLine !== '', $label . ': the confirmation cookie is set');
     assert_true(stripos($gateLine, 'domain=') === false, $label . ': the confirmation cookie carries no Domain: ' . $gateLine);
     assert_true(stripos($gateLine, '; secure') !== false, $label . ': the confirmation cookie is Secure');
     assert_true(stripos($gateLine, 'HttpOnly') !== false, $label . ': the confirmation cookie is HttpOnly');
 
+    // Keep the confirmation cookie with the session cookie.
     $cookies['g2ml_agegate'] = g2mlAgeServeTest_cookieValue($gateLine);
 
+    // Visit the entry address again with the cookies.
     $page = g2mlAgeServeTest_request($root, $host, $entryPath, $cookies);
 
+    // Check the page is now shown, with both links.
     assert_same(200, $page['status'], $label . ': the page after confirmation');
     assert_contains('https://example.com/marked-destination', $page['body'], $label . ': the marked link is shown');
     assert_contains('https://example.com/plain-destination', $page['body'], $label . ': the other link is shown');
 }
 
+// Test: age gate (#229): the root of a partner domain asks for confirmation before showing the page
 test('age gate (#229): the root of a partner domain asks for confirmation before showing the page', function () use ($db): void
 {
     g2mlAgeServeTest_fixture($db, 'agegate-root.test', 'agegate-root-page', 1);
 
+    // Visit the root of the partner domain and always clean up afterwards.
     try
     {
         g2mlAgeServeTest_visit('short', 'agegate-root.test', '/', '/', '/');
@@ -401,6 +460,7 @@ test('age gate (#229): the root of a partner domain asks for confirmation before
     }
 });
 
+// Test: age gate (#229): an unknown path on a partner domain asks for confirmation too
 test('age gate (#229): an unknown path on a partner domain asks for confirmation too', function () use ($db): void
 {
     g2mlAgeServeTest_fixture($db, 'agegate-path.test', 'agegate-path-page', 1);
@@ -416,6 +476,7 @@ test('age gate (#229): an unknown path on a partner domain asks for confirmation
     }
 });
 
+// Make the test page that needs the age check.
 test('age gate (#229): lnks.page asks for confirmation as before', function () use ($db): void
 {
     g2mlAgeServeTest_fixture($db, 'agegate-main.test', 'agegate-main-page', 1);
@@ -432,16 +493,19 @@ test('age gate (#229): lnks.page asks for confirmation as before', function () u
     }
 });
 
+// Test: age gate (#229): a page with no adult link is shown straight away on a partner domain
 test('age gate (#229): a page with no adult link is shown straight away on a partner domain', function () use ($db): void
 {
     g2mlAgeServeTest_fixture($db, 'agegate-open.test', 'agegate-open-page', 0);
 
+    // Visit the root and an unknown path, and always clean up afterwards.
     try
     {
         foreach (array('/', '/index.php?code=agegatenosuchcode') as $path)
         {
             $response = g2mlAgeServeTest_request('short', 'agegate-open.test', $path);
 
+            // Check the page is shown at once with the adult link and no confirmation step.
             assert_same(200, $response['status'], $path);
             assert_contains('https://example.com/marked-destination', $response['body'], $path);
             assert_true(strpos($response['body'], 'lp-agegate-confirm') === false, $path . ': no confirmation step');

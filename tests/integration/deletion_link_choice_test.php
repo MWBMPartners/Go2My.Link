@@ -46,62 +46,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlLinkChoiceTestHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use a local address when no database host is given.
     if ($g2mlLinkChoiceTestHost === false || $g2mlLinkChoiceTestHost === '')
     {
         $g2mlLinkChoiceTestHost = '127.0.0.1';
     }
 
+    // Set the database host.
     define('DB_HOST', $g2mlLinkChoiceTestHost);
 }
 
+// Set the database port from the environment, or 3306.
 if (!defined('DB_PORT'))
 {
     $g2mlLinkChoiceTestPortRaw = getenv('G2ML_TEST_DB_PORT');
 
+    // Use 3306 when the port is not given.
     if ($g2mlLinkChoiceTestPortRaw === false || $g2mlLinkChoiceTestPortRaw === '')
     {
         $g2mlLinkChoiceTestPortRaw = '3306';
     }
 
+    // Set the database port.
     define('DB_PORT', (int) $g2mlLinkChoiceTestPortRaw);
 }
 
+// Set the database user from the environment, or root.
 if (!defined('DB_USER'))
 {
     $g2mlLinkChoiceTestUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use root when no user is given.
     if ($g2mlLinkChoiceTestUser === false || $g2mlLinkChoiceTestUser === '')
     {
         $g2mlLinkChoiceTestUser = 'root';
     }
 
+    // Set the database user.
     define('DB_USER', $g2mlLinkChoiceTestUser);
 }
 
+// Set the database password from the environment, or an empty one.
 if (!defined('DB_PASS'))
 {
     $g2mlLinkChoiceTestPass = getenv('G2ML_TEST_DB_PASS');
 
+    // Use an empty password when none is given.
     if ($g2mlLinkChoiceTestPass === false)
     {
         $g2mlLinkChoiceTestPass = '';
     }
 
+    // Set the database password.
     define('DB_PASS', $g2mlLinkChoiceTestPass);
 }
 
+// Set the database name from the environment, or the default test name.
 if (!defined('DB_NAME'))
 {
     $g2mlLinkChoiceTestName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the default test name when none is given.
     if ($g2mlLinkChoiceTestName === false || $g2mlLinkChoiceTestName === '')
     {
         $g2mlLinkChoiceTestName = 'mwtools_Go2MyLink';
     }
 
+    // Set the database name.
     define('DB_NAME', $g2mlLinkChoiceTestName);
 }
 
+// Set the character set when it is not set yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -138,16 +153,19 @@ function g2ml_linkchoice_test_run(mysqli $db, string $sql, array $params = []): 
 {
     $statement = mysqli_prepare($db, $sql);
 
+    // Stop with an error when the statement could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare failed: ' . mysqli_error($db));
     }
 
+    // Stop with an error when the statement could not be run.
     if (mysqli_stmt_execute($statement, $params) === false)
     {
         throw new RuntimeException('Execute failed: ' . mysqli_stmt_error($statement));
     }
 
+    // Take the insert number and close the statement.
     $insertID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -166,11 +184,13 @@ function g2ml_linkchoice_test_row(mysqli $db, string $sql, array $params = []): 
 {
     $statement = mysqli_prepare($db, $sql);
 
+    // Stop with an error when the query failed.
     if ($statement === false || mysqli_stmt_execute($statement, $params) === false)
     {
         throw new RuntimeException('Query failed: ' . mysqli_error($db));
     }
 
+    // Read the one row and close the statement.
     $row = mysqli_fetch_assoc(mysqli_stmt_get_result($statement));
     mysqli_stmt_close($statement);
 
@@ -187,6 +207,9 @@ function g2ml_linkchoice_test_world(): array
     return ['marker' => 'lc' . bin2hex(random_bytes(5)), 'users' => [], 'orgs' => []];
 }
 
+/**
+ * Add a test user, remember the number for the clean-up, and give it back.
+ */
 function g2ml_linkchoice_test_user(mysqli $db, array &$world, string $orgHandle = '[default]'): int
 {
     $name    = $world['marker'] . 'u' . count($world['users']);
@@ -201,6 +224,9 @@ function g2ml_linkchoice_test_user(mysqli $db, array &$world, string $orgHandle 
     return $userUID;
 }
 
+/**
+ * Add a test organisation, remember its name for the clean-up, and give it back.
+ */
 function g2ml_linkchoice_test_org(mysqli $db, array &$world): string
 {
     $orgHandle = $world['marker'] . 'o' . count($world['orgs']);
@@ -234,6 +260,9 @@ function g2ml_linkchoice_test_link(mysqli $db, array $world, string $suffix, int
     return $shortCode;
 }
 
+/**
+ * Read the settings of one link, and how many seconds are left to its end date.
+ */
 function g2ml_linkchoice_test_fetch_link(mysqli $db, string $shortCode): array
 {
     $row = g2ml_linkchoice_test_row(
@@ -245,6 +274,7 @@ function g2ml_linkchoice_test_fetch_link(mysqli $db, string $shortCode): array
         [$shortCode]
     );
 
+    // Stop with an error when the link is not there.
     if ($row === null)
     {
         throw new RuntimeException('Link not found: ' . $shortCode);
@@ -268,6 +298,9 @@ function g2ml_linkchoice_test_status(mysqli $db, string $shortCode): string
     return (string) $row['status'];
 }
 
+/**
+ * Read the newest deletion request for a user.
+ */
 function g2ml_linkchoice_test_request(mysqli $db, int $userUID): array
 {
     $row = g2ml_linkchoice_test_row(
@@ -276,6 +309,7 @@ function g2ml_linkchoice_test_request(mysqli $db, int $userUID): array
         [$userUID]
     );
 
+    // Stop with an error when the user has no request.
     if ($row === null)
     {
         throw new RuntimeException('No deletion request for user ' . $userUID);
@@ -304,16 +338,22 @@ function g2ml_linkchoice_test_erase(mysqli $db, int $userUID, int $actorUID, str
         $shownOrgHandle = (string) $shown['orgHandle'];
     }
 
+    // Ask for the deletion with the chosen link answer and check it was accepted.
     $result = g2ml_requestDataDeletion($userUID, null, $linkChoice, $orgChoice, $shownOrgHandle);
     assert_true($result['success'], 'The deletion request is accepted');
 
+    // Run the erasure and check it worked.
     assert_true(g2ml_processDataDeletion((int) $result['requestUID'], $actorUID), 'The erasure succeeds');
 }
 
+/**
+ * Remove everything the test added: links, request and log rows, keys, users and organisations.
+ */
 function g2ml_linkchoice_test_cleanup(mysqli $db, array $world): void
 {
     g2ml_linkchoice_test_run($db, 'DELETE FROM `tblShortURLs` WHERE `shortCode` LIKE ?', [$world['marker'] . '%']);
 
+    // Remove each test user and the rows that point to them.
     foreach ($world['users'] as $userUID)
     {
         g2ml_linkchoice_test_run($db, 'DELETE FROM `tblDataDeletionRequests` WHERE `userUID` = ? OR `processedByUserUID` = ?', [$userUID, $userUID]);
@@ -322,12 +362,14 @@ function g2ml_linkchoice_test_cleanup(mysqli $db, array $world): void
         g2ml_linkchoice_test_run($db, 'DELETE FROM `tblUsers` WHERE `userUID` = ?', [$userUID]);
     }
 
+    // Remove each test organisation.
     foreach ($world['orgs'] as $orgHandle)
     {
         g2ml_linkchoice_test_run($db, 'DELETE FROM `tblOrganisations` WHERE `orgHandle` = ?', [$orgHandle]);
     }
 }
 
+// Make sure the free plan and the default organisation exist.
 g2ml_linkchoice_test_run(
     $db,
     "INSERT INTO `tblSubscriptionTiers` (`tierID`, `tierName`) VALUES ('free', 'Free') "
@@ -352,6 +394,7 @@ test('link choice (#246): with no choice made, links are switched off and discon
     $code  = g2ml_linkchoice_test_link($db, $world, 'a', $user);
     $theirs = g2ml_linkchoice_test_link($db, $world, 'z', $other);
 
+    // Make an API key for the user and tie the link to it.
     $keyUID = g2ml_linkchoice_test_run(
         $db,
         'INSERT INTO `tblAPIKeys` (`userUID`, `apiKey`, `apiKeyPrefix`) VALUES (?, ?, ?)',
@@ -359,27 +402,33 @@ test('link choice (#246): with no choice made, links are switched off and discon
     );
     g2ml_linkchoice_test_run($db, 'UPDATE `tblShortURLs` SET `createdViaAPIKeyUID` = ? WHERE `shortCode` = ?', [$keyUID, $code]);
 
+    // Request deletion with no choice, and check the default is recorded and nothing changes yet.
     $result = g2ml_requestDataDeletion($user);
     assert_true($result['success'], 'The request is accepted');
     assert_same('off', g2ml_linkchoice_test_request($db, $user)['linkChoice'], 'The recorded default is off');
     assert_same('success', g2ml_linkchoice_test_status($db, $code), 'Requesting deletion changes no link yet');
     assert_same($user, (int) g2ml_linkchoice_test_fetch_link($db, $code)['createdByUserUID'], 'The link is still theirs during the grace period');
 
+    // Run the erasure.
     assert_true(g2ml_processDataDeletion((int) $result['requestUID'], $actor), 'The erasure succeeds');
 
+    // Check the link no longer redirects.
     assert_same('inactive', g2ml_linkchoice_test_status($db, $code), 'The link no longer redirects');
 
+    // Check the link is cut off from the person and the key, and its title and notes are removed.
     $link = g2ml_linkchoice_test_fetch_link($db, $code);
     assert_same(null, $link['createdByUserUID'], 'No longer tied to the account');
     assert_same(null, $link['createdViaAPIKeyUID'], 'No longer tied to the API key');
     assert_same(null, $link['title'], 'Title removed');
     assert_same(null, $link['urlNotes'], 'Notes removed');
 
+    // Check another person's link is untouched.
     $untouched = g2ml_linkchoice_test_fetch_link($db, $theirs);
     assert_same(1, (int) $untouched['isActive'], 'Another person\'s link stays on');
     assert_same($other, (int) $untouched['createdByUserUID'], 'Another person\'s link stays theirs');
     assert_same('My own title', $untouched['title'], 'Another person\'s title is kept');
 
+    // Remove the test data.
     g2ml_linkchoice_test_cleanup($db, $world);
 });
 
@@ -394,22 +443,27 @@ foreach (['30_days' => 30, '90_days' => 90, '1_year' => 0] as $periodChoice => $
         $user  = g2ml_linkchoice_test_user($db, $world);
         $actor = g2ml_linkchoice_test_user($db, $world);
 
+        // Make five links: open, ending soon, ending later, switched off, and already expired.
         $open    = g2ml_linkchoice_test_link($db, $world, 'a', $user);
         $sooner  = g2ml_linkchoice_test_link($db, $world, 'b', $user, '[default]', 1, 5);
         $later   = g2ml_linkchoice_test_link($db, $world, 'c', $user, '[default]', 1, 900);
         $off     = g2ml_linkchoice_test_link($db, $world, 'd', $user, '[default]', 0);
         $expired = g2ml_linkchoice_test_link($db, $world, 'e', $user, '[default]', 1, -3);
 
+        // Remember the end dates of the soon and the expired link.
         $soonerBefore  = g2ml_linkchoice_test_fetch_link($db, $sooner)['endDate'];
         $expiredBefore = g2ml_linkchoice_test_fetch_link($db, $expired)['endDate'];
 
+        // Run the erasure with the chosen period.
         g2ml_linkchoice_test_erase($db, $user, $actor, $periodChoice);
 
+        // Check each open or later-ending link now ends at the chosen period.
         foreach ([$open, $later] as $code)
         {
             $link = g2ml_linkchoice_test_fetch_link($db, $code);
             assert_true($link['endDate'] !== null, 'An end date is set');
 
+            // Work out how far the end date is from the chosen period.
             if ($periodChoice === '1_year')
             {
                 $difference = (int) $link['secondsFromOneYear'];
@@ -419,6 +473,7 @@ foreach (['30_days' => 30, '90_days' => 90, '1_year' => 0] as $periodChoice => $
                 $difference = (int) $link['secondsLeft'] - ($periodDays * 86400);
             }
 
+            // Check the end date is about right and the link stays on, redirects and is cut off from the person.
             assert_true(abs($difference) < 120, 'End date is the chosen period after erasure (out by ' . $difference . ' seconds)');
             assert_same(1, (int) $link['isActive'], 'Still on');
             assert_same('success', g2ml_linkchoice_test_status($db, $code), 'Still redirects');
@@ -428,15 +483,18 @@ foreach (['30_days' => 30, '90_days' => 90, '1_year' => 0] as $periodChoice => $
             assert_same('https://example.com/kept', $link['destinationURL'], 'Destination kept');
         }
 
+        // Check the sooner and the expired links keep their end dates and the expired one stays expired.
         assert_same($soonerBefore, g2ml_linkchoice_test_fetch_link($db, $sooner)['endDate'], 'A sooner expiry is not extended');
         assert_same($expiredBefore, g2ml_linkchoice_test_fetch_link($db, $expired)['endDate'], 'An expired link is not revived');
         assert_same('expired', g2ml_linkchoice_test_status($db, $expired), 'An expired link stays expired');
 
+        // Check the link that was switched off stays off, gets no end date and is cut off from the person.
         $offLink = g2ml_linkchoice_test_fetch_link($db, $off);
         assert_same(0, (int) $offLink['isActive'], 'A link that was off stays off');
         assert_same(null, $offLink['endDate'], 'A link that was off gets no end date');
         assert_same(null, $offLink['createdByUserUID'], 'A link that was off is disconnected too');
 
+        // Remove the test data.
         g2ml_linkchoice_test_cleanup($db, $world);
     });
 }
@@ -454,8 +512,10 @@ test('link choice (#246): forever keeps links and their own expiry dates exactly
     $off    = g2ml_linkchoice_test_link($db, $world, 'c', $user, '[default]', 0);
     $before = g2ml_linkchoice_test_fetch_link($db, $dated)['endDate'];
 
+    // Run the erasure with the keep-for-ever choice.
     g2ml_linkchoice_test_erase($db, $user, $actor, 'forever');
 
+    // Check the open link has no end date and is cut off from the person, and the dated link keeps its own expiry.
     $openLink = g2ml_linkchoice_test_fetch_link($db, $open);
     assert_same(null, $openLink['endDate'], 'No end date added');
     assert_same(null, $openLink['createdByUserUID'], 'Disconnected from the account');
@@ -464,6 +524,7 @@ test('link choice (#246): forever keeps links and their own expiry dates exactly
     assert_same($before, g2ml_linkchoice_test_fetch_link($db, $dated)['endDate'], 'Own expiry kept');
     assert_same(0, (int) g2ml_linkchoice_test_fetch_link($db, $off)['isActive'], 'Off stays off');
 
+    // Remove the test data.
     g2ml_linkchoice_test_cleanup($db, $world);
 });
 
@@ -477,6 +538,7 @@ test('link choice (#246): the period counts from erasure, not the request, and a
     $actor = g2ml_linkchoice_test_user($db, $world);
     $code  = g2ml_linkchoice_test_link($db, $world, 'a', $user);
 
+    // Request deletion with 30 days, and make the request look 40 days old.
     $result = g2ml_requestDataDeletion($user, null, '30_days');
     assert_true($result['success'], 'The request is accepted');
     g2ml_linkchoice_test_run(
@@ -485,15 +547,19 @@ test('link choice (#246): the period counts from erasure, not the request, and a
         [(int) $result['requestUID']]
     );
 
+    // Run the erasure.
     assert_true(g2ml_processDataDeletion((int) $result['requestUID'], $actor), 'The erasure succeeds');
 
+    // Check the end date is 30 days from the erasure, not from the request.
     $first = g2ml_linkchoice_test_fetch_link($db, $code);
     assert_true(abs((int) $first['secondsLeft'] - (30 * 86400)) < 120, '30 days from erasure, although requested 40 days ago');
 
+    // Run the erasure step again and check the end date does not move.
     sleep(1);
     assert_true(g2ml_anonymiseUserData($user, '30_days'), 'A repeat run succeeds');
     assert_same($first['endDate'], g2ml_linkchoice_test_fetch_link($db, $code)['endDate'], 'The end date does not move');
 
+    // Remove the test data.
     g2ml_linkchoice_test_cleanup($db, $world);
 });
 
@@ -507,6 +573,7 @@ test('link choice (#246): a cancelled request leaves every link as it was', func
     $actor = g2ml_linkchoice_test_user($db, $world);
     $code  = g2ml_linkchoice_test_link($db, $world, 'a', $user);
 
+    // Request deletion, then mark the request as rejected.
     $result = g2ml_requestDataDeletion($user, null, 'off');
     assert_true($result['success'], 'The request is accepted');
     g2ml_linkchoice_test_run(
@@ -515,8 +582,10 @@ test('link choice (#246): a cancelled request leaves every link as it was', func
         [(int) $result['requestUID']]
     );
 
+    // Check a cancelled request is not processed.
     assert_false(g2ml_processDataDeletion((int) $result['requestUID'], $actor), 'A cancelled request is not processed');
 
+    // Check the link is still on, still theirs and keeps its title.
     $link = g2ml_linkchoice_test_fetch_link($db, $code);
     assert_same(1, (int) $link['isActive'], 'Still on');
     assert_same($user, (int) $link['createdByUserUID'], 'Still theirs');
@@ -526,6 +595,7 @@ test('link choice (#246): a cancelled request leaves every link as it was', func
     assert_true(g2ml_requestDataDeletion($user, null, '90_days')['success'], 'A new request is accepted');
     assert_same('90_days', g2ml_linkchoice_test_request($db, $user)['linkChoice'], 'The new choice is recorded');
 
+    // Remove the test data.
     g2ml_linkchoice_test_cleanup($db, $world);
 });
 
@@ -537,14 +607,17 @@ test('link choice (#246): an unknown choice is refused and no request is recorde
     $world = g2ml_linkchoice_test_world();
     $user  = g2ml_linkchoice_test_user($db, $world);
 
+    // Check each bad choice is refused.
     foreach (['', 'Forever', '2_years', 'off; DROP TABLE'] as $badChoice)
     {
         assert_false(g2ml_requestDataDeletion($user, null, $badChoice)['success'], 'Refused: ' . $badChoice);
     }
 
+    // Check nothing was recorded.
     $count = g2ml_linkchoice_test_row($db, 'SELECT COUNT(*) AS `n` FROM `tblDataDeletionRequests` WHERE `userUID` = ?', [$user]);
     assert_same(0, (int) $count['n'], 'Nothing recorded');
 
+    // Remove the test data.
     g2ml_linkchoice_test_cleanup($db, $world);
 });
 
@@ -561,8 +634,10 @@ test('link choice (#246): links of an organisation with another active member ar
     $orgLink  = g2ml_linkchoice_test_link($db, $world, 'a', $user, $shared);
     $ownLink  = g2ml_linkchoice_test_link($db, $world, 'b', $user);
 
+    // Run the erasure with the switch-off choice.
     g2ml_linkchoice_test_erase($db, $user, $actor, 'off');
 
+    // Check the organisation's link stays on with its title and notes, but is cut off from the person.
     $link = g2ml_linkchoice_test_fetch_link($db, $orgLink);
     assert_same(1, (int) $link['isActive'], 'The organisation link stays on');
     assert_same(null, $link['endDate'], 'The organisation link gets no end date');
@@ -571,9 +646,11 @@ test('link choice (#246): links of an organisation with another active member ar
     assert_same(null, $link['createdByUserUID'], 'It is disconnected from the person');
     assert_same(0, (int) g2ml_linkchoice_test_fetch_link($db, $ownLink)['isActive'], 'Their personal link is switched off');
 
+    // Remove the test data.
     g2ml_linkchoice_test_cleanup($db, $world);
 });
 
+// Test: link choice (#246): links in an organisation with nobody else active follow the person's choice
 test('link choice (#246): links in an organisation with nobody else active follow the person\'s choice', function () use ($db): void
 {
     $world = g2ml_linkchoice_test_world();
@@ -584,12 +661,15 @@ test('link choice (#246): links in an organisation with nobody else active follo
     $actor = g2ml_linkchoice_test_user($db, $world);
     $code  = g2ml_linkchoice_test_link($db, $world, 'a', $user, $solo);
 
+    // Run the erasure with the switch-off choice and keep the organisation.
     g2ml_linkchoice_test_erase($db, $user, $actor, 'off', 'keep');
 
+    // Check the link is switched off, has no title and is cut off from the person.
     $link = g2ml_linkchoice_test_fetch_link($db, $code);
     assert_same(0, (int) $link['isActive'], 'Switched off');
     assert_same(null, $link['title'], 'Title removed');
     assert_same(null, $link['createdByUserUID'], 'Disconnected');
 
+    // Remove the test data.
     g2ml_linkchoice_test_cleanup($db, $world);
 });

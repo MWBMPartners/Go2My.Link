@@ -1217,7 +1217,13 @@ test('org choice #379: joining by invitation is refused for a removed organisati
         $other = g2ml_oc379_org($db, $world, 'Open Org');
         $openToken = g2ml_oc379_invite($db, $other, $guestEmail, $set['person']);
         $joined = acceptInvitation($openToken);
-        assert_true($joined['success'], (string) ($joined['error'] ?? ''));
+        $joinedErrorText = ''; // Read the error text for the failure message, or use an empty text.
+        if (isset($joined['error']))
+        {
+            $joinedErrorText = $joined['error']; // The error the join gave.
+        }
+
+        assert_true($joined['success'], (string) $joinedErrorText);
         assert_same($other, (string) g2ml_oc379_row($db, 'SELECT `orgHandle` FROM `tblUsers` WHERE `userUID` = ?', [$guest])['orgHandle'], 'Joined');
         assert_true(g2ml_oc379_row($db, 'SELECT `lastJoinedAt` FROM `tblOrganisations` WHERE `orgHandle` = ?', [$other])['lastJoinedAt'] !== null, 'The join is stamped on the organisation');
     }

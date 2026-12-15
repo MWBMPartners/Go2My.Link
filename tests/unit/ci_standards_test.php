@@ -36,6 +36,7 @@ function _g2mlCiStandardsWorkflows(): array
     $files = array_merge((array) glob($root . '*.yml'), (array) glob($root . '*.yaml'));
     $texts = array();
 
+    // Read each workflow file into the list, keyed by its file name.
     foreach ($files as $file)
     {
         $texts[basename($file)] = (string) file_get_contents($file);
@@ -56,6 +57,7 @@ function _g2mlCiStandardsRun(string $folder, string $command): array
     $output = array();
     $status = 0;
 
+    // Run the command in the folder, keeping its output and exit status.
     exec('cd ' . escapeshellarg($folder) . ' && ' . $command . ' 2>&1', $output, $status);
 
     return array($status, implode("\n", $output));
@@ -70,13 +72,16 @@ function _g2mlCiStandardsRepository(): string
 {
     $found = _g2mlCiStandardsRun(sys_get_temp_dir(), 'command -v git');
 
+    // Skip the whole test, with a message, when git is not installed.
     if ($found[0] !== 0)
     {
         echo 'SKIPPED: git is not installed' . PHP_EOL;
 
+        // Tell the caller there is no repository.
         return '';
     }
 
+    // Make a new folder with a random name, start a git repository there and make a first commit.
     $folder = sys_get_temp_dir() . '/g2ml-ci-' . bin2hex(random_bytes(8));
     mkdir($folder);
     _g2mlCiStandardsRun($folder, 'git init -q');
@@ -97,9 +102,11 @@ function _g2mlCiStandardsCommit(string $folder, string $file, string $subject): 
 {
     file_put_contents($folder . '/' . $file, $subject . PHP_EOL, FILE_APPEND);
 
+    // Build the git command with a fixed name, address and no signing, then add everything and commit with the subject.
     $git    = 'git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null';
     $result = _g2mlCiStandardsRun($folder, 'git add -A && ' . $git . ' commit -q -m ' . escapeshellarg($subject));
 
+    // Check the commit worked.
     assert_same(0, $result[0], 'The test commit failed: ' . $result[1]);
 }
 
@@ -131,20 +138,24 @@ function _g2mlCiStandardsCheck(string $folder, string $script, string $branch, s
     return $result[0];
 }
 
+// Test: every action in every workflow is pinned to a full commit SHA (#341)
 test('every action in every workflow is pinned to a full commit SHA (#341)', function (): void
 {
     $problems = array();
     $seen     = 0;
 
+    // Find every workflow's "uses" line.
     foreach (_g2mlCiStandardsWorkflows() as $name => $text)
     {
         $matches = array();
         preg_match_all('/^\s*(?:-\s+)?uses:\s*(\S+)/m', $text, $matches);
 
+        // Count each action that is used.
         foreach ($matches[1] as $used)
         {
             $seen = $seen + 1;
 
+            // Record a problem when an action is not pinned to a full 40-character commit.
             if (preg_match('/^[^@\'"]+@[0-9a-f]{40}$/', $used) !== 1)
             {
                 $problems[] = $name . ': ' . $used;
@@ -152,10 +163,12 @@ test('every action in every workflow is pinned to a full commit SHA (#341)', fun
         }
     }
 
+    // Check at least one action was found and that none are unpinned.
     assert_true($seen > 0, 'No "uses:" lines were found');
     assert_same(0, count($problems), implode(' | ', $problems));
 });
 
+// Test: every workflow states its permissions (#341)
 test('every workflow states its permissions (#341)', function (): void
 {
     foreach (_g2mlCiStandardsWorkflows() as $name => $text)
@@ -164,15 +177,18 @@ test('every workflow states its permissions (#341)', function (): void
     }
 });
 
+// Test: changelog check: passes only when CHANGELOG.md changed or a bot opened an automatic branch (#341)
 test('changelog check: passes only when CHANGELOG.md changed or a bot opened an automatic branch (#341)', function (): void
 {
     $folder = _g2mlCiStandardsRepository();
 
+    // Stop the test when there is no repository.
     if ($folder === '')
     {
         return;
     }
 
+    // Check the changelog script: code only fails, a dependency update passes when made by the update robot, and a plain one fails.
     try
     {
         _g2mlCiStandardsCommit($folder, 'code.txt', 'feat: something');
@@ -183,9 +199,11 @@ test('changelog check: passes only when CHANGELOG.md changed or a bot opened an 
         assert_same(0, _g2mlCiStandardsCheck($folder, 'ci-check-changelog.sh', 'backport/pr-1/alpha', 'github-actions[bot]'));
         assert_same(1, _g2mlCiStandardsCheck($folder, 'ci-check-changelog.sh', 'backport/pr-1/alpha'));
 
+        // Add a changelog change and check the script now passes.
         _g2mlCiStandardsCommit($folder, 'CHANGELOG.md', 'docs: note it');
         assert_same(0, _g2mlCiStandardsCheck($folder, 'ci-check-changelog.sh', 'wip/x'));
 
+        // Check a bad starting commit gives exit code 2, then always remove the temporary folder.
         $path = dirname(__DIR__, 2) . '/scripts/ci-check-changelog.sh';
         assert_same(2, _g2mlCiStandardsRun($folder, 'sh ' . escapeshellarg($path) . ' nosuchcommit HEAD')[0], 'A bad commit is an error, not a pass');
     }
@@ -284,26 +302,31 @@ test('changelog check: a backport opened with BACKPORT_TOKEN passes only when it
     }
 });
 
+// Test: commit message check: accepts the project form and refuses the rest (#341)
 test('commit message check: accepts the project form and refuses the rest (#341)', function (): void
 {
     $folder = _g2mlCiStandardsRepository();
 
+    // Stop the test when there is no repository.
     if ($folder === '')
     {
         return;
     }
 
+    // List good and bad commit subjects.
     try
     {
         $good = array('feat: add a thing', 'fix(login): stop a double sign-in', 'feat(api)!: change an answer');
         $bad  = array('merge: bring changes in', 'Fix the thing', 'feat:no space', 'feature: wrong type', 'docs+ci: two types');
 
+        // Check every good subject is accepted.
         foreach ($good as $subject)
         {
             _g2mlCiStandardsCommit($folder, 'code.txt', $subject);
             assert_same(0, _g2mlCiStandardsCheck($folder, 'ci-check-commits.sh', 'wip/x'), 'Refused: ' . $subject);
         }
 
+        // Check every bad subject is refused, and that a robot backport branch passes only when made by the robot.
         foreach ($bad as $subject)
         {
             _g2mlCiStandardsCommit($folder, 'code.txt', $subject);
@@ -312,6 +335,7 @@ test('commit message check: accepts the project form and refuses the rest (#341)
             assert_same(1, _g2mlCiStandardsCheck($folder, 'ci-check-commits.sh', 'backport/pr-1/alpha'));
         }
 
+        // Check a bad starting commit gives exit code 2, then always remove the temporary folder.
         $path = dirname(__DIR__, 2) . '/scripts/ci-check-commits.sh';
         assert_same(2, _g2mlCiStandardsRun($folder, 'sh ' . escapeshellarg($path) . ' nosuchcommit HEAD')[0], 'A bad commit is an error, not a pass');
     }
@@ -395,7 +419,17 @@ test('commit messages and changed code coverage also run on a push, from the mer
         $start = strpos($text, "\n  " . $job . ':'); // Where the job begins.
         assert_true($start !== false, $job . ' exists'); // Found.
         $end  = strpos($text, "\n\n  # ", $start + 1); // Next commented job.
-        $block = substr($text, (int) $start, ($end === false ? strlen($text) : $end) - (int) $start); // Just this job.
+        // The job ends at the next commented job, or at the end of the text when there is none.
+        if ($end === false)
+        {
+            $blockEnd = strlen($text); // No next job, so take the rest.
+        }
+        else
+        {
+            $blockEnd = $end; // Stop where the next job begins.
+        }
+
+        $block = substr($text, (int) $start, $blockEnd - (int) $start); // Just this job.
         assert_same(0, preg_match('/^    if:/m', $block), $job . ' has no pull-request-only condition'); // Runs on both.
         assert_contains('git merge-base origin/alpha HEAD', $block, $job . ' starts from the merge base'); // Push starting point.
         assert_contains('fetch-depth: 0', $block, $job . ' fetches the whole history'); // Needed for the merge base.

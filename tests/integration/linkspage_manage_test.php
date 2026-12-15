@@ -60,62 +60,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlLpmEnvHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Fall back to a local host when the environment names none.
     if ($g2mlLpmEnvHost === false || $g2mlLpmEnvHost === '')
     {
         $g2mlLpmEnvHost = '127.0.0.1';
     }
 
+    // Define the database host constant from the chosen value.
     define('DB_HOST', $g2mlLpmEnvHost);
 }
 
+// Define the port constant only when nothing else has defined it.
 if (!defined('DB_PORT'))
 {
     $g2mlLpmEnvPort = getenv('G2ML_TEST_DB_PORT');
 
+    // Fall back to the standard MySQL port when the environment names none.
     if ($g2mlLpmEnvPort === false || $g2mlLpmEnvPort === '')
     {
         $g2mlLpmEnvPort = '3306';
     }
 
+    // Define the port constant as a whole number.
     define('DB_PORT', (int) $g2mlLpmEnvPort);
 }
 
+// Define the user constant only when nothing else has defined it.
 if (!defined('DB_USER'))
 {
     $g2mlLpmEnvUser = getenv('G2ML_TEST_DB_USER');
 
+    // Fall back to the root user when the environment names none.
     if ($g2mlLpmEnvUser === false || $g2mlLpmEnvUser === '')
     {
         $g2mlLpmEnvUser = 'root';
     }
 
+    // Define the user constant from the chosen value.
     define('DB_USER', $g2mlLpmEnvUser);
 }
 
+// Define the password constant only when nothing else has defined it.
 if (!defined('DB_PASS'))
 {
     $g2mlLpmEnvPass = getenv('G2ML_TEST_DB_PASS');
 
+    // Fall back to an empty password when the environment has none set.
     if ($g2mlLpmEnvPass === false)
     {
         $g2mlLpmEnvPass = '';
     }
 
+    // Define the password constant from the chosen value.
     define('DB_PASS', $g2mlLpmEnvPass);
 }
 
+// Define the database name constant only when nothing else has defined it.
 if (!defined('DB_NAME'))
 {
     $g2mlLpmEnvName = getenv('G2ML_TEST_DB_NAME');
 
+    // Fall back to the default test database name when the environment names none.
     if ($g2mlLpmEnvName === false || $g2mlLpmEnvName === '')
     {
         $g2mlLpmEnvName = 'mwtools_Go2MyLink';
     }
 
+    // Define the database name constant from the chosen value.
     define('DB_NAME', $g2mlLpmEnvName);
 }
 
+// Define the character set constant only when nothing else has defined it.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -149,6 +164,7 @@ function g2ml_lpm_test_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop the test with a clear message when the setup query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -171,13 +187,16 @@ function g2ml_lpm_test_insert_user(mysqli $db, string $orgHandle, string $marker
         . 'VALUES (?, ?, ?, ?, 1, NOW())'
     );
 
+    // Use the marker as the user name and build a test-only email address and a placeholder password hash.
     $username     = $marker;
     $email        = $marker . '@lpm48.test';
     $passwordHash = 'x';
 
+    // Bind the four values and run the insert.
     mysqli_stmt_bind_param($statement, 'ssss', $orgHandle, $username, $email, $passwordHash);
     $ok = mysqli_stmt_execute($statement);
 
+    // Stop the test with the database's message when the insert failed.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -185,6 +204,7 @@ function g2ml_lpm_test_insert_user(mysqli $db, string $orgHandle, string $marker
         throw new RuntimeException('Insert (user) failed: ' . $error);
     }
 
+    // Read the new user's ID, then release the statement.
     $userUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -209,12 +229,15 @@ function g2ml_lpm_test_insert_shorturl(mysqli $db, int $userUID, string $orgHand
         . 'VALUES (?, ?, ?, ?, 1)'
     );
 
+    // Use the marker as the short code and point it at a marker-based example address.
     $shortCode      = $marker;
     $destinationURL = 'https://example.com/' . $marker;
 
+    // Bind the four values and run the insert.
     mysqli_stmt_bind_param($statement, 'sssi', $orgHandle, $shortCode, $destinationURL, $userUID);
     $ok = mysqli_stmt_execute($statement);
 
+    // Stop the test with the database's message when the insert failed.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -222,6 +245,7 @@ function g2ml_lpm_test_insert_shorturl(mysqli $db, int $userUID, string $orgHand
         throw new RuntimeException('Insert (short URL) failed: ' . $error);
     }
 
+    // Read the new short link's ID, then release the statement.
     $urlUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -269,6 +293,7 @@ g2ml_lpm_test_exec(
     . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
 );
 
+// Make sure the default organisation exists, and update its fallback address if it is already there.
 g2ml_lpm_test_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -276,48 +301,73 @@ g2ml_lpm_test_exec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
 
+// Remember the default organisation's handle for the tests below.
 $g2mlLpmOrgHandle = '[default]';
 
 // ============================================================================
 // 📄 Page create -> read -> update -> delete
 // ============================================================================
 
+// Test: linkspage manage: create -> get -> update -> delete works end to end
 test('linkspage manage: create -> get -> update -> delete works end to end', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('crud');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create a page with only the required fields.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'My Test Page',
     ]);
 
-    assert_true($createResult['success'], 'A valid create must succeed: ' . ($createResult['error'] ?? ''));
+    // Take the error text for the failure message, or an empty text when there is none.
+    $createResultErrorText = ''; // No error text yet.
+    if (isset($createResult['error']))
+    {
+        $createResultErrorText = $createResult['error']; // The error that was reported.
+    }
+
+    // Check that the create succeeded and returned a real page ID.
+    assert_true($createResult['success'], 'A valid create must succeed: ' . $createResultErrorText);
     assert_true(is_int($createResult['pageUID']) && $createResult['pageUID'] > 0, 'A successful create must return a positive pageUID');
 
+    // Remember the new page's ID.
     $pageUID = $createResult['pageUID'];
 
+    // Read the page back as its owner and check what was stored.
     $fetched = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     assert_true(is_array($fetched), 'The owner must be able to fetch their own newly created page');
     assert_same($marker . '-slug', $fetched['slug'], 'The stored slug must match what was submitted');
     assert_same('My Test Page', $fetched['pageTitle'], 'The stored title must match what was submitted');
     assert_same(0, (int) $fetched['isPublished'], 'A page defaults to unpublished (draft) unless isPublished is explicitly set');
 
+    // Update the page, this time publishing it.
     $updateResult = g2ml_linkspageManageUpdatePage($userUID, $pageUID, [
         'slug'        => $marker . '-slug',
         'pageTitle'   => 'Updated Title',
         'isPublished' => true,
     ]);
 
-    assert_true($updateResult['success'], 'A valid update by the owner must succeed: ' . ($updateResult['error'] ?? ''));
+    // Take the error text for the failure message, or an empty text when there is none.
+    $updateResultErrorText = ''; // No error text yet.
+    if (isset($updateResult['error']))
+    {
+        $updateResultErrorText = $updateResult['error']; // The error that was reported.
+    }
 
+    // Check that the update succeeded.
+    assert_true($updateResult['success'], 'A valid update by the owner must succeed: ' . $updateResultErrorText);
+
+    // Read the page again and check the update was stored.
     $refetched = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     assert_same('Updated Title', $refetched['pageTitle'], 'The update must be persisted');
     assert_same(1, (int) $refetched['isPublished'], 'isPublished must be persisted as 1');
 
+    // Delete the page as its owner.
     $deleteResult = g2ml_linkspageManageDeletePage($userUID, $pageUID);
     assert_true($deleteResult['success'], 'The owner must be able to delete their own page');
 
+    // Check the page can no longer be fetched.
     assert_same(null, g2ml_linkspageManageGetPageForOwner($pageUID, $userUID), 'The page must be gone after deletion');
 });
 
@@ -325,6 +375,7 @@ test('linkspage manage: create -> get -> update -> delete works end to end', fun
 // 🔒 Ownership / IDOR — user B cannot touch user A's page
 // ============================================================================
 
+// Test: linkspage manage: OWNERSHIP — user B cannot read, update, or delete user A's page (IDOR denied)
 test('linkspage manage: OWNERSHIP — user B cannot read, update, or delete user A\'s page (IDOR denied)', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $markerA = g2ml_lpm_test_marker('ownerA');
@@ -332,11 +383,13 @@ test('linkspage manage: OWNERSHIP — user B cannot read, update, or delete user
     $userA   = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $markerA);
     $userB   = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $markerB);
 
+    // Create a page owned by user A.
     $createResult = g2ml_linkspageManageCreatePage($userA, $g2mlLpmOrgHandle, [
         'slug'      => $markerA . '-slug',
         'pageTitle' => 'User A\'s Page',
     ]);
 
+    // Check the setup worked and remember the page's ID.
     assert_true($createResult['success'], 'Setup: user A\'s page must be created successfully');
     $pageUID = $createResult['pageUID'];
 
@@ -349,9 +402,11 @@ test('linkspage manage: OWNERSHIP — user B cannot read, update, or delete user
         'pageTitle' => 'Hijacked Title',
     ]);
 
+    // Check the update by user B was refused as not found.
     assert_false($updateAttempt['success'], 'User B must NOT be able to update user A\'s page');
     assert_same('not_found', $updateAttempt['errorCode'], 'A cross-owner update must report not_found, not a permission-specific leak');
 
+    // Read the page as user A and check the title is unchanged.
     $stillOwnedByA = g2ml_linkspageManageGetPageForOwner($pageUID, $userA);
     assert_same('User A\'s Page', $stillOwnedByA['pageTitle'], 'The rejected cross-owner update must NOT have changed the title');
 
@@ -359,6 +414,7 @@ test('linkspage manage: OWNERSHIP — user B cannot read, update, or delete user
     $deleteAttempt = g2ml_linkspageManageDeletePage($userB, $pageUID);
     assert_false($deleteAttempt['success'], 'User B must NOT be able to delete user A\'s page');
 
+    // Check user A can still fetch the page.
     assert_true(is_array(g2ml_linkspageManageGetPageForOwner($pageUID, $userA)), 'The page must still exist for its real owner after the rejected cross-owner delete');
 
     // The real owner CAN still update/delete their own page.
@@ -368,6 +424,7 @@ test('linkspage manage: OWNERSHIP — user B cannot read, update, or delete user
     ]);
     assert_true($ownerUpdateResult['success'], 'The real owner must still be able to update their own page');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
@@ -375,6 +432,7 @@ test('linkspage manage: OWNERSHIP — user B cannot read, update, or delete user
 // 🐛 Slug uniqueness collision -> friendly errorCode, no insert
 // ============================================================================
 
+// Test: linkspage manage: a slug collision on CREATE is rejected with errorCode slug_taken
 test('linkspage manage: a slug collision on CREATE is rejected with errorCode slug_taken', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $markerA = g2ml_lpm_test_marker('slugA');
@@ -382,27 +440,34 @@ test('linkspage manage: a slug collision on CREATE is rejected with errorCode sl
     $userA   = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $markerA);
     $userB   = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $markerB);
 
+    // Choose one slug that both users will try to use.
     $sharedSlug = g2ml_lpm_test_marker('shared-slug');
 
+    // Let the first user create a page with that slug.
     $firstResult = g2ml_linkspageManageCreatePage($userA, $g2mlLpmOrgHandle, [
         'slug'      => $sharedSlug,
         'pageTitle' => 'First Owner',
     ]);
 
+    // Check the first create succeeded.
     assert_true($firstResult['success'], 'The first page with this slug must be created successfully');
 
+    // Let the second user try to create a page with the same slug.
     $collisionResult = g2ml_linkspageManageCreatePage($userB, $g2mlLpmOrgHandle, [
         'slug'      => $sharedSlug,
         'pageTitle' => 'Second Owner (should fail)',
     ]);
 
+    // Check the second create was refused as a slug clash and returned no page ID.
     assert_false($collisionResult['success'], 'A second page with the SAME slug must be rejected');
     assert_same('slug_taken', $collisionResult['errorCode'], 'The rejection must be flagged slug_taken');
     assert_same(null, $collisionResult['pageUID'], 'A rejected create must not return a pageUID');
 
+    // Check the second user ended up with no pages.
     $userBPages = g2ml_linkspageManageListPagesForUser($userB);
     assert_same(0, count($userBPages), 'User B must have NO pages after the rejected collision attempt');
 
+    // Remove the first user's page directly through the database.
     g2ml_lpm_test_delete_page($db, $firstResult['pageUID']);
 });
 
@@ -411,35 +476,50 @@ test('linkspage manage: a slug collision on CREATE is rejected with errorCode sl
 //     toggle, delete, ownership
 // ============================================================================
 
+// Test: linkspage manage items: add from an owned short URL derives itemURL server-side
 test('linkspage manage items: add from an owned short URL derives itemURL server-side', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('itemshort');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create the page that will hold the item.
     $pageResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'Item Test Page',
     ]);
     $pageUID = $pageResult['pageUID'];
 
+    // Insert a short link owned by the same user.
     $urlUID = g2ml_lpm_test_insert_shorturl($db, $userUID, $g2mlLpmOrgHandle, $marker . '-code');
 
+    // Add an item to the page from that short link.
     $addResult = g2ml_linkspageManageAddItem($userUID, $pageUID, [
         'source'    => 'shorturl',
         'urlUID'    => $urlUID,
         'itemTitle' => 'My Short Link',
     ]);
 
-    assert_true($addResult['success'], 'Adding an item from the user\'s OWN short URL must succeed: ' . ($addResult['error'] ?? ''));
+    // Take the error text for the failure message, or an empty text when there is none.
+    $addResultErrorText = ''; // No error text yet.
+    if (isset($addResult['error']))
+    {
+        $addResultErrorText = $addResult['error']; // The error that was reported.
+    }
 
+    // Check the add succeeded.
+    assert_true($addResult['success'], 'Adding an item from the user\'s OWN short URL must succeed: ' . $addResultErrorText);
+
+    // List the page's items and check the one item carries the link's ID and a web address built on the server.
     $items = g2ml_linkspageManageListItemsForPage($pageUID, $userUID);
     assert_same(1, count($items), 'Exactly one item must exist after the add');
     assert_same($urlUID, (int) $items[0]['urlUID'], 'The item must record the linked urlUID');
     assert_contains($marker . '-code', $items[0]['itemURL'], 'itemURL must be derived server-side from the short URL\'s own code');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
+// Test: linkspage manage items: IDOR — a short URL owned by ANOTHER user cannot be attached as an item
 test('linkspage manage items: IDOR — a short URL owned by ANOTHER user cannot be attached as an item', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $markerA = g2ml_lpm_test_marker('idorA');
@@ -447,6 +527,7 @@ test('linkspage manage items: IDOR — a short URL owned by ANOTHER user cannot 
     $userA   = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $markerA);
     $userB   = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $markerB);
 
+    // Create a page owned by user A.
     $pageResult = g2ml_linkspageManageCreatePage($userA, $g2mlLpmOrgHandle, [
         'slug'      => $markerA . '-slug',
         'pageTitle' => 'User A Page',
@@ -456,45 +537,56 @@ test('linkspage manage items: IDOR — a short URL owned by ANOTHER user cannot 
     // A short URL that belongs to user B.
     $userBUrlUID = g2ml_lpm_test_insert_shorturl($db, $userB, $g2mlLpmOrgHandle, $markerB . '-code');
 
+    // Let user A try to attach a short link that belongs to user B.
     $addResult = g2ml_linkspageManageAddItem($userA, $pageUID, [
         'source'    => 'shorturl',
         'urlUID'    => $userBUrlUID,
         'itemTitle' => 'Stolen Link',
     ]);
 
+    // Check the add was refused.
     assert_false($addResult['success'], 'User A must NOT be able to attach user B\'s short URL as an item');
 
+    // Check no item was created.
     $items = g2ml_linkspageManageListItemsForPage($pageUID, $userA);
     assert_same(0, count($items), 'No item must have been created from the rejected cross-owner short URL attempt');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
+// Test: linkspage manage items: a manual URL with an unsafe scheme is rejected
 test('linkspage manage items: a manual URL with an unsafe scheme is rejected', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('manualbad');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create the page that will receive the unsafe address.
     $pageResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'Manual URL Test',
     ]);
     $pageUID = $pageResult['pageUID'];
 
+    // Try to add an item whose address uses the javascript: scheme.
     $addResult = g2ml_linkspageManageAddItem($userUID, $pageUID, [
         'source'    => 'manual',
         'manualURL' => 'javascript:alert(1)',
         'itemTitle' => 'Evil Link',
     ]);
 
+    // Check the add was refused.
     assert_false($addResult['success'], 'A javascript: manual URL must be rejected');
 
+    // Check no item was created.
     $items = g2ml_linkspageManageListItemsForPage($pageUID, $userUID);
     assert_same(0, count($items), 'No item must exist after the rejected unsafe manual URL');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
+// Test: linkspage manage items: reorder (move up/down), toggle active, and delete — all ownership-checked
 test('linkspage manage items: reorder (move up/down), toggle active, and delete — all ownership-checked', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $markerA = g2ml_lpm_test_marker('reorderA');
@@ -502,18 +594,22 @@ test('linkspage manage items: reorder (move up/down), toggle active, and delete 
     $userA   = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $markerA);
     $userB   = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $markerB);
 
+    // Create the page that will hold the items to reorder.
     $pageResult = g2ml_linkspageManageCreatePage($userA, $g2mlLpmOrgHandle, [
         'slug'      => $markerA . '-slug',
         'pageTitle' => 'Reorder Test Page',
     ]);
     $pageUID = $pageResult['pageUID'];
 
+    // Add three items in the order One, Two, Three.
     $firstAdd  = g2ml_linkspageManageAddItem($userA, $pageUID, ['source' => 'manual', 'manualURL' => 'https://example.com/one', 'itemTitle' => 'One']);
     $secondAdd = g2ml_linkspageManageAddItem($userA, $pageUID, ['source' => 'manual', 'manualURL' => 'https://example.com/two', 'itemTitle' => 'Two']);
     $thirdAdd  = g2ml_linkspageManageAddItem($userA, $pageUID, ['source' => 'manual', 'manualURL' => 'https://example.com/three', 'itemTitle' => 'Three']);
 
+    // Check all three adds succeeded.
     assert_true($firstAdd['success'] && $secondAdd['success'] && $thirdAdd['success'], 'All three items must be added successfully');
 
+    // List the items and check they come back in the order they were added.
     $items = g2ml_linkspageManageListItemsForPage($pageUID, $userA);
     assert_same(['One', 'Two', 'Three'], [$items[0]['itemTitle'], $items[1]['itemTitle'], $items[2]['itemTitle']], 'Items must initially be ordered by insertion order');
 
@@ -521,9 +617,11 @@ test('linkspage manage items: reorder (move up/down), toggle active, and delete 
     $crossOwnerMove = g2ml_linkspageManageMoveItem($userB, (int) $thirdAdd['itemUID'], 'up');
     assert_false($crossOwnerMove['success'], 'User B must NOT be able to reorder user A\'s item');
 
+    // Let user B try to switch off one of user A's items, and check it was refused.
     $crossOwnerToggle = g2ml_linkspageManageToggleItemActive($userB, (int) $thirdAdd['itemUID']);
     assert_false($crossOwnerToggle['success'], 'User B must NOT be able to toggle user A\'s item');
 
+    // Let user B try to delete one of user A's items, and check it was refused.
     $crossOwnerDelete = g2ml_linkspageManageDeleteItem($userB, (int) $thirdAdd['itemUID']);
     assert_false($crossOwnerDelete['success'], 'User B must NOT be able to delete user A\'s item');
 
@@ -532,6 +630,7 @@ test('linkspage manage items: reorder (move up/down), toggle active, and delete 
     assert_true($moveResult['success'], 'The real owner\'s move must succeed');
     assert_true($moveResult['moved'], 'A move with an available sibling must report moved => true');
 
+    // List the items again and check the order changed as expected.
     $itemsAfterMove = g2ml_linkspageManageListItemsForPage($pageUID, $userA);
     assert_same(['One', 'Three', 'Two'], [$itemsAfterMove[0]['itemTitle'], $itemsAfterMove[1]['itemTitle'], $itemsAfterMove[2]['itemTitle']], 'Moving "Three" up must swap it with "Two"');
 
@@ -549,9 +648,11 @@ test('linkspage manage items: reorder (move up/down), toggle active, and delete 
     $deleteResult = g2ml_linkspageManageDeleteItem($userA, (int) $secondAdd['itemUID']);
     assert_true($deleteResult['success'], 'The real owner\'s delete must succeed');
 
+    // List the items and check two remain.
     $finalItems = g2ml_linkspageManageListItemsForPage($pageUID, $userA);
     assert_same(2, count($finalItems), 'Exactly 2 items must remain after deleting one of the three');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
@@ -559,23 +660,28 @@ test('linkspage manage items: reorder (move up/down), toggle active, and delete 
 // 🗑️ Deleting a page cascades to its items
 // ============================================================================
 
+// Test: linkspage manage: deleting a page cascades to its items
 test('linkspage manage: deleting a page cascades to its items', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('cascade');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create the page that will hold the item.
     $pageResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'Cascade Test Page',
     ]);
     $pageUID = $pageResult['pageUID'];
 
+    // Add one item and check it was added.
     $addResult = g2ml_linkspageManageAddItem($userUID, $pageUID, ['source' => 'manual', 'manualURL' => 'https://example.com/x', 'itemTitle' => 'X']);
     assert_true($addResult['success'], 'Setup: the item must be added successfully');
 
+    // Delete the whole page and check that worked.
     $deletePageResult = g2ml_linkspageManageDeletePage($userUID, $pageUID);
     assert_true($deletePageResult['success'], 'The page delete must succeed');
 
+    // Look for the item row directly and check it is gone too.
     $orphanCheck = dbSelectOne('SELECT itemUID FROM tblLinksPageItems WHERE itemUID = ?', 'i', [(int) $addResult['itemUID']]);
     assert_same(null, $orphanCheck, 'The item row must be gone too (FK_item_page ON DELETE CASCADE) — no orphaned item left behind');
 });
@@ -584,6 +690,7 @@ test('linkspage manage: deleting a page cascades to its items', function () use 
 // 💎 #146 — maxLinksPages entitlement gate blocks a new page over the limit
 // ============================================================================
 
+// Test: linkspage manage (#146): a tight maxLinksPages tier blocks a new page once the user is at the limit
 test('linkspage manage (#146): a tight maxLinksPages tier blocks a new page once the user is at the limit', function () use ($db): void
 {
     g2ml_lpm_test_exec(
@@ -593,8 +700,10 @@ test('linkspage manage (#146): a tight maxLinksPages tier blocks a new page once
         . "ON DUPLICATE KEY UPDATE `maxLinksPages` = VALUES(`maxLinksPages`), `sortOrder` = VALUES(`sortOrder`)"
     );
 
+    // Use a dedicated organisation handle for this test.
     $orgHandle = 'lpm146org';
 
+    // Insert that organisation on a tier allowing one page, or update its tier if it exists.
     g2ml_lpm_test_exec(
         $db,
         "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -602,30 +711,38 @@ test('linkspage manage (#146): a tight maxLinksPages tier blocks a new page once
         . "ON DUPLICATE KEY UPDATE `tierID` = VALUES(`tierID`)"
     );
 
+    // Clear the cached tier so the new limit is used.
     g2ml_clearOrgTierCache($orgHandle);
 
+    // Make a marker and a user in that organisation.
     $marker  = g2ml_lpm_test_marker('limit');
     $userUID = g2ml_lpm_test_insert_user($db, $orgHandle, $marker);
 
+    // Create the first page, which is within the limit.
     $firstResult = g2ml_linkspageManageCreatePage($userUID, $orgHandle, [
         'slug'      => $marker . '-first',
         'pageTitle' => 'First Page (within limit of 1)',
     ]);
 
+    // Check the first create succeeded.
     assert_true($firstResult['success'], 'The first page, AT the tier limit of 1, must be accepted');
 
+    // Try to create a second page, which is over the limit.
     $secondResult = g2ml_linkspageManageCreatePage($userUID, $orgHandle, [
         'slug'      => $marker . '-second',
         'pageTitle' => 'Second Page (should be blocked)',
     ]);
 
+    // Check the second create was refused for reaching the limit and returned no page ID.
     assert_false($secondResult['success'], 'A second page, OVER the tier limit of 1, must be rejected');
     assert_same('limit_reached', $secondResult['errorCode'], 'The rejection must be flagged limit_reached');
     assert_same(null, $secondResult['pageUID'], 'A limit-blocked create must not return a pageUID');
 
+    // Check the user still has exactly one page.
     $userPages = g2ml_linkspageManageListPagesForUser($userUID);
     assert_same(1, count($userPages), 'The user must still have exactly 1 page — the blocked create wrote nothing');
 
+    // Remove the page and clear the cached tier again.
     g2ml_lpm_test_delete_page($db, $firstResult['pageUID']);
     g2ml_clearOrgTierCache($orgHandle);
 });
@@ -640,11 +757,13 @@ test('linkspage manage (#146): a tight maxLinksPages tier blocks a new page once
 //     comment above the INSERT in g2ml_linkspageManageCreatePage()).
 // ============================================================================
 
+// Test: linkspage manage (#218): creating a page with social links and a font family survives — read back matches exactly
 test('linkspage manage (#218): creating a page with social links and a font family survives — read back matches exactly', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('social');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create a page with a font family and social links.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'        => $marker . '-slug',
         'pageTitle'   => 'Social Links Page',
@@ -655,81 +774,151 @@ test('linkspage manage (#218): creating a page with social links and a font fami
         ],
     ]);
 
+    // Take the error text for the failure message, or an empty text when there is none.
+    $createResultErrorText = ''; // No error text yet.
+    if (isset($createResult['error']))
+    {
+        $createResultErrorText = $createResult['error']; // The error that was reported.
+    }
+
+    // Check the create succeeded.
     assert_true(
         $createResult['success'],
-        'A create with social links and a font family must succeed — this used to fail outright on MySQL 8 (error 3140, socialLinks bound as an integer): ' . ($createResult['error'] ?? '')
+        'A create with social links and a font family must succeed — this used to fail outright on MySQL 8 (error 3140, socialLinks bound as an integer): ' . $createResultErrorText
     );
 
+    // Remember the page ID and read the page back as its owner.
     $pageUID = $createResult['pageUID'];
     $fetched = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
 
+    // Check the font family was stored.
     assert_same('Georgia', $fetched['fontFamily'], 'The font family must be stored and read back exactly as submitted, not coerced to "0" by a wrong bind type');
 
+    // Decode the stored social links.
     $decodedSocialLinks = json_decode((string) $fetched['socialLinks'], true);
 
+    // Check the stored social links decoded to an array.
     assert_true(is_array($decodedSocialLinks), 'socialLinks must be stored as valid, readable JSON, not lost or corrupted');
-    assert_same('https://twitter.com/example', $decodedSocialLinks['twitter'] ?? null, 'The twitter social link must survive create');
-    assert_same('https://github.com/example', $decodedSocialLinks['github'] ?? null, 'The github social link must survive create');
 
+    // Take the twitter entry, or null when it is not there.
+    $decodedSocialLinksTwitterValue = null; // Nothing found yet.
+    if (isset($decodedSocialLinks['twitter']))
+    {
+        $decodedSocialLinksTwitterValue = $decodedSocialLinks['twitter']; // The value that was found.
+    }
+
+    // Check the twitter link was stored.
+    assert_same('https://twitter.com/example', $decodedSocialLinksTwitterValue, 'The twitter social link must survive create');
+
+    // Take the github entry, or null when it is not there.
+    $decodedSocialLinksGithubValue = null; // Nothing found yet.
+    if (isset($decodedSocialLinks['github']))
+    {
+        $decodedSocialLinksGithubValue = $decodedSocialLinks['github']; // The value that was found.
+    }
+
+    // Check the github link was stored.
+    assert_same('https://github.com/example', $decodedSocialLinksGithubValue, 'The github social link must survive create');
+
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
+// Test: linkspage manage (#218): saving the edit form with a font family survives — not coerced to "0"
 test('linkspage manage (#218): saving the edit form with a font family survives — not coerced to "0"', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('font');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create the page whose font will be updated.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'Font Test Page',
     ]);
     $pageUID = $createResult['pageUID'];
 
+    // Update the page with a new font family.
     $updateResult = g2ml_linkspageManageUpdatePage($userUID, $pageUID, [
         'slug'       => $marker . '-slug',
         'pageTitle'  => 'Font Test Page',
         'fontFamily' => 'Verdana',
     ]);
 
-    assert_true($updateResult['success'], 'A valid update carrying a font family must succeed: ' . ($updateResult['error'] ?? ''));
+    // Take the error text for the failure message, or an empty text when there is none.
+    $updateResultErrorText = ''; // No error text yet.
+    if (isset($updateResult['error']))
+    {
+        $updateResultErrorText = $updateResult['error']; // The error that was reported.
+    }
 
+    // Check the update succeeded.
+    assert_true($updateResult['success'], 'A valid update carrying a font family must succeed: ' . $updateResultErrorText);
+
+    // Read the page back and check the new font family was stored.
     $fetched = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     assert_same('Verdana', $fetched['fontFamily'], 'The font family must be stored and read back exactly as submitted after an edit-form save, not coerced to "0" by a wrong bind type');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
+// Test: linkspage manage (#218): publishing an already-published page succeeds instead of reporting "not found"
 test('linkspage manage (#218): publishing an already-published page succeeds instead of reporting "not found"', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('republish');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create the page that will be published twice.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'Republish Test Page',
     ]);
     $pageUID = $createResult['pageUID'];
 
+    // Publish the page.
     $firstPublish = g2ml_linkspageManageSetPublished($userUID, $pageUID, true);
-    assert_true($firstPublish['success'], 'The first publish must succeed: ' . ($firstPublish['error'] ?? ''));
 
+    // Take the error text for the failure message, or an empty text when there is none.
+    $firstPublishErrorText = ''; // No error text yet.
+    if (isset($firstPublish['error']))
+    {
+        $firstPublishErrorText = $firstPublish['error']; // The error that was reported.
+    }
+
+    // Check the first publish succeeded.
+    assert_true($firstPublish['success'], 'The first publish must succeed: ' . $firstPublishErrorText);
+
+    // Publish the same page a second time.
     $secondPublish = g2ml_linkspageManageSetPublished($userUID, $pageUID, true);
+
+    // Take the error text for the failure message, or an empty text when there is none.
+    $secondPublishErrorText = ''; // No error text yet.
+    if (isset($secondPublish['error']))
+    {
+        $secondPublishErrorText = $secondPublish['error']; // The error that was reported.
+    }
+
+    // Check the second publish also succeeded.
     assert_true(
         $secondPublish['success'],
-        'Publishing an ALREADY-published page must still succeed — MySQLi reports 0 affected rows when nothing actually changed, and that is not "not found": ' . ($secondPublish['error'] ?? '')
+        'Publishing an ALREADY-published page must still succeed — MySQLi reports 0 affected rows when nothing actually changed, and that is not "not found": ' . $secondPublishErrorText
     );
 
+    // Read the page back and check it is still published.
     $fetched = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     assert_same(1, (int) $fetched['isPublished'], 'The page must still be published after the redundant second publish call');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
+// Test: linkspage manage (#218): a page already at the 200-item abuse cap rejects one more add
 test('linkspage manage (#218): a page already at the 200-item abuse cap rejects one more add', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('cap');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create the page that will be filled to the cap.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'Cap Test Page',
@@ -744,14 +933,17 @@ test('linkspage manage (#218): a page already at the 200-item abuse cap rejects 
         'INSERT INTO `tblLinksPageItems` (`pageUID`, `itemTitle`, `itemURL`, `sortOrder`) VALUES (?, ?, ?, ?)'
     );
 
+    // Insert one filler item for each place up to the cap.
     for ($fillerIndex = 0; $fillerIndex < G2ML_LINKSPAGE_MAX_ITEMS_PER_PAGE; $fillerIndex++)
     {
         $fillerTitle = 'Filler ' . $fillerIndex;
         $fillerURL   = 'https://example.com/filler-' . $fillerIndex;
 
+        // Bind this filler item's values and run the insert.
         mysqli_stmt_bind_param($insertStatement, 'issi', $pageUID, $fillerTitle, $fillerURL, $fillerIndex);
         $ok = mysqli_stmt_execute($insertStatement);
 
+        // Stop the test with the database's message when a filler insert failed.
         if ($ok === false)
         {
             $error = mysqli_stmt_error($insertStatement);
@@ -760,8 +952,10 @@ test('linkspage manage (#218): a page already at the 200-item abuse cap rejects 
         }
     }
 
+    // Release the insert statement.
     mysqli_stmt_close($insertStatement);
 
+    // Count the items and check the page is exactly at the cap.
     $confirmCount = dbSelectOne('SELECT COUNT(*) AS itemCount FROM tblLinksPageItems WHERE pageUID = ?', 'i', [$pageUID]);
     assert_same(
         G2ML_LINKSPAGE_MAX_ITEMS_PER_PAGE,
@@ -769,15 +963,18 @@ test('linkspage manage (#218): a page already at the 200-item abuse cap rejects 
         'Setup: the page must hold exactly the cap\'s worth of items before the real assertion runs'
     );
 
+    // Try to add one more item.
     $addResult = g2ml_linkspageManageAddItem($userUID, $pageUID, [
         'source'    => 'manual',
         'manualURL' => 'https://example.com/one-too-many',
         'itemTitle' => 'One Too Many',
     ]);
 
+    // Check the add was refused and the message names the cap.
     assert_false($addResult['success'], 'Adding one more item to a page already at the 200-item cap must be rejected');
     assert_contains((string) G2ML_LINKSPAGE_MAX_ITEMS_PER_PAGE, (string) $addResult['error'], 'The rejection message must mention the cap in plain English, not a generic error');
 
+    // Count the items again and check nothing was added.
     $finalCount = dbSelectOne('SELECT COUNT(*) AS itemCount FROM tblLinksPageItems WHERE pageUID = ?', 'i', [$pageUID]);
     assert_same(
         G2ML_LINKSPAGE_MAX_ITEMS_PER_PAGE,
@@ -785,6 +982,7 @@ test('linkspage manage (#218): a page already at the 200-item abuse cap rejects 
         'The rejected add must not have written a 201st row'
     );
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
@@ -822,20 +1020,26 @@ function g2ml_lpm_test_translation_child(string $scriptBody): string
 {
     $script = '<?php' . "\n" . 'declare(strict_types=1);' . "\n" . $scriptBody;
 
+    // Make a temporary file for the child script.
     $tempFile = tempnam(sys_get_temp_dir(), 'g2ml_lpm_translation_');
 
+    // Give up with an empty result when no temporary file could be made.
     if ($tempFile === false)
     {
         return '';
     }
 
+    // Write the script into the temporary file.
     file_put_contents($tempFile, $script);
 
+    // Run the script with the same PHP program and discard its error output.
     $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tempFile) . ' 2>/dev/null';
     $output  = shell_exec($command);
 
+    // Delete the temporary file.
     unlink($tempFile);
 
+    // Return an empty result when the script produced no output.
     if ($output === null || $output === false)
     {
         return '';
@@ -857,6 +1061,7 @@ test('linkspage manage (CX-01): the item-cap rejection calls __() with the corre
     $functionsDir = dirname(__DIR__, 2) . '/web/_functions/';
     $marker       = 'cx01_' . substr(hash('sha256', (string) microtime(true)), 0, 10);
 
+    // Start the child script with a stand-in for the translation function, described at the top of the script.
     $scriptBody  = <<<'PHP'
 // Test double for __() — deliberately NOT a real translation. It echoes
 // the KEY it was called with (after applying the SAME {placeholder}
@@ -877,6 +1082,7 @@ function __(string $key, array $replacements = []): string
 }
 PHP;
 
+    // Pass the database settings through to the child script.
     $scriptBody .= "\n";
     $scriptBody .= 'define("DB_HOST", ' . var_export(DB_HOST, true) . ');' . "\n";
     $scriptBody .= 'define("DB_PORT", ' . var_export(DB_PORT, true) . ');' . "\n";
@@ -906,6 +1112,7 @@ PHP;
     $scriptBody .= '$userUID = (int) mysqli_stmt_insert_id($userStatement);' . "\n";
     $scriptBody .= 'mysqli_stmt_close($userStatement);' . "\n";
 
+    // Add the lines that create a page in the child script.
     $scriptBody .= '$createResult = g2ml_linkspageManageCreatePage($userUID, $orgHandle, ["slug" => $marker . "-slug", "pageTitle" => "CX-01 Child Cap Test"]);' . "\n";
     $scriptBody .= '$pageUID = $createResult["pageUID"];' . "\n";
 
@@ -921,6 +1128,7 @@ PHP;
     $scriptBody .= '}' . "\n";
     $scriptBody .= 'mysqli_stmt_close($insertStatement);' . "\n";
 
+    // Add the lines that try to add one item too many and print the error.
     $scriptBody .= '$addResult = g2ml_linkspageManageAddItem($userUID, $pageUID, ["source" => "manual", "manualURL" => "https://example.com/one-too-many", "itemTitle" => "One Too Many"]);' . "\n";
     $scriptBody .= 'echo $addResult["error"];' . "\n";
 
@@ -935,8 +1143,10 @@ PHP;
     $scriptBody .= 'mysqli_stmt_execute($userDeleteStatement);' . "\n";
     $scriptBody .= 'mysqli_stmt_close($userDeleteStatement);' . "\n";
 
+    // Run the child script and capture what it printed.
     $output = g2ml_lpm_test_translation_child($scriptBody);
 
+    // Check the error was built from the translation key.
     assert_same(
         'linkspage.error.items_max',
         $output,
@@ -964,17 +1174,20 @@ PHP;
 // avatar or icon address.
 // ============================================================================
 
+// Test: linkspage manage (#221/#273): creating a page with an http:// avatar is rejected
 test('linkspage manage (#221/#273): creating a page with an http:// avatar is rejected', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('avatarhttp');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Try to create a page whose avatar address starts with http://.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'       => $marker . '-slug',
         'pageTitle'  => 'Avatar HTTP Test Page',
         'avatarPath' => 'http://example.com/me.png',
     ]);
 
+    // Check the create was refused.
     assert_false($createResult['success'], 'Creating a page with an http:// avatar address must be rejected');
 
     // Exact message, not a substring match: 'https' also turns up in the
@@ -986,41 +1199,57 @@ test('linkspage manage (#221/#273): creating a page with an http:// avatar is re
     // fallback written at the call site is exactly what comes back.
     assert_same('The avatar must be a valid https:// image URL.', (string) $createResult['error'], 'The rejection message must be the avatar https error, not some other failure');
 
+    // Check no page was created.
     $pages = g2ml_linkspageManageListPagesForUser($userUID);
     assert_same(0, count($pages), 'No page must have been created from the rejected http:// avatar attempt');
 });
 
+// Test: linkspage manage (#221/#273): creating a page with an https:// avatar succeeds and is read back unchanged
 test('linkspage manage (#221/#273): creating a page with an https:// avatar succeeds and is read back unchanged', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('avatarhttps');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create a page whose avatar address starts with https://.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'       => $marker . '-slug',
         'pageTitle'  => 'Avatar HTTPS Test Page',
         'avatarPath' => 'https://example.com/me.png',
     ]);
 
-    assert_true($createResult['success'], 'Creating a page with an https:// avatar address must succeed: ' . ($createResult['error'] ?? ''));
+    // Take the error text for the failure message, or an empty text when there is none.
+    $createResultErrorText = ''; // No error text yet.
+    if (isset($createResult['error']))
+    {
+        $createResultErrorText = $createResult['error']; // The error that was reported.
+    }
+
+    // Check the create succeeded and remember the page ID.
+    assert_true($createResult['success'], 'Creating a page with an https:// avatar address must succeed: ' . $createResultErrorText);
     $pageUID = $createResult['pageUID'];
 
+    // Read the page back and check the avatar address was stored.
     $pageData = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     assert_same('https://example.com/me.png', $pageData['avatarPath'], 'The https avatar address must be stored and read back unchanged');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
+// Test: linkspage manage items (#221/#273): adding a link with an http:// icon is rejected
 test('linkspage manage items (#221/#273): adding a link with an http:// icon is rejected', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('iconhttp');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create the page that will receive the item.
     $pageResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'Icon HTTP Test Page',
     ]);
     $pageUID = $pageResult['pageUID'];
 
+    // Try to add an item whose icon address starts with http://.
     $addResult = g2ml_linkspageManageAddItem($userUID, $pageUID, [
         'source'    => 'manual',
         'manualURL' => 'https://example.com/destination',
@@ -1028,6 +1257,7 @@ test('linkspage manage items (#221/#273): adding a link with an http:// icon is 
         'itemIcon'  => 'http://example.com/icon.png',
     ]);
 
+    // Check the add was refused.
     assert_false($addResult['success'], 'Adding a link with an http:// icon address must be rejected');
 
     // Exact message, not a substring match — see the comment on the
@@ -1035,23 +1265,28 @@ test('linkspage manage items (#221/#273): adding a link with an http:// icon is 
     // not a safe thing to look for.
     assert_same('The icon must be a valid https:// image URL.', (string) $addResult['error'], 'The rejection message must be the icon https error, not some other failure');
 
+    // Check no item was created.
     $items = g2ml_linkspageManageListItemsForPage($pageUID, $userUID);
     assert_same(0, count($items), 'No item must have been created from the rejected http:// icon attempt');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
+// Test: linkspage manage items (#221/#273): adding a link with an https:// icon succeeds and is read back unchanged
 test('linkspage manage items (#221/#273): adding a link with an https:// icon succeeds and is read back unchanged', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('iconhttps');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create the page that will receive the item.
     $pageResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'Icon HTTPS Test Page',
     ]);
     $pageUID = $pageResult['pageUID'];
 
+    // Add an item whose icon address starts with https://.
     $addResult = g2ml_linkspageManageAddItem($userUID, $pageUID, [
         'source'    => 'manual',
         'manualURL' => 'https://example.com/destination',
@@ -1059,26 +1294,39 @@ test('linkspage manage items (#221/#273): adding a link with an https:// icon su
         'itemIcon'  => 'https://example.com/icon.png',
     ]);
 
-    assert_true($addResult['success'], 'Adding a link with an https:// icon address must succeed: ' . ($addResult['error'] ?? ''));
+    // Take the error text for the failure message, or an empty text when there is none.
+    $addResultErrorText = ''; // No error text yet.
+    if (isset($addResult['error']))
+    {
+        $addResultErrorText = $addResult['error']; // The error that was reported.
+    }
 
+    // Check the add succeeded.
+    assert_true($addResult['success'], 'Adding a link with an https:// icon address must succeed: ' . $addResultErrorText);
+
+    // List the items and check the one item kept its https icon address.
     $items = g2ml_linkspageManageListItemsForPage($pageUID, $userUID);
     assert_same(1, count($items), 'Exactly one item must exist after the add');
     assert_same('https://example.com/icon.png', $items[0]['itemIcon'], 'The https icon address must be stored and read back unchanged');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
+// Test: linkspage manage items (#221/#273): updating a link to an http:// icon is rejected and the old value is kept
 test('linkspage manage items (#221/#273): updating a link to an http:// icon is rejected and the old value is kept', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('iconupdatehttp');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create the page that will hold the item.
     $pageResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'Icon Update HTTP Test Page',
     ]);
     $pageUID = $pageResult['pageUID'];
 
+    // Add an item with a valid https icon address.
     $addResult = g2ml_linkspageManageAddItem($userUID, $pageUID, [
         'source'    => 'manual',
         'manualURL' => 'https://example.com/destination',
@@ -1116,6 +1364,7 @@ test('linkspage manage items (#221/#273): updating a link to an http:// icon is 
         'itemIcon'  => 'http://example.com/new-icon.png',
     ]);
 
+    // Check the update to an http:// icon address was refused.
     assert_false($updateResult['success'], 'Updating a link to an http:// icon address must be rejected');
 
     // Exact message, not a substring match — see the comment on the
@@ -1123,23 +1372,28 @@ test('linkspage manage items (#221/#273): updating a link to an http:// icon is 
     // alone is not a safe thing to look for.
     assert_same('The icon must be a valid https:// image URL.', (string) $updateResult['error'], 'The rejection message must be the icon https error, not some other failure');
 
+    // List the items and check the original icon address is unchanged.
     $items = g2ml_linkspageManageListItemsForPage($pageUID, $userUID);
     assert_same('https://example.com/original-icon.png', $items[0]['itemIcon'], 'The rejected update must leave the original https icon address in place');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
+// Test: linkspage manage items (#221/#273): updating a link to an https:// icon succeeds and is read back unchanged
 test('linkspage manage items (#221/#273): updating a link to an https:// icon succeeds and is read back unchanged', function () use ($db, $g2mlLpmOrgHandle): void
 {
     $marker  = g2ml_lpm_test_marker('iconupdatehttps');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create the page that will hold the item.
     $pageResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'      => $marker . '-slug',
         'pageTitle' => 'Icon Update HTTPS Test Page',
     ]);
     $pageUID = $pageResult['pageUID'];
 
+    // Add an item with an original https icon address.
     $addResult = g2ml_linkspageManageAddItem($userUID, $pageUID, [
         'source'    => 'manual',
         'manualURL' => 'https://example.com/destination',
@@ -1148,17 +1402,28 @@ test('linkspage manage items (#221/#273): updating a link to an https:// icon su
     ]);
     $itemUID = $addResult['itemUID'];
 
+    // Update the item to a new https icon address.
     $updateResult = g2ml_linkspageManageUpdateItem($userUID, $itemUID, [
         'itemTitle' => 'Icon Update Test Link',
         'manualURL' => 'https://example.com/destination',
         'itemIcon'  => 'https://example.com/new-icon.png',
     ]);
 
-    assert_true($updateResult['success'], 'Updating a link to an https:// icon address must succeed: ' . ($updateResult['error'] ?? ''));
+    // Take the error text for the failure message, or an empty text when there is none.
+    $updateResultErrorText = ''; // No error text yet.
+    if (isset($updateResult['error']))
+    {
+        $updateResultErrorText = $updateResult['error']; // The error that was reported.
+    }
 
+    // Check the update succeeded.
+    assert_true($updateResult['success'], 'Updating a link to an https:// icon address must succeed: ' . $updateResultErrorText);
+
+    // List the items and check the new icon address was stored.
     $items = g2ml_linkspageManageListItemsForPage($pageUID, $userUID);
     assert_same('https://example.com/new-icon.png', $items[0]['itemIcon'], 'The updated https icon address must be stored and read back unchanged');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
@@ -1176,6 +1441,7 @@ test('linkspage manage (#221/#273): updating a page to an http:// avatar is reje
     $marker  = g2ml_lpm_test_marker('avatarupdatehttp');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create a page with an original https avatar address.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'       => $marker . '-slug',
         'pageTitle'  => 'Avatar Update HTTP Test Page',
@@ -1183,12 +1449,14 @@ test('linkspage manage (#221/#273): updating a page to an http:// avatar is reje
     ]);
     $pageUID = $createResult['pageUID'];
 
+    // Try to update the page to an http:// avatar address.
     $updateResult = g2ml_linkspageManageUpdatePage($userUID, $pageUID, [
         'slug'       => $marker . '-slug',
         'pageTitle'  => 'Avatar Update HTTP Test Page',
         'avatarPath' => 'http://example.com/new-me.png',
     ]);
 
+    // Check the update was refused.
     assert_false($updateResult['success'], 'Updating a page to an http:// avatar address must be rejected');
 
     // Exact message, not a substring match — see the comment on the
@@ -1196,9 +1464,11 @@ test('linkspage manage (#221/#273): updating a page to an http:// avatar is reje
     // 'https' alone is not a safe thing to look for.
     assert_same('The avatar must be a valid https:// image URL.', (string) $updateResult['error'], 'The rejection message must be the avatar https error, not some other failure');
 
+    // Read the page back and check the original avatar address is unchanged.
     $pageData = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     assert_same('https://example.com/original-me.png', $pageData['avatarPath'], 'The rejected update must leave the original https avatar address in place');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
@@ -1218,6 +1488,7 @@ test('linkspage manage (#221/#273): updating a page to an https:// avatar succee
     $marker  = g2ml_lpm_test_marker('avatarupdatehttps');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create a page with an original https avatar address.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'       => $marker . '-slug',
         'pageTitle'  => 'Avatar Update HTTPS Test Page',
@@ -1225,17 +1496,28 @@ test('linkspage manage (#221/#273): updating a page to an https:// avatar succee
     ]);
     $pageUID = $createResult['pageUID'];
 
+    // Update the page to a new https avatar address.
     $updateResult = g2ml_linkspageManageUpdatePage($userUID, $pageUID, [
         'slug'       => $marker . '-slug',
         'pageTitle'  => 'Avatar Update HTTPS Test Page',
         'avatarPath' => 'https://example.com/new-me.png',
     ]);
 
-    assert_true($updateResult['success'], 'Updating a page to an https:// avatar address must succeed: ' . ($updateResult['error'] ?? ''));
+    // Take the error text for the failure message, or an empty text when there is none.
+    $updateResultErrorText = ''; // No error text yet.
+    if (isset($updateResult['error']))
+    {
+        $updateResultErrorText = $updateResult['error']; // The error that was reported.
+    }
 
+    // Check the update succeeded.
+    assert_true($updateResult['success'], 'Updating a page to an https:// avatar address must succeed: ' . $updateResultErrorText);
+
+    // Read the page back and check the new avatar address was stored.
     $pageData = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     assert_same('https://example.com/new-me.png', $pageData['avatarPath'], 'The updated https avatar address must be stored and read back unchanged');
 
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });
 
@@ -1266,6 +1548,7 @@ test('linkspage manage (#220): a title with an apostrophe and a social URL with 
     $marker  = g2ml_lpm_test_marker('escaping');
     $userUID = g2ml_lpm_test_insert_user($db, $g2mlLpmOrgHandle, $marker);
 
+    // Create a page whose title has an apostrophe and an ampersand, and whose social link has an ampersand.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpmOrgHandle, [
         'slug'        => $marker . '-slug',
         'pageTitle'   => "Jane's & Co",
@@ -1274,8 +1557,17 @@ test('linkspage manage (#220): a title with an apostrophe and a social URL with 
         ],
     ]);
 
-    assert_true($createResult['success'], 'Creating a page with an apostrophe in the title and "&" in a social URL must succeed: ' . ($createResult['error'] ?? ''));
+    // Take the error text for the failure message, or an empty text when there is none.
+    $createResultErrorText = ''; // No error text yet.
+    if (isset($createResult['error']))
+    {
+        $createResultErrorText = $createResult['error']; // The error that was reported.
+    }
 
+    // Check the create succeeded.
+    assert_true($createResult['success'], 'Creating a page with an apostrophe in the title and "&" in a social URL must succeed: ' . $createResultErrorText);
+
+    // Remember the page ID and read the page back as its owner.
     $pageUID = $createResult['pageUID'];
     $fetched = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
 
@@ -1284,9 +1576,19 @@ test('linkspage manage (#220): a title with an apostrophe and a social URL with 
     // way OUT (in formField(), exactly once) is correct.
     assert_same("Jane's & Co", $fetched['pageTitle'], 'The title must be stored and read back with its apostrophe and ampersand exactly as submitted, not HTML-escaped');
 
+    // Decode the stored social links and check they decoded to an array.
     $decodedSocialLinks = json_decode((string) $fetched['socialLinks'], true);
     assert_true(is_array($decodedSocialLinks), 'socialLinks must be stored as valid, readable JSON');
-    assert_same('https://example.com/?a=1&b=2', $decodedSocialLinks['website'] ?? null, 'The social URL\'s "&" must survive exactly as submitted, not escaped to "&amp;" nor corrupted further');
+
+    // Take the website entry, or null when it is not there.
+    $decodedSocialLinksWebsiteValue = null; // Nothing found yet.
+    if (isset($decodedSocialLinks['website']))
+    {
+        $decodedSocialLinksWebsiteValue = $decodedSocialLinks['website']; // The value that was found.
+    }
+
+    // Check the social address was stored without being escaped.
+    assert_same('https://example.com/?a=1&b=2', $decodedSocialLinksWebsiteValue, 'The social URL\'s "&" must survive exactly as submitted, not escaped to "&amp;" nor corrupted further');
 
     // Round-trip through an UPDATE too, since the admin edit page saves via
     // this same path — a value already corrupted by the old double-escape
@@ -1300,13 +1602,33 @@ test('linkspage manage (#220): a title with an apostrophe and a social URL with 
         ],
     ]);
 
-    assert_true($updateResult['success'], 'Updating a page with the same apostrophe/ampersand values must succeed: ' . ($updateResult['error'] ?? ''));
+    // Take the error text for the failure message, or an empty text when there is none.
+    $updateResultErrorText = ''; // No error text yet.
+    if (isset($updateResult['error']))
+    {
+        $updateResultErrorText = $updateResult['error']; // The error that was reported.
+    }
 
+    // Check the update succeeded.
+    assert_true($updateResult['success'], 'Updating a page with the same apostrophe/ampersand values must succeed: ' . $updateResultErrorText);
+
+    // Read the page back and check the title is still unescaped.
     $refetched = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     assert_same("Jane's & Co", $refetched['pageTitle'], 'The title must still be unescaped after an update, not compounded by a second escape pass');
 
+    // Decode the social links stored after the update.
     $decodedSocialLinksAfterUpdate = json_decode((string) $refetched['socialLinks'], true);
-    assert_same('https://example.com/?a=1&b=2', $decodedSocialLinksAfterUpdate['website'] ?? null, 'The social URL must still be unescaped after an update');
 
+    // Take the website entry, or null when it is not there.
+    $decodedSocialLinksAfterUpdateWebsiteValue = null; // Nothing found yet.
+    if (isset($decodedSocialLinksAfterUpdate['website']))
+    {
+        $decodedSocialLinksAfterUpdateWebsiteValue = $decodedSocialLinksAfterUpdate['website']; // The value that was found.
+    }
+
+    // Check the social address is still stored without being escaped.
+    assert_same('https://example.com/?a=1&b=2', $decodedSocialLinksAfterUpdateWebsiteValue, 'The social URL must still be unescaped after an update');
+
+    // Remove the test page directly through the database.
     g2ml_lpm_test_delete_page($db, $pageUID);
 });

@@ -77,6 +77,7 @@ function _g2mlDecisionsProblems(string $folder, string $pattern, string $prefix)
     {
         $parts = array(); // The pieces of the file name.
 
+        // Record a problem and move on when the file name is not in the expected form.
         if (preg_match($pattern, $name, $parts) !== 1)
         {
             $problems[] = $name . ': the file name is not in the expected form';
@@ -85,6 +86,7 @@ function _g2mlDecisionsProblems(string $folder, string $pattern, string $prefix)
 
         $number = (int) $parts[1]; // The record's number.
 
+        // Record a problem when the same number was already used by an earlier file.
         if (isset($seen[$number]))
         {
             $problems[] = $name . ': number already used by ' . $seen[$number];
@@ -92,11 +94,13 @@ function _g2mlDecisionsProblems(string $folder, string $pattern, string $prefix)
 
         $seen[$number] = $name; // Remember it.
 
+        // Record a problem when the first line is not the heading with this number and a title.
         if (str_starts_with($text, '# ' . $prefix . $parts[1] . ' — ') === false)
         {
             $problems[] = $name . ': the first line is not "# ' . $prefix . $parts[1] . ' — title"';
         }
 
+        // Record a problem for each required field that is missing or empty.
         foreach ($fields as $field)
         {
             if (preg_match('/^- \*\*' . preg_quote($field, '/') . ':\*\* \S/m', $text) !== 1)
@@ -105,11 +109,13 @@ function _g2mlDecisionsProblems(string $folder, string $pattern, string $prefix)
             }
         }
 
+        // Record a problem when the date does not start with year, month and day.
         if (preg_match('/^- \*\*Date:\*\* 20\d\d-\d\d-\d\d/m', $text) !== 1)
         {
             $problems[] = $name . ': the date does not start with year-month-day';
         }
 
+        // Record a problem unless the index links to this file exactly once.
         if (substr_count($index, '](' . $name . ')') !== 1)
         {
             $problems[] = $name . ': the index must link to it exactly once';
@@ -119,6 +125,7 @@ function _g2mlDecisionsProblems(string $folder, string $pattern, string $prefix)
     $links = array(); // Record links found in the index.
     preg_match_all('/\]\(((?:D|243)-[^)\/]+\.md)\)/', $index, $links);
 
+    // Record a problem for each index link that points to a file that is not there.
     foreach ($links[1] as $link)
     {
         if (isset($records[$link]) === false)
@@ -183,6 +190,7 @@ function _g2mlDecisionsChanged(string $line): array
         preg_match_all('/D-(\d{3})/', $first, $found);
         $records = $found[1];
 
+        // When the first line mentions issue 243, read the older decision numbers it names.
         if (str_contains($first, '#243'))
         {
             preg_match_all('/(?:decisions?|numbered) (\d{1,2})\b/', $first, $found);
@@ -231,6 +239,7 @@ test('decision register: every D record is well formed and listed once (#315)', 
 {
     $problems = _g2mlDecisionsProblems('docs/decisions', '/^D-(\d{3})-[a-z0-9-]+\.md$/', 'D-'); // Check the folder.
 
+    // Fail and show all the problems if there are any.
     assert_same(0, count($problems), implode(' | ', $problems));
 });
 
@@ -265,10 +274,12 @@ test('decision register: a record only supersedes records that came before it (#
         $cited = array(); // Decision numbers named on it.
         preg_match('/^- \*\*Supersedes:\*\*(.*)$/m', $text, $line);
 
+        // When the line has text after the label, read the decision numbers it names.
         if (isset($line[1]))
         {
             preg_match_all('/D-(\d{3})/', $line[1], $cited);
 
+            // Record a problem for any named decision that does not exist or is not older than this one.
             foreach ($cited[1] as $other)
             {
                 if (isset($present[(int) $other]) === false || (int) $other >= (int) substr($name, 2, 3))
@@ -279,6 +290,7 @@ test('decision register: a record only supersedes records that came before it (#
         }
     }
 
+    // Fail and show all the problems if there are any.
     assert_same(0, count($problems), implode(' | ', $problems));
 });
 
@@ -287,6 +299,7 @@ test('decision register: the older records copied from #243 are well formed and 
     $problems = _g2mlDecisionsProblems('docs/decisions/older', '/^243-(\d{2})-[a-z0-9-]+\.md$/', '243-'); // Check them.
     $count    = count(_g2mlDecisionsRecords('docs/decisions/older'));                                      // How many.
 
+    // Check enough older records are left and that there are no problems.
     assert_true($count >= 43, 'Only ' . $count . ' older records are left');
     assert_same(0, count($problems), implode(' | ', $problems));
 });
@@ -323,6 +336,7 @@ test('decision register: a supersession is recorded both ways (#315)', function 
             }
         }
 
+        // Record a problem when an older record's status does not name the decision that changed it.
         foreach ($changed['older'] as $number)
         {
             if (isset($older[$number]) === false || str_contains($older[$number], $label) === false)
@@ -343,6 +357,7 @@ test('decision register: a supersession is recorded both ways (#315)', function 
         $named = array(); // Records the status names.
         preg_match_all('/D-(\d{3})/', $status, $named);
 
+        // Record a problem when a newer decision named in a status does not list this decision as one it changes.
         foreach ($named[1] as $newer)
         {
             if (isset($changes[(int) $newer]) === false || in_array($number, $changes[(int) $newer], true) === false)
@@ -352,10 +367,12 @@ test('decision register: a supersession is recorded both ways (#315)', function 
         }
     }
 
+    // Check the index statuses were read and that there are no problems.
     assert_true(count($statuses) >= 118, 'The index statuses were not read');
     assert_same(0, count($problems), implode(' | ', $problems));
 });
 
+// Test: decision register: which wording counts as changing an earlier decision (#315)
 test('decision register: which wording counts as changing an earlier decision (#315)', function (): void
 {
     assert_same(array(), _g2mlDecisionsChanged(' nothing. Adds to D-002 and D-010')['records']);
@@ -376,6 +393,7 @@ test('decision register: the instruction files point to a dated decision (#315)'
         $path = dirname(__DIR__, 2) . '/' . $file; // The instruction file.
         assert_true(is_file($path), $file . ' does not exist');
 
+        // Record a problem for each date that has no decision pointer and is not on the list of known unrecorded dates.
         foreach (_g2mlDecisionsUnpointed((string) file_get_contents($path)) as $number => $date)
         {
             if (in_array($date, $unrecorded, true) === false)
@@ -385,6 +403,7 @@ test('decision register: the instruction files point to a dated decision (#315)'
         }
     }
 
+    // Check there are no problems, then check the helper reports a bare date and ignores one with a pointer.
     assert_same(0, count($problems), implode(' | ', $problems));
     assert_same(array(1 => '2026-01-02'), _g2mlDecisionsUnpointed('Set by the owner on 2026-01-02.'));
     assert_same(array(), _g2mlDecisionsUnpointed("Set by the owner on 2026-01-02.\nSee D-001."));

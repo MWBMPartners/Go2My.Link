@@ -75,39 +75,47 @@ require_once dirname(__DIR__, 2) . '/web/_functions/linkspage_manage.php';
 // 🔤 g2ml_linkspageManageIsValidSlug — parity with the public resolver
 // ============================================================================
 
+// Test: manage slug: alphanumeric with hyphens and underscores is valid
 test('manage slug: alphanumeric with hyphens and underscores is valid', function (): void
 {
     assert_true(g2ml_linkspageManageIsValidSlug('jane-doe_92'), 'A normal slug shape must be accepted');
 });
 
+// Test: manage slug: empty string is invalid
 test('manage slug: empty string is invalid', function (): void
 {
     assert_false(g2ml_linkspageManageIsValidSlug(''), 'An empty slug must be rejected');
 });
 
+// Test: manage slug: a slash (path traversal shape) is invalid
 test('manage slug: a slash (path traversal shape) is invalid', function (): void
 {
     assert_false(g2ml_linkspageManageIsValidSlug('../etc/passwd'), 'A slug containing slashes must be rejected');
 });
 
+// Test: manage slug: a slug containing spaces is invalid
 test('manage slug: a slug containing spaces is invalid', function (): void
 {
     assert_false(g2ml_linkspageManageIsValidSlug('jane doe'), 'A slug containing spaces must be rejected');
 });
 
+// Test: manage slug: exactly 100 characters is valid, 101 is not
 test('manage slug: exactly 100 characters is valid, 101 is not', function (): void
 {
     $hundred    = str_repeat('a', 100);
     $hundredOne = str_repeat('a', 101);
 
+    // Check a 100-character slug is accepted and a 101-character one is refused.
     assert_true(g2ml_linkspageManageIsValidSlug($hundred), 'A 100-character slug must be accepted (matches VARCHAR(100))');
     assert_false(g2ml_linkspageManageIsValidSlug($hundredOne), 'A 101-character slug must be rejected');
 });
 
+// Test: manage slug: parity — every value accepted here is accepted by the public resolver, and vice versa
 test('manage slug: parity — every value accepted here is accepted by the public resolver, and vice versa', function (): void
 {
     $samples = ['jane-doe_92', '', '../etc/passwd', 'jane doe', str_repeat('a', 100), str_repeat('a', 101), 'A1_b-2'];
 
+    // Check the management layer and the public resolver agree on each sample slug.
     foreach ($samples as $sample)
     {
         assert_same(
@@ -155,9 +163,11 @@ test('manage slug: the management-layer and resolver reserved-word lists have ID
     $manageList  = G2ML_LINKSPAGE_RESERVED_SLUGS;
     $resolverList = G2ML_LINKSPAGE_RESOLVER_RESERVED_SLUGS;
 
+    // Put both reserved-word lists in a steady order.
     sort($manageList);
     sort($resolverList);
 
+    // Check the management layer and the public resolver have the same reserved words.
     assert_same(
         $manageList,
         $resolverList,
@@ -193,6 +203,7 @@ test('manage slug: every word in the resolver\'s OWN reserved list is rejected b
     }
 });
 
+// Test: manage slug: a reserved word is rejected case-insensitively (mixed case, upper case)
 test('manage slug: a reserved word is rejected case-insensitively (mixed case, upper case)', function (): void
 {
     assert_false(g2ml_linkspageManageIsValidSlug('Index'), 'Mixed-case "Index" must still be rejected by the management layer — it is just as unreachable as "index"');
@@ -201,6 +212,7 @@ test('manage slug: a reserved word is rejected case-insensitively (mixed case, u
     assert_false(g2ml_linkspageIsValidSlug('ADMIN'), 'Upper-case "ADMIN" must still be rejected by the public resolver');
 });
 
+// Test: manage slug: an ordinary, non-reserved slug is still accepted by both validators
 test('manage slug: an ordinary, non-reserved slug is still accepted by both validators', function (): void
 {
     assert_true(g2ml_linkspageManageIsValidSlug('jane-doe_92'), 'An ordinary slug must not be caught by the reserved-word check');
@@ -218,6 +230,7 @@ test('manage slug: reserved-word rejection stays in parity between the managemen
         ['Index', 'ADMIN', 'jane-doe_92']
     ));
 
+    // Check the management layer and the public resolver agree on each reserved-word sample.
     foreach ($samples as $sample)
     {
         assert_same(
@@ -244,10 +257,12 @@ test('manage slug: reserved-word rejection stays in parity between the managemen
 //     a folder added to .htaccess later is covered automatically.
 // ============================================================================
 
+// Test: manage slug: a leading underscore is rejected by both validators, even for a folder name not literally on the reserved list
 test('manage slug: a leading underscore is rejected by both validators, even for a folder name not literally on the reserved list', function (): void
 {
     $leadingUnderscoreSamples = ['_uploads', '_sql', '_schemas', '_backups', '_includes', '_functions', '_libraries', '_anything'];
 
+    // Check the management layer refuses each slug that starts with an underscore.
     foreach ($leadingUnderscoreSamples as $sample)
     {
         assert_false(
@@ -271,6 +286,7 @@ test('manage slug: an underscore that is NOT leading is still accepted by both v
     assert_true(g2ml_linkspageIsValidSlug('jane_doe'), 'A non-leading underscore must still be accepted by the public resolver');
 });
 
+// Test: manage field validation: creating a page with a leading-underscore slug reports the specific "reserved" message
 test('manage field validation: creating a page with a leading-underscore slug reports the specific "reserved" message', function (): void
 {
     $validation = _g2ml_linkspageManageValidateFields([
@@ -278,10 +294,12 @@ test('manage field validation: creating a page with a leading-underscore slug re
         'pageTitle' => 'Should Not Save',
     ]);
 
+    // Check a slug that starts with an underscore fails field validation with the reserved-slug message.
     assert_false($validation['ok'], 'A leading-underscore slug must fail field validation');
     assert_same('That slug is reserved. Please choose a different one.', $validation['error'], 'The error message must clearly explain the slug is reserved, not just malformed — a leading underscore already satisfies the charset/length shape rule');
 });
 
+// Test: manage field validation: creating a page with a reserved slug reports the specific "reserved" message
 test('manage field validation: creating a page with a reserved slug reports the specific "reserved" message', function (): void
 {
     $validation = _g2ml_linkspageManageValidateFields([
@@ -289,6 +307,7 @@ test('manage field validation: creating a page with a reserved slug reports the 
         'pageTitle' => 'Should Not Save',
     ]);
 
+    // Check a reserved slug fails field validation with the reserved-slug message.
     assert_false($validation['ok'], 'A reserved slug must fail field validation');
     assert_same('That slug is reserved. Please choose a different one.', $validation['error'], 'The error message must clearly explain the slug is reserved, not just malformed');
 });
@@ -325,20 +344,26 @@ function g2ml_lpm_test_translation_child(string $scriptBody): string
 {
     $script = '<?php' . "\n" . 'declare(strict_types=1);' . "\n" . $scriptBody;
 
+    // Make a temporary file for the child script.
     $tempFile = tempnam(sys_get_temp_dir(), 'g2ml_lpm_translation_');
 
+    // Return nothing when the temporary file could not be made.
     if ($tempFile === false)
     {
         return '';
     }
 
+    // Write the script to the temporary file.
     file_put_contents($tempFile, $script);
 
+    // Run the script with this PHP and keep its output.
     $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tempFile) . ' 2>/dev/null';
     $output  = shell_exec($command);
 
+    // Delete the temporary file.
     unlink($tempFile);
 
+    // Return nothing when the script printed nothing or could not be run.
     if ($output === null || $output === false)
     {
         return '';
@@ -347,11 +372,13 @@ function g2ml_lpm_test_translation_child(string $scriptBody): string
     return trim($output);
 }
 
+// Test: manage field validation (CX-01): reserved-slug rejection calls __() with the correct key when the translation layer is available
 test('manage field validation (CX-01): reserved-slug rejection calls __() with the correct key when the translation layer is available', function (): void
 {
     $securityPath = dirname(__DIR__, 1) . '/../web/_functions/security.php';
     $managePath   = dirname(__DIR__, 1) . '/../web/_functions/linkspage_manage.php';
 
+    // Start the child script with a stand-in for the wording function that gives back the key it was called with.
     $scriptBody = <<<'PHP'
 // Test double for __() — deliberately NOT a real translation. It echoes
 // the KEY it was called with (after applying the SAME {placeholder}
@@ -372,13 +399,16 @@ function __(string $key, array $replacements = []): string
 }
 PHP;
 
+    // Add the library files, then check a reserved slug and print the error it gives.
     $scriptBody .= "\n" . 'require ' . var_export($securityPath, true) . ';' . "\n";
     $scriptBody .= 'require ' . var_export($managePath, true) . ';' . "\n";
     $scriptBody .= '$validation = _g2ml_linkspageManageValidateFields(["slug" => "admin", "pageTitle" => "Child Process Test"]);' . "\n";
     $scriptBody .= 'echo $validation["error"];' . "\n";
 
+    // Run the child script and keep what it printed.
     $output = g2ml_lpm_test_translation_child($scriptBody);
 
+    // Check the reserved-slug rejection used the right wording key.
     assert_same(
         'linkspage.error.slug_reserved',
         $output,
@@ -386,11 +416,13 @@ PHP;
     );
 });
 
+// Test: manage field validation (CX-01): a scan of the source finds no remaining hard-coded literal error message
 test('manage field validation (CX-01): a scan of the source finds no remaining hard-coded literal error message', function (): void
 {
     $managePath = dirname(__DIR__, 1) . '/../web/_functions/linkspage_manage.php';
     $source     = file_get_contents($managePath);
 
+    // Check the source file could be read.
     assert_true(is_string($source) && $source !== '', 'linkspage_manage.php must be readable for this scan');
 
     // Every 'error' => ... must assign a VARIABLE, never a literal string
@@ -399,6 +431,7 @@ test('manage field validation (CX-01): a scan of the source finds no remaining h
     // edit that adds a new validation without the __() guard.
     $matchCount = preg_match_all("/'error'\\s*=>\\s*'/", $source, $literalMatches);
 
+    // Check there are no fixed error texts left in the source.
     assert_same(0, $matchCount, 'Found ' . $matchCount . ' hard-coded literal error string(s) — every user-facing error must be assigned via the function_exists(\'__\') guard, not a literal (CX-01, #218 catch-up)');
 });
 
@@ -406,35 +439,42 @@ test('manage field validation (CX-01): a scan of the source finds no remaining h
 // 🎨 g2ml_linkspageManageValidateHexColour — parity with the public renderer
 // ============================================================================
 
+// Test: manage hexColour: a 6-digit hex colour is valid
 test('manage hexColour: a 6-digit hex colour is valid', function (): void
 {
     assert_same('#1e88e5', g2ml_linkspageManageValidateHexColour('#1e88e5'), 'A well-formed 6-digit hex colour must be accepted');
 });
 
+// Test: manage hexColour: a 3-digit hex colour is valid
 test('manage hexColour: a 3-digit hex colour is valid', function (): void
 {
     assert_same('#fff', g2ml_linkspageManageValidateHexColour('#fff'), 'A well-formed 3-digit hex colour must be accepted');
 });
 
+// Test: manage hexColour: missing the leading # is rejected
 test('manage hexColour: missing the leading # is rejected', function (): void
 {
     assert_false(g2ml_linkspageManageValidateHexColour('1e88e5'), 'A hex value without a leading # must be rejected');
 });
 
+// Test: manage hexColour: a CSS-injection payload is rejected
 test('manage hexColour: a CSS-injection payload is rejected', function (): void
 {
     assert_false(g2ml_linkspageManageValidateHexColour('#fff; } body { display:none'), 'A CSS-breakout payload must be rejected outright');
 });
 
+// Test: manage hexColour: null is rejected
 test('manage hexColour: null is rejected', function (): void
 {
     assert_false(g2ml_linkspageManageValidateHexColour(null), 'A null colour must be rejected');
 });
 
+// Test: manage hexColour: parity with the public renderer
 test('manage hexColour: parity with the public renderer', function (): void
 {
     $samples = ['#1e88e5', '#fff', '1e88e5', '#ZZZZZZ', '#fff; } body { display:none', null];
 
+    // Check the management layer and the public renderer agree on each hex colour sample.
     foreach ($samples as $sample)
     {
         assert_same(
@@ -449,36 +489,43 @@ test('manage hexColour: parity with the public renderer', function (): void
 // 🔤 g2ml_linkspageManageValidateFontFamily — parity with the public renderer
 // ============================================================================
 
+// Test: manage fontFamily: a normal font stack is valid
 test('manage fontFamily: a normal font stack is valid', function (): void
 {
     assert_same('"Segoe UI", Roboto, sans-serif', g2ml_linkspageManageValidateFontFamily('"Segoe UI", Roboto, sans-serif'), 'A normal quoted font stack must be accepted');
 });
 
+// Test: manage fontFamily: a semicolon (rule-breakout attempt) is rejected
 test('manage fontFamily: a semicolon (rule-breakout attempt) is rejected', function (): void
 {
     assert_false(g2ml_linkspageManageValidateFontFamily('Arial; } body { background:red'), 'A semicolon must be rejected — it could close the declaration');
 });
 
+// Test: manage fontFamily: a url() expression is rejected
 test('manage fontFamily: a url() expression is rejected', function (): void
 {
     assert_false(g2ml_linkspageManageValidateFontFamily('Arial, url(javascript:alert(1))'), 'Parentheses must be rejected — url(...) can never form');
 });
 
+// Test: manage fontFamily: an empty string is rejected
 test('manage fontFamily: an empty string is rejected', function (): void
 {
     assert_false(g2ml_linkspageManageValidateFontFamily(''), 'An empty font family must be rejected');
 });
 
+// Test: manage fontFamily: over 100 characters is rejected
 test('manage fontFamily: over 100 characters is rejected', function (): void
 {
     $tooLong = str_repeat('a', 101);
     assert_false(g2ml_linkspageManageValidateFontFamily($tooLong), 'A font family over 100 characters must be rejected');
 });
 
+// Test: manage fontFamily: parity with the public renderer
 test('manage fontFamily: parity with the public renderer', function (): void
 {
     $samples = ['"Segoe UI", Roboto, sans-serif', 'Arial; } body { background:red', 'Arial, url(javascript:alert(1))', '', str_repeat('a', 101)];
 
+    // Check the management layer and the public renderer agree on each font-family sample.
     foreach ($samples as $sample)
     {
         assert_same(
@@ -493,30 +540,35 @@ test('manage fontFamily: parity with the public renderer', function (): void
 // 📢 g2ml_linkspageManageValidateSocialLinks — closed allowlist + URL scheme
 // ============================================================================
 
+// Test: manage socialLinks: an allowlisted network with a benign https URL is kept
 test('manage socialLinks: an allowlisted network with a benign https URL is kept', function (): void
 {
     $result = g2ml_linkspageManageValidateSocialLinks(['twitter' => 'https://twitter.com/example']);
     assert_same(['twitter' => 'https://twitter.com/example'], $result, 'A benign, allowlisted network URL must be kept as-is');
 });
 
+// Test: manage socialLinks: a non-allowlisted network key is silently dropped
 test('manage socialLinks: a non-allowlisted network key is silently dropped', function (): void
 {
     $result = g2ml_linkspageManageValidateSocialLinks(['myspace' => 'https://myspace.com/example']);
     assert_same([], $result, 'A network key not on the allowlist must never be kept');
 });
 
+// Test: manage socialLinks: a javascript: URL is dropped, not saved
 test('manage socialLinks: a javascript: URL is dropped, not saved', function (): void
 {
     $result = g2ml_linkspageManageValidateSocialLinks(['twitter' => 'javascript:alert(1)']);
     assert_same([], $result, 'An unsafe scheme must be dropped rather than stored');
 });
 
+// Test: manage socialLinks: a blank value for an allowlisted key is dropped
 test('manage socialLinks: a blank value for an allowlisted key is dropped', function (): void
 {
     $result = g2ml_linkspageManageValidateSocialLinks(['twitter' => '   ']);
     assert_same([], $result, 'A blank/whitespace-only value must be dropped');
 });
 
+// Test: manage socialLinks: multiple allowlisted networks are all kept independently
 test('manage socialLinks: multiple allowlisted networks are all kept independently', function (): void
 {
     $result = g2ml_linkspageManageValidateSocialLinks([
@@ -526,6 +578,7 @@ test('manage socialLinks: multiple allowlisted networks are all kept independent
         'facebook'  => 'javascript:alert(1)',
     ]);
 
+    // Check only the safe, allowed social entries survive validation.
     assert_same(
         ['twitter' => 'https://twitter.com/example', 'instagram' => 'https://instagram.com/example'],
         $result,
@@ -533,6 +586,7 @@ test('manage socialLinks: multiple allowlisted networks are all kept independent
     );
 });
 
+// Test: manage socialLinks: an empty input array yields an empty result
 test('manage socialLinks: an empty input array yields an empty result', function (): void
 {
     assert_same([], g2ml_linkspageManageValidateSocialLinks([]), 'An empty submission must validate to an empty array');
@@ -542,6 +596,7 @@ test('manage socialLinks: an empty input array yields an empty result', function
 // 🎨 g2ml_linkspageManageBuildTemplatePreviewSampleModel — C.3, #47
 // ============================================================================
 
+// Test: picker sample model: returns a fixed page/template/items shape
 test('picker sample model: returns a fixed page/template/items shape', function (): void
 {
     $templateRow = [
@@ -551,8 +606,10 @@ test('picker sample model: returns a fixed page/template/items shape', function 
         'templateCSS'  => '',
     ];
 
+    // Build the sample model for the preview.
     $model = g2ml_linkspageManageBuildTemplatePreviewSampleModel($templateRow);
 
+    // Check the sample model has page, template and items, the fixed sample values, the template passed through unchanged and some items.
     assert_true(isset($model['page']) && isset($model['template']) && isset($model['items']), 'The sample model must have page/template/items keys');
     assert_same('Jane Doe', $model['page']['pageTitle'], 'The sample page title must be the fixed sample value');
     assert_same(42, $model['page']['templateUID'], 'The sample model must carry the caller\'s templateUID through');
@@ -560,14 +617,17 @@ test('picker sample model: returns a fixed page/template/items shape', function 
     assert_true(count($model['items']) > 0, 'The sample model must include sample items');
 });
 
+// Test: picker sample model: the sample content is static — no key here is derived from anything but the template row
 test('picker sample model: the sample content is static — no key here is derived from anything but the template row', function (): void
 {
     $templateRowOne = ['templateUID' => 1, 'templateHTML' => 'x'];
     $templateRowTwo = ['templateUID' => 2, 'templateHTML' => 'y'];
 
+    // Build the sample model for two different templates.
     $modelOne = g2ml_linkspageManageBuildTemplatePreviewSampleModel($templateRowOne);
     $modelTwo = g2ml_linkspageManageBuildTemplatePreviewSampleModel($templateRowTwo);
 
+    // Check the sample page and items are the same whichever template is used.
     assert_same($modelOne['page']['pageTitle'], $modelTwo['page']['pageTitle'], 'The sample page title must be identical regardless of template');
     assert_same($modelOne['page']['pageDescription'], $modelTwo['page']['pageDescription'], 'The sample bio must be identical regardless of template');
     assert_same($modelOne['items'], $modelTwo['items'], 'The sample items must be identical regardless of template');
@@ -577,6 +637,7 @@ test('picker sample model: the sample content is static — no key here is deriv
 // 🖼️ g2ml_linkspageManageRenderTemplateCardThumbnail — C.3, #47
 // ============================================================================
 
+// Test: picker thumbnail: a live-renderable template produces a sandboxed, escaped iframe srcdoc
 test('picker thumbnail: a live-renderable template produces a sandboxed, escaped iframe srcdoc', function (): void
 {
     $templateRow = [
@@ -587,8 +648,10 @@ test('picker thumbnail: a live-renderable template produces a sandboxed, escaped
         'templateThumbnail' => null,
     ];
 
+    // Build the thumbnail for a template that can be drawn live.
     $thumbnailHTML = g2ml_linkspageManageRenderTemplateCardThumbnail($templateRow);
 
+    // Check the thumbnail is a sandboxed, hidden iframe holding the escaped sample page.
     assert_contains('<iframe', $thumbnailHTML, 'A live-renderable template must produce an <iframe> thumbnail');
     assert_contains('srcdoc="', $thumbnailHTML, 'The thumbnail must embed the rendered document via srcdoc');
     assert_contains('sandbox=""', $thumbnailHTML, 'The thumbnail iframe must be fully sandboxed (no allow-scripts token)');
@@ -597,6 +660,7 @@ test('picker thumbnail: a live-renderable template produces a sandboxed, escaped
     assert_false(str_contains($thumbnailHTML, '<h1>Jane Doe</h1>'), 'The inner document must be attribute-escaped, not embedded as raw unescaped HTML');
 });
 
+// Test: picker thumbnail: falls back to templateThumbnail when templateHTML is blank
 test('picker thumbnail: falls back to templateThumbnail when templateHTML is blank', function (): void
 {
     $templateRow = [
@@ -607,13 +671,16 @@ test('picker thumbnail: falls back to templateThumbnail when templateHTML is bla
         'templateThumbnail' => '/images/templates/legacy-thumb.png',
     ];
 
+    // Build the thumbnail for a template with no HTML but a stored thumbnail.
     $thumbnailHTML = g2ml_linkspageManageRenderTemplateCardThumbnail($templateRow);
 
+    // Check it falls back to the stored image and does not draw a live page.
     assert_contains('<img', $thumbnailHTML, 'A blank templateHTML with a stored thumbnail must fall back to a static <img>');
     assert_contains('/images/templates/legacy-thumb.png', $thumbnailHTML, 'The stored thumbnail path must be used');
     assert_false(str_contains($thumbnailHTML, '<iframe'), 'The static fallback must not attempt a live render');
 });
 
+// Test: picker thumbnail: a templateThumbnail value is HTML-escaped, never emitted raw
 test('picker thumbnail: a templateThumbnail value is HTML-escaped, never emitted raw', function (): void
 {
     $templateRow = [
@@ -624,11 +691,14 @@ test('picker thumbnail: a templateThumbnail value is HTML-escaped, never emitted
         'templateThumbnail' => '"><script>alert(1)</script>',
     ];
 
+    // Build the thumbnail for a template whose stored thumbnail holds a script.
     $thumbnailHTML = g2ml_linkspageManageRenderTemplateCardThumbnail($templateRow);
 
+    // Check the script is not output raw.
     assert_false(str_contains($thumbnailHTML, '<script>alert(1)</script>'), 'A raw script payload in templateThumbnail must never be emitted unescaped');
 });
 
+// Test: picker thumbnail: falls back to a placeholder when neither a live render nor a stored thumbnail is available
 test('picker thumbnail: falls back to a placeholder when neither a live render nor a stored thumbnail is available', function (): void
 {
     $templateRow = [
@@ -639,8 +709,10 @@ test('picker thumbnail: falls back to a placeholder when neither a live render n
         'templateThumbnail' => null,
     ];
 
+    // Build the thumbnail for a template with neither HTML nor a stored thumbnail.
     $thumbnailHTML = g2ml_linkspageManageRenderTemplateCardThumbnail($templateRow);
 
+    // Check a placeholder is used, with no iframe and no image.
     assert_contains('lp-picker-thumb-placeholder', $thumbnailHTML, 'With neither a live render nor a stored thumbnail, a placeholder must be shown');
     assert_false(str_contains($thumbnailHTML, '<iframe'), 'The placeholder fallback must not attempt a live render');
     assert_false(str_contains($thumbnailHTML, '<img'), 'The placeholder fallback must not reference a missing image');
@@ -666,6 +738,7 @@ test('picker thumbnail: falls back to a placeholder when neither a live render n
 // too.
 // ============================================================================
 
+// Test: manage fields: an http:// avatar address is refused, not silently accepted
 test('manage fields: an http:// avatar address is refused, not silently accepted', function (): void
 {
     $result = _g2ml_linkspageManageValidateFields([
@@ -674,11 +747,13 @@ test('manage fields: an http:// avatar address is refused, not silently accepted
         'avatarPath' => 'http://example.com/me.png',
     ]);
 
+    // Check an http avatar address is refused as a validation error that says https is needed.
     assert_false($result['ok'], 'An http:// avatar address must be refused now that the CSP only allows https: images');
     assert_same('validation', $result['errorCode'], 'The rejection must be reported as a validation error');
     assert_contains('https', $result['error'], 'The error message must tell the creator https is required');
 });
 
+// Test: manage fields: an https:// avatar address is accepted
 test('manage fields: an https:// avatar address is accepted', function (): void
 {
     $result = _g2ml_linkspageManageValidateFields([
@@ -687,10 +762,22 @@ test('manage fields: an https:// avatar address is accepted', function (): void
         'avatarPath' => 'https://example.com/me.png',
     ]);
 
-    assert_true($result['ok'], 'An https:// avatar address must be accepted: ' . ($result['error'] ?? ''));
+    // Read the error text for the failure message, or use an empty text when there is no error.
+    if (isset($result['error']))
+    {
+        $avatarAcceptedErrorText = $result['error']; // The error the check gave.
+    }
+    else
+    {
+        $avatarAcceptedErrorText = ''; // No error to show.
+    }
+
+    // Check the address was accepted, showing any error in the failure message.
+    assert_true($result['ok'], 'An https:// avatar address must be accepted: ' . $avatarAcceptedErrorText);
     assert_same('https://example.com/me.png', $result['fields']['avatarPath'], 'The sanitised https avatar address must be kept unchanged');
 });
 
+// Test: manage fields: a blank avatar address is still accepted — the avatar is optional
 test('manage fields: a blank avatar address is still accepted — the avatar is optional', function (): void
 {
     $result = _g2ml_linkspageManageValidateFields([
@@ -699,6 +786,17 @@ test('manage fields: a blank avatar address is still accepted — the avatar is 
         'avatarPath' => '',
     ]);
 
-    assert_true($result['ok'], 'A blank avatar address must not be treated as a validation error: ' . ($result['error'] ?? ''));
+    // Read the error text for the failure message, or use an empty text when there is no error.
+    if (isset($result['error']))
+    {
+        $avatarBlankErrorText = $result['error']; // The error the check gave.
+    }
+    else
+    {
+        $avatarBlankErrorText = ''; // No error to show.
+    }
+
+    // Check the address was accepted, showing any error in the failure message.
+    assert_true($result['ok'], 'A blank avatar address must not be treated as a validation error: ' . $avatarBlankErrorText);
     assert_same(null, $result['fields']['avatarPath'], 'A blank avatar address must be stored as null, not an empty string');
 });

@@ -73,6 +73,7 @@ function _g2mlCiWorkflowTestReadFile(): string
     $path = dirname(__DIR__, 2) . '/.github/workflows/ci.yml';
     $contents = file_get_contents($path);
 
+    // Stop with an error when the file could not be read.
     if ($contents === false)
     {
         throw new RuntimeException('Could not read ' . $path);
@@ -97,11 +98,13 @@ function _g2mlCiWorkflowTestExtractJobBlock(string $workflowText, string $jobKey
 {
     $startPattern = '/^  ' . preg_quote($jobKey, '/') . ':\s*$/m';
 
+    // Stop with an error when the job is not in the workflow file.
     if (preg_match($startPattern, $workflowText, $startMatch, PREG_OFFSET_CAPTURE) !== 1)
     {
         throw new RuntimeException('Job "' . $jobKey . '" was not found in the workflow file.');
     }
 
+    // Note where the job's block starts and where its own first line ends.
     $blockStart = $startMatch[0][1];
     $afterStart = $blockStart + strlen($startMatch[0][0]);
 
@@ -109,10 +112,12 @@ function _g2mlCiWorkflowTestExtractJobBlock(string $workflowText, string $jobKey
     $nextJobPattern = '/^  [A-Za-z0-9_-]+:\s*$/m';
     $remainingText  = substr($workflowText, $afterStart);
 
+    // When another job follows, work out where this job's block ends.
     if (preg_match($nextJobPattern, $remainingText, $nextMatch, PREG_OFFSET_CAPTURE) === 1)
     {
         $blockEnd = $afterStart + $nextMatch[0][1];
 
+        // Give back just this job's block.
         return substr($workflowText, $blockStart, $blockEnd - $blockStart);
     }
 
@@ -124,10 +129,12 @@ function _g2mlCiWorkflowTestExtractJobBlock(string $workflowText, string $jobKey
 // 🏃 The checks themselves.
 // ============================================================================
 
+// Test: ci.yml never gives the MySQL service container MYSQL_DATABASE (#196)
 test('ci.yml never gives the MySQL service container MYSQL_DATABASE (#196)', function (): void
 {
     $workflowText = _g2mlCiWorkflowTestReadFile();
 
+    // Check the workflow does not set the database name through the container, which would pick the wrong collation.
     assert_false(
         str_contains($workflowText, 'MYSQL_DATABASE'),
         'ci.yml sets MYSQL_DATABASE — this makes the container pre-create the database with the wrong '
@@ -135,11 +142,13 @@ test('ci.yml never gives the MySQL service container MYSQL_DATABASE (#196)', fun
     );
 });
 
+// Test: the "Tests (Integration)" job in ci.yml has no continue-on-error: true (#196)
 test('the "Tests (Integration)" job in ci.yml has no continue-on-error: true (#196)', function (): void
 {
     $workflowText = _g2mlCiWorkflowTestReadFile();
     $jobBlock     = _g2mlCiWorkflowTestExtractJobBlock($workflowText, 'tests-integration');
 
+    // Check no step in the integration job carries on after a failure.
     assert_false(
         str_contains($jobBlock, 'continue-on-error: true'),
         'The "Tests (Integration)" job (or a step inside it) is still continue-on-error: true — a real '
@@ -147,11 +156,13 @@ test('the "Tests (Integration)" job in ci.yml has no continue-on-error: true (#1
     );
 });
 
+// Test: the "Tests (Integration)" job keeps its single-value os: [ubuntu-latest] matrix (#196)
 test('the "Tests (Integration)" job keeps its single-value os: [ubuntu-latest] matrix (#196)', function (): void
 {
     $workflowText = _g2mlCiWorkflowTestReadFile();
     $jobBlock     = _g2mlCiWorkflowTestExtractJobBlock($workflowText, 'tests-integration');
 
+    // Check the job still has the one-value os list that gives the check its expected name.
     assert_true(
         str_contains($jobBlock, 'os: [ubuntu-latest]'),
         'The "Tests (Integration)" job no longer states a single-value os: [ubuntu-latest] matrix — '
@@ -165,23 +176,29 @@ test('the "Tests (Integration)" job keeps its single-value os: [ubuntu-latest] m
 // make the checks above pass for the wrong reason.
 // ============================================================================
 
+// Test: job block extractor: pulls only the named job, not its neighbours
 test('job block extractor: pulls only the named job, not its neighbours', function (): void
 {
     $fixture = "jobs:\n  frontend:\n    name: Frontend\n    continue-on-error: true\n  backend:\n    name: Backend\n  tests-integration:\n    name: Tests (Integration)\n    os: [ubuntu-latest]\n";
 
+    // Take the block of the named job from the sample workflow.
     $block = _g2mlCiWorkflowTestExtractJobBlock($fixture, 'backend');
 
+    // Check the block holds its own content and nothing from the job before or after it.
     assert_true(str_contains($block, 'name: Backend'), 'The named job\'s own content is missing');
     assert_false(str_contains($block, 'continue-on-error: true'), 'The extractor bled in the PREVIOUS job\'s content');
     assert_false(str_contains($block, 'Tests (Integration)'), 'The extractor bled in the NEXT job\'s content');
 });
 
+// Test: job block extractor: the last job in the file runs to the end
 test('job block extractor: the last job in the file runs to the end', function (): void
 {
     $fixture = "jobs:\n  frontend:\n    name: Frontend\n  tests-integration:\n    name: Tests (Integration)\n    os: [ubuntu-latest]\n";
 
+    // Take the block of the last job from the sample workflow.
     $block = _g2mlCiWorkflowTestExtractJobBlock($fixture, 'tests-integration');
 
+    // Check the last job's own content is there.
     assert_true(str_contains($block, 'os: [ubuntu-latest]'), 'The last job\'s own content is missing');
 });
 
@@ -208,34 +225,42 @@ function _g2mlCiWorkflowTestSetupNodeSteps(string $workflowText): array
     $steps = array();
     $count = count($lines);
 
+    // Go through each line and find where a "uses:" starts.
     for ($index = 0; $index < $count; $index = $index + 1)
     {
         $usesColumn = strpos($lines[$index], 'uses:');
 
+        // Skip lines that are not a setup-node step.
         if ($usesColumn === false || preg_match('/uses:\s*[\'"]?actions\/setup-node@/i', $lines[$index]) !== 1)
         {
             continue;
         }
 
+        // Start the step with its first line.
         $stepLines = array($lines[$index]);
 
+        // Read the following lines that belong to the same step.
         for ($next = $index + 1; $next < $count; $next = $next + 1)
         {
             $line = $lines[$next];
 
+            // Skip blank lines.
             if (trim($line) === '')
             {
                 continue;
             }
 
+            // Stop when a line is indented less than the "uses:" line, which means the step has ended.
             if (strlen($line) - strlen(ltrim($line, ' ')) < $usesColumn)
             {
                 break;
             }
 
+            // Add the line to the step.
             $stepLines[] = $line;
         }
 
+        // Keep the finished step.
         $steps[] = $stepLines;
     }
 
@@ -253,16 +278,19 @@ function _g2mlCiWorkflowTestSetupNodeProblem(array $stepLines): string
     $stepText = implode("\n", $stepLines);
     $version  = array();
 
+    // Report a problem when the step does not ask for a plain major version of Node.
     if (preg_match("/^\\s*node-version:\\s*['\"]?([0-9]+)(\\.x)?['\"]?\\s*$/m", $stepText, $version) !== 1)
     {
         return 'does not ask for a plain major version (node-version: \'24\')';
     }
 
+    // Report a problem when the version asked for is older than 24.
     if ((int) $version[1] < 24)
     {
         return 'asks for Node ' . $version[1];
     }
 
+    // Report a problem when the step does not set check-latest to true.
     if (preg_match('/^\s*check-latest:\s*true\s*$/m', $stepText) !== 1)
     {
         return 'has no check-latest: true';
@@ -271,6 +299,7 @@ function _g2mlCiWorkflowTestSetupNodeProblem(array $stepLines): string
     return '';
 }
 
+// Test: every setup-node step asks for Node 24 or later, with check-latest (#302)
 test('every setup-node step asks for Node 24 or later, with check-latest (#302)', function (): void
 {
     $workflowFiles = array_merge(
@@ -280,8 +309,10 @@ test('every setup-node step asks for Node 24 or later, with check-latest (#302)'
     $problems   = array();
     $nodeSetups = 0;
 
+    // Check some workflow files were found.
     assert_true(count($workflowFiles) > 0, 'No workflow files were found');
 
+    // Go through each workflow file and each setup-node step in it, counting them and getting any problem with each.
     foreach ($workflowFiles as $workflowFile)
     {
         foreach (_g2mlCiWorkflowTestSetupNodeSteps((string) file_get_contents($workflowFile)) as $stepLines)
@@ -289,6 +320,7 @@ test('every setup-node step asks for Node 24 or later, with check-latest (#302)'
             $nodeSetups = $nodeSetups + 1;
             $problem    = _g2mlCiWorkflowTestSetupNodeProblem($stepLines);
 
+            // Record a problem when the step has one.
             if ($problem !== '')
             {
                 $problems[] = basename($workflowFile) . ': a setup-node step ' . $problem;
@@ -296,27 +328,33 @@ test('every setup-node step asks for Node 24 or later, with check-latest (#302)'
         }
     }
 
+    // Check at least one setup-node step exists and none has a problem.
     assert_true($nodeSetups > 0, 'No workflow installs Node any more; update this check');
     assert_same(0, count($problems), implode(' | ', $problems));
 });
 
+// Test: setup-node check: the ways a step could slip back to an unfixed Node are refused
 test('setup-node check: the ways a step could slip back to an unfixed Node are refused', function (): void
 {
     $good = array('      - name: Setup Node.js', '        uses: actions/setup-node@abc', '        with:', "          node-version: '24'", '          check-latest: true');
     assert_same('', _g2mlCiWorkflowTestSetupNodeProblem($good));
 
+    // Check an old Node version (20) is reported.
     $old = $good;
     $old[3] = "          node-version: '20'";
     assert_same('asks for Node 20', _g2mlCiWorkflowTestSetupNodeProblem($old));
 
+    // Check a value taken from a matrix is refused, because it cannot be checked.
     $matrix = $good;
     $matrix[3] = '          node-version: ${{ matrix.node }}';
     assert_true(_g2mlCiWorkflowTestSetupNodeProblem($matrix) !== '', 'A matrix value cannot be checked, so it is refused');
 
+    // Check a version range is refused.
     $range = $good;
     $range[3] = "          node-version: '>=18'";
     assert_true(_g2mlCiWorkflowTestSetupNodeProblem($range) !== '', 'A range is refused');
 
+    // Check a missing check-latest line is reported.
     $noLatest = $good;
     unset($noLatest[4]);
     assert_same('has no check-latest: true', _g2mlCiWorkflowTestSetupNodeProblem($noLatest));
@@ -326,6 +364,7 @@ test('setup-node check: the ways a step could slip back to an unfixed Node are r
     assert_same(1, count($quoted), 'A quoted uses: value is found');
     assert_same('asks for Node 20', _g2mlCiWorkflowTestSetupNodeProblem($quoted[0]));
 
+    // Check a step with no node-version is refused.
     $noInputs = array('      - uses: actions/setup-node@abc');
     assert_true(_g2mlCiWorkflowTestSetupNodeProblem($noInputs) !== '', 'A step with no node-version is refused');
 
@@ -366,6 +405,7 @@ function _g2mlCiWorkflowTestReadSftpFile(): string
     $path = dirname(__DIR__, 2) . '/.github/workflows/sftp-deploy.yml';
     $contents = file_get_contents($path);
 
+    // Stop with an error when the file could not be read.
     if ($contents === false)
     {
         throw new RuntimeException('Could not read ' . $path);
@@ -384,6 +424,7 @@ function _g2mlCiWorkflowTestReadRunScript(): string
 {
     $contents = file_get_contents(dirname(__DIR__, 2) . '/scripts/ci-php-run.sh');
 
+    // Return nothing when the file could not be read.
     if ($contents === false)
     {
         return '';
@@ -423,6 +464,7 @@ function _g2mlCiWorkflowTestStripComments(string $workflowText): string
 {
     $kept = array();
 
+    // Keep only the lines that are not comments.
     foreach (preg_split('/\R/', $workflowText) as $line)
     {
         if (str_starts_with(ltrim($line, ' '), '#') === false)
@@ -448,6 +490,7 @@ function _g2mlCiWorkflowTestRunsCommand(string $jobBlock, string $command): bool
     {
         $trimmed = trim($line);
 
+        // Say yes when the line is the command itself or a "run:" line holding it.
         if ($trimmed === $command || $trimmed === 'run: ' . $command)
         {
             return true;
@@ -470,6 +513,7 @@ function _g2mlCiWorkflowTestStepBlock(string $jobBlock, string $stepName): strin
     $collected = array();
     $inside    = false;
 
+    // Go through the lines, noting whether we are inside the named step.
     foreach (preg_split('/\R/', $jobBlock) as $line)
     {
         if (preg_match('/^      - name: /', $line) === 1)
@@ -477,6 +521,7 @@ function _g2mlCiWorkflowTestStepBlock(string $jobBlock, string $stepName): strin
             $inside = ($line === '      - name: ' . $stepName);
         }
 
+        // Keep the line when it belongs to the named step.
         if ($inside === true)
         {
             $collected[] = $line;
@@ -500,6 +545,7 @@ function _g2mlCiWorkflowTestStepSwitchedOff(string $stepText): string
         return 'is continue-on-error: true';
     }
 
+    // Report a problem when the step has an if of its own.
     if (preg_match('/^\s+if:/m', $stepText) === 1)
     {
         return 'has an if: of its own';
@@ -520,10 +566,12 @@ function _g2mlCiWorkflowTestJobIfText(string $jobBlock): string
     $collected = array();
     $inside    = false;
 
+    // Go through the lines, taking the job's own if: condition and the lines that continue it.
     foreach (preg_split('/\R/', $jobBlock) as $line)
     {
         $indent = strlen($line) - strlen(ltrim($line, ' '));
 
+        // Start collecting at the job's own if: line.
         if ($inside === false && preg_match('/^    if:/', $line) === 1)
         {
             $inside      = true;
@@ -531,6 +579,7 @@ function _g2mlCiWorkflowTestJobIfText(string $jobBlock): string
             continue;
         }
 
+        // Keep blank lines and deeper-indented lines that continue the condition.
         if ($inside === true)
         {
             if (trim($line) === '' || $indent > 4)
@@ -568,28 +617,34 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
     // have no PHP version in the matrix.
     $fixedJobs = array('frontend' => 'Frontend', 'backend' => 'Backend');
 
+    // Go through the jobs whose names must stay fixed.
     foreach ($fixedJobs as $jobKey => $jobName)
     {
         $block = _g2mlCiWorkflowTestJobOrEmpty($ciText, $jobKey);
 
+        // Record a problem and move on when the job is missing.
         if ($block === '')
         {
             $problems[] = 'ci.yml has no "' . $jobKey . '" job';
             continue;
         }
 
+        // Record a problem when the job is no longer named exactly as expected.
         if (preg_match('/^    name: ' . $jobName . '\s*$/m', $block) !== 1)
         {
             $problems[] = 'the "' . $jobKey . '" job is no longer named exactly "' . $jobName . '"';
         }
 
+        // Record a problem when the job lost its single os list.
         if (str_contains($block, 'os: [ubuntu-latest]') === false)
         {
             $problems[] = 'the "' . $jobKey . '" job lost its os: [ubuntu-latest] matrix';
         }
 
+        // Start with no strategy block.
         $strategy = array();
 
+        // Record a problem when the matrix has a php-version or the strategy block cannot be read.
         if (preg_match('/^    strategy:(.*?)^    runs-on:/ms', $block, $strategy) !== 1 || str_contains($strategy[1], 'php-version'))
         {
             $problems[] = 'the "' . $jobKey . '" job has a php-version in its matrix, or no readable strategy block';
@@ -599,6 +654,7 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
     // Rule 2: "Backend" stays on PHP 8.4.
     $backend = _g2mlCiWorkflowTestJobOrEmpty($ciText, 'backend');
 
+    // Record a problem when the backend job no longer sets PHP 8.4.
     if (preg_match("/^\\s+php-version: '8\\.4'\\s*$/m", $backend) !== 1)
     {
         $problems[] = 'the "backend" job no longer sets php-version: \'8.4\'';
@@ -607,41 +663,49 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
     // Rule 3: both new jobs exist and are set up the same way.
     $newJobs = array('backend-newer-php' => 'Backend (PHP', 'tests-integration-newer-php' => 'Tests (Integration, PHP');
 
+    // Go through the newer-PHP jobs.
     foreach ($newJobs as $jobKey => $namePrefix)
     {
         $block = _g2mlCiWorkflowTestJobOrEmpty($ciText, $jobKey);
 
+        // Record a problem and move on when the job is missing.
         if ($block === '')
         {
             $problems[] = 'ci.yml has no "' . $jobKey . '" job';
             continue;
         }
 
+        // Record a problem when the job name does not follow the expected pattern with the PHP version.
         if (preg_match('/^    name: ' . preg_quote($namePrefix, '/') . ' \$\{\{ matrix\.php-version \}\}\)\s*$/m', $block) !== 1)
         {
             $problems[] = 'the "' . $jobKey . '" job name must be "' . $namePrefix . ' ${{ matrix.php-version }})"';
         }
 
+        // Record a problem when PHP 8.5 is not listed as a blocking entry that is not run in the image.
         if (preg_match("/- php-version: '8\\.5'\\s*\\n\\s*advisory: false\\s*\\n\\s*in-image: false\\s*\\n/", $block) !== 1)
         {
             $problems[] = 'the "' . $jobKey . '" job must list \'8.5\' with advisory: false and in-image: false';
         }
 
+        // Record a problem when PHP 8.5 is advisory, because then it could not block a merge.
         if (preg_match("/- php-version: '8\\.5'\\s*\\n\\s*advisory: true/", $block) === 1)
         {
             $problems[] = 'the "' . $jobKey . '" job makes 8.5 advisory, so it could not block a merge';
         }
 
+        // Record a problem when PHP 8.6 is not listed as advisory and run in the image.
         if (preg_match("/- php-version: '8\\.6'\\s*\\n\\s*advisory: true\\s*\\n\\s*in-image: true\\s*\\n/", $block) !== 1)
         {
             $problems[] = 'the "' . $jobKey . '" job must list \'8.6\' with advisory: true and in-image: true';
         }
 
+        // Record a problem when the job's continue-on-error is not taken from the matrix.
         if (preg_match('/^    continue-on-error: \$\{\{ matrix\.advisory \}\}\s*$/m', $block) !== 1)
         {
             $problems[] = 'the "' . $jobKey . '" job must set continue-on-error: ${{ matrix.advisory }}';
         }
 
+        // Record a problem when the job does not install the PHP version from its matrix.
         if (str_contains($block, 'php-version: ${{ matrix.php-version }}') === false)
         {
             $problems[] = 'the "' . $jobKey . '" job does not install the PHP version from its matrix';
@@ -655,13 +719,16 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
     {
         $block = _g2mlCiWorkflowTestJobOrEmpty($ciText, $jobKey);
 
+        // Skip a job that is missing; it was reported above.
         if ($block === '')
         {
             continue;
         }
 
+        // Find the step that sets up PHP.
         $setupStep = _g2mlCiWorkflowTestStepBlock($block, 'Setup PHP');
 
+        // Record a problem when that step also runs for the in-image entry.
         if (str_contains($setupStep, 'if: ${{ !matrix.in-image }}') === false)
         {
             $problems[] = 'the "' . $jobKey . '" job runs setup-php for the in-image entry too (the "Setup PHP" step needs if: ${{ !matrix.in-image }})';
@@ -673,14 +740,17 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
             $problems[] = 'the "' . $jobKey . '" job runs the parallel-lint step for the in-image entry too (the "PHP syntax lint" step needs if: ${{ !matrix.in-image }})';
         }
 
+        // Find the step that builds the PHP test image.
         $buildStep = _g2mlCiWorkflowTestStepBlock($block, 'Build the PHP test image');
 
+        // Record a problem and move on when the image build step is missing.
         if ($buildStep === '')
         {
             $problems[] = 'the "' . $jobKey . '" job has no "Build the PHP test image" step';
             continue;
         }
 
+        // List what the image build step must do.
         $buildNeeds = array(
             'if: ${{ matrix.in-image }}'                                 => 'only run when matrix.in-image is true',
             'PHP_VERSION: ${{ matrix.php-version }}'                     => 'take the version from the matrix',
@@ -690,6 +760,7 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
             'echo "G2ML_CI_IMAGE=${image}" >> "${GITHUB_ENV}"'           => 'hand the image to the later steps through G2ML_CI_IMAGE',
         );
 
+        // Record a problem for each thing the build step does not do.
         foreach ($buildNeeds as $needle => $meaning)
         {
             if (str_contains($buildStep, $needle) === false)
@@ -698,11 +769,13 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
             }
         }
 
+        // Record a problem when the build step does not stop if the image lacks the requested PHP version.
         if (preg_match('/does not have PHP \$\{PHP_VERSION\}\."\s*\n\s*exit 1\b/', $buildStep) !== 1)
         {
             $problems[] = 'the "Build the PHP test image" step in the "' . $jobKey . '" job does not stop when the image has the wrong PHP version';
         }
 
+        // Record a problem when the build step does not stop if the image is not a release.
         if (preg_match('/not a release\."\s*\n\s*exit 1\b/', $buildStep) !== 1)
         {
             $problems[] = 'the "Build the PHP test image" step in the "' . $jobKey . '" job does not stop when the image has a pre-release PHP';
@@ -723,10 +796,12 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
         ),
     );
 
+    // Go through the jobs and the commands their steps must run.
     foreach ($viaCommands as $jobKey => $steps)
     {
         $block = _g2mlCiWorkflowTestJobOrEmpty($ciText, $jobKey);
 
+        // Record a problem when a step does not run its command.
         foreach ($steps as $stepName => $command)
         {
             if (_g2mlCiWorkflowTestRunsCommand(_g2mlCiWorkflowTestStepBlock($block, $stepName), $command) === false)
@@ -736,8 +811,10 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
         }
     }
 
+    // Find the PHPStan step in the newer-PHP backend job.
     $phpstanStep = _g2mlCiWorkflowTestStepBlock(_g2mlCiWorkflowTestJobOrEmpty($ciText, 'backend-newer-php'), 'PHPStan');
 
+    // Record a problem when the step no longer checks the downloaded file against its fingerprint.
     if (str_contains($phpstanStep, 'sha256sum --check --strict') === false || str_contains($phpstanStep, 'PHPSTAN_SHA256') === false)
     {
         $problems[] = 'the PHPStan step in the "backend-newer-php" job no longer checks the downloaded phar against its pinned hash';
@@ -755,6 +832,7 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
         'G2ML_TEST_DB_HOST'          => 'pass the database settings on',
     );
 
+    // Record a problem when the run script is missing, otherwise check what it must do.
     if ($scriptText === '')
     {
         $problems[] = 'scripts/ci-php-run.sh is missing';
@@ -769,6 +847,7 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
             }
         }
 
+        // Record a problem when the script has no fallback that runs the command on the machine's own PHP.
         if (preg_match('/^exec "\$@"\s*$/m', $scriptText) !== 1)
         {
             $problems[] = 'scripts/ci-php-run.sh does not fall back to running the command on the machine\'s own PHP';
@@ -779,22 +858,27 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
     // lint runs in both PHP jobs.
     $databaseJob = _g2mlCiWorkflowTestJobOrEmpty($ciText, 'tests-integration-newer-php');
 
+    // Record a problem when the integration job lost its database service or its test step.
     if (str_contains($databaseJob, 'image: "mysql:8"') === false || str_contains($databaseJob, 'php tests/run_integration.php') === false)
     {
         $problems[] = 'the "tests-integration-newer-php" job lost its mysql:8 service or its integration test step';
     }
 
+    // Go through the two backend jobs.
     foreach (array('backend', 'backend-newer-php') as $jobKey)
     {
         $block = _g2mlCiWorkflowTestJobOrEmpty($ciText, $jobKey);
 
+        // Start with the plain lint command.
         $lintCommand = 'sh scripts/php-lint.sh';
 
+        // In the newer-PHP job, the command is run through the script.
         if ($jobKey === 'backend-newer-php')
         {
             $lintCommand = $viaScript . $lintCommand;
         }
 
+        // Record a problem when the job has no strict lint step that runs the command.
         if (str_contains($block, '- name: PHP strict lint') === false || _g2mlCiWorkflowTestRunsCommand($block, $lintCommand) === false)
         {
             $problems[] = 'the "' . $jobKey . '" job has no PHP strict lint step';
@@ -813,10 +897,12 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
         array('checks', _g2mlCiWorkflowTestJobOrEmpty($sftpText, 'checks'), 'PHP unit tests'),
     );
 
+    // Go through the steps that must not be switched off.
     foreach ($gates as $gate)
     {
         $why = _g2mlCiWorkflowTestStepSwitchedOff(_g2mlCiWorkflowTestStepBlock($gate[1], $gate[2]));
 
+        // Record a problem when the step is switched off.
         if ($why !== '')
         {
             $problems[] = 'the "' . $gate[2] . '" step in the "' . $gate[0] . '" job ' . $why . ', so it is no longer a gate';
@@ -828,26 +914,31 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
     $checks = _g2mlCiWorkflowTestJobOrEmpty($sftpText, 'checks');
     $deploy = _g2mlCiWorkflowTestJobOrEmpty($sftpText, 'deploy');
 
+    // Record a problem when the deploy checks do not list PHP 8.4 and 8.5.
     if (preg_match("/^\\s+php-version:\\s*\\['8\\.4', '8\\.5'\\]\\s*$/m", $checks) !== 1)
     {
         $problems[] = 'sftp-deploy.yml "checks" must list PHP versions \'8.4\' and \'8.5\'';
     }
 
+    // Record a problem when the deploy checks do not run the lint script.
     if (_g2mlCiWorkflowTestRunsCommand($checks, 'sh scripts/php-lint.sh') === false)
     {
         $problems[] = 'sftp-deploy.yml "checks" does not run scripts/php-lint.sh';
     }
 
+    // Record a problem when the deploy checks do not run the test runner.
     if (_g2mlCiWorkflowTestRunsCommand($checks, 'php tests/run.php') === false)
     {
         $problems[] = 'sftp-deploy.yml "checks" does not run tests/run.php';
     }
 
+    // Record a problem when the deploy job no longer waits for the checks.
     if (preg_match('/^    needs: checks\s*$/m', $deploy) !== 1)
     {
         $problems[] = 'sftp-deploy.yml "deploy" no longer has needs: checks';
     }
 
+    // Record a problem when the deploy job's condition uses a status function, which could let a failed check through.
     if (preg_match('/(always|failure|cancelled)\(/', _g2mlCiWorkflowTestJobIfText($deploy)) === 1)
     {
         $problems[] = 'sftp-deploy.yml "deploy" uses a status function in its if:, so a failed check might not stop it';
@@ -856,19 +947,23 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
     return $problems;
 }
 
+// Test: the CI workflows keep the required check names and run PHP 8.4, 8.5 and 8.6 as designed (#308)
 test('the CI workflows keep the required check names and run PHP 8.4, 8.5 and 8.6 as designed (#308)', function (): void
 {
     $problems = _g2mlCiWorkflowTestRuleProblems(_g2mlCiWorkflowTestReadFile(), _g2mlCiWorkflowTestReadSftpFile(), _g2mlCiWorkflowTestReadRunScript());
 
+    // Check the real files break none of the rules.
     assert_same(0, count($problems), implode(' | ', $problems));
 });
 
+// Test: workflow rules: each way of breaking the design is noticed
 test('workflow rules: each way of breaking the design is noticed', function (): void
 {
     $ci     = _g2mlCiWorkflowTestReadFile();
     $sftp   = _g2mlCiWorkflowTestReadSftpFile();
     $script = _g2mlCiWorkflowTestReadRunScript();
 
+    // Check the real files pass before any change is made.
     assert_same(0, count(_g2mlCiWorkflowTestRuleProblems($ci, $sftp, $script)), 'The real files must pass before mutating them');
 
     // Each entry: a label, which file to change, text to find, text to put there.
@@ -931,6 +1026,7 @@ test('workflow rules: each way of breaking the design is noticed', function (): 
         array('syntax lint no longer skipped for 8.6', 'ci', "      - name: PHP syntax lint\n        if: \${{ !matrix.in-image }}\n", "      - name: PHP syntax lint\n"),
     );
 
+    // Go through each change made on purpose and start from copies of the real texts.
     foreach ($mutations as $mutation)
     {
         $label      = $mutation[0];
@@ -938,9 +1034,11 @@ test('workflow rules: each way of breaking the design is noticed', function (): 
         $sftpText   = $sftp;
         $scriptText = $script;
 
+        // Pick the real text the change applies to.
         $originals = array('ci' => $ci, 'sftp' => $sftp, 'script' => $script);
         $original  = $originals[$mutation[1]];
 
+        // Check the text to change is really in the file, or the change proves nothing.
         assert_true(
             str_contains($original, $mutation[2]),
             'Mutation "' . $label . '" no longer matches the file text, so it proves nothing; update it'
@@ -949,6 +1047,7 @@ test('workflow rules: each way of breaking the design is noticed', function (): 
         // Text that appears in both newer-PHP jobs is changed in every copy; that is the point.
         $changed = str_replace($mutation[2], $mutation[3], $original);
 
+        // Put the changed text in place of the one it came from.
         if ($mutation[1] === 'ci')
         {
             $ciText = $changed;
@@ -962,6 +1061,7 @@ test('workflow rules: each way of breaking the design is noticed', function (): 
             $scriptText = $changed;
         }
 
+        // Check the rules notice the change.
         assert_true(
             count(_g2mlCiWorkflowTestRuleProblems($ciText, $sftpText, $scriptText)) > 0,
             'Breaking the design in this way was not noticed: ' . $label

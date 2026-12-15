@@ -167,6 +167,7 @@ function _g2mlNamesSpellingTestFiles(): array
         }
     }
 
+    // Put the file list in a steady order.
     sort($files);
 
     return $files;
@@ -182,21 +183,25 @@ function _g2mlNamesSpellingTestAllowList(): array
     $entries = array();
     $lines   = file(__DIR__ . '/names_spelling_allow.txt', FILE_IGNORE_NEW_LINES);
 
+    // Go through each line of the allow-list file and trim it.
     foreach ($lines as $line)
     {
         $line = trim($line);
 
+        // Skip blank lines, comment lines and lines with no divider.
         if ($line === '' || $line[0] === '#' || strpos($line, '|') === false)
         {
             continue;
         }
 
+        // Split the line into the file name and the text that is allowed.
         $entries[] = explode('|', $line, 2);
     }
 
     return $entries;
 }
 
+// Test: names spelling: the finder counts names in sentences and skips addresses and folders (D-013, #321)
 test('names spelling: the finder counts names in sentences and skips addresses and folders (D-013, #321)', function (): void
 {
     assert_same(array('Go2My.link'), _g2mlNamesSpellingTestFindInLine('Welcome to Go2My.link today.'));
@@ -217,21 +222,25 @@ test('names spelling: the finder counts names in sentences and skips addresses a
     assert_same(array(), _g2mlNamesSpellingTestFindInLine('https://www.Lnks.page/x'));
 });
 
+// Check that the two product names are never written in the wrong spelling in text people read; start with the root, the allow-list and an empty problem list.
 test('names spelling: no Go2My.link or Lnks.page written as a name in text people read (D-013, #321)', function (): void
 {
     $root      = dirname(__DIR__, 2);
     $allow     = _g2mlNamesSpellingTestAllowList();
     $problems  = array();
 
+    // Read each checked file, one at a time.
     foreach (_g2mlNamesSpellingTestFiles() as $relative)
     {
         $lines = file($root . '/' . $relative, FILE_IGNORE_NEW_LINES);
 
+        // Skip a file that could not be read.
         if ($lines === false)
         {
             continue;
         }
 
+        // Go through every line and skip the ones with no wrong spelling in them.
         foreach ($lines as $number => $line)
         {
             if (_g2mlNamesSpellingTestFindInLine($line, substr($relative, -3) === '.md') === array())
@@ -239,8 +248,10 @@ test('names spelling: no Go2My.link or Lnks.page written as a name in text peopl
                 continue;
             }
 
+            // Start by treating the wrong spelling as not allowed.
             $allowed = false;
 
+            // Allow it when the allow-list names this file and a piece of text found on this line.
             foreach ($allow as $entry)
             {
                 if ($entry[0] === $relative && strpos($line, $entry[1]) !== false)
@@ -250,6 +261,7 @@ test('names spelling: no Go2My.link or Lnks.page written as a name in text peopl
                 }
             }
 
+            // Record the file, line number and text of every wrong spelling that is not allowed.
             if (!$allowed)
             {
                 $problems[] = $relative . ':' . ($number + 1) . ' ' . trim($line);
@@ -257,24 +269,29 @@ test('names spelling: no Go2My.link or Lnks.page written as a name in text peopl
         }
     }
 
+    // Fail and list the problems if there are any.
     assert_same(array(), $problems, 'Use Go2My.Link and Lnks.Page in text people read: ' . implode(' || ', array_slice($problems, 0, 5)));
 });
 
+// Test: names spelling: every allow-list entry still matches a line (D-013, #321)
 test('names spelling: every allow-list entry still matches a line (D-013, #321)', function (): void
 {
     $root   = dirname(__DIR__, 2);
     $stale  = array();
 
+    // Go through each allow-list entry and check that its file still holds the allowed text.
     foreach (_g2mlNamesSpellingTestAllowList() as $entry)
     {
         $path = $root . '/' . $entry[0];
         $hit  = is_file($path) && strpos((string) file_get_contents($path), $entry[1]) !== false;
 
+        // Record an entry whose text can no longer be found.
         if (!$hit)
         {
             $stale[] = $entry[0] . '|' . $entry[1];
         }
     }
 
+    // Fail and list any entries that no longer match anything.
     assert_same(array(), $stale, 'Remove the allow-list entries that no longer match: ' . implode(' || ', $stale));
 });

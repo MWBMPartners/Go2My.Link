@@ -51,6 +51,7 @@ if ($g2mlUserTimeDb !== null)
         g2mlCaptchaTest_run($db, "UPDATE `tblUsers` SET `timezone` = 'Asia/Kolkata' WHERE `userUID` = ?", array($userUID));
         $read = 'SELECT `urlUID`, `startDate`, `endDate` FROM `tblShortURLs` WHERE `shortCode` = ?';
 
+        // Create a link whose start and end times are given in the Kolkata time zone.
         try
         {
             $made = g2mlUnfinishedTest_submit('admin', '/index.php?route=links/create', 'create-link-form', array(
@@ -58,6 +59,7 @@ if ($g2mlUserTimeDb !== null)
                 'start_date' => '2027-01-15T09:05', 'end_date' => '2027-07-01T00:15', 'date_zone' => 'Asia/Kolkata',
             ), $sessionID);
 
+            // Check the create succeeded and that the saved times are stored as UTC (Kolkata is 5.5 hours ahead).
             assert_contains('303', $made['status'], $made['body']);
             $row = g2mlUnfinishedTest_row($db, $read, array('tz353link'));
             assert_same('2027-01-15 03:35:00', $row['startDate']);
@@ -66,12 +68,14 @@ if ($g2mlUserTimeDb !== null)
             // Seconds that the box cannot show must survive an untouched save.
             g2mlCaptchaTest_run($db, "UPDATE `tblShortURLs` SET `startDate` = '2027-01-15 03:35:42' WHERE `shortCode` = 'tz353link'");
 
+            // Open the edit page and check it shows the times back in the Kolkata zone.
             $path = '/index.php?route=links/edit&id=tz353link';
             $page = g2mlDebugTest_get('admin', 'go2my.link', $path, $made['session']);
             assert_contains('value="2027-01-15T09:05"', $page['body']);
             assert_contains('value="2027-07-01T00:15"', $page['body']);
             assert_contains('Asia/Kolkata', $page['body']);
 
+            // Save the edit form again with the same times and check the stored UTC start keeps the 42 seconds of the old value.
             $fields = array('destination_url' => 'https://example.com/tz', 'active_switch_shown' => '1', 'is_active' => '1',
                 'start_date' => '2027-01-15T09:05', 'end_date' => '2027-07-01T00:15', 'date_zone' => 'Asia/Kolkata');
             $saved  = g2mlUnfinishedTest_submit('admin', $path, 'edit-link-form', $fields, $made['session']);

@@ -79,6 +79,7 @@ function g2ml_authlogin_test_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop with an error, showing the SQL, when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -101,13 +102,16 @@ function g2ml_authlogin_test_insert_user(mysqli $db, string $username, string $e
         . '(`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `displayName`, `role`, `emailVerified`, `isActive`, `termsAcceptedAt`) '
         . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())';
 
+    // Prepare the insert for a user row.
     $statement = mysqli_prepare($db, $sql);
 
+    // Stop with an error when the statement could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare (user) failed: ' . mysqli_error($db));
     }
 
+    // Set the fixed values for the new user.
     $orgHandle     = '[default]';
     $firstName     = 'Ada';
     $lastName      = 'Lovelace';
@@ -116,6 +120,7 @@ function g2ml_authlogin_test_insert_user(mysqli $db, string $username, string $e
     $emailVerified = 1;
     $isActive      = 1;
 
+    // Attach the values to the statement.
     mysqli_stmt_bind_param(
         $statement,
         'ssssssssii',
@@ -131,8 +136,10 @@ function g2ml_authlogin_test_insert_user(mysqli $db, string $username, string $e
         $isActive
     );
 
+    // Run the insert.
     $executed = mysqli_stmt_execute($statement);
 
+    // Stop with an error when the insert failed, after closing the statement.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -140,6 +147,7 @@ function g2ml_authlogin_test_insert_user(mysqli $db, string $username, string $e
         throw new RuntimeException('Insert (user) failed: ' . $error);
     }
 
+    // Take the new user's number and close the statement.
     $userUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -160,19 +168,23 @@ function g2ml_authlogin_test_login_in_session(string $email, string $password): 
     $sessionDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_authlogin_' . bin2hex(random_bytes(6));
     mkdir($sessionDir, 0700);
 
+    // Start the child script with a warning collector, so any PHP warning is noted.
     $script = '<?php' . "\n" . 'declare(strict_types=1);' . "\n"
         . '$warnings = array();' . "\n"
         . 'set_error_handler(function (int $number, string $message) use (&$warnings): bool'
         . ' { if ((error_reporting() & $number) !== 0) { $warnings[] = $message; } return true; });' . "\n";
 
+    // Pass each database setting to the child script as a fixed value.
     foreach (array('DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASS', 'DB_CHARSET') as $name)
     {
         $script .= 'define(' . var_export($name, true) . ', ' . var_export(constant($name), true) . ');' . "\n";
     }
 
+    // Set the copy channel and the time zone for the child script.
     $script .= 'define(\'G2ML_COPY_CHANNEL\', \'live\');' . "\n"
         . 'date_default_timezone_set(\'UTC\');' . "\n";
 
+    // Load each application file the sign-in needs.
     foreach (array('db_connect', 'db_query', 'security', 'settings', 'activity_logger', 'session', 'auth') as $file)
     {
         $path    = dirname(__DIR__, 2) . '/web/_functions/' . $file . '.php';
@@ -200,12 +212,15 @@ function g2ml_authlogin_test_login_in_session(string $email, string $password): 
         . ' \'oldFileAfter\' => is_file($dir . \'/sess_\' . $idBefore),'
         . ' \'newFileAfter\' => is_file($dir . \'/sess_\' . $idAfter)));' . "\n";
 
+    // Write the script to a file in the session folder.
     $scriptFile = $sessionDir . DIRECTORY_SEPARATOR . 'login.php';
     file_put_contents($scriptFile, $script);
 
+    // Start with no output and an unknown exit code.
     $output   = array();
     $exitCode = -1;
 
+    // Run the script, and always tidy up afterwards.
     try
     {
         exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scriptFile) . ' 2>&1', $output, $exitCode);
@@ -217,15 +232,18 @@ function g2ml_authlogin_test_login_in_session(string $email, string $password): 
             unlink($file);
         }
 
+        // Remove the session folder.
         rmdir($sessionDir);
     }
 
+    // Look for the sign-in answer line in the output.
     foreach ($output as $line)
     {
         if (str_starts_with($line, 'G2ML_LOGIN:'))
         {
             $decoded = json_decode(substr($line, strlen('G2ML_LOGIN:')), true);
 
+            // Return the answer when it was valid JSON.
             if (is_array($decoded))
             {
                 return $decoded;
@@ -233,6 +251,7 @@ function g2ml_authlogin_test_login_in_session(string $email, string $password): 
         }
     }
 
+    // Stop with an error showing the output when the child gave no answer.
     throw new RuntimeException('The sign-in process (exit ' . $exitCode . ') gave no answer: ' . implode("\n", $output));
 }
 
@@ -249,62 +268,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlAuthLoginTestHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use a local address when no database host is given.
     if ($g2mlAuthLoginTestHost === false || $g2mlAuthLoginTestHost === '')
     {
         $g2mlAuthLoginTestHost = '127.0.0.1';
     }
 
+    // Set the database host.
     define('DB_HOST', $g2mlAuthLoginTestHost);
 }
 
+// Set the database port from the environment, or 3306.
 if (!defined('DB_PORT'))
 {
     $g2mlAuthLoginTestPortRaw = getenv('G2ML_TEST_DB_PORT');
 
+    // Use 3306 when the port is not given.
     if ($g2mlAuthLoginTestPortRaw === false || $g2mlAuthLoginTestPortRaw === '')
     {
         $g2mlAuthLoginTestPortRaw = '3306';
     }
 
+    // Set the database port.
     define('DB_PORT', (int) $g2mlAuthLoginTestPortRaw);
 }
 
+// Set the database name from the environment, or the default test name.
 if (!defined('DB_NAME'))
 {
     $g2mlAuthLoginTestName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the default test name when none is given.
     if ($g2mlAuthLoginTestName === false || $g2mlAuthLoginTestName === '')
     {
         $g2mlAuthLoginTestName = 'mwtools_Go2MyLink';
     }
 
+    // Set the database name.
     define('DB_NAME', $g2mlAuthLoginTestName);
 }
 
+// Set the database user from the environment, or root.
 if (!defined('DB_USER'))
 {
     $g2mlAuthLoginTestUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use root when no user is given.
     if ($g2mlAuthLoginTestUser === false || $g2mlAuthLoginTestUser === '')
     {
         $g2mlAuthLoginTestUser = 'root';
     }
 
+    // Set the database user.
     define('DB_USER', $g2mlAuthLoginTestUser);
 }
 
+// Set the database password from the environment, or an empty one.
 if (!defined('DB_PASS'))
 {
     $g2mlAuthLoginTestPass = getenv('G2ML_TEST_DB_PASS');
 
+    // Use an empty password when none is given.
     if ($g2mlAuthLoginTestPass === false)
     {
         $g2mlAuthLoginTestPass = '';
     }
 
+    // Set the database password.
     define('DB_PASS', $g2mlAuthLoginTestPass);
 }
 
+// Set the character set when it is not set yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -339,6 +373,7 @@ test('loginUser: succeeds against the real schema and populates the session avat
         . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
     );
 
+    // Make sure the default organisation exists, as the user table needs it.
     g2ml_authlogin_test_exec(
         $db,
         "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -351,15 +386,18 @@ test('loginUser: succeeds against the real schema and populates the session avat
     $username = $marker;
     $email    = $marker . '@example.test';
 
+    // Make a password and its hash for the test user.
     $plainPassword = 'Correct-Horse-9';
     $passwordHash  = g2ml_hashPassword($plainPassword);
 
+    // Add the test user.
     $userUID = g2ml_authlogin_test_insert_user($db, $username, $email, $passwordHash);
 
     // The runner has already printed output, so it cannot start a session. A
     // fresh PHP process signs in with a real one, as a web request does (#311).
     $login = g2ml_authlogin_test_login_in_session($email, $plainPassword);
 
+    // Check signing in raised no PHP warning.
     assert_same(array(), $login['warnings'], 'Signing in raises no PHP warning (without a session, session_regenerate_id() warns)');
 
     // ---- Session fixation protection. ----
@@ -370,11 +408,26 @@ test('loginUser: succeeds against the real schema and populates the session avat
     assert_false($login['oldFileAfter'], 'The old session is deleted, so its ID is no use to anyone');
     assert_true($login['newFileAfter'], 'The signed-in session is saved under the new ID');
 
+    // Check the correct password logs in without an error message.
     assert_same(true, $login['result']['success'], 'A correct password against the real tblUsers row must log in successfully (this fails pre-fix because the avatarPath SELECT breaks at PREPARE)');
     assert_same('', $login['result']['error'], 'A successful login carries no error message');
 
-    assert_same($userUID, ($login['session']['user_uid'] ?? null), '$_SESSION[user_uid] is bound to the authoritative userUID');
-    assert_same($email, ($login['session']['user_email'] ?? null), '$_SESSION[user_email] matches the logged-in account');
+    // Check the session holds the user's number, e-mail and a blank avatar.
+    $sessionUserUIDValue = null; // Read the user number from the session, or null when it is not there.
+    if (isset($login['session']['user_uid']))
+    {
+        $sessionUserUIDValue = $login['session']['user_uid']; // The number the session holds.
+    }
+
+    $sessionUserEmailValue = null; // Read the e-mail from the session, or null when it is not there.
+    if (isset($login['session']['user_email']))
+    {
+        $sessionUserEmailValue = $login['session']['user_email']; // The e-mail the session holds.
+    }
+
+    // Check the session holds the user's number and e-mail, and an empty avatar rather than an error.
+    assert_same($userUID, $sessionUserUIDValue, '$_SESSION[user_uid] is bound to the authoritative userUID');
+    assert_same($email, $sessionUserEmailValue, '$_SESSION[user_email] matches the logged-in account');
     assert_true(array_key_exists('user_avatar', $login['session']), '$_SESSION[user_avatar] is populated from avatarPath without a SQL error');
     assert_same('', $login['session']['user_avatar'], 'A user with no stored avatarPath yields an empty string, not a fatal SELECT failure');
 

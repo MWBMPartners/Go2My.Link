@@ -68,8 +68,10 @@ function g2ml_directAccessGuard_runChildScript(string $scriptBody): array
 {
     $script = '<?php' . "\n" . 'declare(strict_types=1);' . "\n" . $scriptBody;
 
+    // Make a temporary file to hold the script.
     $tempFile = tempnam(sys_get_temp_dir(), 'g2ml_guard_');
 
+    // Give up with an error result when the temporary file could not be made.
     if ($tempFile === false)
     {
         return array(
@@ -78,16 +80,20 @@ function g2ml_directAccessGuard_runChildScript(string $scriptBody): array
         );
     }
 
+    // Write the script to the file; remove the file afterwards whatever happens.
     try
     {
         file_put_contents($tempFile, $script);
 
+        // Build the command that runs the script with this PHP, with errors included in the output.
         $command     = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tempFile) . ' 2>&1';
         $outputLines = array();
         $exitCode    = -1;
 
+        // Run the command and keep its output lines and exit code.
         exec($command, $outputLines, $exitCode);
 
+        // Give back the output as one text and the exit code.
         return array(
             'output'   => implode("\n", $outputLines),
             'exitCode' => $exitCode,
@@ -118,6 +124,7 @@ function g2ml_directAccessGuard_execAvailable(): bool
 //     which this codebase does not own and does not guard.
 // ============================================================================
 
+// Test: direct-access guard: no file under web/ outside _libraries uses the old basename()-only comparison (#198)
 test('direct-access guard: no file under web/ outside _libraries uses the old basename()-only comparison (#198)', function (): void
 {
     $webRoot   = dirname(__DIR__, 2) . '/web';
@@ -137,10 +144,12 @@ test('direct-access guard: no file under web/ outside _libraries uses the old ba
         'basename(\\$_SERVER[\'SCRIPT_FILENAME\']',
     );
 
+    // Walk through every folder under the web root.
     $iterator = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($webRoot, FilesystemIterator::SKIP_DOTS)
     );
 
+    // Skip anything that is not a PHP file.
     foreach ($iterator as $fileInfo)
     {
         if ($fileInfo->getExtension() !== 'php')
@@ -148,20 +157,25 @@ test('direct-access guard: no file under web/ outside _libraries uses the old ba
             continue;
         }
 
+        // Take the full path of the file.
         $path = $fileInfo->getPathname();
 
+        // Skip the copied libraries.
         if (str_contains($path, '_libraries'))
         {
             continue;
         }
 
+        // Read the file.
         $contents = file_get_contents($path);
 
+        // Skip a file that could not be read.
         if ($contents === false)
         {
             continue;
         }
 
+        // Record the file when it still holds one of the old-style guard patterns.
         foreach ($offendingPatterns as $offendingPattern)
         {
             if (str_contains($contents, $offendingPattern))
@@ -172,6 +186,7 @@ test('direct-access guard: no file under web/ outside _libraries uses the old ba
         }
     }
 
+    // Fail and list the files that still use the old guard.
     assert_true(
         count($offenders) === 0,
         'Old-style basename()-only guard still present in: ' . implode(', ', $offenders)
@@ -183,6 +198,7 @@ test('direct-access guard: no file under web/ outside _libraries uses the old ba
 //     case that was actually live and broken (#198's own repro).
 // ============================================================================
 
+// Test: direct-access guard: web/_functions/cron.php runs past its guard when the admin cron endpoint is the running script
 test('direct-access guard: web/_functions/cron.php runs past its guard when the admin cron endpoint is the running script', function (): void
 {
     if (!g2ml_directAccessGuard_execAvailable())
@@ -191,15 +207,19 @@ test('direct-access guard: web/_functions/cron.php runs past its guard when the 
         return;
     }
 
+    // Find the library file and the admin endpoint file.
     $libraryPath  = dirname(__DIR__, 2) . '/web/_functions/cron.php';
     $endpointPath = dirname(__DIR__, 2) . '/web/Go2My.Link/_admin/public_html/cron.php';
 
+    // Build a script that sets the running file to the admin endpoint, loads the library, then prints a marker.
     $scriptBody  = '$_SERVER[\'SCRIPT_FILENAME\'] = ' . var_export($endpointPath, true) . ';' . "\n";
     $scriptBody .= 'require ' . var_export($libraryPath, true) . ';' . "\n";
     $scriptBody .= 'echo \'AFTER_REQUIRE_OK\';' . "\n";
 
+    // Run the script in a child process.
     $result = g2ml_directAccessGuard_runChildScript($scriptBody);
 
+    // Check the marker was printed, so the guard let the load through.
     assert_contains(
         'AFTER_REQUIRE_OK',
         $result['output'],
@@ -207,6 +227,7 @@ test('direct-access guard: web/_functions/cron.php runs past its guard when the 
     );
 });
 
+// Test: direct-access guard: web/_functions/cron.php still stops when it is itself the running script
 test('direct-access guard: web/_functions/cron.php still stops when it is itself the running script', function (): void
 {
     if (!g2ml_directAccessGuard_execAvailable())
@@ -215,14 +236,18 @@ test('direct-access guard: web/_functions/cron.php still stops when it is itself
         return;
     }
 
+    // Find the library file.
     $libraryPath = dirname(__DIR__, 2) . '/web/_functions/cron.php';
 
+    // Build a script that sets the running file to the library itself, loads it, then prints a marker.
     $scriptBody  = '$_SERVER[\'SCRIPT_FILENAME\'] = ' . var_export($libraryPath, true) . ';' . "\n";
     $scriptBody .= 'require ' . var_export($libraryPath, true) . ';' . "\n";
     $scriptBody .= 'echo \'AFTER_REQUIRE_OK\';' . "\n";
 
+    // Run the script in a child process.
     $result = g2ml_directAccessGuard_runChildScript($scriptBody);
 
+    // Check the marker was not printed, so the guard stopped the direct open.
     assert_false(
         str_contains($result['output'], 'AFTER_REQUIRE_OK'),
         'cron.php opened directly (SCRIPT_FILENAME pointing at itself) must still be stopped by the guard — output was: ' . $result['output']
@@ -236,6 +261,7 @@ test('direct-access guard: web/_functions/cron.php still stops when it is itself
 //     loaded through api/v1/index.php, never served directly by Apache).
 // ============================================================================
 
+// Test: direct-access guard: web/_functions/analytics.php runs past its guard when the API analytics handler is the running script
 test('direct-access guard: web/_functions/analytics.php runs past its guard when the API analytics handler is the running script', function (): void
 {
     if (!g2ml_directAccessGuard_execAvailable())
@@ -244,15 +270,19 @@ test('direct-access guard: web/_functions/analytics.php runs past its guard when
         return;
     }
 
+    // Find the library file and the API handler file.
     $libraryPath = dirname(__DIR__, 2) . '/web/_functions/analytics.php';
     $handlerPath = dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/api/v1/handlers/analytics.php';
 
+    // Build a script that sets the running file to the API handler, loads the library, then prints a marker.
     $scriptBody  = '$_SERVER[\'SCRIPT_FILENAME\'] = ' . var_export($handlerPath, true) . ';' . "\n";
     $scriptBody .= 'require ' . var_export($libraryPath, true) . ';' . "\n";
     $scriptBody .= 'echo \'AFTER_REQUIRE_OK\';' . "\n";
 
+    // Run the script in a child process.
     $result = g2ml_directAccessGuard_runChildScript($scriptBody);
 
+    // Check the marker was printed, so the guard let the load through.
     assert_contains(
         'AFTER_REQUIRE_OK',
         $result['output'],

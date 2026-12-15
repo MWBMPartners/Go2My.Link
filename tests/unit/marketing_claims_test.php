@@ -59,26 +59,31 @@ function _g2mlMarketingClaimsTestIsCommentLine(string $line): bool
 {
     $trimmed = ltrim($line);
 
+    // An empty line is not a comment line.
     if ($trimmed === '')
     {
         return false;
     }
 
+    // A line starting with two slashes is a comment line.
     if (strncmp($trimmed, '//', 2) === 0)
     {
         return true;
     }
 
+    // A line starting with a hash is a comment line.
     if (strncmp($trimmed, '#', 1) === 0)
     {
         return true;
     }
 
+    // A line starting with a star is a comment line (the middle of a block comment).
     if (strncmp($trimmed, '*', 1) === 0)
     {
         return true;
     }
 
+    // A line starting with an HTML comment opener is a comment line.
     if (strncmp($trimmed, '<!--', 4) === 0)
     {
         return true;
@@ -120,25 +125,31 @@ function _g2mlMarketingClaimsTestScanFile(string $filePath): array
     $findings = array();
     $lines    = file($filePath, FILE_IGNORE_NEW_LINES);
 
+    // Return no findings when the file could not be read.
     if ($lines === false)
     {
         return $findings;
     }
 
+    // Get the phrases that must not appear and start counting lines.
     $forbiddenPhrases = _g2mlMarketingClaimsTestForbiddenPhrases();
     $lineNumber       = 0;
 
+    // Go through the file line by line, counting lines.
     foreach ($lines as $line)
     {
         $lineNumber = $lineNumber + 1;
 
+        // Skip comment lines.
         if (_g2mlMarketingClaimsTestIsCommentLine($line))
         {
             continue;
         }
 
+        // Compare in lower case so capital letters do not matter.
         $lowerLine = strtolower($line);
 
+        // Record the line number and phrase for each forbidden phrase found on the line.
         foreach ($forbiddenPhrases as $phrase)
         {
             if (str_contains($lowerLine, $phrase))
@@ -158,6 +169,7 @@ function _g2mlMarketingClaimsTestScanFile(string $filePath): array
 // 🏃 The check itself.
 // ============================================================================
 
+// Test: public pages do not advertise 2FA, SSO, SAML or Auto Favicons (#210)
 test('public pages do not advertise 2FA, SSO, SAML or Auto Favicons (#210)', function (): void
 {
     $repositoryRoot = dirname(__DIR__, 2);
@@ -171,22 +183,28 @@ test('public pages do not advertise 2FA, SSO, SAML or Auto Favicons (#210)', fun
         'web/Lnks.page/public_html_landing/index.php',
     );
 
+    // Start an empty list of failure lines.
     $failureLines = array();
 
+    // Go through each page file to check.
     foreach ($filesToCheck as $relativeFilePath)
     {
         $absoluteFilePath = $repositoryRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relativeFilePath);
 
+        // Check the page file exists.
         assert_true(is_file($absoluteFilePath), 'Expected page not found: ' . $relativeFilePath);
 
+        // Scan the page for forbidden phrases.
         $findings = _g2mlMarketingClaimsTestScanFile($absoluteFilePath);
 
+        // Add each finding to the failure list as file, line and phrase.
         foreach ($findings as $finding)
         {
             $failureLines[] = $relativeFilePath . ':' . $finding['line'] . ': "' . $finding['phrase'] . '"';
         }
     }
 
+    // Fail and list every finding if there are any.
     assert_same(
         array(),
         $failureLines,
@@ -194,17 +212,22 @@ test('public pages do not advertise 2FA, SSO, SAML or Auto Favicons (#210)', fun
     );
 });
 
+// Test: seed 058 defines every _v2 translation key the pages now use
 test('seed 058 defines every _v2 translation key the pages now use', function (): void
 {
     $repositoryRoot = dirname(__DIR__, 2);
     $seedFilePath    = $repositoryRoot . DIRECTORY_SEPARATOR . 'web' . DIRECTORY_SEPARATOR . '_sql' . DIRECTORY_SEPARATOR . 'seeds' . DIRECTORY_SEPARATOR . '058_truthful_marketing_translations.sql';
 
+    // Check the seed file exists.
     assert_true(is_file($seedFilePath), 'Expected seed file not found: web/_sql/seeds/058_truthful_marketing_translations.sql');
 
+    // Read the seed file.
     $seedText = file_get_contents($seedFilePath);
 
+    // Check the seed file could be read.
     assert_true($seedText !== false, 'Could not read the seed file: ' . $seedFilePath);
 
+    // List the translation keys the seed file must hold.
     $expectedKeys = array(
         'home.feature_secure_desc_v2',
         'home.feature_analytics_desc_v2',
@@ -214,6 +237,7 @@ test('seed 058 defines every _v2 translation key the pages now use', function ()
         'about.offer_analytics_desc_v2',
     );
 
+    // Check each expected key appears in the seed file.
     foreach ($expectedKeys as $expectedKey)
     {
         assert_contains($expectedKey, $seedText, 'Seed 058 is missing translation key: ' . $expectedKey);
@@ -226,6 +250,7 @@ test('seed 058 defines every _v2 translation key the pages now use', function ()
 // visible text is still caught.
 // ============================================================================
 
+// Test: comment-line filter: "//", "#", "*" and "<!--" lines are comments
 test('comment-line filter: "//", "#", "*" and "<!--" lines are comments', function (): void
 {
     assert_true(_g2mlMarketingClaimsTestIsCommentLine('// #210: SSO and 2FA were removed'));
@@ -235,40 +260,52 @@ test('comment-line filter: "//", "#", "*" and "<!--" lines are comments', functi
     assert_false(_g2mlMarketingClaimsTestIsCommentLine('<span class="feature">Auto Favicons</span>'));
 });
 
+// Test: scanner: a forbidden phrase inside a comment line is not a finding
 test('scanner: a forbidden phrase inside a comment line is not a finding', function (): void
 {
     $tempFilePath = tempnam(sys_get_temp_dir(), 'g2ml_marketing_claims_test_');
     file_put_contents($tempFilePath, '// this comment mentions SSO and 2FA on purpose' . PHP_EOL . '<p>Nothing forbidden here.</p>' . PHP_EOL);
 
+    // Scan the temporary file.
     $findings = _g2mlMarketingClaimsTestScanFile($tempFilePath);
 
+    // Remove the temporary file.
     unlink($tempFilePath);
 
+    // Check there were no findings.
     assert_same(array(), $findings);
 });
 
+// Test: scanner: a forbidden phrase in real visible text is a finding
 test('scanner: a forbidden phrase in real visible text is a finding', function (): void
 {
     $tempFilePath = tempnam(sys_get_temp_dir(), 'g2ml_marketing_claims_test_');
     file_put_contents($tempFilePath, '<li>SSO integration</li>' . PHP_EOL);
 
+    // Scan the temporary file.
     $findings = _g2mlMarketingClaimsTestScanFile($tempFilePath);
 
+    // Remove the temporary file.
     unlink($tempFilePath);
 
+    // Check there is one finding, on line 1, for the phrase sso.
     assert_same(1, count($findings));
     assert_same(1, $findings[0]['line']);
     assert_same('sso', $findings[0]['phrase']);
 });
 
+// Test: scanner: two forbidden phrases on one line produce two findings
 test('scanner: two forbidden phrases on one line produce two findings', function (): void
 {
     $tempFilePath = tempnam(sys_get_temp_dir(), 'g2ml_marketing_claims_test_');
     file_put_contents($tempFilePath, '<li>SSO / SAML integration</li>' . PHP_EOL);
 
+    // Scan the temporary file.
     $findings = _g2mlMarketingClaimsTestScanFile($tempFilePath);
 
+    // Remove the temporary file.
     unlink($tempFilePath);
 
+    // Check there are two findings.
     assert_same(2, count($findings));
 });

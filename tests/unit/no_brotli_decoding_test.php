@@ -103,6 +103,7 @@ function _g2mlNoBrotliTestRelativePath(string $rootPath, string $fullPath): stri
     $normalisedFull = str_replace(DIRECTORY_SEPARATOR, '/', $fullPath);
     $prefix         = $normalisedRoot . '/';
 
+    // Cut the root folder off the front of the path when the path starts with it.
     if (strncmp($normalisedFull, $prefix, strlen($prefix)) === 0)
     {
         return substr($normalisedFull, strlen($prefix));
@@ -154,16 +155,19 @@ function _g2mlNoBrotliTestIsDisplayFile(string $extension, string $contents): bo
         'otf'   => array('OTTO', "\x00\x01\x00\x00"),
     );
 
+    // A file type with no known picture signature is not a picture.
     if (!isset($signatures[$extension]))
     {
         return false;
     }
 
+    // A file that holds PHP's halt marker is not treated as a picture.
     if (stripos($contents, '__halt_compiler') !== false)
     {
         return false;
     }
 
+    // Say yes when the file starts with a known signature for its type.
     foreach ($signatures[$extension] as $signature)
     {
         if (strncmp($contents, $signature, strlen($signature)) === 0)
@@ -201,21 +205,26 @@ function _g2mlNoBrotliTestCollectFiles(string $webRoot): array
             continue;
         }
 
+        // Make the path relative to the web folder, using forward slashes.
         $relativePath = str_replace(DIRECTORY_SEPARATOR, '/', substr($fileInfo->getPathname(), strlen($webRoot) + 1));
 
+        // Skip the backup and upload folders.
         if (preg_match('#(^|/)(_backups|_uploads)/#', $relativePath) === 1)
         {
             continue;
         }
 
+        // Read the file.
         $contents = file_get_contents($fileInfo->getPathname());
 
+        // Remember the file as unreadable when it could not be read, then move on.
         if ($contents === false)
         {
             $unreadable[] = $fileInfo->getPathname();
             continue;
         }
 
+        // For a binary file, remember it as unreadable unless it is a known display file such as a picture.
         if (_g2mlNoBrotliTestLooksBinary($contents))
         {
             if (!_g2mlNoBrotliTestIsDisplayFile(strtolower($fileInfo->getExtension()), $contents))
@@ -223,12 +232,15 @@ function _g2mlNoBrotliTestCollectFiles(string $webRoot): array
                 $unreadable[] = $fileInfo->getPathname();
             }
 
+            // Do not scan a binary file as text.
             continue;
         }
 
+        // Add the text file to the list to scan.
         $collected[] = $fileInfo->getPathname();
     }
 
+    // Put both lists in a steady order.
     sort($collected);
     sort($unreadable);
 
@@ -255,10 +267,12 @@ function _g2mlNoBrotliTestFindMatches(string $line): array
         '~\bCURLOPT_(?:ACCEPT_|TRANSFER_)?ENCODING\b~i',
     );
 
+    // Try each pattern on the line.
     foreach ($patterns as $pattern)
     {
         $found = array();
 
+        // Keep every piece of text the pattern found.
         if (preg_match_all($pattern, $line, $found) > 0)
         {
             foreach ($found[0] as $matchedText)
@@ -282,17 +296,21 @@ function _g2mlNoBrotliTestScanFile(string $filePath): array
     $findings = array();
     $lines    = file($filePath, FILE_IGNORE_NEW_LINES);
 
+    // Return no findings when the file could not be read.
     if ($lines === false)
     {
         return $findings;
     }
 
+    // Start counting lines.
     $lineNumber = 0;
 
+    // Go through the file line by line, counting lines.
     foreach ($lines as $line)
     {
         $lineNumber = $lineNumber + 1;
 
+        // Record the line number and matched text for each match on the line.
         foreach (_g2mlNoBrotliTestFindMatches($line) as $matchedValue)
         {
             $findings[] = array(
@@ -331,12 +349,15 @@ function _g2mlNoBrotliTestAllowList(): array
 // 🏃 The check itself.
 // ============================================================================
 
+// Test: nothing under web/ switches on Brotli decoding (CVE-2026-111497, #302)
 test('nothing under web/ switches on Brotli decoding (CVE-2026-111497, #302)', function (): void
 {
     $webRoot = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'web';
 
+    // Check the web folder exists.
     assert_true(is_dir($webRoot), 'web/ must exist for this check to run: ' . $webRoot);
 
+    // Load the allow-list and the files to scan, and start an empty failure list.
     $allowList    = _g2mlNoBrotliTestAllowList();
     $failureLines = array();
     $files        = _g2mlNoBrotliTestCollectFiles($webRoot);
@@ -349,6 +370,7 @@ test('nothing under web/ switches on Brotli decoding (CVE-2026-111497, #302)', f
         $relativeFilePath = 'web/' . _g2mlNoBrotliTestRelativePath($webRoot, $absoluteFilePath);
         $isAllowed        = false;
 
+        // Allow the file when the allow-list names it as a binary or unreadable file.
         foreach ($allowList as $allowEntry)
         {
             if ($allowEntry['file'] === $relativeFilePath && $allowEntry['match'] === '(binary or unreadable file)')
@@ -358,20 +380,24 @@ test('nothing under web/ switches on Brotli decoding (CVE-2026-111497, #302)', f
             }
         }
 
+        // Record a failure for a binary or unreadable file that is not allowed.
         if ($isAllowed === false)
         {
             $failureLines[] = $relativeFilePath . ': (binary or unreadable file) — its contents cannot be read here';
         }
     }
 
+    // Go through each text file and work out its path from the repository root.
     foreach ($filesScanned as $absoluteFilePath)
     {
         $relativeFilePath = 'web/' . _g2mlNoBrotliTestRelativePath($webRoot, $absoluteFilePath);
 
+        // Go through each finding in the file, starting by treating it as not allowed.
         foreach (_g2mlNoBrotliTestScanFile($absoluteFilePath) as $finding)
         {
             $isAllowed = false;
 
+            // Allow it when the allow-list names this file and this matched text.
             foreach ($allowList as $allowEntry)
             {
                 if ($allowEntry['file'] === $relativeFilePath && $allowEntry['match'] === $finding['match'])
@@ -381,6 +407,7 @@ test('nothing under web/ switches on Brotli decoding (CVE-2026-111497, #302)', f
                 }
             }
 
+            // Record a failure for a finding that is not allowed.
             if ($isAllowed === false)
             {
                 $failureLines[] = $relativeFilePath . ':' . $finding['line'] . ': ' . $finding['match'];
@@ -392,6 +419,7 @@ test('nothing under web/ switches on Brotli decoding (CVE-2026-111497, #302)', f
     // walk actually found the code it is meant to read.
     assert_true(count($filesScanned) > 100, 'Too few files were read under ' . $webRoot . ' — the file walk is broken.');
 
+    // Fail and list every failure if there are any.
     assert_same(
         array(),
         $failureLines,
@@ -403,6 +431,7 @@ test('nothing under web/ switches on Brotli decoding (CVE-2026-111497, #302)', f
 // 🧪 Self-tests for the matcher, in both directions.
 // ============================================================================
 
+// Test: brotli matcher: all three cURL decoding switches are flagged
 test('brotli matcher: all three cURL decoding switches are flagged', function (): void
 {
     assert_same(array('CURLOPT_ACCEPT_ENCODING'), _g2mlNoBrotliTestFindMatches('curl_setopt($handle, CURLOPT_ACCEPT_ENCODING, \'\');'));
@@ -411,11 +440,13 @@ test('brotli matcher: all three cURL decoding switches are flagged', function ()
     assert_same(array('CURLOPT_ENCODING'), _g2mlNoBrotliTestFindMatches('curl_setopt_array($handle, array(CURLOPT_ENCODING => \'\'));'));
 });
 
+// Test: brotli matcher: Swagger UI's "curlOptions" is not flagged
 test('brotli matcher: Swagger UI\'s "curlOptions" is not flagged', function (): void
 {
     assert_same(array(), _g2mlNoBrotliTestFindMatches('const x = s.get("curlOptions");'));
 });
 
+// Test: brotli matcher: every way of writing a Brotli name is flagged
 test('brotli matcher: every way of writing a Brotli name is flagged', function (): void
 {
     $lines = array(
@@ -432,17 +463,20 @@ test('brotli matcher: every way of writing a Brotli name is flagged', function (
         '// the libbrotli package'                                  => 'libbrotli',
     );
 
+    // Check each sample line gives exactly the expected match.
     foreach ($lines as $line => $expected)
     {
         assert_same(array($expected), _g2mlNoBrotliTestFindMatches($line), 'Not flagged as expected: ' . $line);
     }
 });
 
+// Test: brotli matcher: compress.zlib:// (gzip, not Brotli) is not flagged
 test('brotli matcher: compress.zlib:// (gzip, not Brotli) is not flagged', function (): void
 {
     assert_same(array(), _g2mlNoBrotliTestFindMatches('$h = fopen(\'compress.zlib://\' . $path, \'rb\');'));
 });
 
+// Test: brotli matcher: Accept-Encoding is flagged however it is written
 test('brotli matcher: Accept-Encoding is flagged however it is written', function (): void
 {
     assert_same(array('Accept-Encoding'), _g2mlNoBrotliTestFindMatches('\'header\' => "Accept-Encoding: gzip, br\r\n",'));
@@ -450,17 +484,20 @@ test('brotli matcher: Accept-Encoding is flagged however it is written', functio
     assert_same(array('accept-encoding'), _g2mlNoBrotliTestFindMatches('$name = \'accept-encoding\';'));
 });
 
+// Test: brotli matcher: an ordinary "Accept: */*" header is not flagged
 test('brotli matcher: an ordinary "Accept: */*" header is not flagged', function (): void
 {
     assert_same(array(), _g2mlNoBrotliTestFindMatches('\'header\' => "Accept: */*\r\nHost: " . $hostHeaderValue . "\r\n",'));
 });
 
+// Test: binary check: a zero byte marks a file as binary; plain text does not
 test('binary check: a zero byte marks a file as binary; plain text does not', function (): void
 {
     assert_true(_g2mlNoBrotliTestLooksBinary("wOF2\0\1\0\0"));
     assert_false(_g2mlNoBrotliTestLooksBinary("<?php\necho 'hello';\n"));
 });
 
+// Test: binary check: an image or font is skipped only when its first bytes match its type
 test('binary check: an image or font is skipped only when its first bytes match its type', function (): void
 {
     assert_true(_g2mlNoBrotliTestIsDisplayFile('png', "\x89PNG\r\n\x1a\n" . "\0rest"));

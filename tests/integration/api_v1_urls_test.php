@@ -89,62 +89,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlApiUrlsTestHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use a local address when no database host is given.
     if ($g2mlApiUrlsTestHost === false || $g2mlApiUrlsTestHost === '')
     {
         $g2mlApiUrlsTestHost = '127.0.0.1';
     }
 
+    // Set the database host.
     define('DB_HOST', $g2mlApiUrlsTestHost);
 }
 
+// Set the database port from the environment, or 3306.
 if (!defined('DB_PORT'))
 {
     $g2mlApiUrlsTestPortRaw = getenv('G2ML_TEST_DB_PORT');
 
+    // Use 3306 when the port is not given.
     if ($g2mlApiUrlsTestPortRaw === false || $g2mlApiUrlsTestPortRaw === '')
     {
         $g2mlApiUrlsTestPortRaw = '3306';
     }
 
+    // Set the database port.
     define('DB_PORT', (int) $g2mlApiUrlsTestPortRaw);
 }
 
+// Set the database user from the environment, or root.
 if (!defined('DB_USER'))
 {
     $g2mlApiUrlsTestUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use root when no user is given.
     if ($g2mlApiUrlsTestUser === false || $g2mlApiUrlsTestUser === '')
     {
         $g2mlApiUrlsTestUser = 'root';
     }
 
+    // Set the database user.
     define('DB_USER', $g2mlApiUrlsTestUser);
 }
 
+// Set the database password from the environment, or an empty one.
 if (!defined('DB_PASS'))
 {
     $g2mlApiUrlsTestPass = getenv('G2ML_TEST_DB_PASS');
 
+    // Use an empty password when none is given.
     if ($g2mlApiUrlsTestPass === false)
     {
         $g2mlApiUrlsTestPass = '';
     }
 
+    // Set the database password.
     define('DB_PASS', $g2mlApiUrlsTestPass);
 }
 
+// Set the database name from the environment, or the default test name.
 if (!defined('DB_NAME'))
 {
     $g2mlApiUrlsTestName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the default test name when none is given.
     if ($g2mlApiUrlsTestName === false || $g2mlApiUrlsTestName === '')
     {
         $g2mlApiUrlsTestName = 'mwtools_Go2MyLink';
     }
 
+    // Set the database name.
     define('DB_NAME', $g2mlApiUrlsTestName);
 }
 
+// Set the character set when it is not set yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -185,6 +200,7 @@ function g2ml_apiurls_test_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop with an error, showing the SQL, when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -210,18 +226,22 @@ function g2ml_apiurls_test_insert_user(mysqli $db, string $orgHandle, string $ma
         . "VALUES (?, ?, ?, ?, 1, 0, 'GlobalAdmin', 1, NOW())"
     );
 
+    // Stop with an error when the user insert could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare (user) failed: ' . mysqli_error($db));
     }
 
+    // Make the user's name, e-mail and a placeholder password hash.
     $username     = $marker;
     $email        = $marker . '@apiurls.test';
     $passwordHash = 'x';
 
+    // Attach the values and run the insert.
     mysqli_stmt_bind_param($statement, 'ssss', $orgHandle, $username, $email, $passwordHash);
     $executed = mysqli_stmt_execute($statement);
 
+    // Stop with an error when the insert failed, after closing the statement.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -229,6 +249,7 @@ function g2ml_apiurls_test_insert_user(mysqli $db, string $orgHandle, string $ma
         throw new RuntimeException('Insert (user) failed: ' . $error);
     }
 
+    // Take the new user's number and close the statement.
     $userUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -246,11 +267,13 @@ function g2ml_apiurls_test_delete_code(mysqli $db, string $shortCode): void
 {
     $statement = mysqli_prepare($db, 'DELETE FROM `tblShortURLs` WHERE `shortCode` = ?');
 
+    // Stop with an error when the delete could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare DELETE failed: ' . mysqli_error($db));
     }
 
+    // Delete the link with this short code.
     mysqli_stmt_bind_param($statement, 's', $shortCode);
     mysqli_stmt_execute($statement);
     mysqli_stmt_close($statement);
@@ -271,13 +294,16 @@ function g2ml_apiurls_test_make_key(string $orgHandle, int $userUID, array $scop
 {
     $created = g2ml_apiGenerateKey($userUID, $orgHandle, 'urls-test key', $scopes, null);
 
+    // Stop with an error when the key could not be made.
     if ($created['success'] !== true)
     {
         throw new RuntimeException('Test key generation failed.');
     }
 
+    // Check the new key by verifying it straight away.
     $verified = g2ml_apiVerifyKey($created['plaintextKey']);
 
+    // Stop with an error when the key does not verify.
     if (!is_array($verified))
     {
         throw new RuntimeException('Test key failed to verify immediately after creation.');
@@ -319,6 +345,7 @@ function g2ml_apiurls_test_seed_log_row(mysqli $db, string $ipAddress, int $resp
         . "VALUES (NULL, '/api/v1/urls', 'GET', " . $responseCode . ", '" . mysqli_real_escape_string($db, $ipAddress) . "', "
         . 'DATE_SUB(NOW(), INTERVAL ' . $createdAtOffset . '))';
 
+    // Run the SQL.
     g2ml_apiurls_test_exec($db, $sql);
 }
 
@@ -349,6 +376,7 @@ g2ml_apiurls_test_exec(
     . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
 );
 
+// Make sure the default organisation exists.
 g2ml_apiurls_test_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -356,6 +384,7 @@ g2ml_apiurls_test_exec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
 
+// Make sure the second organisation exists.
 g2ml_apiurls_test_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -363,6 +392,7 @@ g2ml_apiurls_test_exec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
 
+// Make sure the default organisation has the shared short domain.
 g2ml_apiurls_test_exec(
     $db,
     "INSERT INTO `tblOrgShortDomains` (`orgHandle`, `shortDomain`, `isDefault`, `isActive`) "
@@ -370,9 +400,11 @@ g2ml_apiurls_test_exec(
     . "ON DUPLICATE KEY UPDATE `isActive` = 1"
 );
 
+// Add one test user in each organisation.
 $g2mlApiUrlsUserA = g2ml_apiurls_test_insert_user($db, '[default]', 'apiurlsA_' . substr(hash('sha256', (string) microtime(true)), 0, 10));
 $g2mlApiUrlsUserB = g2ml_apiurls_test_insert_user($db, 'orgbapiurls', 'apiurlsB_' . substr(hash('sha256', (string) microtime(true) . 'b'), 0, 10));
 
+// Make a key with all the link rights for each user.
 $g2mlApiUrlsKeyAFull = g2ml_apiurls_test_make_key('[default]', $g2mlApiUrlsUserA, ['urls:read', 'urls:write', 'urls:delete', 'org:read']);
 $g2mlApiUrlsKeyBFull = g2ml_apiurls_test_make_key('orgbapiurls', $g2mlApiUrlsUserB, ['urls:read', 'urls:write', 'urls:delete', 'org:read']);
 
@@ -380,25 +412,30 @@ $g2mlApiUrlsKeyBFull = g2ml_apiurls_test_make_key('orgbapiurls', $g2mlApiUrlsUse
 // ✨ POST /api/v1/urls — create
 // ============================================================================
 
+// Test: urlsCreate: happy path returns short_code/short_url/destination_url and records createdVia=api + the calling key
 test('urlsCreate: happy path returns short_code/short_url/destination_url and records createdVia=api + the calling key', function () use ($g2mlApiUrlsKeyAFull, $g2mlApiUrlsUserA, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apicreate1');
 
+    // Create a link through the handler with a chosen code.
     $result = g2ml_apiHandleUrlsCreate(
         $g2mlApiUrlsKeyAFull,
         g2ml_apiurls_test_context(['destination_url' => 'https://example.com/apicreate1', 'custom_code' => 'apicreate1', 'title' => 'API create test'])
     );
 
+    // Check the code, the address and the destination come back as expected.
     assert_same('apicreate1', $result['short_code'], 'The custom_code must be used verbatim as the short code');
     assert_true(str_contains($result['short_url'], 'apicreate1'), 'short_url must embed the short code');
     assert_same('https://example.com/apicreate1', $result['destination_url'], 'destination_url must echo the stored (sanitised) destination');
 
+    // Read the stored row.
     $row = dbSelectOne(
         'SELECT createdVia, createdViaAPIKeyUID, createdByUserUID, orgHandle, title FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?',
         'ss',
         ['apicreate1', '[default]']
     );
 
+    // Check the row records the API as the source, the key, the owner, the organisation from the key and the title.
     assert_true(is_array($row), 'The created row must be readable');
     assert_same('api', $row['createdVia'], 'createdVia must be recorded as "api"');
     assert_same((int) $g2mlApiUrlsKeyAFull['apiKeyUID'], (int) $row['createdViaAPIKeyUID'], 'createdViaAPIKeyUID must be the calling key');
@@ -406,42 +443,53 @@ test('urlsCreate: happy path returns short_code/short_url/destination_url and re
     assert_same('[default]', $row['orgHandle'], "orgHandle must be the key's own org, never client-supplied");
     assert_same('API create test', $row['title'], 'title must be persisted');
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apicreate1');
 });
 
+// Test: createShortURL: omitting createdVia/createdViaAPIKeyUID still defaults to web/NULL (regression guard — #39 must not break pre-#39 callers)
 test('createShortURL: omitting createdVia/createdViaAPIKeyUID still defaults to web/NULL (regression guard — #39 must not break pre-#39 callers)', function () use ($db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apidefaultweb');
 
+    // Create a link without saying how it was created.
     $result = createShortURL('https://example.com/apidefaultweb', [
         'orgHandle'  => '[default]',
         'customCode' => 'apidefaultweb',
     ]);
 
+    // Check the create still works.
     assert_true($result['success'], 'Create without createdVia/createdViaAPIKeyUID must still succeed');
 
+    // Read the stored row.
     $row = dbSelectOne(
         'SELECT createdVia, createdViaAPIKeyUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?',
         'ss',
         ['apidefaultweb', '[default]']
     );
 
+    // Check the source defaults to web and no key is recorded.
     assert_same('web', $row['createdVia'], 'A caller that never supplies createdVia must still get the column default "web"');
     assert_same(null, $row['createdViaAPIKeyUID'], 'A caller that never supplies createdViaAPIKeyUID must still get NULL');
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apidefaultweb');
 });
 
+// Test: urlsCreate: an alias collision throws G2mlApiHandlerException with HTTP 409
 test('urlsCreate: an alias collision throws G2mlApiHandlerException with HTTP 409', function () use ($g2mlApiUrlsKeyAFull, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apidupe');
 
+    // Create a link with an alias and check it worked.
     $first = g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/first', 'custom_code' => 'apidupe']));
     assert_same('apidupe', $first['short_code'], 'The first create with this alias must succeed');
 
+    // Start by assuming nothing was thrown.
     $threw      = false;
     $statusCode = null;
 
+    // Create a second link with the same alias and note what is thrown.
     try
     {
         g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/second', 'custom_code' => 'apidupe']));
@@ -452,18 +500,22 @@ test('urlsCreate: an alias collision throws G2mlApiHandlerException with HTTP 40
         $statusCode = $collisionException->getHttpStatusCode();
     }
 
+    // Check the duplicate was refused with a 409.
     assert_true($threw, 'A duplicate alias must throw G2mlApiHandlerException');
     assert_same(409, $statusCode, 'An alias collision must map to HTTP 409');
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apidupe');
 });
 
+// Test: urlsCreate: a missing destination_url throws G2mlApiHandlerException with HTTP 422 and field destination_url
 test('urlsCreate: a missing destination_url throws G2mlApiHandlerException with HTTP 422 and field destination_url', function () use ($g2mlApiUrlsKeyAFull): void
 {
     $threw      = false;
     $statusCode = null;
     $field      = null;
 
+    // Try to create a link without a destination and note what is thrown.
     try
     {
         g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context([]));
@@ -475,6 +527,7 @@ test('urlsCreate: a missing destination_url throws G2mlApiHandlerException with 
         $field      = $validationException->getField();
     }
 
+    // Check a 422 was thrown naming the destination field.
     assert_true($threw, 'A missing destination_url must throw');
     assert_same(422, $statusCode, 'A missing required field must map to HTTP 422');
     assert_same('destination_url', $field, 'The offending field must be named');
@@ -496,54 +549,68 @@ test('urlsList: cursor pagination — limit caps the page and nextCursor advance
     g2ml_apiurls_test_delete_code($db, 'apilist2');
     g2ml_apiurls_test_delete_code($db, 'apilist3');
 
+    // Make a tag name unique to this run.
     $uniqueTag = 'apilistpagtest' . substr(hash('sha256', (string) microtime(true)), 0, 8);
 
+    // Create three links with that tag.
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/apilist1', 'custom_code' => 'apilist1', 'tags' => [$uniqueTag]]));
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/apilist2', 'custom_code' => 'apilist2', 'tags' => [$uniqueTag]]));
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/apilist3', 'custom_code' => 'apilist3', 'tags' => [$uniqueTag]]));
 
+    // Ask for the first page of two links with that tag.
     $savedGet   = $_GET;
     $_GET       = ['limit' => '2', 'tag' => $uniqueTag];
     $firstPage  = g2ml_apiHandleUrlsList($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context());
     $_GET       = $savedGet;
 
+    // Check the page holds two links and shows there is a next page.
     assert_same(2, count($firstPage['items']), 'limit=2 must cap the (tag-filtered) page at 2 items');
     assert_true($firstPage['nextCursor'] !== null, 'A next page must be signalled when more tagged rows exist');
 
+    // Ask for the second page, after the first.
     $savedGet    = $_GET;
     $_GET        = ['limit' => '2', 'after' => $firstPage['nextCursor'], 'tag' => $uniqueTag];
     $secondPage  = g2ml_apiHandleUrlsList($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context());
     $_GET        = $savedGet;
 
+    // Check the second page holds one link and there is no next page.
     assert_same(1, count($secondPage['items']), 'The second (tag-filtered) page must return exactly the one remaining row');
     assert_same(null, $secondPage['nextCursor'], 'Once every tagged row is exhausted, nextCursor must be null');
 
+    // Collect the codes on both pages.
     $firstPageCodes  = array_column($firstPage['items'], 'short_code');
     $secondPageCodes = array_column($secondPage['items'], 'short_code');
     $overlap         = array_intersect($firstPageCodes, $secondPageCodes);
 
+    // Check the pages do not overlap and together hold the three links.
     assert_same(0, count($overlap), 'The two pages must not overlap');
     assert_same(3, count(array_unique(array_merge($firstPageCodes, $secondPageCodes))), 'Together the two pages must cover exactly the three tagged codes');
 
+    // Remove the test links.
     g2ml_apiurls_test_delete_code($db, 'apilist1');
     g2ml_apiurls_test_delete_code($db, 'apilist2');
     g2ml_apiurls_test_delete_code($db, 'apilist3');
 });
 
+// Test: urlsList: org-scoping — org A never sees org B's links
 test('urlsList: org-scoping — org A never sees org B\'s links', function () use ($g2mlApiUrlsKeyAFull, $g2mlApiUrlsKeyBFull, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apilistb1');
 
+    // Create a link in the second organisation.
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyBFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/apilistb1', 'custom_code' => 'apilistb1']));
 
+    // Ask for the first organisation's list.
     $savedGet = $_GET;
     $_GET     = ['limit' => '100'];
     $listA    = g2ml_apiHandleUrlsList($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context());
     $_GET     = $savedGet;
 
+    // Check the first organisation's list never holds the second organisation's link.
     $codesSeenByA = array_column($listA['items'], 'short_code');
     assert_false(in_array('apilistb1', $codesSeenByA, true), "Org A's list must never include org B's code");
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apilistb1');
 });
 
@@ -551,27 +618,34 @@ test('urlsList: org-scoping — org A never sees org B\'s links', function () us
 // 🔍 GET /api/v1/urls/{code} — read one, org-scoped (BOLA)
 // ============================================================================
 
+// Test: urlsGet: happy path returns the link for the owning org
 test('urlsGet: happy path returns the link for the owning org', function () use ($g2mlApiUrlsKeyAFull, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apiget1');
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/apiget1', 'custom_code' => 'apiget1']));
 
+    // Fetch one link by its code.
     $result = g2ml_apiHandleUrlsGet($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context([], ['code' => 'apiget1']));
 
+    // Check the right link comes back with its destination.
     assert_same('apiget1', $result['short_code'], 'The correct link must be returned');
     assert_same('https://example.com/apiget1', $result['destination_url'], 'The destination must round-trip');
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apiget1');
 });
 
+// Test: urlsGet: BOLA guard — org A gets 404 (not 403, not a different shape) for org B's code
 test('urlsGet: BOLA guard — org A gets 404 (not 403, not a different shape) for org B\'s code', function () use ($g2mlApiUrlsKeyAFull, $g2mlApiUrlsKeyBFull, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apibola1');
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyBFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/apibola1', 'custom_code' => 'apibola1']));
 
+    // Start by assuming nothing was thrown.
     $threw      = false;
     $statusCode = null;
 
+    // Try to fetch another organisation's link and note what is thrown.
     try
     {
         g2ml_apiHandleUrlsGet($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context([], ['code' => 'apibola1']));
@@ -582,16 +656,20 @@ test('urlsGet: BOLA guard — org A gets 404 (not 403, not a different shape) fo
         $statusCode = $bolaException->getHttpStatusCode();
     }
 
+    // Check a 404 was thrown, as for a link that does not exist.
     assert_true($threw, "A cross-org GET must throw (never silently return org B's data)");
     assert_same(404, $statusCode, 'A cross-org GET must be indistinguishable from "does not exist" — 404, never 403');
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apibola1');
 });
 
+// Test: urlsGet: a code that does not exist anywhere also 404s
 test('urlsGet: a code that does not exist anywhere also 404s', function () use ($g2mlApiUrlsKeyAFull): void
 {
     $threw = false;
 
+    // Try to fetch a code that does not exist at all and note what is thrown.
     try
     {
         g2ml_apiHandleUrlsGet($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context([], ['code' => 'nosuchcodeatall']));
@@ -601,6 +679,7 @@ test('urlsGet: a code that does not exist anywhere also 404s', function () use (
         $threw = ($notFoundException->getHttpStatusCode() === 404);
     }
 
+    // Check it was refused.
     assert_true($threw, 'A wholly non-existent code must 404 identically to a cross-org one');
 });
 
@@ -608,19 +687,23 @@ test('urlsGet: a code that does not exist anywhere also 404s', function () use (
 // ✏️ PUT /api/v1/urls/{code} — update, org-scoped
 // ============================================================================
 
+// Test: urlsUpdate: happy path updates destination_url/title/tags and reloads the row
 test('urlsUpdate: happy path updates destination_url/title/tags and reloads the row', function () use ($g2mlApiUrlsKeyAFull, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apiupdate1');
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/before', 'custom_code' => 'apiupdate1']));
 
+    // Update a link's destination, title and tags.
     $updated = g2ml_apiHandleUrlsUpdate(
         $g2mlApiUrlsKeyAFull,
         g2ml_apiurls_test_context(['destination_url' => 'https://example.com/after', 'title' => 'Updated title', 'tags' => ['apiupdatetag']], ['code' => 'apiupdate1'])
     );
 
+    // Check the destination and title changed.
     assert_same('https://example.com/after', $updated['destination_url'], 'destination_url must be updated');
     assert_same('Updated title', $updated['title'], 'title must be updated');
 
+    // Read the tag attached to the link.
     $tagRow = dbSelectOne(
         'SELECT t.tagSlug FROM tblShortURLTags st '
         . 'INNER JOIN tblTags t ON st.tagUID = t.tagUID '
@@ -630,20 +713,25 @@ test('urlsUpdate: happy path updates destination_url/title/tags and reloads the 
         ['apiupdate1', '[default]']
     );
 
+    // Check the tag was attached as given.
     assert_true(is_array($tagRow), 'The supplied tag must have been attached');
     assert_same('apiupdatetag', $tagRow['tagSlug'], 'The attached tag must match what was submitted');
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apiupdate1');
 });
 
+// Test: urlsUpdate: re-applies the SSRF/scheme guard — a private destination is rejected with 422
 test('urlsUpdate: re-applies the SSRF/scheme guard — a private destination is rejected with 422', function () use ($g2mlApiUrlsKeyAFull, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apissrf1');
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/safe', 'custom_code' => 'apissrf1']));
 
+    // Start by assuming nothing was thrown.
     $threw      = false;
     $statusCode = null;
 
+    // Try to update a link to a loopback address and note what is thrown.
     try
     {
         g2ml_apiHandleUrlsUpdate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'http://127.0.0.1/'], ['code' => 'apissrf1']));
@@ -654,12 +742,15 @@ test('urlsUpdate: re-applies the SSRF/scheme guard — a private destination is 
         $statusCode = $ssrfException->getHttpStatusCode();
     }
 
+    // Check it was refused with a 422.
     assert_true($threw, 'A loopback destination must be rejected by the same SSRF guard used on create');
     assert_same(422, $statusCode, 'An SSRF-blocked destination on update must map to 422');
 
+    // Check the stored destination was not changed.
     $unchangedRow = dbSelectOne('SELECT destinationURL FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?', 'ss', ['apissrf1', '[default]']);
     assert_same('https://example.com/safe', $unchangedRow['destinationURL'], 'A rejected update must never mutate the stored destination');
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apissrf1');
 });
 
@@ -674,10 +765,12 @@ test('urlsUpdate: re-applies the own-domain check — a link cannot be edited to
     g2ml_apiurls_test_delete_code($db, 'apiowndomain1');
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/safe-before-loop', 'custom_code' => 'apiowndomain1']));
 
+    // Start by assuming nothing was thrown and no message was given.
     $threw      = false;
     $statusCode = null;
     $message    = null;
 
+    // Try to update a link to an address on the service's own short domain and note what is thrown.
     try
     {
         g2ml_apiHandleUrlsUpdate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://g2my.link/abc'], ['code' => 'apiowndomain1']));
@@ -689,24 +782,30 @@ test('urlsUpdate: re-applies the own-domain check — a link cannot be edited to
         $message    = $ownDomainException->getMessage();
     }
 
+    // Check it was refused with a 422 and the same message as on create.
     assert_true($threw, 'A destination on one of our own short domains must be rejected by the same check used on create');
     assert_same(422, $statusCode, 'An own-domain destination on update must map to 422, exactly like on create');
     assert_same('Cannot shorten URLs that point to this service.', $message, 'The message must match createShortURL()\'s own message for this failure (#205)');
 
+    // Check the stored destination was not changed.
     $unchangedRow = dbSelectOne('SELECT destinationURL FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?', 'ss', ['apiowndomain1', '[default]']);
     assert_same('https://example.com/safe-before-loop', $unchangedRow['destinationURL'], 'A rejected update must never mutate the stored destination');
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apiowndomain1');
 });
 
+// Test: urlsUpdate: BOLA guard — org A gets 404 for org B's code, and org B's data is untouched
 test('urlsUpdate: BOLA guard — org A gets 404 for org B\'s code, and org B\'s data is untouched', function () use ($g2mlApiUrlsKeyAFull, $g2mlApiUrlsKeyBFull, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apibola2');
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyBFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/orgb-original', 'custom_code' => 'apibola2']));
 
+    // Start by assuming nothing was thrown.
     $threw      = false;
     $statusCode = null;
 
+    // Try to update another organisation's link and note what is thrown.
     try
     {
         g2ml_apiHandleUrlsUpdate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/hijacked'], ['code' => 'apibola2']));
@@ -717,12 +816,15 @@ test('urlsUpdate: BOLA guard — org A gets 404 for org B\'s code, and org B\'s 
         $statusCode = $bolaException->getHttpStatusCode();
     }
 
+    // Check a 404 was thrown and nothing was changed.
     assert_true($threw, 'A cross-org UPDATE must throw');
     assert_same(404, $statusCode, 'A cross-org UPDATE must 404, never partially apply');
 
+    // Check the other organisation's link is untouched.
     $orgBRow = dbSelectOne('SELECT destinationURL FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?', 'ss', ['apibola2', 'orgbapiurls']);
     assert_same('https://example.com/orgb-original', $orgBRow['destinationURL'], "Org B's link must be completely untouched by org A's attempt");
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apibola2');
 });
 
@@ -730,15 +832,18 @@ test('urlsUpdate: BOLA guard — org A gets 404 for org B\'s code, and org B\'s 
 // 🗑️ DELETE /api/v1/urls/{code} — soft delete, org-scoped, idempotent
 // ============================================================================
 
+// Test: urlsDelete: happy path soft-deletes (isActive=0) and is idempotent on repeat
 test('urlsDelete: happy path soft-deletes (isActive=0) and is idempotent on repeat', function () use ($g2mlApiUrlsKeyAFull, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apidelete1');
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/apidelete1', 'custom_code' => 'apidelete1']));
 
+    // Delete a link and check the answer echoes the code and says it is not active.
     $firstDelete = g2ml_apiHandleUrlsDelete($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context([], ['code' => 'apidelete1']));
     assert_same('apidelete1', $firstDelete['short_code'], 'The response must echo the short code');
     assert_false($firstDelete['is_active'], 'is_active must report false after delete');
 
+    // Read the stored row.
     $row = dbSelectOne('SELECT isActive FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?', 'ss', ['apidelete1', '[default]']);
     assert_same(0, (int) $row['isActive'], 'isActive must be persisted as 0');
 
@@ -747,17 +852,21 @@ test('urlsDelete: happy path soft-deletes (isActive=0) and is idempotent on repe
     $secondDelete = g2ml_apiHandleUrlsDelete($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context([], ['code' => 'apidelete1']));
     assert_false($secondDelete['is_active'], 'Deleting an already-inactive link in the SAME org must succeed again, not throw');
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apidelete1');
 });
 
+// Test: urlsDelete: BOLA guard — org A gets 404 for org B's code, and org B's link stays active
 test('urlsDelete: BOLA guard — org A gets 404 for org B\'s code, and org B\'s link stays active', function () use ($g2mlApiUrlsKeyAFull, $g2mlApiUrlsKeyBFull, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apibola3');
     g2ml_apiHandleUrlsCreate($g2mlApiUrlsKeyBFull, g2ml_apiurls_test_context(['destination_url' => 'https://example.com/apibola3', 'custom_code' => 'apibola3']));
 
+    // Start by assuming nothing was thrown.
     $threw      = false;
     $statusCode = null;
 
+    // Try to delete another organisation's link and note what is thrown.
     try
     {
         g2ml_apiHandleUrlsDelete($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context([], ['code' => 'apibola3']));
@@ -768,12 +877,15 @@ test('urlsDelete: BOLA guard — org A gets 404 for org B\'s code, and org B\'s 
         $statusCode = $bolaException->getHttpStatusCode();
     }
 
+    // Check a 404 was thrown.
     assert_true($threw, 'A cross-org DELETE must throw');
     assert_same(404, $statusCode, 'A cross-org DELETE must 404, never deactivate the other tenant\'s link');
 
+    // Check the other organisation's link is still active.
     $orgBRow = dbSelectOne('SELECT isActive FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?', 'ss', ['apibola3', 'orgbapiurls']);
     assert_same(1, (int) $orgBRow['isActive'], "Org B's link must remain active — no cross-tenant deactivation");
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apibola3');
 });
 
@@ -781,10 +893,12 @@ test('urlsDelete: BOLA guard — org A gets 404 for org B\'s code, and org B\'s 
 // 📦 POST /api/v1/urls/bulk — partial failure
 // ============================================================================
 
+// Test: urlsBulkCreate: a mixed batch reports per-row success/failure without aborting sibling rows
 test('urlsBulkCreate: a mixed batch reports per-row success/failure without aborting sibling rows', function () use ($g2mlApiUrlsKeyAFull, $db): void
 {
     g2ml_apiurls_test_delete_code($db, 'apibulkgood');
 
+    // Create two links in one batch, one valid and one missing its destination.
     $result = g2ml_apiHandleUrlsBulkCreate(
         $g2mlApiUrlsKeyAFull,
         g2ml_apiurls_test_context([
@@ -795,34 +909,43 @@ test('urlsBulkCreate: a mixed batch reports per-row success/failure without abor
         ])
     );
 
+    // Check each submitted row has one result.
     assert_same(2, count($result['results']), 'Every submitted row must produce exactly one result entry');
 
+    // Check the first row succeeded with its code.
     assert_same(0, $result['results'][0]['input_index'], 'The first result must carry input_index 0');
     assert_true($result['results'][0]['success'], 'The valid first row must succeed');
     assert_same('apibulkgood', $result['results'][0]['short_code'], 'The successful row must report its short_code');
 
+    // Check the second row failed with an error message.
     assert_same(1, $result['results'][1]['input_index'], 'The second result must carry input_index 1');
     assert_false($result['results'][1]['success'], 'The row missing destination_url must fail');
     assert_true(isset($result['results'][1]['error']), 'A failed row must carry an error message');
 
+    // Check the valid row was created although the other failed.
     $goodRow = dbSelectOne('SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?', 'ss', ['apibulkgood', '[default]']);
     assert_true(is_array($goodRow), 'The valid row must actually have been created despite its sibling failing');
 
+    // Remove the test link.
     g2ml_apiurls_test_delete_code($db, 'apibulkgood');
 });
 
+// Test: urlsBulkCreate: an oversized batch (>100 items) throws 422 before any row is processed
 test('urlsBulkCreate: an oversized batch (>100 items) throws 422 before any row is processed', function () use ($g2mlApiUrlsKeyAFull): void
 {
     $items = [];
 
+    // Make 101 items, one more than a batch may hold.
     for ($i = 0; $i < 101; $i++)
     {
         $items[] = ['destination_url' => 'https://example.com/bulk-overflow-' . $i];
     }
 
+    // Start by assuming nothing was thrown.
     $threw      = false;
     $statusCode = null;
 
+    // Try to create the oversized batch and note what is thrown.
     try
     {
         g2ml_apiHandleUrlsBulkCreate($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context(['items' => $items]));
@@ -833,6 +956,7 @@ test('urlsBulkCreate: an oversized batch (>100 items) throws 422 before any row 
         $statusCode = $overflowException->getHttpStatusCode();
     }
 
+    // Check the batch was refused with a 422.
     assert_true($threw, 'A batch over the cap must be rejected outright');
     assert_same(422, $statusCode, 'An oversized batch must map to 422');
 });
@@ -853,14 +977,17 @@ test('orgRead: returns the calling key\'s OWN organisation summary', function ()
     // case (which did).
     $expectedOrgRow = dbSelectOne('SELECT orgName FROM tblOrganisations WHERE orgHandle = ?', 's', ['[default]']);
 
+    // Read the organisation through the handler.
     $result = g2ml_apiHandleOrgRead($g2mlApiUrlsKeyAFull, g2ml_apiurls_test_context());
 
+    // Check the organisation's handle, name and plan match the stored ones.
     assert_same('[default]', $result['org_handle'], 'org_handle must be the key\'s own org');
     assert_same($expectedOrgRow['orgName'], $result['org_name'], 'org_name must match the organisation\'s actual stored name');
     assert_same('free', $result['tier_id'], 'tier_id must match the seeded tier');
     assert_true(array_key_exists('tier_name', $result), 'tier_name must be present (even if null)');
 });
 
+// Test: orgRead: org B's key sees ONLY org B's summary
 test('orgRead: org B\'s key sees ONLY org B\'s summary', function () use ($g2mlApiUrlsKeyBFull): void
 {
     $result = g2ml_apiHandleOrgRead($g2mlApiUrlsKeyBFull, g2ml_apiurls_test_context());
@@ -872,6 +999,7 @@ test('orgRead: org B\'s key sees ONLY org B\'s summary', function () use ($g2mlA
 // 🧯 Pre-auth IP failed-auth backoff
 // ============================================================================
 
+// Test: preAuthBackoff: allowed=true when well under the threshold
 test('preAuthBackoff: allowed=true when well under the threshold', function () use ($db): void
 {
     $ip = '203.0.113.201';
@@ -887,18 +1015,22 @@ test('preAuthBackoff: allowed=true when well under the threshold', function () u
     g2ml_apiurls_test_exec($db, "UPDATE `tblSettings` SET `settingValue` = '5' WHERE `settingID` = 'api.preauth_fail_per_minute'");
     loadSettingsCache();
 
+    // Check the pre-login backoff for an address with no earlier failed attempts.
     $backoff = g2ml_apiCheckPreAuthBackoff($ip);
     assert_true($backoff['allowed'], 'With zero prior 401s logged, the IP must be allowed');
     assert_same(0, $backoff['retryAfter'], 'retryAfter must be 0 when allowed');
 
+    // Clear the log rows for the address.
     g2ml_apiurls_test_clear_log($db, $ip);
 });
 
+// Test: preAuthBackoff: trips to allowed=false once the per-minute 401 threshold is reached
 test('preAuthBackoff: trips to allowed=false once the per-minute 401 threshold is reached', function () use ($db): void
 {
     $ip = '203.0.113.202';
     g2ml_apiurls_test_clear_log($db, $ip);
 
+    // Set the failed-attempt limit to 3 and reload the settings.
     g2ml_apiurls_test_exec($db, "UPDATE `tblSettings` SET `settingValue` = '3' WHERE `settingID` = 'api.preauth_fail_per_minute'");
     loadSettingsCache();
 
@@ -907,6 +1039,7 @@ test('preAuthBackoff: trips to allowed=false once the per-minute 401 threshold i
     g2ml_apiurls_test_seed_log_row($db, $ip, 401, '10 SECOND');
     g2ml_apiurls_test_seed_log_row($db, $ip, 401, '15 SECOND');
 
+    // Check the backoff now denies the address and asks it to wait 60 seconds.
     $backoff = g2ml_apiCheckPreAuthBackoff($ip);
     assert_false($backoff['allowed'], 'Reaching the per-minute 401 threshold must deny (429-eligible) further attempts');
     assert_same(60, $backoff['retryAfter'], 'A tripped backoff must report a 60s Retry-After');
@@ -917,42 +1050,52 @@ test('preAuthBackoff: trips to allowed=false once the per-minute 401 threshold i
     g2ml_apiurls_test_clear_log($db, $ip);
 });
 
+// Test: preAuthBackoff: 401s older than the 60-second window do not count
 test('preAuthBackoff: 401s older than the 60-second window do not count', function () use ($db): void
 {
     $ip = '203.0.113.203';
     g2ml_apiurls_test_clear_log($db, $ip);
 
+    // Set the failed-attempt limit to 2 and reload the settings.
     g2ml_apiurls_test_exec($db, "UPDATE `tblSettings` SET `settingValue` = '2' WHERE `settingID` = 'api.preauth_fail_per_minute'");
     loadSettingsCache();
 
+    // Add two failed attempts that are outside the 60-second window.
     g2ml_apiurls_test_seed_log_row($db, $ip, 401, '5 MINUTE');
     g2ml_apiurls_test_seed_log_row($db, $ip, 401, '10 MINUTE');
 
+    // Check they do not count toward the limit.
     $backoff = g2ml_apiCheckPreAuthBackoff($ip);
     assert_true($backoff['allowed'], '401s outside the 60-second window must not count toward the threshold');
 
+    // Put the limit back to 20 and clear the log rows.
     g2ml_apiurls_test_exec($db, "UPDATE `tblSettings` SET `settingValue` = '20' WHERE `settingID` = 'api.preauth_fail_per_minute'");
     loadSettingsCache();
     g2ml_apiurls_test_clear_log($db, $ip);
 });
 
+// Test: preAuthBackoff: a non-positive setting disables the guard entirely
 test('preAuthBackoff: a non-positive setting disables the guard entirely', function () use ($db): void
 {
     $ip = '203.0.113.204';
     g2ml_apiurls_test_clear_log($db, $ip);
 
+    // Set the limit to 0, which switches the guard off, and reload the settings.
     g2ml_apiurls_test_exec($db, "UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingID` = 'api.preauth_fail_per_minute'");
     loadSettingsCache();
 
+    // Add five failed attempts.
     g2ml_apiurls_test_seed_log_row($db, $ip, 401, '1 SECOND');
     g2ml_apiurls_test_seed_log_row($db, $ip, 401, '2 SECOND');
     g2ml_apiurls_test_seed_log_row($db, $ip, 401, '3 SECOND');
     g2ml_apiurls_test_seed_log_row($db, $ip, 401, '4 SECOND');
     g2ml_apiurls_test_seed_log_row($db, $ip, 401, '5 SECOND');
 
+    // Check the address is still allowed.
     $backoff = g2ml_apiCheckPreAuthBackoff($ip);
     assert_true($backoff['allowed'], 'A setting of 0 must disable the guard regardless of how many 401s are logged');
 
+    // Put the limit back to 20 and clear the log rows.
     g2ml_apiurls_test_exec($db, "UPDATE `tblSettings` SET `settingValue` = '20' WHERE `settingID` = 'api.preauth_fail_per_minute'");
     loadSettingsCache();
     g2ml_apiurls_test_clear_log($db, $ip);

@@ -91,6 +91,7 @@ test('#158: typed values are read by what each column may hold, and empty means 
     assert_same(['ok' => false, 'value' => null], $out[count($cases)]); // Not valid text.
 });
 
+// Run the plan-diff helpers in a separate PHP process and keep the answers.
 test('#158: only the columns that differ from live are kept, and a plan value live lacks starts from "not unlimited"', function (): void
 {
     $out = g2mlTcmUnit_run('
@@ -117,6 +118,7 @@ test('#158: a setting is checked against live\'s type and allowed values, and "t
         [str_repeat('x', 65536), 'string', null, false],
     ];
 
+    // Run the setting-fit, setting-same and setting-in-use helpers in a separate PHP process and keep the answers.
     $out = g2mlTcmUnit_run('foreach (' . var_export($fits, true) . ' as $case) { $out["fits"][] = g2ml_testCopyManageSettingFits($case[0], $case[1], $case[2]); }
         $out["same"]  = [g2ml_testCopyManageSettingSame("1", "true", "boolean"), g2ml_testCopyManageSettingSame("05", "5", "integer"),
             g2ml_testCopyManageSettingSame("", null, "string"), g2ml_testCopyManageSettingSame("a", "A", "string")];
@@ -133,6 +135,7 @@ test('#158: a setting is checked against live\'s type and allowed values, and "t
     assert_same(['s', 'd', null], $out['inUse']); // System first, then Default.
 });
 
+// Run the wording-key check and the form-name helper in a separate PHP process and keep the answers.
 test('#158: a new wording key looks like the code\'s keys, and every row\'s form has its own short token name', function (): void
 {
     $out = g2mlTcmUnit_run('
@@ -150,6 +153,7 @@ test('#158: a new wording key looks like the code\'s keys, and every row\'s form
     assert_true(in_array('tc_value', G2ML_LIST_POST_FIELDS, true)); // The form's boxes arrive as a list.
 });
 
+// Run the test-site address and page-link helpers in a separate PHP process and keep the answers.
 test('#158: the live copy links to the three test sites\' pages, built from the copies\' own addresses', function (): void
 {
     $out = g2mlTcmUnit_run('

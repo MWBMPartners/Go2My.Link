@@ -2,16 +2,13 @@
     "note": "House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline",
     "rulesVersion": 2,
     "rulesNote": "Version 2: inline HTML is split per line, so each block of a page template is its own group; groups of declare/use/require, a lone final return and lone closers are exempt; scripts/ is scanned; anonymous class members are not statements. Version 1 was the first set of comment rules (#336 P0).",
-    "total": 8587,
+    "total": 6440,
     "files": {
         "tests/bootstrap.php": {
             "HouseStyle.Comments.GroupComment.Missing": 22
         },
         "tests/database_helpers.php": {
             "HouseStyle.Comments.GroupComment.Missing": 5
-        },
-        "tests/fixtures/ledger_race_child.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 9
         },
         "tests/integration/analytics_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 103
@@ -21,13 +18,6 @@
         },
         "tests/integration/api_log_truncation_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 31
-        },
-        "tests/integration/api_v1_urls_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 143
-        },
-        "tests/integration/auth_login_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 40,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
         },
         "tests/integration/auth_register_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 39,
@@ -40,9 +30,6 @@
             "HouseStyle.Comments.FunctionDocBlock.Missing": 2,
             "HouseStyle.Comments.GroupComment.Missing": 59,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "tests/integration/cross_org_isolation_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 40
         },
         "tests/integration/cuercode_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 107
@@ -76,10 +63,6 @@
         },
         "tests/integration/debug_access_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 79
-        },
-        "tests/integration/deletion_link_choice_test.php": {
-            "HouseStyle.Comments.FunctionDocBlock.Missing": 5,
-            "HouseStyle.Comments.GroupComment.Missing": 70
         },
         "tests/integration/display_choice_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 1
@@ -116,27 +99,13 @@
             "HouseStyle.Comments.GroupComment.Missing": 85,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
         },
-        "tests/integration/linkspage_agegate_serving_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 46,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
-        },
         "tests/integration/linkspage_agegate_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 70,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
         },
-        "tests/integration/linkspage_custom_html_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 62
-        },
-        "tests/integration/linkspage_manage_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 191,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 17
-        },
         "tests/integration/linkspage_preview_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 79,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
-        },
-        "tests/integration/linkspage_render_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 71
         },
         "tests/integration/log_column_fit_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 67
@@ -150,24 +119,11 @@
         "tests/integration/old_import_gate_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 76
         },
-        "tests/integration/old_source_copy_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 126
-        },
-        "tests/integration/org_choice_same_org_test.php": {
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
         "tests/integration/plan_claims_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 8
         },
         "tests/integration/plan_engine_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 177
-        },
-        "tests/integration/pricing_backfill_verify.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 51,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
-        },
-        "tests/integration/private_cache_headers_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 33
         },
         "tests/integration/same_result_upgrade_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 60
@@ -182,9 +138,6 @@
         "tests/integration/setup_wizard_access_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 73
         },
-        "tests/integration/shared_g2my_codes_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 121
-        },
         "tests/integration/shorturl_lookup_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 24
         },
@@ -195,10 +148,6 @@
             "HouseStyle.Comments.FunctionDocBlock.Missing": 3,
             "HouseStyle.Comments.GroupComment.Missing": 103,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "tests/integration/statistics_window_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 80,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
         },
         "tests/integration/stored_procedure_errors_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 40
@@ -218,12 +167,6 @@
         },
         "tests/integration/update_install_setting_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 2
-        },
-        "tests/integration/user_time_pages_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 4
-        },
-        "tests/integration/utm_redirect_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 57
         },
         "tests/integration/visitor_limits_test.php": {
             "HouseStyle.Comments.FunctionDocBlock.Missing": 2,
@@ -250,9 +193,6 @@
         "tests/two_server/05_routes_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 30
         },
-        "tests/two_server/06_private_address_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 16
-        },
         "tests/two_server/08_command_line_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 49,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
@@ -267,10 +207,6 @@
         },
         "tests/unit/accessibility_contrast_focus_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 148
-        },
-        "tests/unit/accessibility_formfield_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 10,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
         },
         "tests/unit/analytics_dashboard_range_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 37
@@ -305,16 +241,6 @@
         "tests/unit/api_v1_routing_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 33
         },
-        "tests/unit/avatar_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 30
-        },
-        "tests/unit/ci_standards_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 24,
-            "Squiz.PHP.DisallowInlineIf.Found": 1
-        },
-        "tests/unit/ci_workflow_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 100
-        },
         "tests/unit/collation_docs_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 4
         },
@@ -328,15 +254,8 @@
         "tests/unit/csrf_token_pool_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 124
         },
-        "tests/unit/custom_alias_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 21
-        },
         "tests/unit/data_export_download_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 15
-        },
-        "tests/unit/data_export_write_test.php": {
-            "HouseStyle.Comments.FunctionDocBlock.Missing": 5,
-            "HouseStyle.Comments.GroupComment.Missing": 7
         },
         "tests/unit/dead_link_pages_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 23
@@ -344,12 +263,6 @@
         "tests/unit/debug_access_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 28,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
-        },
-        "tests/unit/decisions_register_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 19
-        },
-        "tests/unit/direct_access_guard_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 30
         },
         "tests/unit/entitlements_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 84
@@ -409,13 +322,7 @@
         "tests/unit/legal_links_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 16
         },
-        "tests/unit/library_fallbacks_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 72
-        },
         "tests/unit/link_destination_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 34
-        },
-        "tests/unit/linkspage_agegate_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 34
         },
         "tests/unit/linkspage_announcement_test.php": {
@@ -425,22 +332,9 @@
             "HouseStyle.Comments.GroupComment.Missing": 17,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 14
         },
-        "tests/unit/linkspage_destination_check_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 35
-        },
-        "tests/unit/linkspage_manage_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 78,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
-        },
-        "tests/unit/linkspage_render_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 106
-        },
         "tests/unit/linkspage_templates_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 86,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 19
-        },
-        "tests/unit/log_column_fit_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 6
         },
         "tests/unit/log_email_mask_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 1
@@ -451,23 +345,11 @@
         "tests/unit/logo_and_web_root_weight_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 40
         },
-        "tests/unit/marketing_claims_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 37
-        },
-        "tests/unit/names_spelling_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 17
-        },
-        "tests/unit/no_brotli_decoding_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 37
-        },
         "tests/unit/no_discard_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 30
         },
         "tests/unit/old_import_gate_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 53
-        },
-        "tests/unit/old_source_copy_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 84
         },
         "tests/unit/old_source_fit_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 83
@@ -475,9 +357,6 @@
         "tests/unit/org_access_denied_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 63,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
-        },
-        "tests/unit/page_before_header_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 12
         },
         "tests/unit/pages_folder_blocked_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 18
@@ -503,9 +382,6 @@
         "tests/unit/security_password_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 8
         },
-        "tests/unit/security_sanitise_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 22
-        },
         "tests/unit/security_ssrf_host_guard_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 25
         },
@@ -527,9 +403,6 @@
         "tests/unit/signin_length_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 1
         },
-        "tests/unit/site_polish_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 49
-        },
         "tests/unit/sql_runner_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 145,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
@@ -538,12 +411,6 @@
             "HouseStyle.Comments.GroupComment.Missing": 167
         },
         "tests/unit/stored_procedure_error_handler_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 4
-        },
-        "tests/unit/tags_normalise_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 26
-        },
-        "tests/unit/test_copy_manage_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 4
         },
         "tests/unit/test_runner_deprecations_test.php": {
@@ -556,10 +423,6 @@
         "tests/unit/timezone_default_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 25
         },
-        "tests/unit/unfinished_controls_test.php": {
-            "HouseStyle.Comments.FunctionDocBlock.Missing": 1,
-            "HouseStyle.Comments.GroupComment.Missing": 59
-        },
         "tests/unit/url_ascii_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 135
         },
@@ -570,14 +433,8 @@
             "HouseStyle.Comments.GroupComment.Missing": 4,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
         },
-        "tests/unit/utm_capture_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 17
-        },
         "tests/unit/utm_forward_test.php": {
             "HouseStyle.Comments.GroupComment.Missing": 16
-        },
-        "tests/unit/validating_countdown_test.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 9
         }
     }
 }

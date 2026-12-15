@@ -60,6 +60,7 @@ function _g2mlCheckingPageRender(?string $delay = null, string $destination = 'h
     return $html;
 }
 
+// Check the default countdown is 30 seconds, a chosen number is used, and a too-short or zero number falls back to a safe value.
 test('#337: the countdown is 30 seconds by default, and a chosen number is used', function (): void
 {
     assert_contains('var remaining      = 30;', _g2mlCheckingPageRender());
@@ -68,14 +69,17 @@ test('#337: the countdown is 30 seconds by default, and a chosen number is used'
     assert_contains('var remaining      = 25;', _g2mlCheckingPageRender('25'));
     assert_contains('var remaining      = 30;', _g2mlCheckingPageRender('0'), 'Zero would move the visitor on at once');
 
+    // Read the seed file and check the setting is seeded with 30 and its description.
     $seed = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_sql/seeds/006_phase3_settings.sql');
     assert_contains("'30', '30', 'Seconds counted down", $seed);
 });
 
+// Render the checking page once for the checks below.
 test('#337: a native button stops the countdown and comes before the other links', function (): void
 {
     $html = _g2mlCheckingPageRender();
 
+    // Check there is a real Stop button, that it comes before Proceed Anyway, that a click handler is attached, and that the safe-page link is there.
     assert_contains('<button type="button" id="countdown-stop"', $html);
     assert_contains('Stop the countdown', $html);
     assert_true(strpos($html, 'id="countdown-stop"') < strpos($html, 'Proceed Anyway'), 'Tab reaches Stop first');
@@ -83,10 +87,12 @@ test('#337: a native button stops the countdown and comes before the other links
     assert_contains('Go Somewhere Safe', $html);
 });
 
+// Render the checking page once for the checks below.
 test('#337: without JavaScript the page does not move and offers a link to the safe page', function (): void
 {
     $html = _g2mlCheckingPageRender();
 
+    // Check there is no automatic refresh, the no-script link goes to the safe page and not the unchecked one, and the countdown stays hidden without the script.
     assert_false(str_contains($html, 'http-equiv="refresh"'), 'No automatic refresh');
     assert_same(1, preg_match('#<noscript>(.*?)</noscript>#s', $html, $found));
     assert_contains('href="https://example.com/safe"', $found[1]);
@@ -94,10 +100,12 @@ test('#337: without JavaScript the page does not move and offers a link to the s
     assert_same(1, preg_match('#<div id="countdown-block"[^>]*\shidden>#', $html), 'No countdown is shown without the script');
 });
 
+// Render the checking page once for the checks below.
 test('#337: screen readers get one polite reminder and one "stopped" message', function (): void
 {
     $html = _g2mlCheckingPageRender();
 
+    // Check there is one polite live region, no announced progress bar, at most two messages, a reminder at ten seconds and a reduced-motion rule.
     assert_same(1, substr_count($html, 'aria-live='), 'One live region');
     assert_contains('aria-live="polite" role="status"', $html);
     assert_false(str_contains($html, 'role="progressbar"'), 'The moving bar is not announced');
@@ -106,6 +114,7 @@ test('#337: screen readers get one polite reminder and one "stopped" message', f
     assert_contains('prefers-reduced-motion: reduce', $html);
 });
 
+// Render the page with an address that contains a closing script tag.
 test('#337: an address containing a closing script tag cannot end the script', function (): void
 {
     $html = _g2mlCheckingPageRender(null, 'https://example.com/</script><script>alert(1)</script>');

@@ -53,28 +53,33 @@ function _g2mlPageBeforeHeaderTestProblems(string $source): array
     $lastBufferLine  = 0;
     $lineNumber      = 0;
 
+    // Go through the file line by line, counting lines.
     foreach (preg_split('/\R/', $source) as $line)
     {
         $lineNumber = $lineNumber + 1;
         $trimmed    = ltrim($line);
 
+        // Skip comment lines.
         if (strncmp($trimmed, '//', 2) === 0 || strncmp($trimmed, '*', 1) === 0)
         {
             continue;
         }
 
+        // Remember the line where header.php is loaded, then move on.
         if (strpos($line, "'header.php'") !== false && strpos($line, 'require') !== false)
         {
             $lastHeaderLine = $lineNumber;
             continue;
         }
 
+        // Remember the line where output buffering starts, then move on.
         if (strpos($line, 'ob_start(') !== false)
         {
             $lastBufferLine = $lineNumber;
             continue;
         }
 
+        // Report any page load (require, not require_once) that comes when the buffer was not started after the header was loaded.
         if (preg_match('/^\s*require\s+(?!_once)/', $line) === 1)
         {
             if ($lastBufferLine <= $lastHeaderLine)
@@ -87,6 +92,7 @@ function _g2mlPageBeforeHeaderTestProblems(string $source): array
     return $problems;
 }
 
+// List the two front controller files to check.
 test('page before header: both front controllers buffer each page before printing header.php (#278)', function (): void
 {
     $repository = dirname(__DIR__, 2);
@@ -95,28 +101,34 @@ test('page before header: both front controllers buffer each page before printin
         $repository . '/web/Go2My.Link/_admin/public_html/index.php',
     );
 
+    // Read each file and check it could be read.
     foreach ($files as $file)
     {
         $source = file_get_contents($file);
         assert_true($source !== false, 'Could not read ' . $file);
 
+        // Run the order check on the file and expect no problems.
         $problems = _g2mlPageBeforeHeaderTestProblems((string) $source);
         assert_same(0, count($problems), $file . ' runs a page after the header on line(s) ' . implode(', ', $problems));
     }
 });
 
+// Build a sample with the old, wrong order: header first, then the page.
 test('page before header: the check itself catches the old order', function (): void
 {
     $oldOrder = "<?php\n"
         . "require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'header.php';\n"
         . "require \$resolved['file'];\n";
 
+    // Check the old order is reported on line 3.
     assert_same(array(3), _g2mlPageBeforeHeaderTestProblems($oldOrder), 'The old order should be reported on line 3');
 
+    // Build a sample where the buffer starts first, then the header is loaded, then the page.
     $headerInsideBuffer = "<?php\n"
         . "ob_start();\n"
         . "require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'header.php';\n"
         . "require \$resolved['file'];\n";
 
+    // Check this order is also reported, on line 4, because the buffer must start after the header is loaded.
     assert_same(array(4), _g2mlPageBeforeHeaderTestProblems($headerInsideBuffer), 'A header printed after the buffer starts should be reported on line 4');
 });

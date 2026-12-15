@@ -73,10 +73,13 @@ function _g2mlLibFallbackRead(string $relative): string
 {
     $full = _g2mlLibFallbackRoot() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
 
+    // Check the file exists.
     assert_true(is_file($full), 'Expected file not found: ' . $relative);
 
+    // Read the file.
     $text = file_get_contents($full);
 
+    // Check the file could be read.
     assert_true($text !== false, 'Could not read the file: ' . $relative);
 
     return $text;
@@ -94,6 +97,7 @@ function _g2mlLibFallbackWithoutPhpComments(string $source): string
 {
     $kept = '';
 
+    // Walk through the PHP tokens and keep everything except comments.
     foreach (token_get_all($source) as $token)
     {
         if (is_array($token))
@@ -103,6 +107,7 @@ function _g2mlLibFallbackWithoutPhpComments(string $source): string
                 continue;
             }
 
+            // Add the text of each token to what is kept (a plain character token is a string, not an array).
             $kept = $kept . $token[1];
         }
         else
@@ -142,6 +147,7 @@ function _g2mlLibFallbackRoots(): array
         'fontawesome/webfonts/fa-solid-900.woff2',
     );
 
+    // List the files every fallback folder must hold.
     $sharedLayoutFiles = array(
         'bootstrap/css/bootstrap.min.css',
         'bootstrap/css/bootstrap.rtl.min.css',
@@ -172,22 +178,28 @@ function _g2mlLibFallbackCdnTags(string $html): array
     $found = array();
     $tags  = array();
 
+    // Find every link and script tag in the page.
     preg_match_all('/<(?:link|script)\b[^>]*>/is', $html, $tags);
 
+    // Go through each tag and start empty lists for its attributes.
     foreach ($tags[0] as $tag)
     {
         $attributes = array();
         $pairs      = array();
 
+        // Find every name="value" pair in the tag.
         preg_match_all('/([a-zA-Z-]+)="([^"]*)"/', $tag, $pairs, PREG_SET_ORDER);
 
+        // Store each attribute under its lower-case name.
         foreach ($pairs as $pair)
         {
             $attributes[strtolower($pair[1])] = $pair[2];
         }
 
+        // Start with no address.
         $address = '';
 
+        // Use the href if there is one, otherwise the src.
         if (isset($attributes['href']))
         {
             $address = $attributes['href'];
@@ -197,6 +209,7 @@ function _g2mlLibFallbackCdnTags(string $html): array
             $address = $attributes['src'];
         }
 
+        // Keep the tag when its address starts with https:// (a CDN address).
         if (strncmp($address, 'https://', 8) === 0)
         {
             $found[] = array($tag, $attributes);
@@ -218,15 +231,18 @@ function _g2mlLibFallbackCspSources(string $htaccess, string $directive): array
 {
     $line = array();
 
+    // Return nothing when the file has no Content-Security-Policy line.
     if (preg_match('/^\s*Header (?:set|setifempty) Content-Security-Policy "([^"]*)"/m', $htaccess, $line) !== 1)
     {
         return array();
     }
 
+    // Go through the policy one directive at a time.
     foreach (explode(';', $line[1]) as $part)
     {
         $words = preg_split('/\s+/', trim($part));
 
+        // Return the sources of the wanted directive, without the directive name.
         if (is_array($words) && count($words) > 0 && $words[0] === $directive)
         {
             return array_slice($words, 1);
@@ -255,50 +271,62 @@ function _g2mlLibFallbackCheckHandler(string $handler, array $roots, string $lab
 {
     $matches = array();
 
+    // Check the fallback names a copy under the vendor folder, and keep its path.
     assert_true(preg_match("~l\\.href='(/vendor/[^']+)'~", $handler, $matches) === 1, $label . ': cannot find the fallback address in ' . $handler);
 
+    // Check that copy exists under every given site root.
     foreach ($roots as $root)
     {
         assert_true(is_file(_g2mlLibFallbackRoot() . '/' . $root . $matches[1]), $label . ': the fallback ' . $matches[1] . ' does not exist in ' . $root);
     }
 
+    // Check the fallback is placed right after the failed tag and not added to the head.
     assert_contains('this.parentNode.insertBefore(l, this.nextSibling);', $handler, $label . ': the fallback must take the failed link\'s place, not go to the end of <head>');
     assert_false(strpos($handler, 'document.head.appendChild') !== false, $label . ': the fallback must not be added at the end of <head>');
 }
 
+// Test: jQuery: the shared header and footer do not load it, and its folder is gone (#285)
 test('jQuery: the shared header and footer do not load it, and its folder is gone (#285)', function (): void
 {
     foreach (array('web/_includes/header.php', 'web/_includes/footer.php') as $template)
     {
         $source = _g2mlLibFallbackWithoutPhpComments(_g2mlLibFallbackRead($template));
 
+        // Check the template does not mention jQuery.
         assert_false(stripos($source, 'jquery') !== false, $template . ' still loads or checks for jQuery');
     }
 
+    // Check the jQuery library folder has been removed.
     assert_false(is_dir(_g2mlLibFallbackRoot() . '/web/_libraries/jquery'), 'web/_libraries/jquery should have been deleted');
 });
 
+// Test: jQuery: no site script uses it, and no Content-Security-Policy names its host (#285)
 test('jQuery: no site script uses it, and no Content-Security-Policy names its host (#285)', function (): void
 {
     foreach (array('web/Go2My.Link/public_html/js', 'web/Go2My.Link/_admin/public_html/js') as $folder)
     {
         $files = glob(_g2mlLibFallbackRoot() . '/' . $folder . '/*.js');
 
+        // Check scripts were found in the folder.
         assert_true(is_array($files) && count($files) > 0, 'No scripts found in ' . $folder);
 
+        // Strip comments from each script.
         foreach ($files as $file)
         {
             $text = _g2mlLibFallbackWithoutJsComments((string) file_get_contents($file));
 
+            // Check the script does not use jQuery.
             assert_false(preg_match('/\bjQuery\b|\$\(\s*[\'"#.]|\$\.(?:ajax|get|post|getJSON)\b/', $text) === 1, basename($file) . ' in ' . $folder . ' appears to use jQuery');
         }
     }
 
+    // Check no site rules file names jQuery.
     foreach (glob(_g2mlLibFallbackRoot() . '/web/*/public_html*/.htaccess') as $htaccess)
     {
         assert_false(stripos((string) file_get_contents($htaccess), 'jquery') !== false, $htaccess . ' still names jQuery');
     }
 
+    // Check the admin rules file no longer names the jQuery CDN.
     assert_false(stripos(_g2mlLibFallbackRead('web/Go2My.Link/_admin/public_html/.htaccess'), 'code.jquery.com') !== false, 'The dashboard policy still allows code.jquery.com');
 });
 
@@ -312,20 +340,24 @@ test('fallbacks: the shared header and footer never point a fallback at /_librar
     $header = _g2mlLibFallbackWithoutPhpComments(_g2mlLibFallbackRead('web/_includes/header.php'));
     $footer = _g2mlLibFallbackWithoutPhpComments(_g2mlLibFallbackRead('web/_includes/footer.php'));
 
+    // Check neither the header nor the footer points a fallback at the libraries folder.
     assert_false(strpos($header, '/_libraries/') !== false, 'header.php points a fallback at /_libraries/, which .htaccess blocks');
     assert_false(strpos($footer, '/_libraries/') !== false, 'footer.php points a fallback at /_libraries/, which .htaccess blocks');
 
     // Every CDN <link> must carry an onerror fallback that loads /vendor/...
     $cdnLinks = 0;
 
+    // Go through each CDN tag in the header.
     foreach (_g2mlLibFallbackCdnTags($header) as $found)
     {
         $attributes = $found[1];
 
+        // Check the tag has a fallback that loads a copy from the vendor folder and that the fallback is well formed.
         assert_true(isset($attributes['onerror']), 'A CDN tag in header.php has no onerror fallback: ' . $attributes['href']);
         assert_contains("l.href='/vendor/", $attributes['onerror'], 'The fallback does not load a copy from /vendor/: ' . $attributes['href']);
         _g2mlLibFallbackCheckHandler($attributes['onerror'], array('web/Go2My.Link/public_html', 'web/Go2My.Link/_admin/public_html'), 'header.php');
 
+        // Count the CDN tag.
         $cdnLinks = $cdnLinks + 1;
     }
 
@@ -337,6 +369,7 @@ test('fallbacks: the shared header and footer never point a fallback at /_librar
     assert_contains("if (typeof bootstrap === 'undefined')", $footer);
 });
 
+// Test: fallbacks: g2my.link's own pages give each CDN style sheet a fallback in /vendor/ (#285)
 test('fallbacks: g2my.link\'s own pages give each CDN style sheet a fallback in /vendor/ (#285)', function (): void
 {
     foreach (array('403.php', '404.php', '500.php', 'expired.php', 'validating.php') as $page)
@@ -344,12 +377,15 @@ test('fallbacks: g2my.link\'s own pages give each CDN style sheet a fallback in 
         $html  = _g2mlLibFallbackRead('web/G2My.Link/public_html/' . $page);
         $links = _g2mlLibFallbackCdnTags($html);
 
+        // Check the page loads exactly two CDN style sheets.
         assert_same(2, count($links), $page . ' should load exactly Bootstrap CSS and Font Awesome CSS from CDNs');
 
+        // Go through each CDN style sheet.
         foreach ($links as $found)
         {
             $attributes = $found[1];
 
+            // Check the style sheet has a fallback that loads a copy from the vendor folder and that the fallback is well formed.
             assert_true(isset($attributes['onerror']), $page . ' has a CDN style sheet with no fallback: ' . $attributes['href']);
             assert_contains("l.href='/vendor/", $attributes['onerror'], $page . ' fallback does not load from /vendor/');
             _g2mlLibFallbackCheckHandler($attributes['onerror'], array('web/G2My.Link/public_html'), $page);
@@ -357,6 +393,7 @@ test('fallbacks: g2my.link\'s own pages give each CDN style sheet a fallback in 
     }
 });
 
+// For each fallback folder, run the two checks below.
 foreach (_g2mlLibFallbackRoots() as $g2mlLibFallbackRootPath => $g2mlLibFallbackFiles)
 {
     test('fallbacks: ' . $g2mlLibFallbackRootPath . '/vendor holds every file it needs, identical to the master copy (#285)', function () use ($g2mlLibFallbackRootPath, $g2mlLibFallbackFiles): void
@@ -366,9 +403,11 @@ foreach (_g2mlLibFallbackRoots() as $g2mlLibFallbackRootPath => $g2mlLibFallback
             $master = _g2mlLibFallbackRoot() . '/web/_libraries/' . $libraryFile;
             $copy   = _g2mlLibFallbackRoot() . '/' . $g2mlLibFallbackRootPath . '/vendor/' . $libraryFile;
 
+            // Check the master copy and the fallback copy both exist.
             assert_true(is_file($master), 'The master copy is missing: web/_libraries/' . $libraryFile);
             assert_true(is_file($copy), 'The fallback copy is missing: ' . $g2mlLibFallbackRootPath . '/vendor/' . $libraryFile);
 
+            // Check the two copies are identical.
             assert_true(
                 file_get_contents($master) === file_get_contents($copy),
                 $g2mlLibFallbackRootPath . '/vendor/' . $libraryFile . ' differs from web/_libraries/' . $libraryFile . '. Change the master, then copy it over every web root.'
@@ -376,12 +415,14 @@ foreach (_g2mlLibFallbackRoots() as $g2mlLibFallbackRootPath => $g2mlLibFallback
         }
     });
 
+    // Start the check that the vendor folder holds nothing extra.
     test('fallbacks: ' . $g2mlLibFallbackRootPath . '/vendor holds nothing beyond what its pages load (#285)', function () use ($g2mlLibFallbackRootPath, $g2mlLibFallbackFiles): void
     {
         $vendorRoot = _g2mlLibFallbackRoot() . '/' . $g2mlLibFallbackRootPath . '/vendor';
         $iterator   = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($vendorRoot, FilesystemIterator::SKIP_DOTS));
         $present    = array();
 
+        // List every file found in the vendor folder, with its path relative to that folder.
         foreach ($iterator as $fileInfo)
         {
             if ($fileInfo->isFile())
@@ -390,11 +431,14 @@ foreach (_g2mlLibFallbackRoots() as $g2mlLibFallbackRootPath => $g2mlLibFallback
             }
         }
 
+        // Put the found files in a steady order.
         sort($present);
 
+        // Put the expected files in a steady order.
         $expected = $g2mlLibFallbackFiles;
         sort($expected);
 
+        // Check the folder holds exactly the expected files.
         assert_same($expected, $present, 'The files in ' . $g2mlLibFallbackRootPath . '/vendor are not the list this check expects');
     });
 }
@@ -403,6 +447,7 @@ foreach (_g2mlLibFallbackRoots() as $g2mlLibFallbackRootPath => $g2mlLibFallback
 // 🔏 A copy must be the same file the CDN serves
 // ============================================================================
 
+// Test: fallbacks: each copy matches the integrity hash printed beside its CDN address (#285)
 test('fallbacks: each copy matches the integrity hash printed beside its CDN address (#285)', function (): void
 {
     $pages = array(
@@ -419,8 +464,10 @@ test('fallbacks: each copy matches the integrity hash printed beside its CDN add
         'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'      => 'fontawesome/css/all.min.css',
     );
 
+    // Start a list of the addresses checked.
     $checked = array();
 
+    // Go through every page and each CDN tag on it, and start with no address.
     foreach ($pages as $page)
     {
         foreach (_g2mlLibFallbackCdnTags(_g2mlLibFallbackRead($page)) as $found)
@@ -428,6 +475,7 @@ test('fallbacks: each copy matches the integrity hash printed beside its CDN add
             $attributes = $found[1];
             $address    = '';
 
+            // Take the href, or the src when there is no href.
             if (isset($attributes['href']))
             {
                 $address = $attributes['href'];
@@ -437,26 +485,34 @@ test('fallbacks: each copy matches the integrity hash printed beside its CDN add
                 $address = $attributes['src'];
             }
 
+            // Skip an address that has no local copy.
             if (!isset($copyForAddress[$address]))
             {
                 continue;
             }
 
+            // Check the tag has an integrity hash.
             assert_true(isset($attributes['integrity']), $page . ' names ' . $address . ' with no integrity hash');
 
+            // Split the hash into its type and value.
             $parts = explode('-', $attributes['integrity'], 2);
 
+            // Check the hash type is one of the three allowed.
             assert_true(in_array($parts[0], array('sha256', 'sha384', 'sha512'), true), 'Unexpected hash type in ' . $page);
 
+            // Work out the hash of the local copy.
             $localFile = _g2mlLibFallbackRoot() . '/web/_libraries/' . $copyForAddress[$address];
             $hash      = base64_encode(hash_file($parts[0], $localFile, true));
 
+            // Check the local copy is the same file the CDN serves.
             assert_same($parts[1], $hash, 'web/_libraries/' . $copyForAddress[$address] . ' is not the file the CDN serves (hash from ' . $page . ')');
 
+            // Remember this address as checked.
             $checked[$address] = true;
         }
     }
 
+    // Check every CDN address was matched to a local copy.
     assert_same(count($copyForAddress), count($checked), 'Not every CDN address was matched to a local copy');
 });
 
@@ -475,40 +531,49 @@ test('fallbacks: every Font Awesome style the site uses has its font file copied
         'brands'  => 'fa-brands-400.woff2',
     );
 
+    // Start the search of the web folder.
     $needed  = array();
     $webRoot = _g2mlLibFallbackRoot() . '/web';
     $files   = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($webRoot, FilesystemIterator::SKIP_DOTS));
 
+    // Go through every file and take its path.
     foreach ($files as $fileInfo)
     {
         $path = str_replace(DIRECTORY_SEPARATOR, '/', $fileInfo->getPathname());
 
+        // Skip copied libraries, vendor folders, assets, backups and uploads.
         if (strpos($path, '/_libraries/') !== false || strpos($path, '/vendor/') !== false || strpos($path, '/assets/') !== false
             || strpos($path, '/_backups/') !== false || strpos($path, '/_uploads/') !== false)
         {
             continue;
         }
 
+        // Take the file's extension in lower case.
         $extension = strtolower($fileInfo->getExtension());
 
+        // Only PHP and JavaScript files are searched.
         if ($extension !== 'php' && $extension !== 'js')
         {
             continue;
         }
 
+        // Read the file.
         $text = (string) file_get_contents($path);
 
+        // Note the file when it uses the regular icon style.
         if (preg_match('/\bfar fa-|\bfa-regular\b/', $text) === 1)
         {
             $needed['regular'] = $path;
         }
 
+        // Note the file when it uses the brands icon style.
         if (preg_match('/\bfab fa-|\bfa-brands\b/', $text) === 1)
         {
             $needed['brands'] = $path;
         }
     }
 
+    // Check each style that is used has its font file in every fallback folder.
     foreach ($needed as $style => $firstFile)
     {
         foreach (_g2mlLibFallbackRoots() as $rootPath => $copied)
@@ -523,6 +588,7 @@ test('fallbacks: every Font Awesome style the site uses has its font file copied
     // The copied style sheet must name the solid font file in the folder next to it.
     $css = _g2mlLibFallbackRead('web/Go2My.Link/public_html/vendor/fontawesome/css/all.min.css');
 
+    // Check the style sheet refers to the solid font by its relative path.
     assert_contains('url(../webfonts/fa-solid-900.woff2)', $css);
 });
 
@@ -539,19 +605,23 @@ test('fallbacks: the main site, the dashboard and g2my.link each allow their own
         'web/G2My.Link/public_html/.htaccess'         => array('style-src', 'font-src'),
     );
 
+    // Go through each rules file and the directives to check.
     foreach ($files as $file => $directives)
     {
         $htaccess = _g2mlLibFallbackRead($file);
 
+        // Read the sources listed for each directive.
         foreach ($directives as $directive)
         {
             $sources = _g2mlLibFallbackCspSources($htaccess, $directive);
 
+            // Check the directive allows its own site ('self'), so the vendor copies can load.
             assert_true(in_array("'self'", $sources, true), $file . ' has no \'self\' in ' . $directive . ', so the copies in /vendor/ would be blocked');
         }
     }
 });
 
+// Test: fallbacks: .htaccess still blocks /_libraries/ (it is not the fallback folder) (#285)
 test('fallbacks: .htaccess still blocks /_libraries/ (it is not the fallback folder) (#285)', function (): void
 {
     foreach (array('web/Go2My.Link/public_html/.htaccess', 'web/Go2My.Link/_admin/public_html/.htaccess', 'web/G2My.Link/public_html/.htaccess') as $file)
@@ -560,9 +630,11 @@ test('fallbacks: .htaccess still blocks /_libraries/ (it is not the fallback fol
     }
 });
 
+// Test: fallbacks: "vendor" cannot be chosen as a short code, because g2my.link now has a /vendor/ folder (#285)
 test('fallbacks: "vendor" cannot be chosen as a short code, because g2my.link now has a /vendor/ folder (#285)', function (): void
 {
     $source = _g2mlLibFallbackRead('web/Go2My.Link/_functions/shorturl_create.php');
 
+    // Check "vendor" is in the source file's list of names that cannot be used as short codes.
     assert_contains("'vendor',", $source);
 });
