@@ -34,7 +34,7 @@ tools="${G2ML_TOOLS_DIR:?G2ML_TOOLS_DIR is not set}/node_modules/.bin"
 pages="${G2ML_PAGES_DIR:?G2ML_PAGES_DIR is not set}"
 
 echo "== HTML validity (W3C Nu checker) =="
-# vnu.jar sits in the vnu-jar package, two folders above the .bin folder.
+# vnu.jar sits in the vnu-jar package, one folder above the .bin folder.
 vnu="${tools}/../vnu-jar/build/dist/vnu.jar"
 java -jar "${vnu}" --errors-only --filterfile .github/lint/vnu-filter.txt "${pages}"/html/*.html || failed="${failed} html"
 

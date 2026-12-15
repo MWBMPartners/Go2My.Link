@@ -1,7 +1,7 @@
 # Messages the W3C Nu checker's filter (--filterfile) hides (B03.2).
 #
 # One pattern per line (a regular expression matched against the whole message).
-# Lines that start with # and empty lines are ignored.
+# Lines that start with # are ignored. Do not leave empty lines in this file.
 #
 # RULE: only an exact message about valid, modern CSS that the checker does not
 # know yet may be listed here, and each entry needs a comment above it saying
