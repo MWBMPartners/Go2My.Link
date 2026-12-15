@@ -126,6 +126,17 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   personal data. We have never sold personal data and have no plans to do so. We do not share your
   data with third parties for their own marketing purposes." Further headings cover law enforcement
   and business transfers.
+- **New wording to review (#351, D-120):** a paragraph, shown only while the leaked password check is on,
+  under the one above: "When you choose a new password (when you sign up, change it or reset it), our
+  server asks the Have I Been Pwned service (api.pwnedpasswords.com) whether that password is on its
+  list of passwords leaked from other websites. We send it only the first five characters of a
+  scrambled form of the password (a SHA-1 hash) and compare the rest ourselves. We do not send it
+  your password, your name, your email address or your internet address; like any web request, ours
+  shows it our server's internet address. We do not check passwords when you sign in." It is new text
+  (seed 135), not yet reviewed by a lawyer. Questions for the review: is the service a recipient that
+  needs a data agreement, is the sentence about the internet address enough, and does the service's
+  location need a line in Section 6. The checking is on by default; setting
+  `security.password_leak_check` to 0 stops it and hides the paragraph.
 - **Review box text:** "This section should be reviewed by a qualified legal professional to ensure
   all data sharing arrangements are accurately disclosed, and that appropriate Data Processing
   Agreements (DPAs) are in place with all third-party providers." The second box, under the new

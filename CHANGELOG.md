@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 #375: the test "a switched-off account takes as long to refuse as a wrong password" no longer depends on how
   busy the machine is. It measures processor time (not wall-clock time) and compares the middle value of nine runs
   of each, with the same 0.6 limit. A refusal that skipped the password check would still fail it.
+- 🧪 The wizard test harness (`tests/setup_wizard_harness.php`) puts the same stand-in into its child processes, and a test proves a request through it never reaches the real service.
+- 📚 `docs/REQUIREMENTS.md`, `docs/privacy/data-inventory.md` and `docs/LEGAL_REVIEW.md` describe the outside service, the network needs and the new wording for legal review.
 - ⚠️ Not yet reviewed. Not run against the real service or the real host.
 
 ### 📚 Documents for the updater and the live old-data import (#384 D1, #383 L9)

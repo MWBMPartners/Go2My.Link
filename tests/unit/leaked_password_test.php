@@ -314,3 +314,35 @@ test('#351: seed 135 holds the switch (on) and the words written in the code', f
         assert_same(str_replace("''", "'", $inSeed[1]), stripslashes($inCode[1]), $key); // The same words.
     }
 });
+
+test('#351: a request run through the wizard test harness never reaches the real leaked password service', function (): void
+{
+    require_once dirname(__DIR__) . '/setup_wizard_harness.php'; // The harness the wizard tests use.
+
+    if (!g2ml_swh_available()) // No way to start the child process.
+    {
+        echo "  SKIPPED LOUDLY: shell_exec() is not available, so the harness was not run\n";
+        return;
+    }
+
+    $copy = g2ml_swh_make(); // A copy laid out like the server.
+
+    try
+    {
+        // A page that asks for a list the way the wizard does, and prints the answer.
+        $probe = $copy['base'] . '/probe.php'; // Its file.
+        file_put_contents($probe, "<?php\nrequire_once " . var_export($copy['root'] . '/_functions/leaked_password.php', true) . ";\n"
+            . "\$answer = g2ml_leakedPasswordFetch('00000');\n"
+            . "echo '[probe=' . (is_string(\$answer) ? \$answer : 'NO ANSWER') . ']';\n"); // Written.
+        $copy['page'] = $probe; // Run that instead of the setup page.
+
+        $reply = g2ml_swh_request($copy); // One request through the wrapper.
+
+        // The stand-in's one padding line. The real service, or no answer, would read differently.
+        assert_contains('[probe=' . str_repeat('0', 35) . ':0]', $reply['body'], 'The harness child process used something other than the stand-in: ' . $reply['body']);
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']); // Clear it away.
+    }
+});

@@ -146,6 +146,7 @@ function g2ml_swh_make(string $copyFolder = 'web'): array
         . "\$_POST = \$spec['post'];\n"
         . "\$_COOKIE = \$spec['cookie'];\n"
         . "\$_GET = array();\n"
+        . "\$GLOBALS['g2ml_leaked_password_transport'] = static function (string \$url): string { return str_repeat('0', 35) . ':0'; };\n" // No test contacts the leaked password service (#351, D-120): a stand-in lists nothing.
         . "register_shutdown_function(function () { if (isset(\$_COOKIE['g2ml_old_source_key'])) { echo \"\\n[oldkey=\" . \$_COOKIE['g2ml_old_source_key'] . \"]\"; } });\n" // The old-data stage's key cookie.
         . "register_shutdown_function(function () { echo \"\\n[status=\" . (string) http_response_code() . \"][session=\" . session_id() . \"]\"; });\n"
         . "require \$spec['page'];\n"; // Sets the request, runs the page, prints what a test needs.
