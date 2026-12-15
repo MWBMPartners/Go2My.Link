@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `setup/old_source.php` now follow the house style completely (D-053, D-156): no `??` (7 gone) and a comment on every
   group of lines (415 added). Function comments and file headers were already there. The behaviour is meant to be
   exactly the same. The saved house-style list went down from 15,753 to 15,331.
+- 🔄 Piece 7a: `domain_resolver.php`, `error_text.php`, `linkspage_fallback.php` and `redirect_resolver.php` (the
+  short-link redirect path) now follow the house style completely (D-053, D-156): no `??` (16 gone), a comment block
+  above every function (13 added) and a comment on every group of lines (74 added). The behaviour is meant to be
+  exactly the same. The saved house-style list went down from 15,753 to 15,650.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

@@ -38,7 +38,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -68,12 +77,21 @@ unset($g2mlGuardScriptPath);
 // @return string|null     The org handle (e.g., '[default]', 'camsda'), or
 //                         null when the host is claimed but not yet verified
 // ============================================================================
+/**
+ * Map a request domain to the organisation handle that owns it.
+ *
+ * @param  string $domain  The request domain (for example 'g2my.link').
+ * @return string|null     The org handle, '[default]' when no row claims the
+ *                         host, or null when the host is claimed but not yet
+ *                         verified and active.
+ */
 function getOrgByDomain(string $domain): ?string
 {
     // Normalise domain — lowercase, strip www. prefix
     // 📖 Reference: https://www.php.net/manual/en/function.strtolower.php
     $domain = strtolower(trim($domain));
 
+    // A leading "www." is removed so www and non-www hosts match the same row.
     if (strpos($domain, 'www.') === 0)
     {
         $domain = substr($domain, 4);
@@ -92,12 +110,14 @@ function getOrgByDomain(string $domain): ?string
         [$domain]
     );
 
+    // No row or a database failure: treat the host as the default organisation's.
     if ($row === null || $row === false)
     {
         // No custom short domain claims this host — default organisation.
         return '[default]';
     }
 
+    // The claim is verified and switched on, so this organisation owns the host.
     if ($row['verificationStatus'] === 'verified' && (int) $row['isActive'] === 1)
     {
         return $row['orgHandle'];
@@ -121,11 +141,22 @@ function getOrgByDomain(string $domain): ?string
 // @param  string|null $categoryID  Optional category ID for category-level fallback
 // @return string                   The fallback URL
 // ============================================================================
+/**
+ * Get the URL to send a visitor to when a short link cannot be used.
+ *
+ * Tries the category's own URL, then the organisation's, then the system
+ * setting, then the fixed default, and returns the first one that has a value.
+ *
+ * @param  string      $orgHandle   The organisation handle.
+ * @param  string|null $categoryID  Optional category ID for the category-level URL.
+ * @return string                   The fallback URL.
+ */
 function getDomainFallbackURL(string $orgHandle, ?string $categoryID = null): string
 {
     // 🏷️ Step 1: Try category-specific fallback URL
     if ($categoryID !== null && $categoryID !== '')
     {
+        // Read the category's own fallback address, for this organisation only.
         $catRow = dbSelectOne(
             "SELECT categoryFallbackURL
              FROM tblCategories
@@ -137,6 +168,7 @@ function getDomainFallbackURL(string $orgHandle, ?string $categoryID = null): st
             [$categoryID, $orgHandle]
         );
 
+        // The category has a non-empty fallback address, so use it.
         if ($catRow !== null
             && $catRow !== false
             && !empty($catRow['categoryFallbackURL']))
@@ -156,6 +188,7 @@ function getDomainFallbackURL(string $orgHandle, ?string $categoryID = null): st
         [$orgHandle]
     );
 
+    // The organisation has a non-empty fallback address, so use it.
     if ($orgRow !== null
         && $orgRow !== false
         && !empty($orgRow['orgFallbackURL']))
@@ -167,6 +200,7 @@ function getDomainFallbackURL(string $orgHandle, ?string $categoryID = null): st
     // 📖 Reference: settings.php — getSetting() with scope cascade
     $systemFallback = getSetting('redirect.fallback_url', 'https://go2my.link');
 
+    // The system setting has a value (not empty and not null), so use it.
     if ($systemFallback !== '' && $systemFallback !== null)
     {
         return $systemFallback;
@@ -185,13 +219,21 @@ function getDomainFallbackURL(string $orgHandle, ?string $categoryID = null): st
 // @param  string      $orgHandle  The organisation handle
 // @return string|null             Relative path within _uploads/, or null
 // ============================================================================
+/**
+ * Get the organisation's own favicon path, if it has one.
+ *
+ * @param  string      $orgHandle  The organisation handle.
+ * @return string|null             Path inside _uploads/, or null when there is none.
+ */
 function getOrgFavicon(string $orgHandle): ?string
 {
+    // The default organisation and an empty handle never have a custom favicon.
     if ($orgHandle === '' || $orgHandle === '[default]')
     {
         return null;
     }
 
+    // Read the logo path of the active organisation with this handle.
     $orgRow = dbSelectOne(
         "SELECT orgLogoPath
          FROM tblOrganisations
@@ -202,6 +244,7 @@ function getOrgFavicon(string $orgHandle): ?string
         [$orgHandle]
     );
 
+    // The organisation has a non-empty logo path, so use it.
     if ($orgRow !== null
         && $orgRow !== false
         && !empty($orgRow['orgLogoPath']))
@@ -209,5 +252,6 @@ function getOrgFavicon(string $orgHandle): ?string
         return $orgRow['orgLogoPath'];
     }
 
+    // No row, a database failure, or no logo path set: no custom favicon.
     return null;
 }

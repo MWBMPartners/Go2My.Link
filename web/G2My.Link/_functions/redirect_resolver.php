@@ -43,7 +43,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -99,6 +108,17 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions'
 //                         redirect.forward_utm_params setting; this function
 //                         always returns whatever the stored link has.
 // ============================================================================
+/**
+ * Resolve a short code to its destination by calling the lookup procedure.
+ *
+ * Returns the procedure's answer in a fixed shape. When the procedure call
+ * fails the status is 'error' and every other value is null. The full list of
+ * status values and the meaning of each field is in the comment block above.
+ *
+ * @param  string $domain  The requesting domain.
+ * @param  string $code    The short code to resolve.
+ * @return array           destination, status, orgHandle and the five utm values.
+ */
 function resolveShortCode(string $domain, string $code): array
 {
     // Call the stored procedure via the framework's dbCallProcedure wrapper
@@ -122,12 +142,14 @@ function resolveShortCode(string $domain, string $code): array
     // Handle SP call failure (database error, connection issue, etc.)
     if ($result === false)
     {
+        // Log the failure, with the code's secrets removed.
         g2ml_serverLog(
             '[Go2My.Link] ERROR: sp_lookupShortURL call failed'
             . ' — domain: ' . $domain
             . ', code: ' . g2ml_redactLogURL($code)
         );
 
+        // Report an error status and no values.
         return [
             'destination' => null,
             'status'      => 'error',
@@ -141,15 +163,81 @@ function resolveShortCode(string $domain, string $code): array
     }
 
     // Extract and return the SP output parameters
+    if (isset($result['@outputDestination'])) // The procedure gave a destination.
+    {
+        $outputDestination = $result['@outputDestination']; // Use it.
+    }
+    else // No destination.
+    {
+        $outputDestination = null; // None.
+    }
+    if (isset($result['@outputStatus'])) // The procedure gave a status.
+    {
+        $outputStatus = $result['@outputStatus']; // Use it.
+    }
+    else // No status.
+    {
+        $outputStatus = 'not_found'; // Treat the code as not found.
+    }
+    if (isset($result['@outputOrgHandle'])) // The procedure gave an organisation.
+    {
+        $outputOrgHandle = $result['@outputOrgHandle']; // Use it.
+    }
+    else // No organisation.
+    {
+        $outputOrgHandle = null; // None.
+    }
+    if (isset($result['@outputUtmSource'])) // The link has a utm source.
+    {
+        $outputUtmSource = $result['@outputUtmSource']; // Use it.
+    }
+    else // No utm source.
+    {
+        $outputUtmSource = null; // None.
+    }
+    if (isset($result['@outputUtmMedium'])) // The link has a utm medium.
+    {
+        $outputUtmMedium = $result['@outputUtmMedium']; // Use it.
+    }
+    else // No utm medium.
+    {
+        $outputUtmMedium = null; // None.
+    }
+    if (isset($result['@outputUtmCampaign'])) // The link has a utm campaign.
+    {
+        $outputUtmCampaign = $result['@outputUtmCampaign']; // Use it.
+    }
+    else // No utm campaign.
+    {
+        $outputUtmCampaign = null; // None.
+    }
+    if (isset($result['@outputUtmTerm'])) // The link has a utm term.
+    {
+        $outputUtmTerm = $result['@outputUtmTerm']; // Use it.
+    }
+    else // No utm term.
+    {
+        $outputUtmTerm = null; // None.
+    }
+    if (isset($result['@outputUtmContent'])) // The link has a utm content value.
+    {
+        $outputUtmContent = $result['@outputUtmContent']; // Use it.
+    }
+    else // No utm content value.
+    {
+        $outputUtmContent = null; // None.
+    }
+
+    // The answer in the fixed shape callers expect.
     return [
-        'destination' => $result['@outputDestination'] ?? null,
-        'status'      => $result['@outputStatus'] ?? 'not_found',
-        'orgHandle'   => $result['@outputOrgHandle'] ?? null,
-        'utmSource'   => $result['@outputUtmSource'] ?? null,
-        'utmMedium'   => $result['@outputUtmMedium'] ?? null,
-        'utmCampaign' => $result['@outputUtmCampaign'] ?? null,
-        'utmTerm'     => $result['@outputUtmTerm'] ?? null,
-        'utmContent'  => $result['@outputUtmContent'] ?? null,
+        'destination' => $outputDestination,
+        'status'      => $outputStatus,
+        'orgHandle'   => $outputOrgHandle,
+        'utmSource'   => $outputUtmSource,
+        'utmMedium'   => $outputUtmMedium,
+        'utmCampaign' => $outputUtmCampaign,
+        'utmTerm'     => $outputUtmTerm,
+        'utmContent'  => $outputUtmContent,
     ];
 }
 
@@ -177,30 +265,47 @@ function resolveShortCode(string $domain, string $code): array
 // @return string|null                      The scan-source value to log, or null when this
 //                                          request is not a marked QR scan.
 // ============================================================================
+/**
+ * Say whether a request is a marked QR scan, and give the value to log.
+ *
+ * Returns the configured expected value (never the visitor's own text), cut to
+ * 50 bytes, or null when either setting is blank or the request does not match.
+ *
+ * @param  string $scanSourceParam          The query-string name to look for.
+ * @param  string $scanSourceExpectedValue  The value that marks a scan.
+ * @param  array  $queryParams              Typically $_GET.
+ * @return string|null                      The value to log, or null.
+ */
 function g2ml_resolveScanSource(string $scanSourceParam, string $scanSourceExpectedValue, array $queryParams): ?string
 {
+    // Either setting blank means scan detection is off.
     if ($scanSourceParam === '' || $scanSourceExpectedValue === '')
     {
         return null;
     }
 
+    // The marker must be present and a plain string (not an array).
     if (!isset($queryParams[$scanSourceParam]) || !is_string($queryParams[$scanSourceParam]))
     {
         return null;
     }
 
+    // The visitor's value must match the expected value exactly.
     if ($queryParams[$scanSourceParam] !== $scanSourceExpectedValue)
     {
         return null;
     }
 
+    // Log the configured value, not the visitor's text.
     $scanSource = $scanSourceExpectedValue;
 
+    // The log column holds 50 bytes, so cut a longer value to fit.
     if (strlen($scanSource) > 50)
     {
         $scanSource = substr($scanSource, 0, 50);
     }
 
+    // The value to log.
     return $scanSource;
 }
 
@@ -245,8 +350,20 @@ function g2ml_resolveScanSource(string $scanSourceParam, string $scanSourceExpec
 //                                 parsed, or when $linkUtm has no non-empty
 //                                 values to apply.
 // ============================================================================
+/**
+ * Add the link's own utm values to its destination address.
+ *
+ * A same-named value already in the destination is replaced. The address is
+ * returned unchanged when it cannot be parsed, has no scheme or host, or the
+ * link has no non-empty utm values.
+ *
+ * @param  string $destinationURL  The link's stored destination.
+ * @param  array  $linkUtm         The utmSource, utmMedium, utmCampaign, utmTerm and utmContent values.
+ * @return string                  The destination, with the utm values applied when there are any.
+ */
 function g2ml_appendUtmToDestination(string $destinationURL, array $linkUtm): string
 {
+    // Split the destination into its parts.
     $urlParts = parse_url($destinationURL);
 
     // An unparseable destination, or one missing a scheme/host, is left
@@ -261,6 +378,7 @@ function g2ml_appendUtmToDestination(string $destinationURL, array $linkUtm): st
         return $destinationURL;
     }
 
+    // Without a scheme and a host the address is not safe to rebuild.
     if (!isset($urlParts['scheme']) || !isset($urlParts['host']))
     {
         return $destinationURL;
@@ -276,27 +394,34 @@ function g2ml_appendUtmToDestination(string $destinationURL, array $linkUtm): st
         'utmContent'  => 'utm_content',
     ];
 
+    // The values that will be added, filled in by the loop below.
     $utmValuesToApply = [];
 
+    // Look at each of the five utm values.
     foreach ($utmColumnToQueryParam as $linkColumnName => $queryParamName)
     {
+        // Skip a value the link does not have.
         if (!isset($linkUtm[$linkColumnName]))
         {
             continue;
         }
 
+        // The link's value for this column.
         $linkColumnValue = $linkUtm[$linkColumnName];
 
+        // Skip anything that is not text.
         if (!is_string($linkColumnValue))
         {
             continue;
         }
 
+        // Skip an empty value.
         if ($linkColumnValue === '')
         {
             continue;
         }
 
+        // Keep the value under the name marketers expect.
         $utmValuesToApply[$queryParamName] = $linkColumnValue;
     }
 
@@ -306,8 +431,10 @@ function g2ml_appendUtmToDestination(string $destinationURL, array $linkUtm): st
         return $destinationURL;
     }
 
+    // The destination's own query values, filled in by parse_str() below.
     $existingQueryParams = [];
 
+    // Read the destination's existing query string, when it has one.
     if (isset($urlParts['query']) && $urlParts['query'] !== '')
     {
         parse_str($urlParts['query'], $existingQueryParams);
@@ -318,44 +445,56 @@ function g2ml_appendUtmToDestination(string $destinationURL, array $linkUtm): st
     // semantics note in the function header above).
     $mergedQueryParams = array_merge($existingQueryParams, $utmValuesToApply);
 
+    // Build the new query string with proper percent-encoding.
     $rebuiltQuery = http_build_query($mergedQueryParams, '', '&', PHP_QUERY_RFC3986);
 
+    // Start the rebuilt address with its scheme.
     $rebuiltUrl = $urlParts['scheme'] . '://';
 
+    // Keep a user name (and password) when the original had one.
     if (isset($urlParts['user']))
     {
+        // The user name.
         $rebuiltUrl = $rebuiltUrl . $urlParts['user'];
 
+        // The password, when there is one.
         if (isset($urlParts['pass']))
         {
             $rebuiltUrl = $rebuiltUrl . ':' . $urlParts['pass'];
         }
 
+        // Close the sign-in part.
         $rebuiltUrl = $rebuiltUrl . '@';
     }
 
+    // The host.
     $rebuiltUrl = $rebuiltUrl . $urlParts['host'];
 
+    // Keep the port when the original had one.
     if (isset($urlParts['port']))
     {
         $rebuiltUrl = $rebuiltUrl . ':' . $urlParts['port'];
     }
 
+    // Keep the path when the original had one.
     if (isset($urlParts['path']))
     {
         $rebuiltUrl = $rebuiltUrl . $urlParts['path'];
     }
 
+    // Add the new query string when it is not empty.
     if ($rebuiltQuery !== '')
     {
         $rebuiltUrl = $rebuiltUrl . '?' . $rebuiltQuery;
     }
 
+    // Keep the fragment when the original had one.
     if (isset($urlParts['fragment']))
     {
         $rebuiltUrl = $rebuiltUrl . '#' . $urlParts['fragment'];
     }
 
+    // The destination with the link's utm values applied.
     return $rebuiltUrl;
 }
 
@@ -397,8 +536,19 @@ function g2ml_appendUtmToDestination(string $destinationURL, array $linkUtm): st
 //                             present (a normal redirect with no tracking
 //                             params at all).
 // ============================================================================
+/**
+ * Pick the allowed tracking values out of a visit's query string.
+ *
+ * Only a fixed list of names is read. Each value is cut to 255 bytes and the
+ * values together to 2000 bytes; once the total would pass the cap, the
+ * remaining names are dropped.
+ *
+ * @param  array $queryParams  Typically $_GET.
+ * @return array               Allowed name => capped text value.
+ */
 function g2ml_extractTrackingParams(array $queryParams): array
 {
+    // The only names this function will ever read.
     $allowedTrackingKeys = [
         'utm_source',
         'utm_medium',
@@ -410,19 +560,24 @@ function g2ml_extractTrackingParams(array $queryParams): array
         'msclkid',
     ];
 
+    // The size limits, in bytes.
     $maxValueLength = 255;
     $maxTotalLength = 2000;
 
+    // What has been kept so far, and its total size.
     $extractedParams     = [];
     $accumulatedLength   = 0;
 
+    // Look at each allowed name in turn.
     foreach ($allowedTrackingKeys as $trackingKey)
     {
+        // Skip a name the visit did not send.
         if (!isset($queryParams[$trackingKey]))
         {
             continue;
         }
 
+        // The visitor's value, still untrusted.
         $rawValue = $queryParams[$trackingKey];
 
         // Reject non-scalar values (e.g. utm_source[]=x arrives as an array)
@@ -433,8 +588,10 @@ function g2ml_extractTrackingParams(array $queryParams): array
             continue;
         }
 
+        // Turn the value into text.
         $stringValue = (string) $rawValue;
 
+        // Skip an empty value.
         if ($stringValue === '')
         {
             continue;
@@ -451,10 +608,12 @@ function g2ml_extractTrackingParams(array $queryParams): array
             break;
         }
 
+        // Keep this value and add its size to the total.
         $extractedParams[$trackingKey] = $stringValue;
         $accumulatedLength              = $accumulatedLength + strlen($stringValue);
     }
 
+    // Everything that was kept.
     return $extractedParams;
 }
 
@@ -483,11 +642,13 @@ function g2ml_extractTrackingParams(array $queryParams): array
  */
 function g2ml_destinationCheckIsOn(mixed $value): bool
 {
+    // Only true, 1 and '1' mean on.
     if ($value === true || $value === 1 || $value === '1')
     {
         return true;
     }
 
+    // Anything else, including a missing setting, means off.
     return false;
 }
 
@@ -521,25 +682,32 @@ function g2ml_destinationCheckLogLine(string $shortCode, string $problem): strin
  */
 function g2ml_followTimeDestinationCheck(string $destination, bool $enforce): array
 {
+    // No problem until the check says otherwise.
     $problem = '';
 
+    // The check lives in security.php, which may not be loaded.
     if (function_exists('g2ml_destinationProblem'))
     {
+        // Run the check; null means the address passed.
         $found = g2ml_destinationProblem($destination);
 
+        // The check gave a reason, so keep it.
         if ($found !== null)
         {
             $problem = $found;
         }
     }
 
+    // Refuse only when the setting is on and the check found a problem.
     $refuse = false;
 
+    // The check failed and the setting is on.
     if ($enforce && $problem !== '')
     {
         $refuse = true;
     }
 
+    // The reason (or empty text) and whether to refuse the visitor.
     return ['problem' => $problem, 'refuse' => $refuse];
 }
 
@@ -556,10 +724,22 @@ function g2ml_followTimeDestinationCheck(string $destination, bool $enforce): ar
 // @param  string $pinnedIp  The validated IP address to connect to
 // @return string            The rebuilt URL, with $pinnedIp as its host
 // ============================================================================
+/**
+ * Rebuild a destination address with a checked IP address as its host.
+ *
+ * Keeps the original scheme (http when none), port, path ('/' when none) and
+ * query string. An IPv6 address is put in square brackets.
+ *
+ * @param  array  $urlParts  parse_url() output for the original destination.
+ * @param  string $pinnedIp  The checked IP address to connect to.
+ * @return string            The rebuilt address.
+ */
 function g2ml_buildPinnedDestinationUrl(array $urlParts, string $pinnedIp): string
 {
+    // Default to plain http when the original had no scheme.
     $scheme = 'http';
 
+    // Use the original scheme in lower case when there was one.
     if (isset($urlParts['scheme']))
     {
         $scheme = strtolower($urlParts['scheme']);
@@ -568,25 +748,39 @@ function g2ml_buildPinnedDestinationUrl(array $urlParts, string $pinnedIp): stri
     // Bracket an IPv6 literal so it is a valid URL host component.
     $hostComponent = $pinnedIp;
 
+    // An address with a colon is IPv6 and needs the brackets.
     if (strpos($pinnedIp, ':') !== false)
     {
         $hostComponent = '[' . $pinnedIp . ']';
     }
 
+    // Start the address with the scheme and the pinned host.
     $pinnedUrl = $scheme . '://' . $hostComponent;
 
+    // Keep the port when the original had one.
     if (isset($urlParts['port']))
     {
         $pinnedUrl .= ':' . $urlParts['port'];
     }
 
-    $pinnedUrl .= $urlParts['path'] ?? '/';
+    // Use the original path, or the root path when there was none.
+    if (isset($urlParts['path'])) // The original had a path.
+    {
+        $pinnedPath = $urlParts['path']; // Use it.
+    }
+    else // No path in the original.
+    {
+        $pinnedPath = '/'; // Use the root path.
+    }
+    $pinnedUrl .= $pinnedPath; // Add it to the address.
 
+    // Keep the query string when the original had a non-empty one.
     if (isset($urlParts['query']) && $urlParts['query'] !== '')
     {
         $pinnedUrl .= '?' . $urlParts['query'];
     }
 
+    // The rebuilt address.
     return $pinnedUrl;
 }
 
@@ -610,6 +804,16 @@ function g2ml_buildPinnedDestinationUrl(array $urlParts, string $pinnedIp): stri
 // @param  int    $timeout  Connection timeout in seconds (default: 5)
 // @return array            ['valid' => bool, 'statusCode' => ?int, 'error' => ?string]
 // ============================================================================
+/**
+ * Check that a destination address answers a HEAD request with a good status.
+ *
+ * Refuses hosts the safety check does not allow, connects only to the address
+ * that check approved, and remembers the answer in the session for 5 minutes.
+ *
+ * @param  string $url      The destination address.
+ * @param  int    $timeout  Connection timeout in seconds.
+ * @return array            valid (bool), statusCode (?int) and error (?string).
+ */
 function validateDestination(string $url, int $timeout = 5): array
 {
     // ============================================================================
@@ -618,10 +822,13 @@ function validateDestination(string $url, int $timeout = 5): array
     $cacheKey  = 'g2ml_validated_' . md5($url);
     $cacheTTL  = 300; // 5 minutes
 
+    // An earlier answer for this address may be saved in the session.
     if (isset($_SESSION[$cacheKey]))
     {
+        // The saved entry.
         $cached = $_SESSION[$cacheKey];
 
+        // The entry is still fresh, so return its saved answer.
         if (isset($cached['timestamp']) && (time() - $cached['timestamp']) < $cacheTTL)
         {
             return $cached['result'];
@@ -634,6 +841,7 @@ function validateDestination(string $url, int $timeout = 5): array
     // ============================================================================
     // 📋 Step 2: Perform HTTP HEAD request
     // ============================================================================
+    // The answer, filled in as the checks run.
     $result = [
         'valid'      => false,
         'statusCode' => null,
@@ -651,10 +859,13 @@ function validateDestination(string $url, int $timeout = 5): array
     // ------------------------------------------------------------------------
     $validatedDestinationIPs = g2ml_resolveAllowedDestinationIps($url);
 
+    // The safety check refused the host, so report that without any request.
     if ($validatedDestinationIPs === false)
     {
+        // The reason shown to the caller.
         $result['error'] = 'Destination host is not permitted';
 
+        // Save the refusal in the session when there is one.
         if (isset($_SESSION))
         {
             $_SESSION[$cacheKey] = [
@@ -663,6 +874,7 @@ function validateDestination(string $url, int $timeout = 5): array
             ];
         }
 
+        // Return the refusal.
         return $result;
     }
 
@@ -686,8 +898,10 @@ function validateDestination(string $url, int $timeout = 5): array
     // no separate is_array() check is needed.)
     if ($urlParts === false || !isset($urlParts['host']) || $urlParts['host'] === '')
     {
+        // The reason shown to the caller.
         $result['error'] = 'Destination host is not permitted';
 
+        // Save the refusal in the session when there is one.
         if (isset($_SESSION))
         {
             $_SESSION[$cacheKey] = [
@@ -696,9 +910,11 @@ function validateDestination(string $url, int $timeout = 5): array
             ];
         }
 
+        // Return the refusal.
         return $result;
     }
 
+    // The host as written in the address.
     $originalHost = $urlParts['host'];
 
     // A bracketed IPv6 literal arrives as "[::1]"; strip the brackets for use
@@ -708,8 +924,10 @@ function validateDestination(string $url, int $timeout = 5): array
         $originalHost = substr($originalHost, 1, -1);
     }
 
+    // The Host header starts as the host name.
     $hostHeaderValue = $originalHost;
 
+    // Add the port to the Host header when the address had one.
     if (isset($urlParts['port']))
     {
         $hostHeaderValue .= ':' . $urlParts['port'];
@@ -745,8 +963,10 @@ function validateDestination(string $url, int $timeout = 5): array
         ],
     ];
 
+    // Turn the options into a stream context.
     $context = stream_context_create($contextOptions);
 
+    // Make the request, catching anything unexpected.
     try
     {
         // get_headers() takes the stream context as its third argument, so the
@@ -754,6 +974,7 @@ function validateDestination(string $url, int $timeout = 5): array
         // 📖 Reference: https://www.php.net/manual/en/function.get-headers.php
         $headers = @get_headers($pinnedUrl, true, $context);
 
+        // No headers came back at all.
         if ($headers === false)
         {
             $result['error'] = 'Connection failed or timed out';
@@ -766,16 +987,26 @@ function validateDestination(string $url, int $timeout = 5): array
             // ($headers is guaranteed to be an array here — get_headers()
             // only ever returns array|false, and the false case was already
             // handled above.)
-            $statusLine = $headers[0] ?? '';
+            if (isset($headers[0])) // The response has a first header line.
+            {
+                $statusLine = $headers[0]; // Use it.
+            }
+            else // No first line.
+            {
+                $statusLine = ''; // Treat it as empty so the parse below fails.
+            }
 
+            // The first line holds a three-digit status code.
             if (preg_match('/HTTP\/[\d.]+\s+(\d{3})/', $statusLine, $matches))
             {
+                // Keep the code in the answer.
                 $statusCode = (int) $matches[1];
                 $result['statusCode'] = $statusCode;
 
                 // Status 200–399 is considered valid (includes redirects)
                 $result['valid'] = ($statusCode >= 200 && $statusCode < 400);
 
+                // A bad status gets an explanation.
                 if (!$result['valid'])
                 {
                     $result['error'] = 'Destination returned HTTP ' . $statusCode;
@@ -795,6 +1026,7 @@ function validateDestination(string $url, int $timeout = 5): array
     // ============================================================================
     // 📋 Step 3: Cache the result in session
     // ============================================================================
+    // Save the answer in the session when there is one.
     if (isset($_SESSION))
     {
         $_SESSION[$cacheKey] = [
@@ -803,6 +1035,7 @@ function validateDestination(string $url, int $timeout = 5): array
         ];
     }
 
+    // The answer.
     return $result;
 }
 
@@ -819,6 +1052,13 @@ function validateDestination(string $url, int $timeout = 5): array
 //
 // @return void
 // ============================================================================
+/**
+ * Tell browsers and search engines not to keep or list a short link's answer.
+ *
+ * Adds Cache-Control and X-Robots-Tag headers, unless output has already begun.
+ *
+ * @return void
+ */
 function g2ml_shortlinkNoStoreHeaders(): void
 {
     if (headers_sent()) // Too late to add any.
@@ -843,11 +1083,23 @@ function g2ml_shortlinkNoStoreHeaders(): void
 // @param  int    $statusCode   HTTP status code (default: 302 Found)
 // @return void                 This function does not return — it calls exit()
 // ============================================================================
+/**
+ * Send the redirect to a destination and stop the script.
+ *
+ * Does nothing (and returns) when headers were already sent or the address is
+ * not http or https; in the second case the answer is a 404. A status code
+ * that is not a redirect code becomes 302.
+ *
+ * @param  string $destination  The address to send the visitor to.
+ * @param  int    $statusCode   Redirect status code (default 302).
+ * @return void
+ */
 function buildRedirectResponse(string $destination, int $statusCode = 302): void
 {
     // Validate the status code is a valid redirect code
     $validRedirectCodes = [301, 302, 303, 307, 308];
 
+    // Any other code is replaced by a plain 302.
     if (!in_array($statusCode, $validRedirectCodes, true))
     {
         $statusCode = 302; // Default to 302 Found
@@ -857,6 +1109,7 @@ function buildRedirectResponse(string $destination, int $statusCode = 302): void
     // 📖 Reference: https://www.php.net/manual/en/function.headers-sent.php
     if (headers_sent($file, $line))
     {
+        // Log where the output began, with the address's secrets removed.
         g2ml_serverLog(
             '[Go2My.Link] WARNING: Headers already sent in '
             . $file . ':' . $line
@@ -869,6 +1122,7 @@ function buildRedirectResponse(string $destination, int $statusCode = 302): void
     // Prevents javascript: or data: URLs from being issued as redirect headers
     if (!preg_match('/^https?:\/\//i', $destination))
     {
+        // Log the refusal, then answer with a 404 and send no redirect.
         g2ml_serverLog('[Go2My.Link] WARNING: Rejected redirect to non-HTTP URL: ' . g2ml_redactLogURL($destination));
         http_response_code(404);
         return;
