@@ -28,13 +28,19 @@
  *      and checks its SHA-256 fingerprint. A download cut short can carry on
  *      from where it stopped in a later request;
  *   3. unpacks it, one file at a time, into
- *      <copy>/_upgrade/staging/<version>-build<N>-<random>/ (made fresh,
- *      private to the site's own user). Every entry is checked BEFORE anything
- *      is written, and each file is checked against its fingerprint after;
+ *      <copy>/_upgrade/staging/<version>-build<N>-<random>.partial/ (made
+ *      fresh, private to the site's own user). Every entry is checked BEFORE
+ *      anything is written, and each file is checked against its fingerprint
+ *      after. The folder keeps its ".partial" ending until every check below
+ *      has passed and staged.json names it; only then is it renamed;
  *   4. checks that the unpacked version.php says the signed version and build;
- *   5. copies the server's own files (credentials, uploads, certificate files,
- *      the GeoIP database and the rest of the protected list) from the live
- *      site into the new copy, reading the live site and never changing it;
+ *   5. copies the server's own files (credentials, certificate files, the
+ *      GeoIP database and the rest of the protected list) from the live site
+ *      into the new copy, reading the live site and never changing it, within
+ *      size limits (a log over 5 MiB is left behind; any other file over
+ *      128 MiB, or over 512 MiB in all, refuses the job). A PHP script found
+ *      among them inside a public web root (public_html) is never copied: it
+ *      is reported by name, because the release does not contain it;
  *   6. for a test copy, writes the "hidden pass" rule into the four .htaccess
  *      files with a new random code, the same way scripts/test-copy-pass.sh
  *      does for the GitHub upload;
@@ -42,6 +48,14 @@
  *      PHP without running the file), the required files are there, the list
  *      of database steps loads, every carried-over file arrived intact, and
  *      nothing unexpected is in the folder.
+ *
+ * When staged.json already names a ready copy of the same release (the same
+ * signed manifest, for the same copy) and that copy still passes the
+ * self-test, it is used again: nothing is downloaded or unpacked. At most the
+ * two newest finished copies are kept; an older one that this code made and
+ * listed in staged.json is removed when a new one is recorded. Half-made
+ * ".partial" folders and unfinished downloads of other releases, left by a
+ * run that stopped part-way, are removed at the start of the next run.
  *
  * WHAT IT NEVER DOES
  *
@@ -67,6 +81,9 @@
  *
  * WHAT U7 MUST KNOW
  *
+ * - Trust ONLY <copy>/_upgrade/staged.json to find a ready copy. Never pick a
+ *   folder from _upgrade/staging/ by its name: one ending ".partial" was never
+ *   finished, and one not named in staged.json may be old or broken.
  * - A ready copy is recorded in <copy>/_upgrade/staged.json. Its folder holds
  *   the release's folders, the signed release-manifest.json and its .sig (so
  *   the signature and every fingerprint can be checked again just before the
@@ -78,9 +95,10 @@
  *   example) must be copied again, or left in place, by the switch.
  * - Staging holds the lock file <copy>/_upgrade/.stage.lock while it works;
  *   the switch must take the same lock, so the two never overlap.
- * - Each successful run leaves its own folder. Older ready copies are not
- *   removed here (nothing here deletes a folder it did not make in the same
- *   run); tidying them is left to U7 and U8.
+ * - staged.json's "kept" list names the finished copies this code keeps
+ *   (newest first, at most two). The next staging run removes a listed copy
+ *   it no longer keeps, so when U7 moves a ready copy out of _upgrade/staging/
+ *   it must update staged.json in the same step.
  *
  * TESTING
  *
@@ -146,6 +164,29 @@ const G2ML_UPDATE_STAGED_RECORD = 'staged.json';
 
 /** The marker line each web root's .htaccess holds where the hidden-pass rule goes (#357). */
 const G2ML_UPDATE_PASS_MARKER = '# G2ML-TEST-PASS-RULE';
+
+/** The end of the name of a new copy that is still being made. Only staged.json names a finished one. */
+const G2ML_UPDATE_PARTIAL_SUFFIX = '.partial';
+
+/** How many finished copies are kept: the newest and the one before it. */
+const G2ML_UPDATE_KEEP_COPIES = 2;
+
+/** A log file (error_log, *.log) bigger than this, 5 MiB, is not carried into a new copy; the old copy keeps it. */
+const G2ML_UPDATE_CARRY_LOG_BYTES = 5242880;
+
+/** Any other carried file bigger than this, 128 MiB, refuses the job (the GeoIP databases are well under it). */
+const G2ML_UPDATE_CARRY_FILE_BYTES = 134217728;
+
+/** All carried files together bigger than this, 512 MiB, refuse the job. */
+const G2ML_UPDATE_CARRY_TOTAL_BYTES = 536870912;
+
+/**
+ * When the host does not let PHP measure free disk space, a release whose
+ * files add up to more than this, 64 MiB, is refused. Today's whole site
+ * folder, server files included, is about 21.6 MB, so a normal release
+ * still goes ahead.
+ */
+const G2ML_UPDATE_UNMEASURED_MAX_BYTES = 67108864;
 
 // ============================================================================
 // 📁 Which folders a release holds, and which files must be in it
@@ -1464,14 +1505,243 @@ function g2ml_updateFindCarriedItems(string $liveRoot): array
 }
 
 /**
+ * The size limits on the server files carried into a new copy. A caller may
+ * lower them (the tests do, so they need no huge files); unknown names and
+ * values that are not whole numbers of bytes are ignored.
+ *
+ * @param  array $changes  Any of 'log', 'file' and 'total' => bytes.
+ * @return array{log: int, file: int, total: int}
+ */
+function g2ml_updateCarryLimits(array $changes = array()): array
+{
+    $limits = array( // The usual limits.
+        'log'   => G2ML_UPDATE_CARRY_LOG_BYTES, // A bigger log file is left behind.
+        'file'  => G2ML_UPDATE_CARRY_FILE_BYTES, // A bigger file of any other kind refuses the job.
+        'total' => G2ML_UPDATE_CARRY_TOTAL_BYTES, // All of them together.
+    ); // The limits.
+
+    foreach ($changes as $name => $value) // Each change asked for.
+    {
+        if (isset($limits[$name]) && is_int($value) && $value >= 0) // A known limit, as a whole number of bytes.
+        {
+            $limits[$name] = $value; // Used instead.
+        }
+    }
+
+    return $limits; // The limits.
+}
+
+/**
+ * Whether a carried file is a log the site or PHP writes (error_log, or a name
+ * ending ".log"). A big log is not worth copying: the old copy keeps it.
+ *
+ * @param  string $relative
+ * @return bool
+ */
+function g2ml_updateIsLogPath(string $relative): bool
+{
+    $name = strtolower(basename($relative)); // The file's own name.
+
+    if ($name === 'error_log' || str_ends_with($name, '.log')) // A log.
+    {
+        return true; // Yes.
+    }
+
+    return false; // No.
+}
+
+/**
+ * Whether a file found among the server files is a PHP script inside a public
+ * web root (a "public_html" folder). The release never holds such a file
+ * among the server files (the protected list keeps every protected name out
+ * of a release), so one there was put on the server by someone else, and
+ * copying it would let it run again from the new copy. It is never carried;
+ * it is reported by name instead.
+ *
+ * @param  string $relative
+ * @return bool
+ */
+function g2ml_updateIsRefusedCarryPath(string $relative): bool
+{
+    $parts = explode('/', strtolower($relative)); // Each part, in small letters.
+
+    if (!in_array('public_html', array_slice($parts, 0, -1), true)) // Not inside a public web root.
+    {
+        return false; // Carried as usual.
+    }
+
+    // Every name the web server may run as PHP.
+    // 📖 https://www.php.net/manual/en/install.unix.apache2.php
+    return (preg_match('/\.(php[0-9]*|phtml|pht|phar)$/D', end($parts)) === 1); // A PHP script.
+}
+
+/**
+ * Work out, without copying anything, which server files would be carried
+ * into a new copy and how many bytes they take. Used for the disk estimate
+ * before the download, and again by g2ml_updateCarryProtected() itself.
+ *
+ * - A PHP script inside a public web root is never carried (data['refusedPhp']).
+ * - A log bigger than the log limit is not carried (data['notCarried']); the
+ *   old copy keeps it.
+ * - Any other file bigger than the file limit, or all of them together bigger
+ *   than the total limit, refuses the job, because something is wrong.
+ * - A link anywhere refuses the job (as g2ml_updateFindCarriedItems() does).
+ *
+ * @param  string $liveRoot      The live copy's top folder.
+ * @param  array  $limitChanges  See g2ml_updateCarryLimits().
+ * @return array  A result. When ok, data has 'folders' (['path', 'mode'], each
+ *                after its parent), 'files' (['path', 'size', 'log']), 'bytes',
+ *                'refusedPhp', 'notCarried', 'skipped' and 'items'.
+ */
+function g2ml_updatePlanCarry(string $liveRoot, array $limitChanges = array()): array
+{
+    $limits = g2ml_updateCarryLimits($limitChanges); // The size limits.
+    $found  = g2ml_updateFindCarriedItems($liveRoot); // What the protected list matches.
+
+    if (!$found['ok']) // Refused.
+    {
+        return $found; // With the reason.
+    }
+
+    $folders    = array(); // Folders to make.
+    $files      = array(); // Files to copy.
+    $bytes      = 0; // Their total size.
+    $refusedPhp = array(); // PHP scripts in a web root, never carried.
+    $notCarried = array(); // Big logs, left behind.
+    $skipped    = $found['data']['skipped']; // Odd entries left alone.
+    $visited    = 0; // Entries looked at inside carried folders.
+    $work       = array(); // Paths still to look at: ['path', 'kind'].
+
+    foreach ($found['data']['items'] as $item) // Each item, in path order.
+    {
+        $work[] = $item; // To look at.
+    }
+
+    while (count($work) > 0) // Until everything is looked at.
+    {
+        $one  = array_shift($work); // The next path (first in, first out, so a folder comes before what is in it).
+        $full = $liveRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $one['path']); // On the live site.
+
+        if (is_link($full)) // A link (also checked when found; it may have appeared since).
+        {
+            return g2ml_updateRefusal('carry-link', 'On the live site, "' . $one['path'] . '" is a link. A person should look at it before anything is replaced.'); // Refused.
+        }
+
+        if ($one['kind'] === 'folder') // A folder: make it, and look inside.
+        {
+            $perms = @fileperms($full); // Its permissions.
+            $mode  = 0755; // Unless known.
+
+            if ($perms !== false) // Known.
+            {
+                $mode = $perms & 0777; // The same.
+            }
+
+            $folders[] = array('path' => $one['path'], 'mode' => $mode); // To make.
+            $names     = @scandir($full); // What is in it.
+
+            if ($names === false) // Cannot be read.
+            {
+                return g2ml_updateRefusal('carry-unreadable', 'On the live site, "' . $one['path'] . '" cannot be read.'); // Refused.
+            }
+
+            foreach ($names as $name) // Each entry.
+            {
+                if ($name === '.' || $name === '..') // The folder and its parent.
+                {
+                    continue; // Skipped.
+                }
+
+                $visited++; // Count it.
+
+                if ($visited > G2ML_UPDATE_MAX_WALK_ENTRIES) // Far more than a server folder holds.
+                {
+                    return g2ml_updateRefusal('carry-too-many', 'The server folders on the live site hold more entries than expected.'); // Refused.
+                }
+
+                $child     = $one['path'] . '/' . $name; // Its relative path.
+                $childFull = $full . DIRECTORY_SEPARATOR . $name; // Its real path.
+
+                if (is_link($childFull)) // A link inside a server folder.
+                {
+                    return g2ml_updateRefusal('carry-link', 'On the live site, "' . $child . '" is a link. A person should look at it before anything is replaced.'); // Refused.
+                }
+
+                if (is_dir($childFull)) // A folder inside.
+                {
+                    $work[] = array('path' => $child, 'kind' => 'folder'); // Looked at later.
+                }
+                elseif (is_file($childFull)) // A file inside.
+                {
+                    $work[] = array('path' => $child, 'kind' => 'file'); // Looked at later.
+                }
+                else // Neither (a socket, for example).
+                {
+                    $skipped[] = $child; // Left alone, and reported.
+                }
+            }
+
+            continue; // Next path.
+        }
+
+        if (g2ml_updateIsRefusedCarryPath($one['path'])) // A PHP script in a public web root.
+        {
+            $refusedPhp[] = $one['path']; // Never carried; reported by name.
+            continue; // Next path.
+        }
+
+        clearstatcache(true, $full); // A fresh size.
+        $size = @filesize($full); // Its size.
+
+        if ($size === false) // Cannot be read.
+        {
+            return g2ml_updateRefusal('carry-unreadable', 'On the live site, the size of "' . $one['path'] . '" cannot be read.'); // Refused.
+        }
+
+        $isLog = g2ml_updateIsLogPath($one['path']); // A log file?
+
+        if ($isLog && $size > $limits['log']) // A big log.
+        {
+            $notCarried[] = $one['path']; // Left behind (the old copy keeps it), and reported.
+            continue; // Next path.
+        }
+
+        if ($size > $limits['file']) // Far bigger than any server file should be.
+        {
+            return g2ml_updateRefusal('carry-too-large', 'On the live site, "' . $one['path'] . '" is ' . $size . ' bytes; a server file inside the release folders may be at most ' . $limits['file'] . ' bytes. A person should look at it.'); // Refused.
+        }
+
+        $bytes += $size; // Added up.
+
+        if ($bytes > $limits['total']) // Too much in all.
+        {
+            return g2ml_updateRefusal('carry-too-large', 'The server files inside the release folders add up to more than ' . $limits['total'] . ' bytes. A person should look at them.'); // Refused.
+        }
+
+        $files[] = array('path' => $one['path'], 'size' => $size, 'log' => $isLog); // To copy.
+    }
+
+    return g2ml_updateResult(true, '', 'Planned ' . count($files) . ' server files (' . $bytes . ' bytes) to carry over.', array( // Passed.
+        'folders'    => $folders, // Folders to make.
+        'files'      => $files, // Files to copy.
+        'bytes'      => $bytes, // Their total size.
+        'refusedPhp' => $refusedPhp, // PHP scripts never carried.
+        'notCarried' => $notCarried, // Big logs left behind.
+        'skipped'    => $skipped, // Odd entries.
+        'items'      => $found['data']['items'], // What the protected list matched.
+    )); // The plan.
+}
+
+/**
  * Copy one file from the live site into the new copy, keeping its
  * permissions and time. The live file is only read.
  *
- * @param  string $from  The live file (not a link).
- * @param  string $to    The new name (must not exist).
+ * @param  string $from      The live file (not a link).
+ * @param  string $to        The new name (must not exist).
+ * @param  int    $maxBytes  The most it may hold (it may have grown since it was measured).
  * @return array{ok: bool, bytes: int, sha256: string, error: string}
  */
-function g2ml_updateCarryFile(string $from, string $to): array
+function g2ml_updateCarryFile(string $from, string $to, int $maxBytes): array
 {
     $source = @fopen($from, 'rb'); // Read only.
 
@@ -1480,7 +1750,7 @@ function g2ml_updateCarryFile(string $from, string $to): array
         return array('ok' => false, 'bytes' => 0, 'sha256' => '', 'error' => 'cannot-read'); // Failed.
     }
 
-    $copied = g2ml_updateCopyStreamToNewFile($source, $to, PHP_INT_MAX); // A new file, never over an old one.
+    $copied = g2ml_updateCopyStreamToNewFile($source, $to, $maxBytes); // A new file, never over an old one.
     fclose($source); // Done with it.
 
     if ($copied['ok']) // Copied.
@@ -1505,121 +1775,125 @@ function g2ml_updateCarryFile(string $from, string $to): array
 
 /**
  * Copy the server files found inside the release's folders on the live site
- * into the same places in the new copy. The live site is only read. An item
- * that would land on something already in the new copy refuses the job:
- * nothing is ever overwritten.
+ * into the same places in the new copy, following g2ml_updatePlanCarry(). The
+ * live site is only read. An item that would land on something already in the
+ * new copy refuses the job: nothing is ever overwritten.
  *
- * @param  string $liveRoot     The live copy's top folder.
- * @param  string $stagingRoot  The new copy (made by g2ml_updateUnpackArchive()).
+ * @param  string $liveRoot      The live copy's top folder.
+ * @param  string $stagingRoot   The new copy (made by g2ml_updateUnpackArchive()).
+ * @param  array  $limitChanges  See g2ml_updateCarryLimits().
  * @return array  A result. When ok, data['carried'] lists every file copied as
- *                ['path', 'size', 'sha256'] and data['items'] what was found.
+ *                ['path', 'size', 'sha256'], and data has 'refusedPhp',
+ *                'notCarried', 'skipped' and 'items' from the plan.
  */
-function g2ml_updateCarryProtected(string $liveRoot, string $stagingRoot): array
+function g2ml_updateCarryProtected(string $liveRoot, string $stagingRoot, array $limitChanges = array()): array
 {
     if (g2ml_updateProtectedLists() === null) // No list to go by.
     {
         return g2ml_updateRefusal('protected-list', 'The protected list (protected_paths.txt) cannot be read.'); // Refused.
     }
 
-    $found = g2ml_updateFindCarriedItems($liveRoot); // What to carry.
+    $plan = g2ml_updatePlanCarry($liveRoot, $limitChanges); // What to carry.
 
-    if (!$found['ok']) // Refused.
+    if (!$plan['ok']) // Refused.
     {
-        return $found; // With the reason.
+        return $plan; // With the reason.
     }
 
+    $limits  = g2ml_updateCarryLimits($limitChanges); // The size limits.
     $carried = array(); // Every file copied.
+    $total   = 0; // Bytes copied.
 
-    foreach ($found['data']['items'] as $item) // Each item.
+    // The folders first, each made private until everything is in it.
+    foreach ($plan['data']['folders'] as $folder) // Each folder, parents first.
     {
-        // Each item is a top-level file or folder; files inside a folder are added to the work list.
-        $work = array(array('path' => $item['path'], 'kind' => $item['kind'])); // Start with the item itself.
+        $from = $liveRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $folder['path']); // On the live site.
+        $to   = $stagingRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $folder['path']); // In the new copy.
 
-        while (count($work) > 0) // Until everything inside it is copied.
+        if (!g2ml_updateMakeFolderChain($stagingRoot, dirname($folder['path']), 0755)) // The folders it sits in.
         {
-            $one    = array_shift($work); // The next path.
-            $from   = $liveRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $one['path']); // On the live site.
-            $to     = $stagingRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $one['path']); // In the new copy.
-            $parent = dirname($one['path']); // Its folder.
+            return g2ml_updateRefusal('carry-folder', 'A folder for "' . $folder['path'] . '" could not be made safely in the new copy.'); // Refused.
+        }
 
-            if (!g2ml_updateMakeFolderChain($stagingRoot, $parent, 0755)) // The folders it sits in.
-            {
-                return g2ml_updateRefusal('carry-folder', 'A folder for "' . $one['path'] . '" could not be made safely in the new copy.'); // Refused.
-            }
+        if (file_exists($to) || is_link($to)) // Something is already there.
+        {
+            return g2ml_updateRefusal('carry-collision', '"' . $folder['path'] . '" from the live site would land on something already in the new copy. Nothing is overwritten.'); // Refused.
+        }
 
-            if (file_exists($to) || is_link($to)) // Something is already there.
-            {
-                return g2ml_updateRefusal('carry-collision', '"' . $one['path'] . '" from the live site would land on something already in the new copy. Nothing is overwritten.'); // Refused.
-            }
+        if (is_link($from)) // A link appeared meanwhile.
+        {
+            return g2ml_updateRefusal('carry-link', 'On the live site, "' . $folder['path'] . '" is a link.'); // Refused.
+        }
 
-            if (is_link($from)) // A link appeared meanwhile.
-            {
-                return g2ml_updateRefusal('carry-link', 'On the live site, "' . $one['path'] . '" is a link.'); // Refused.
-            }
-
-            if ($one['kind'] === 'folder') // A folder: make it, then copy what is in it.
-            {
-                $perms = @fileperms($from); // Its permissions.
-                $mode  = 0755; // Unless known.
-
-                if ($perms !== false) // Known.
-                {
-                    $mode = $perms & 0777; // The same.
-                }
-
-                if (!@mkdir($to, 0700)) // Made private first.
-                {
-                    return g2ml_updateRefusal('carry-folder', 'The folder "' . $one['path'] . '" could not be made in the new copy.'); // Refused.
-                }
-
-                $names = @scandir($from); // What is in it.
-
-                if ($names === false) // Cannot be read.
-                {
-                    return g2ml_updateRefusal('carry-unreadable', 'On the live site, "' . $one['path'] . '" cannot be read.'); // Refused.
-                }
-
-                foreach ($names as $name) // Each entry.
-                {
-                    if ($name === '.' || $name === '..') // The folder and its parent.
-                    {
-                        continue; // Skipped.
-                    }
-
-                    $child     = $one['path'] . '/' . $name; // Its relative path.
-                    $childFull = $from . DIRECTORY_SEPARATOR . $name; // Its real path.
-
-                    if (is_link($childFull)) // A link inside a server folder.
-                    {
-                        return g2ml_updateRefusal('carry-link', 'On the live site, "' . $child . '" is a link. A person should look at it before anything is replaced.'); // Refused.
-                    }
-
-                    if (is_dir($childFull)) // A folder inside.
-                    {
-                        $work[] = array('path' => $child, 'kind' => 'folder'); // Copied later.
-                    }
-                    elseif (is_file($childFull)) // A file inside.
-                    {
-                        $work[] = array('path' => $child, 'kind' => 'file'); // Copied later.
-                    }
-                }
-
-                @chmod($to, $mode); // Its own permissions, once made.
-                continue; // Next path.
-            }
-
-            $copied = g2ml_updateCarryFile($from, $to); // Copy the file.
-
-            if (!$copied['ok']) // Failed.
-            {
-                return g2ml_updateRefusal('carry-file', '"' . $one['path'] . '" could not be copied from the live site (' . $copied['error'] . ').'); // Refused.
-            }
-
-            $carried[] = array('path' => $one['path'], 'size' => $copied['bytes'], 'sha256' => $copied['sha256']); // Remember it.
+        if (!@mkdir($to, 0700)) // Made private first.
+        {
+            return g2ml_updateRefusal('carry-folder', 'The folder "' . $folder['path'] . '" could not be made in the new copy.'); // Refused.
         }
     }
 
-    return g2ml_updateResult(true, '', 'Carried ' . count($carried) . ' server files over from the live site.', array('carried' => $carried, 'items' => $found['data']['items'], 'skipped' => $found['data']['skipped'])); // Passed.
+    foreach ($plan['data']['files'] as $file) // Each file.
+    {
+        $from = $liveRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $file['path']); // On the live site.
+        $to   = $stagingRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $file['path']); // In the new copy.
+
+        if (!g2ml_updateMakeFolderChain($stagingRoot, dirname($file['path']), 0755)) // The folders it sits in.
+        {
+            return g2ml_updateRefusal('carry-folder', 'A folder for "' . $file['path'] . '" could not be made safely in the new copy.'); // Refused.
+        }
+
+        if (file_exists($to) || is_link($to)) // Something is already there.
+        {
+            return g2ml_updateRefusal('carry-collision', '"' . $file['path'] . '" from the live site would land on something already in the new copy. Nothing is overwritten.'); // Refused.
+        }
+
+        if (is_link($from)) // A link appeared meanwhile.
+        {
+            return g2ml_updateRefusal('carry-link', 'On the live site, "' . $file['path'] . '" is a link.'); // Refused.
+        }
+
+        $most = $limits['file']; // The most this file may hold.
+
+        if ($file['log']) // A log.
+        {
+            $most = $limits['log']; // Its own limit.
+        }
+
+        $copied = g2ml_updateCarryFile($from, $to, $most); // Copy the file.
+
+        if (!$copied['ok'] && $copied['error'] === 'too-large') // It grew past its limit since it was measured.
+        {
+            return g2ml_updateRefusal('carry-too-large', '"' . $file['path'] . '" grew past ' . $most . ' bytes while it was being copied.'); // Refused.
+        }
+
+        if (!$copied['ok']) // Failed.
+        {
+            return g2ml_updateRefusal('carry-file', '"' . $file['path'] . '" could not be copied from the live site (' . $copied['error'] . ').'); // Refused.
+        }
+
+        $total += $copied['bytes']; // Added up.
+
+        if ($total > $limits['total']) // The files grew past the total since they were measured.
+        {
+            return g2ml_updateRefusal('carry-too-large', 'The server files grew past ' . $limits['total'] . ' bytes while they were being copied.'); // Refused.
+        }
+
+        $carried[] = array('path' => $file['path'], 'size' => $copied['bytes'], 'sha256' => $copied['sha256']); // Remember it.
+    }
+
+    // Each folder gets its own permissions last, deepest first, so a folder
+    // that is read-only on the live site never stops its own files being copied.
+    foreach (array_reverse($plan['data']['folders']) as $folder) // Each folder, children first.
+    {
+        @chmod($stagingRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $folder['path']), $folder['mode']); // The same as on the live site.
+    }
+
+    return g2ml_updateResult(true, '', 'Carried ' . count($carried) . ' server files over from the live site.', array( // Passed.
+        'carried'    => $carried, // Every file copied.
+        'refusedPhp' => $plan['data']['refusedPhp'], // PHP scripts never carried.
+        'notCarried' => $plan['data']['notCarried'], // Big logs left behind.
+        'items'      => $plan['data']['items'], // What the protected list matched.
+        'skipped'    => $plan['data']['skipped'], // Odd entries.
+    )); // The answer.
 }
 
 // ============================================================================
@@ -2076,8 +2350,11 @@ function g2ml_updateSelfTestStaged(string $stagingRoot, array $manifest, array $
  * @param  array    $context      Facts about this copy (g2ml_updateContextForThisCopy()).
  * @param  callable $fetcher      (string $url, int $maxBytes): array — the manifest and signature.
  * @param  callable $fileFetcher  (string $url, string $path, int $offset, int $maxBytes): array — the archive.
- * @return array  A result. When ok, data has 'staging' (the folder), 'version',
- *                'build', 'commit', 'carried' and 'phpFiles'.
+ * @return array  A result. When ok, data has 'staging' (the finished folder),
+ *                'version', 'build', 'commit', 'carried', 'refusedPhp' (PHP
+ *                scripts in a public web root, never copied), 'notCarried'
+ *                (big logs left behind), 'skipped', 'phpFiles' and 'reused'
+ *                (true when an earlier ready copy was used again).
  */
 function g2ml_updateStageRelease(array $offer, string $copyRoot, array $context, callable $fetcher, callable $fileFetcher): array
 {
@@ -2093,6 +2370,13 @@ function g2ml_updateStageRelease(array $offer, string $copyRoot, array $context,
         }
 
         g2ml_updateLogRefusal($what, $result); // One line in the server's log.
+    }
+
+    if ($result['ok'] && count($result['data']['refusedPhp']) > 0) // PHP scripts in a web root were left behind.
+    {
+        // json_encode() escapes line breaks and other control characters, so
+        // an odd file name cannot add a false line to the log.
+        g2ml_serverLog('Go2My.Link update: PHP files among the server files in a public web folder were NOT copied into the new copy (a person should look at them on the live site): ' . (string) json_encode($result['data']['refusedPhp'], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)); // One line in the server's log.
     }
 
     return $result; // The answer.
@@ -2186,6 +2470,10 @@ function g2ml_updateStageReleaseSteps(array $offer, string $copyRoot, array $con
  */
 function g2ml_updateStageReleaseLocked(array $offer, string $copyRoot, array $context, callable $fetcher, callable $fileFetcher, array $paths): array
 {
+    // 0. Half-made copies left by an earlier run that stopped part-way (the
+    //    lock is held, so none of them is still being made).
+    g2ml_updateRemovePartialCopies($paths); // Tidied.
+
     // 1. The manifest: genuine, the release offered, and allowed on this copy.
     $verified = g2ml_updateFetchVerifiedManifest($offer, $context, $fetcher); // Checked.
 
@@ -2197,13 +2485,50 @@ function g2ml_updateStageReleaseLocked(array $offer, string $copyRoot, array $co
     $manifest = $verified['data']['manifest']; // The checked fields.
     $archive  = $manifest['archive']; // Name, size and fingerprint.
     $url      = g2ml_updateArchiveUrl($verified['data']['manifestUrl'], $archive['name']); // Beside the manifest.
+    $part     = $paths['downloads'] . DIRECTORY_SEPARATOR . $archive['name'] . '.part'; // The download file.
 
     if ($url === '') // Could not be worked out.
     {
         return g2ml_updateRefusal('archive-address', 'The archive\'s address could not be worked out from the manifest\'s.'); // Refused.
     }
 
-    // 2. Room on the disk, where PHP may measure it.
+    // Unfinished downloads of other releases are of no further use.
+    g2ml_updateRemoveStaleDownloads($paths, $archive['name'] . '.part'); // Tidied.
+
+    // 2. A ready copy of this very release, still whole, is used again rather
+    //    than made a second time.
+    $previous = g2ml_updateReadStagedRecord($paths['record']); // What the last finished run recorded (empty when nothing).
+    $reuse    = g2ml_updateReuseStaged($previous, $paths, $manifest, $verified['data']['manifestBytes'], $context['copyChannel']); // Can it be used?
+    $broken   = ''; // A recorded copy of this release that failed its self-test again.
+
+    if ($reuse['ok']) // Yes.
+    {
+        @unlink($part); // Any download of it is not needed.
+        return $reuse; // Ready, as before.
+    }
+
+    if ($reuse['reason'] === 'reuse-failed') // The recorded copy of this release is no longer whole.
+    {
+        $broken = (string) $previous['folder']; // Not kept.
+    }
+
+    // 3. The server files, measured first, so a problem with them stops the
+    //    job before anything is downloaded.
+    $plan = g2ml_updatePlanCarry($copyRoot); // What would be carried.
+
+    if (!$plan['ok']) // Refused.
+    {
+        return $plan; // With the reason.
+    }
+
+    // 4. Room on the disk.
+    $unpacked = 0; // The size of every release file, unpacked.
+
+    foreach ($manifest['files'] as $file) // Each listed file.
+    {
+        $unpacked += $file['size']; // Added up (at most 256 MB, checked by U2).
+    }
+
     $free = false; // Unknown unless measured.
 
     if (function_exists('disk_free_space')) // Some hosts switch it off.
@@ -2211,25 +2536,14 @@ function g2ml_updateStageReleaseLocked(array $offer, string $copyRoot, array $co
         $free = @disk_free_space($paths['downloads']); // Free bytes.
     }
 
-    $unpacked = 0; // The size of every file, unpacked.
+    $room = g2ml_updateCheckDiskRoom($free, $archive['size'], $unpacked, $plan['data']['bytes']); // Enough?
 
-    foreach ($manifest['files'] as $file) // Each listed file.
+    if (!$room['ok']) // No.
     {
-        $unpacked += $file['size']; // Added up (at most 256 MB, checked by U2).
+        return $room; // With the reason.
     }
 
-    // The plan's "about three times the archive", or the archive plus the
-    // unpacked files and as much again for the server files and room to
-    // spare, whichever is more.
-    $needed = max(G2ML_UPDATE_DISK_FACTOR * $archive['size'], (2 * $archive['size']) + $unpacked); // Bytes needed.
-
-    if ($free !== false && $free < $needed) // Too little. (When PHP may not measure it, the work goes on and a full disk is caught by the checks below.)
-    {
-        return g2ml_updateRefusal('disk-space', 'There is not enough free disk space: about ' . $needed . ' bytes are needed.'); // Refused.
-    }
-
-    // 3. The archive, to disk, carrying on from an earlier request.
-    $part     = $paths['downloads'] . DIRECTORY_SEPARATOR . $archive['name'] . '.part'; // The download file.
+    // 5. The archive, to disk, carrying on from an earlier request.
     $download = g2ml_updateDownloadArchive($url, $part, $archive['size'], $archive['sha256'], $fileFetcher); // One request at most.
 
     if (!$download['ok']) // Not finished, or refused.
@@ -2237,8 +2551,11 @@ function g2ml_updateStageReleaseLocked(array $offer, string $copyRoot, array $co
         return $download; // With the reason.
     }
 
-    // 4. A new folder of its own, with a random part so an old failed attempt never blocks a new one.
-    $staging = $paths['staging'] . DIRECTORY_SEPARATOR . $manifest['version'] . '-build' . $manifest['build'] . '-' . bin2hex(random_bytes(4)); // The new copy.
+    // 6. A new folder of its own, with a random part so an old failed attempt
+    //    never blocks a new one. It carries the ".partial" ending until it has
+    //    passed every check and been recorded.
+    $final   = $manifest['version'] . '-build' . $manifest['build'] . '-' . bin2hex(random_bytes(4)); // The finished name.
+    $staging = $paths['staging'] . DIRECTORY_SEPARATOR . $final . G2ML_UPDATE_PARTIAL_SUFFIX; // Where it is made.
     $unpack  = g2ml_updateUnpackArchive($part, $manifest, $staging); // Every entry checked first, then one file at a time.
 
     if (!$unpack['ok']) // Refused (the folder is already removed).
@@ -2251,7 +2568,7 @@ function g2ml_updateStageReleaseLocked(array $offer, string $copyRoot, array $co
         return $unpack; // With the reason.
     }
 
-    // 5 to 8 run on the new folder; any refusal removes it again.
+    // 7 to 10 run on the new folder; any refusal removes it again.
     $finished = g2ml_updateFinishStaging($staging, $manifest, $copyRoot, $context['copyChannel'], $verified['data']); // The rest.
 
     if (!$finished['ok']) // Refused.
@@ -2260,49 +2577,491 @@ function g2ml_updateStageReleaseLocked(array $offer, string $copyRoot, array $co
         return $finished; // With the reason.
     }
 
+    // 11. Record it, then give it its finished name.
+    $ready = g2ml_updateRecordAndRename($paths, $staging, $final, $previous, $broken, $manifest, $context, $finished['data']); // Recorded and renamed.
+
+    if (!$ready['ok']) // Refused (the folder is already removed and the old record put back).
+    {
+        return $ready; // With the reason.
+    }
+
     @unlink($part); // The archive is no longer needed: the copy is unpacked and checked.
 
+    // 12. Older finished copies this code made and listed, beyond the newest two.
+    g2ml_updateRemoveSupersededCopies($paths, $previous, $ready['data']['kept']); // Tidied.
+
+    $message = 'Release ' . $manifest['version'] . ' build ' . $manifest['build'] . ' is unpacked, checked and ready to be switched to. Nothing on the live site has changed.'; // The answer.
+    $message .= g2ml_updateNotCarriedWords($finished['data']['refusedPhp'], $finished['data']['notCarried']); // Anything left behind.
+
+    return g2ml_updateResult(true, '', $message, array( // Passed.
+        'staging'    => $paths['staging'] . DIRECTORY_SEPARATOR . $final, // The new copy.
+        'version'    => $manifest['version'], // Its version.
+        'build'      => $manifest['build'], // Its build.
+        'commit'     => $manifest['commit'], // Its commit.
+        'carried'    => $finished['data']['carried'], // Server files carried over.
+        'refusedPhp' => $finished['data']['refusedPhp'], // PHP scripts in a web root, never carried.
+        'notCarried' => $finished['data']['notCarried'], // Big logs left behind.
+        'skipped'    => $finished['data']['skipped'], // Odd entries left alone.
+        'phpFiles'   => $finished['data']['phpFiles'], // PHP files read.
+        'reused'     => false, // Made in this run.
+    )); // The answer.
+}
+
+/**
+ * Plain words about server files that were not carried, for the end of a
+ * message. The names themselves are in the result's data and in staged.json.
+ *
+ * @param  array $refusedPhp
+ * @param  array $notCarried
+ * @return string  '' when everything was carried.
+ */
+function g2ml_updateNotCarriedWords(array $refusedPhp, array $notCarried): string
+{
+    $words = ''; // Nothing to add yet.
+
+    if (count($refusedPhp) > 0) // PHP scripts in a web root.
+    {
+        $words .= ' ' . count($refusedPhp) . ' PHP file(s) found among the server files in a public web folder were NOT copied, because the release does not contain them; a person should look at them on the live site.'; // Said.
+    }
+
+    if (count($notCarried) > 0) // Big logs.
+    {
+        $words .= ' ' . count($notCarried) . ' large log file(s) were not copied; the old copy keeps them.'; // Said.
+    }
+
+    return $words; // The words.
+}
+
+/**
+ * Whether a name is one this code gives a finished copy:
+ * <version>-build<N>-<8 hexadecimal characters>.
+ *
+ * @param  string $name
+ * @return bool
+ */
+function g2ml_updateIsStagedCopyName(string $name): bool
+{
+    return (preg_match('/^[0-9A-Za-z.\-]{1,64}-build[0-9]{1,9}-[0-9a-f]{8}$/D', $name) === 1); // The shape.
+}
+
+/**
+ * Remove every half-made copy (a name this code gives, ending ".partial") in
+ * the staging folder. Called with the lock held, so none is still being made.
+ *
+ * @param  array $paths  From g2ml_updateWorkPaths().
+ * @return void
+ */
+function g2ml_updateRemovePartialCopies(array $paths): void
+{
+    $names = @scandir($paths['staging']); // What is there.
+
+    if ($names === false) // Cannot be read.
+    {
+        return; // Nothing to do.
+    }
+
+    foreach ($names as $name) // Each entry.
+    {
+        if (!str_ends_with($name, G2ML_UPDATE_PARTIAL_SUFFIX)) // Not half-made.
+        {
+            continue; // Left alone.
+        }
+
+        if (!g2ml_updateIsStagedCopyName(substr($name, 0, 0 - strlen(G2ML_UPDATE_PARTIAL_SUFFIX)))) // Not a name this code gives.
+        {
+            continue; // Left alone.
+        }
+
+        g2ml_updateRemoveTree($paths['staging'] . DIRECTORY_SEPARATOR . $name); // Removed (a link is removed itself, never followed).
+    }
+}
+
+/**
+ * Remove unfinished downloads of other releases from the downloads folder.
+ * Only names this code gives (go2mylink-<version>-build<N>.zip.part) are removed.
+ *
+ * @param  array  $paths  From g2ml_updateWorkPaths().
+ * @param  string $keep   The current release's download name.
+ * @return void
+ */
+function g2ml_updateRemoveStaleDownloads(array $paths, string $keep): void
+{
+    $names = @scandir($paths['downloads']); // What is there.
+
+    if ($names === false) // Cannot be read.
+    {
+        return; // Nothing to do.
+    }
+
+    foreach ($names as $name) // Each entry.
+    {
+        if ($name === $keep) // The current release's download.
+        {
+            continue; // Kept, to carry on with.
+        }
+
+        if (preg_match('/^' . preg_quote(G2ML_UPDATE_PRODUCT, '/') . '-[0-9A-Za-z.\-]{1,64}-build[0-9]{1,9}\.zip\.part$/D', $name) !== 1) // Not a name this code gives.
+        {
+            continue; // Left alone.
+        }
+
+        $full = $paths['downloads'] . DIRECTORY_SEPARATOR . $name; // Its path.
+
+        if (is_file($full) || is_link($full)) // A file (or a link, which is removed itself).
+        {
+            @unlink($full); // Removed.
+        }
+    }
+}
+
+/**
+ * Read the record of the last finished copy.
+ *
+ * @param  string $path  <copy>/_upgrade/staged.json.
+ * @return array  The record, or an empty array when there is none, it is a
+ *                link, it is too big or it does not read as a record.
+ */
+function g2ml_updateReadStagedRecord(string $path): array
+{
+    if (is_link($path) || !is_file($path)) // None, or a link.
+    {
+        return array(); // Nothing.
+    }
+
+    clearstatcache(true, $path); // A fresh size.
+
+    if ((int) @filesize($path) > 1048576) // Far bigger than a record (1 MiB).
+    {
+        return array(); // Not trusted.
+    }
+
+    $record = json_decode((string) @file_get_contents($path), true); // Its fields.
+
+    if (!is_array($record) || !isset($record['folder']) || !is_string($record['folder']) || !g2ml_updateIsStagedCopyName($record['folder'])) // Not a record this code wrote.
+    {
+        return array(); // Not trusted.
+    }
+
+    return $record; // The record.
+}
+
+/**
+ * Whether a carried-file list read from a record is well formed.
+ *
+ * @param  mixed $carried
+ * @return bool
+ */
+function g2ml_updateCarriedListIsValid(mixed $carried): bool
+{
+    if (!is_array($carried) || !array_is_list($carried)) // Not a list.
+    {
+        return false; // No.
+    }
+
+    foreach ($carried as $item) // Each entry.
+    {
+        if (!is_array($item) || !isset($item['path'], $item['size'], $item['sha256']) || !is_string($item['path']) || !is_int($item['size']) || !is_string($item['sha256']) || preg_match('/^[0-9a-f]{64}$/D', $item['sha256']) !== 1) // Not the right shape.
+        {
+            return false; // No.
+        }
+
+        // Server files may have any name, so only the path's shape is checked:
+        // relative, no backslash or zero byte, and no empty, "." or ".." part.
+        if (str_starts_with($item['path'], '/') || str_contains($item['path'], '\\') || str_contains($item['path'], "\0")) // Absolute, or an odd character.
+        {
+            return false; // No.
+        }
+
+        foreach (explode('/', $item['path']) as $segment) // Each part.
+        {
+            if ($segment === '' || $segment === '.' || $segment === '..') // Empty, or a step out.
+            {
+                return false; // No.
+            }
+        }
+    }
+
+    return true; // Yes.
+}
+
+/**
+ * Use the recorded finished copy again when it is this very release (the
+ * same signed manifest, version, build and copy) and still passes the
+ * self-test. Nothing is downloaded or unpacked then.
+ *
+ * @param  array  $record         From g2ml_updateReadStagedRecord().
+ * @param  array  $paths          From g2ml_updateWorkPaths().
+ * @param  array  $manifest       The checked manifest.
+ * @param  string $manifestBytes  The signed manifest, as fetched.
+ * @param  string $channel        This copy.
+ * @return array  A result. When ok, the same data as a fresh run, with
+ *                'reused' => true. Otherwise reason 'reuse-none' (nothing
+ *                to reuse) or 'reuse-failed' (it was this release, but no
+ *                longer whole).
+ */
+function g2ml_updateReuseStaged(array $record, array $paths, array $manifest, string $manifestBytes, string $channel): array
+{
+    if (count($record) === 0) // No record.
+    {
+        return g2ml_updateRefusal('reuse-none', 'No ready copy is recorded.'); // Nothing to reuse.
+    }
+
+    if (!isset($record['version'], $record['build'], $record['channel']) || $record['version'] !== $manifest['version'] || $record['build'] !== $manifest['build'] || $record['channel'] !== $channel) // Another release, or another copy.
+    {
+        return g2ml_updateRefusal('reuse-none', 'The recorded copy is of another release.'); // Nothing to reuse.
+    }
+
+    $folder = $paths['staging'] . DIRECTORY_SEPARATOR . $record['folder']; // Its folder.
+
+    if (is_link($folder) || !is_dir($folder) || !isset($record['carried']) || !g2ml_updateCarriedListIsValid($record['carried'])) // Gone, a link, or an unreadable record.
+    {
+        return g2ml_updateRefusal('reuse-failed', 'The recorded copy of this release is missing or its record is incomplete.'); // Made again.
+    }
+
+    $kept = $folder . DIRECTORY_SEPARATOR . 'release-manifest.json'; // The manifest kept with it.
+
+    if (is_link($kept) || !is_file($kept) || !hash_equals($manifestBytes, (string) @file_get_contents($kept))) // Not the manifest just fetched.
+    {
+        return g2ml_updateRefusal('reuse-failed', 'The recorded copy was made from a different manifest.'); // Made again.
+    }
+
+    $passCode = ''; // The live copy has none.
+
+    if ($channel !== 'live') // A test copy: the code its .htaccess files carry.
+    {
+        $passPath = $folder . DIRECTORY_SEPARATOR . '.g2ml-static-pass'; // Where it is.
+
+        if (!is_link($passPath) && is_file($passPath)) // There.
+        {
+            $passCode = rtrim((string) @file_get_contents($passPath), "\n"); // The code (the self-test checks its form and the file's exact contents).
+        }
+    }
+
+    $test = g2ml_updateSelfTestStaged($folder, $manifest, $record['carried'], $passCode, $channel); // Is it still whole?
+
+    if (!$test['ok']) // No.
+    {
+        return g2ml_updateRefusal('reuse-failed', 'The recorded copy of this release no longer passes its self-test: ' . $test['message']); // Made again.
+    }
+
+    $refusedPhp = array(); // As recorded.
+    $notCarried = array(); // As recorded.
+
+    if (isset($record['refusedPhp']) && is_array($record['refusedPhp'])) // Recorded.
+    {
+        $refusedPhp = $record['refusedPhp']; // Used.
+    }
+
+    if (isset($record['notCarried']) && is_array($record['notCarried'])) // Recorded.
+    {
+        $notCarried = $record['notCarried']; // Used.
+    }
+
+    $message = 'Release ' . $manifest['version'] . ' build ' . $manifest['build'] . ' was already unpacked; the ready copy was checked again and is still whole. Nothing was downloaded and nothing on the live site has changed.'; // The answer.
+    $message .= g2ml_updateNotCarriedWords($refusedPhp, $notCarried); // Anything left behind.
+
+    return g2ml_updateResult(true, '', $message, array( // Passed.
+        'staging'    => $folder, // The ready copy.
+        'version'    => $manifest['version'], // Its version.
+        'build'      => $manifest['build'], // Its build.
+        'commit'     => $manifest['commit'], // Its commit.
+        'carried'    => $record['carried'], // Server files carried over when it was made.
+        'refusedPhp' => $refusedPhp, // PHP scripts never carried.
+        'notCarried' => $notCarried, // Big logs left behind.
+        'skipped'    => array(), // Not looked for again.
+        'phpFiles'   => $test['data']['phpFiles'], // PHP files read.
+        'reused'     => true, // Made by an earlier run.
+    )); // The answer.
+}
+
+/**
+ * Whether there is room on the disk for the download, the new copy and the
+ * server files carried into it.
+ *
+ * Needed: the larger of three times the archive, or twice the archive plus
+ * the unpacked files; plus the carried server files. When the host does not
+ * let PHP measure free space, a release whose files add up to more than
+ * G2ML_UPDATE_UNMEASURED_MAX_BYTES (64 MiB) is refused; a smaller one goes
+ * ahead, and a full disk is still caught by the checks of every write.
+ *
+ * @param  int|float|false $free           Free bytes, or false when unknown.
+ * @param  int             $archiveBytes   The archive's size.
+ * @param  int             $unpackedBytes  The release's files, added up.
+ * @param  int             $carriedBytes   The server files to carry, added up.
+ * @return array  A result. data['needed'] is the estimate.
+ */
+function g2ml_updateCheckDiskRoom(int|float|false $free, int $archiveBytes, int $unpackedBytes, int $carriedBytes): array
+{
+    $needed = max(G2ML_UPDATE_DISK_FACTOR * $archiveBytes, (2 * $archiveBytes) + $unpackedBytes) + $carriedBytes; // Bytes needed.
+
+    if ($free === false) // Not measured.
+    {
+        if ($unpackedBytes > G2ML_UPDATE_UNMEASURED_MAX_BYTES) // Too big to try blind.
+        {
+            $result = g2ml_updateRefusal('disk-space-unknown', 'This host does not let PHP measure free disk space, and this release (' . $unpackedBytes . ' bytes unpacked) is bigger than the ' . G2ML_UPDATE_UNMEASURED_MAX_BYTES . ' bytes the updater will try without measuring. Use the GitHub upload instead.'); // Refused.
+            $result['data'] = array('needed' => $needed); // The estimate.
+
+            return $result; // Refused.
+        }
+
+        return g2ml_updateResult(true, '', 'Free disk space could not be measured; the release is small enough to go ahead.', array('needed' => $needed)); // Passed.
+    }
+
+    if ($free < $needed) // Too little.
+    {
+        $result = g2ml_updateRefusal('disk-space', 'There is not enough free disk space: about ' . $needed . ' bytes are needed.'); // Refused.
+        $result['data'] = array('needed' => $needed); // The estimate.
+
+        return $result; // Refused.
+    }
+
+    return g2ml_updateResult(true, '', 'There is enough free disk space.', array('needed' => $needed)); // Passed.
+}
+
+/**
+ * Record a finished copy in staged.json, then give its folder its finished
+ * name. Only staged.json names a finished copy; a folder that still ends
+ * ".partial" was never finished. If the rename fails, the old record is put
+ * back and the folder removed.
+ *
+ * @param  array  $paths     From g2ml_updateWorkPaths().
+ * @param  string $staging   The folder, still with its ".partial" name.
+ * @param  string $final     Its finished name.
+ * @param  array  $previous  The record before this run (empty when none).
+ * @param  string $broken    A recorded copy of this release that failed its self-test ('' when none): not kept.
+ * @param  array  $manifest  The checked manifest.
+ * @param  array  $context   Facts about this copy.
+ * @param  array  $finished  data from g2ml_updateFinishStaging().
+ * @return array  A result. When ok, data['kept'] lists the copies kept.
+ */
+function g2ml_updateRecordAndRename(array $paths, string $staging, string $final, array $previous, string $broken, array $manifest, array $context, array $finished): array
+{
+    $target = $paths['staging'] . DIRECTORY_SEPARATOR . $final; // The finished name.
+    $kept   = array($final); // The newest copy first.
+
+    // The copy before it is kept too, when it was recorded, is still there and is not the broken one.
+    if (isset($previous['folder']) && $previous['folder'] !== $broken && $previous['folder'] !== $final) // A different, good copy.
+    {
+        $before = $paths['staging'] . DIRECTORY_SEPARATOR . $previous['folder']; // Its folder.
+
+        if (is_dir($before) && !is_link($before) && count($kept) < G2ML_UPDATE_KEEP_COPIES) // Still there, and room to keep it.
+        {
+            $kept[] = $previous['folder']; // Kept.
+        }
+    }
+
+    if (file_exists($target) || is_link($target)) // The finished name is taken (the random part should make this impossible).
+    {
+        g2ml_updateRemoveTree($staging); // Leave nothing half-made.
+        return g2ml_updateRefusal('record', 'The new copy\'s finished name is already taken.'); // Refused.
+    }
+
     $record = array( // What U7 needs to find the ready copy.
-        'folder'    => basename($staging), // Inside _upgrade/staging/.
-        'version'   => $manifest['version'], // The release.
-        'build'     => $manifest['build'], // Its build.
-        'commit'    => $manifest['commit'], // Its commit.
-        'channel'   => $context['copyChannel'], // The copy it was made for.
-        'stagedAt'  => $context['now'], // When.
-        'carried'   => count($finished['data']['carried']), // Server files carried over.
+        'folder'     => $final, // Inside _upgrade/staging/.
+        'version'    => $manifest['version'], // The release.
+        'build'      => $manifest['build'], // Its build.
+        'commit'     => $manifest['commit'], // Its commit.
+        'channel'    => $context['copyChannel'], // The copy it was made for.
+        'stagedAt'   => $context['now'], // When.
+        'carried'    => $finished['carried'], // Server files carried over: path, size and fingerprint.
+        'refusedPhp' => $finished['refusedPhp'], // PHP scripts in a web root, never carried.
+        'notCarried' => $finished['notCarried'], // Big logs left behind.
+        'kept'       => $kept, // Finished copies this code made and keeps, newest first.
     ); // The record.
 
-    if (!g2ml_updateWriteSmallFile($paths['record'], (string) json_encode($record, JSON_UNESCAPED_SLASHES), 0600)) // Could not be noted.
+    $oldBytes = null; // The old record, to put back if needed.
+
+    if (is_file($paths['record']) && !is_link($paths['record'])) // There is one.
+    {
+        $oldBytes = (string) @file_get_contents($paths['record']); // Kept in memory.
+    }
+
+    // A server file whose name is not valid UTF-8 is written with a stand-in
+    // character, so the record can always be written; such a copy is simply
+    // not reused later (its self-test would not find the name).
+    $json = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE); // The record as text.
+
+    if ($json === false || !g2ml_updateWriteSmallFile($paths['record'], $json, 0600)) // Could not be noted.
     {
         g2ml_updateRemoveTree($staging); // A copy nobody can find is no use.
         return g2ml_updateRefusal('record', 'The record of the ready copy could not be written.'); // Refused.
     }
 
-    return g2ml_updateResult(true, '', 'Release ' . $manifest['version'] . ' build ' . $manifest['build'] . ' is unpacked, checked and ready to be switched to. Nothing on the live site has changed.', array( // Passed.
-        'staging'  => $staging, // The new copy.
-        'version'  => $manifest['version'], // Its version.
-        'build'    => $manifest['build'], // Its build.
-        'commit'   => $manifest['commit'], // Its commit.
-        'carried'  => $finished['data']['carried'], // Server files carried over.
-        'skipped'  => $finished['data']['skipped'], // Odd entries left alone.
-        'phpFiles' => $finished['data']['phpFiles'], // PHP files read.
-    )); // The answer.
+    if (!@rename($staging, $target)) // Could not be given its finished name.
+    {
+        if ($oldBytes === null) // There was no record before.
+        {
+            @unlink($paths['record']); // None again.
+        }
+        else // There was.
+        {
+            g2ml_updateWriteSmallFile($paths['record'], $oldBytes, 0600); // Put back.
+        }
+
+        g2ml_updateRemoveTree($staging); // Leave nothing half-made.
+        return g2ml_updateRefusal('record', 'The new copy could not be given its finished name.'); // Refused.
+    }
+
+    return g2ml_updateResult(true, '', 'Recorded.', array('kept' => $kept)); // Passed.
 }
 
 /**
- * Steps 5 to 8 on the new folder: version.php, the server files, the hidden
- * pass and the self-test. The caller removes the folder on a refusal.
+ * Remove finished copies that the previous record listed and the new one
+ * does not keep. Only names this code gives, inside the staging folder, are
+ * ever removed; a folder nobody listed is left alone.
+ *
+ * @param  array $paths     From g2ml_updateWorkPaths().
+ * @param  array $previous  The record before this run (empty when none).
+ * @param  array $kept      The folders the new record keeps.
+ * @return void
+ */
+function g2ml_updateRemoveSupersededCopies(array $paths, array $previous, array $kept): void
+{
+    $listed = array(); // Folders the previous record listed.
+
+    if (isset($previous['folder']) && is_string($previous['folder'])) // Its own copy.
+    {
+        $listed[] = $previous['folder']; // Listed.
+    }
+
+    if (isset($previous['kept']) && is_array($previous['kept'])) // The copies it kept.
+    {
+        foreach ($previous['kept'] as $name) // Each one.
+        {
+            if (is_string($name)) // A name.
+            {
+                $listed[] = $name; // Listed.
+            }
+        }
+    }
+
+    foreach (array_unique($listed) as $name) // Each listed folder.
+    {
+        if (in_array($name, $kept, true) || !g2ml_updateIsStagedCopyName($name)) // Kept, or not a name this code gives.
+        {
+            continue; // Left alone.
+        }
+
+        g2ml_updateRemoveTree($paths['staging'] . DIRECTORY_SEPARATOR . $name); // Removed (a link is removed itself, never followed).
+    }
+}
+
+/**
+ * Steps 7 to 10 on the new (still ".partial") folder: version.php, the server
+ * files, the hidden pass and the self-test. The caller removes the folder on
+ * a refusal.
  *
  * @param  string $staging
  * @param  array  $manifest
  * @param  string $copyRoot
  * @param  string $channel
  * @param  array  $verified  data from g2ml_updateFetchVerifiedManifest().
- * @return array  A result. When ok, data has 'carried', 'skipped' and 'phpFiles'.
+ * @return array  A result. When ok, data has 'carried', 'refusedPhp',
+ *                'notCarried', 'skipped' and 'phpFiles'.
  */
 function g2ml_updateFinishStaging(string $staging, array $manifest, string $copyRoot, string $channel, array $verified): array
 {
-    // 5. The code says what the signature says.
+    // 7. The code says what the signature says.
     $version = g2ml_updateCheckStagedVersion($staging, $manifest); // version.php.
 
     if (!$version['ok']) // Not the signed version and build.
@@ -2310,8 +3069,8 @@ function g2ml_updateFinishStaging(string $staging, array $manifest, string $copy
         return $version; // Refused.
     }
 
-    // 6. The server's own files, read from the live site and never changed there.
-    $carry = g2ml_updateCarryProtected($copyRoot, $staging); // Copied in.
+    // 8. The server's own files, read from the live site and never changed there.
+    $carry = g2ml_updateCarryProtected($copyRoot, $staging); // Copied in, within the usual size limits.
 
     if (!$carry['ok']) // Refused.
     {
@@ -2327,7 +3086,7 @@ function g2ml_updateFinishStaging(string $staging, array $manifest, string $copy
         }
     }
 
-    // 7. The hidden pass on a test copy, with a new random code.
+    // 9. The hidden pass on a test copy, with a new random code.
     $pass = g2ml_updateWriteTestCopyPass($channel, $staging, $staging . DIRECTORY_SEPARATOR . '.g2ml-static-pass'); // Nothing for live.
 
     if (!$pass['ok']) // Refused.
@@ -2335,7 +3094,7 @@ function g2ml_updateFinishStaging(string $staging, array $manifest, string $copy
         return $pass; // With the reason.
     }
 
-    // 8. The self-test.
+    // 10. The self-test.
     $test = g2ml_updateSelfTestStaged($staging, $manifest, $carry['data']['carried'], $pass['data']['code'], $channel); // Everything checked.
 
     if (!$test['ok']) // Failed.
@@ -2343,5 +3102,11 @@ function g2ml_updateFinishStaging(string $staging, array $manifest, string $copy
         return $test; // With every problem.
     }
 
-    return g2ml_updateResult(true, '', $test['message'], array('carried' => $carry['data']['carried'], 'skipped' => $carry['data']['skipped'], 'phpFiles' => $test['data']['phpFiles'])); // Passed.
+    return g2ml_updateResult(true, '', $test['message'], array( // Passed.
+        'carried'    => $carry['data']['carried'], // Server files carried over.
+        'refusedPhp' => $carry['data']['refusedPhp'], // PHP scripts in a web root, never carried.
+        'notCarried' => $carry['data']['notCarried'], // Big logs left behind.
+        'skipped'    => $carry['data']['skipped'], // Odd entries left alone.
+        'phpFiles'   => $test['data']['phpFiles'], // PHP files read.
+    )); // The answer.
 }

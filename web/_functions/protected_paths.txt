@@ -49,7 +49,9 @@ Thumbs\.db$
 (^|/)\.vscode/
 (^|/)\.idea/
 # Files and folders that belong to the server
-auth_creds\.php$
+# The credentials file by its exact name only, so that a file such as
+# xauth_creds.php is not mistaken for it (#384, U6 review).
+(^|/)auth_creds\.php$
 (^|/)_auth_keys/
 (^|/)\.auth/
 \.install_token$

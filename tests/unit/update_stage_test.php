@@ -638,6 +638,10 @@ test('#384 U6: a good release is staged in a new private folder; server files ar
     assert_same('1.0.1', $record['version']); // The version.
     assert_same(73, $record['build']); // The build.
     assert_same('600', decoct(fileperms($work['record']) & 0777), 'the record is private'); // Private.
+    assert_same(array(basename($staging)), $record['kept'], 'the record lists the one copy it keeps'); // Kept.
+    assert_same($result['data']['carried'], $record['carried'], 'the record lists every carried file with its fingerprint'); // Listed.
+    assert_same(array(basename($staging)), _g2mlStgList($work['staging']), 'only the finished folder is left: no .partial'); // Nothing half-made.
+    assert_false($result['data']['reused'], 'made in this run'); // Fresh.
 
     _g2mlStgRm($setup['live']); // Tidy.
     _g2mlStgRm($setup['work']); // Tidy.
@@ -1122,6 +1126,269 @@ test('#384 U6: a carried file never overwrites anything in the new copy', functi
 
     _g2mlStgRm($live); // Tidy.
     _g2mlStgRm($staging); // Tidy.
+});
+
+test('#384 U6: the credentials name is matched exactly, so xauth_creds.php is not taken for it', function (): void
+{
+    assert_true(g2ml_updateIsProtectedPath('auth_creds.php'), 'at the top'); // Protected.
+    assert_true(g2ml_updateIsProtectedPath('Go2My.Link/.auth/auth_creds.php'), 'in a folder'); // Protected.
+    assert_true(g2ml_updateIsProtectedPath('Go2My.Link/x/auth_creds.php'), 'in any folder'); // Protected.
+    assert_false(g2ml_updateIsProtectedPath('Go2My.Link/x/xauth_creds.php'), 'another name ending the same way'); // Not protected.
+    assert_false(g2ml_updateIsCarriedPath('Go2My.Link/x/xauth_creds.php'), 'so it is not carried'); // Not carried.
+    assert_same('', g2ml_updateCheckEntryName('Go2My.Link/x/xauth_creds.php'), 'and a release may hold it'); // Allowed.
+});
+
+test('#384 U6: a PHP script among the server files in a public web folder is never carried, and is named', function (): void
+{
+    foreach (array('Go2My.Link/public_html/a.php', 'Go2My.Link/public_html/.well-known/x/b.PHP5', 'G2My.Link/public_html/c.phtml', 'Lnks.page/Public_HTML/d.phar', 'Go2My.Link/_admin/public_html/e.pht') as $path) // Scripts in a web root.
+    {
+        assert_true(g2ml_updateIsRefusedCarryPath($path), $path); // Refused.
+    }
+
+    foreach (array('Go2My.Link/.auth/auth_creds.php', 'Go2My.Link/public_html/a.txt', 'Go2My.Link/public_html.php', 'Go2My.Link/public_html/.htpasswd') as $path) // Not scripts in a web root.
+    {
+        assert_false(g2ml_updateIsRefusedCarryPath($path), $path); // Carried as usual.
+    }
+
+    $setup = _g2mlStgSetup(); // A good release.
+    _g2mlStgPut($setup['live'], 'Go2My.Link/public_html/.well-known/acme-challenge/shell.php', "<?php\n// Planted.\n"); // Inside a carried folder.
+    _g2mlStgPut($setup['live'], 'Go2My.Link/public_html/.well-known/x.PHTML', "<?php\n// Planted.\n"); // A carried file of its own.
+    _g2mlStgPut($setup['live'], 'Go2My.Link/.auth/helper.php', "<?php\n// The server's own, outside the web root.\n", 0600); // Carried.
+
+    $log    = array(); // Small downloads.
+    $zipLog = array(); // Archive downloads.
+    $result = g2ml_updateStageRelease(_g2mlStgOffer('1.0.1', 73), $setup['live'], $setup['context'], _g2mlStgFetcher($setup['small'], $log), _g2mlStgFileFetcher($setup['files'], $zipLog)); // Stage it.
+
+    assert_true($result['ok'], 'staged: ' . $result['reason'] . ' ' . $result['message']); // Worked.
+
+    $refused = $result['data']['refusedPhp']; // Named.
+    sort($refused); // A fixed order.
+    assert_same(array('Go2My.Link/public_html/.well-known/acme-challenge/shell.php', 'Go2My.Link/public_html/.well-known/x.PHTML'), $refused, 'both scripts are named'); // Named.
+    assert_contains('NOT copied', $result['message'], 'the message says so'); // Said.
+
+    $staging = $result['data']['staging']; // The new copy.
+    assert_false(file_exists($staging . '/Go2My.Link/public_html/.well-known/acme-challenge/shell.php'), 'the planted script is not in the new copy'); // Not copied.
+    assert_false(file_exists($staging . '/Go2My.Link/public_html/.well-known/x.PHTML'), 'nor the other'); // Not copied.
+    assert_true(is_file($staging . '/Go2My.Link/public_html/.well-known/acme-challenge/token123'), 'the certificate check beside it is'); // Copied.
+    assert_true(is_file($staging . '/Go2My.Link/.auth/helper.php'), 'a PHP file outside a web root is carried'); // Copied.
+
+    $record = json_decode((string) file_get_contents(g2ml_updateWorkPaths($setup['live'])['record']), true); // The record.
+    $named  = $record['refusedPhp']; // Named there too.
+    sort($named); // A fixed order.
+    assert_same($refused, $named, 'staged.json names them too'); // Recorded.
+
+    _g2mlStgRm($setup['live']); // Tidy.
+    _g2mlStgRm($setup['work']); // Tidy.
+});
+
+test('#384 U6: carried files have size limits: a big log is left behind, anything else too big refuses', function (): void
+{
+    $live = _g2mlStgLiveCopy(); // error_log is 13 bytes; the .mmdb file is 1,000 bytes.
+
+    $plan = g2ml_updatePlanCarry($live); // The usual limits.
+    assert_true($plan['ok']); // Fine.
+    assert_same(array(), $plan['data']['notCarried'], 'nothing left behind'); // All carried.
+    assert_true($plan['data']['bytes'] > 1000, 'the bytes are added up'); // Counted.
+
+    $plan = g2ml_updatePlanCarry($live, array('log' => 5)); // A tiny log limit.
+    assert_true($plan['ok']); // Still fine.
+    assert_same(array('Go2My.Link/public_html/error_log'), $plan['data']['notCarried'], 'the big log is left behind'); // Left.
+
+    $plan = g2ml_updatePlanCarry($live, array('file' => 999)); // Smaller than the .mmdb file.
+    assert_same('carry-too-large', $plan['reason'], 'a too-big server file refuses'); // Refused.
+
+    $plan = g2ml_updatePlanCarry($live, array('total' => 1000)); // Smaller than all of them together.
+    assert_same('carry-too-large', $plan['reason'], 'too much in all refuses'); // Refused.
+
+    $staging = _g2mlStgTemp(); // A new copy.
+    $carry   = g2ml_updateCarryProtected($live, $staging, array('log' => 5)); // Copy with the tiny log limit.
+    assert_true($carry['ok']); // Worked.
+    assert_false(file_exists($staging . '/Go2My.Link/public_html/error_log'), 'the big log was not copied'); // Not copied.
+    assert_true(is_file($staging . '/_libraries/maxminddb/GeoLite2-Country.mmdb'), 'the rest was'); // Copied.
+
+    _g2mlStgRm($staging); // Tidy.
+    _g2mlStgRm($live); // Tidy.
+
+    // The whole job, with the real limits: a 6 MiB log is left behind ...
+    $setup = _g2mlStgSetup(); // A good release.
+    _g2mlStgPut($setup['live'], 'Go2My.Link/public_html/error_log', str_repeat("an error\n", 700000)); // About 6 MiB.
+
+    $log    = array(); // Small downloads.
+    $zipLog = array(); // Archive downloads.
+    $result = g2ml_updateStageRelease(_g2mlStgOffer('1.0.1', 73), $setup['live'], $setup['context'], _g2mlStgFetcher($setup['small'], $log), _g2mlStgFileFetcher($setup['files'], $zipLog)); // Stage it.
+
+    assert_true($result['ok'], 'staged: ' . $result['reason'] . ' ' . $result['message']); // Worked.
+    assert_same(array('Go2My.Link/public_html/error_log'), $result['data']['notCarried'], 'the big log is named'); // Named.
+    assert_false(file_exists($result['data']['staging'] . '/Go2My.Link/public_html/error_log'), 'and not copied'); // Not copied.
+
+    // ... and a server file over 128 MiB refuses before anything is downloaded.
+    $big = fopen($setup['live'] . '/_libraries/maxminddb/Huge.mmdb', 'xb'); // A new file.
+    ftruncate($big, G2ML_UPDATE_CARRY_FILE_BYTES + 1); // One byte over the limit (a sparse file, so no real disk is used).
+    fclose($big); // Closed.
+
+    $offer  = _g2mlStgAddRelease($setup, '1.0.2', 74); // A newer release, so the ready copy is not simply reused.
+    $zipLog = array(); // Archive downloads.
+    $result = g2ml_updateStageRelease($offer, $setup['live'], $setup['context'], _g2mlStgFetcher($setup['small'], $log), _g2mlStgFileFetcher($setup['files'], $zipLog)); // Try.
+
+    assert_same('carry-too-large', $result['reason'], $result['message']); // Refused.
+    assert_same(array(), $zipLog, 'nothing was downloaded'); // Not fetched.
+
+    _g2mlStgRm($setup['live']); // Tidy.
+    _g2mlStgRm($setup['work']); // Tidy.
+});
+
+// ============================================================================
+// Half-made copies, reuse, and how many copies are kept
+// ============================================================================
+
+/**
+ * Build another release with the same key and add its addresses to a setup.
+ *
+ * @return array  The offer for it.
+ */
+function _g2mlStgAddRelease(array &$setup, string $version, int $build): array
+{
+    $release = _g2mlStgRelease($setup['work'], $version, $build, $setup['key']); // Built.
+    $urls    = _g2mlStgUrls($version, $build); // Its addresses.
+
+    $setup['small'][$urls['manifest']] = $release['bytes']; // The manifest.
+    $setup['small'][$urls['sig']]      = $release['sig']; // Its signature.
+    $setup['files'][$urls['zip']]      = (string) file_get_contents($release['zip']); // The archive.
+
+    return _g2mlStgOffer($version, $build); // The offer.
+}
+
+/** One staging run with a setup's answers; the archive requests are added to $zipLog. */
+function _g2mlStgRun(array $setup, array $offer, array &$zipLog): array
+{
+    $log = array(); // Small downloads.
+
+    return g2ml_updateStageRelease($offer, $setup['live'], $setup['context'], _g2mlStgFetcher($setup['small'], $log), _g2mlStgFileFetcher($setup['files'], $zipLog)); // The answer.
+}
+
+test('#384 U6: a run that stops part-way leaves only a .partial folder, which the next run removes', function (): void
+{
+    $setup = _g2mlStgSetup('1.0.1', 73, array('Go2My.Link/public_html/broken.php' => "<?php\nif (\n")); // Fails its self-test after unpacking.
+    $work  = g2ml_updateWorkPaths($setup['live']); // The work folder.
+
+    $zipLog = array(); // Archive downloads.
+    $result = _g2mlStgRun($setup, _g2mlStgOffer('1.0.1', 73), $zipLog); // Refused part-way.
+
+    assert_same('self-test', $result['reason']); // Refused after unpacking.
+    assert_same(array(), _g2mlStgList($work['staging']), 'nothing is left: no finished name and no .partial'); // Nothing.
+    assert_false(file_exists($work['record']), 'no record names a copy'); // No record.
+
+    // A run that died outright (a timeout, say) after unpacking leaves its
+    // .partial folder; staged.json never named it.
+    $setup2 = _g2mlStgSetup(); // A good release.
+    $work2  = g2ml_updateWorkPaths($setup2['live']); // Its work folder.
+    _g2mlStgPut($work2['staging'], '1.0.1-build73-0badf00d.partial/_functions/version.php', "<?php\n"); // Left by the run that died.
+    _g2mlStgPut($work2['staging'], 'notes/kept.txt', 'not ours'); // A folder this code never names.
+    _g2mlStgPut($work2['downloads'], 'go2mylink-1.0.0-build70.zip.part', 'half'); // An unfinished download of another release.
+    _g2mlStgPut($work2['downloads'], 'other.txt', 'not ours'); // Not a name this code gives.
+
+    $zipLog = array(); // Archive downloads.
+    $result = _g2mlStgRun($setup2, _g2mlStgOffer('1.0.1', 73), $zipLog); // The next run.
+
+    assert_true($result['ok'], 'staged: ' . $result['reason'] . ' ' . $result['message']); // Worked.
+    $names = _g2mlStgList($work2['staging']); // What is left.
+    sort($names); // A fixed order.
+    assert_same(array(basename($result['data']['staging']), 'notes'), $names, 'the .partial folder is gone; the folder nobody named is left alone'); // Tidied.
+    assert_same(array('other.txt'), _g2mlStgList($work2['downloads']), 'the stale download is gone; the other file is left alone'); // Tidied.
+
+    _g2mlStgRm($setup['live']); // Tidy.
+    _g2mlStgRm($setup['work']); // Tidy.
+    _g2mlStgRm($setup2['live']); // Tidy.
+    _g2mlStgRm($setup2['work']); // Tidy.
+});
+
+test('#384 U6: a ready copy of the same release is used again while it still passes its self-test', function (): void
+{
+    $setup = _g2mlStgSetup(); // A good release.
+    $work  = g2ml_updateWorkPaths($setup['live']); // The work folder.
+
+    $zipLog = array(); // Archive downloads.
+    $first  = _g2mlStgRun($setup, _g2mlStgOffer('1.0.1', 73), $zipLog); // Made.
+    $second = _g2mlStgRun($setup, _g2mlStgOffer('1.0.1', 73), $zipLog); // Asked again.
+
+    assert_true($second['ok'], 'reused: ' . $second['reason'] . ' ' . $second['message']); // Worked.
+    assert_true($second['data']['reused'], 'used again'); // Reused.
+    assert_same($first['data']['staging'], $second['data']['staging'], 'the same folder'); // Same.
+    assert_same(1, count($zipLog), 'the archive was downloaded once only'); // Once.
+    assert_same($first['data']['carried'], $second['data']['carried'], 'the same carried files'); // Same.
+    assert_same(array(basename($first['data']['staging'])), _g2mlStgList($work['staging']), 'no second copy'); // One copy.
+
+    // A copy that has changed since is not used: a new one is made, and the broken one removed.
+    file_put_contents($first['data']['staging'] . '/assets/readme.txt', 'changed'); // Damaged.
+    $third = _g2mlStgRun($setup, _g2mlStgOffer('1.0.1', 73), $zipLog); // Asked again.
+
+    assert_true($third['ok'], 'made again: ' . $third['reason'] . ' ' . $third['message']); // Worked.
+    assert_false($third['data']['reused'], 'made fresh'); // Not reused.
+    assert_same(2, count($zipLog), 'the archive was downloaded again'); // Twice.
+    assert_same(array(basename($third['data']['staging'])), _g2mlStgList($work['staging']), 'the broken copy is removed'); // Only the new one.
+
+    _g2mlStgRm($setup['live']); // Tidy.
+    _g2mlStgRm($setup['work']); // Tidy.
+
+    // A test copy is reused too (its hidden-pass code is read back from the copy).
+    $alpha  = _g2mlStgSetup('1.0.1-alpha.1', 73, array(), array('currentVersion' => '1.0.0-alpha.1', 'copyChannel' => 'alpha')); // An alpha copy.
+    $zipLog = array(); // Archive downloads.
+    $first  = _g2mlStgRun($alpha, _g2mlStgOffer('1.0.1-alpha.1', 73), $zipLog); // Made.
+    $second = _g2mlStgRun($alpha, _g2mlStgOffer('1.0.1-alpha.1', 73), $zipLog); // Asked again.
+
+    assert_true($first['ok'] && $second['ok'], 'both worked: ' . $second['reason'] . ' ' . $second['message']); // Worked.
+    assert_true($second['data']['reused'], 'the alpha copy is used again'); // Reused.
+    assert_same(1, count($zipLog), 'downloaded once'); // Once.
+
+    _g2mlStgRm($alpha['live']); // Tidy.
+    _g2mlStgRm($alpha['work']); // Tidy.
+});
+
+test('#384 U6: at most the two newest copies are kept; a folder this code never listed is left alone', function (): void
+{
+    $setup  = _g2mlStgSetup(); // Release 1.0.1 build 73.
+    $work   = g2ml_updateWorkPaths($setup['live']); // The work folder.
+    $second = _g2mlStgAddRelease($setup, '1.0.2', 74); // Another.
+    $third  = _g2mlStgAddRelease($setup, '1.0.3', 75); // And another.
+    _g2mlStgPut($work['staging'], '1.0.0-build70-0badf00d/assets/readme.txt', 'made by hand'); // Looks like ours, but no record lists it.
+
+    $zipLog = array(); // Archive downloads.
+    $a = _g2mlStgRun($setup, _g2mlStgOffer('1.0.1', 73), $zipLog); // The first.
+    $b = _g2mlStgRun($setup, $second, $zipLog); // The second.
+
+    assert_true($a['ok'] && $b['ok'], 'both staged: ' . $b['reason'] . ' ' . $b['message']); // Worked.
+    $record = json_decode((string) file_get_contents($work['record']), true); // The record.
+    assert_same(array(basename($b['data']['staging']), basename($a['data']['staging'])), $record['kept'], 'two kept, newest first'); // Two.
+    assert_true(is_dir($a['data']['staging']), 'the one before is still there'); // Kept.
+
+    $c = _g2mlStgRun($setup, $third, $zipLog); // The third.
+
+    assert_true($c['ok'], 'staged: ' . $c['reason'] . ' ' . $c['message']); // Worked.
+    $names = _g2mlStgList($work['staging']); // What is left.
+    sort($names); // A fixed order.
+    $expected = array(basename($c['data']['staging']), basename($b['data']['staging']), '1.0.0-build70-0badf00d'); // The two newest, and the unlisted one.
+    sort($expected); // The same order.
+    assert_same($expected, $names, 'the oldest listed copy is removed; the unlisted one is left alone'); // Tidied.
+
+    _g2mlStgRm($setup['live']); // Tidy.
+    _g2mlStgRm($setup['work']); // Tidy.
+});
+
+test('#384 U6: the disk check adds in the carried files, and refuses a big release when space cannot be measured', function (): void
+{
+    $room = g2ml_updateCheckDiskRoom(1000000, 100, 1000, 500); // Plenty.
+    assert_true($room['ok']); // Fine.
+    assert_same(max(300, 200 + 1000) + 500, $room['data']['needed'], 'the carried files are added in'); // The estimate.
+
+    $room = g2ml_updateCheckDiskRoom(1699, 100, 1000, 500); // One byte short.
+    assert_same('disk-space', $room['reason']); // Refused.
+
+    $room = g2ml_updateCheckDiskRoom(false, 100, G2ML_UPDATE_UNMEASURED_MAX_BYTES, 500); // Not measured, at the limit.
+    assert_true($room['ok'], 'a release at the limit goes ahead when space cannot be measured'); // Fine.
+
+    $room = g2ml_updateCheckDiskRoom(false, 100, G2ML_UPDATE_UNMEASURED_MAX_BYTES + 1, 500); // Not measured, over the limit.
+    assert_same('disk-space-unknown', $room['reason'], 'a bigger one is refused'); // Refused.
+    assert_same(67108864, G2ML_UPDATE_UNMEASURED_MAX_BYTES, 'the limit is 64 MiB'); // The stated number.
 });
 
 // ============================================================================

@@ -2016,10 +2016,21 @@ anything.
   version and build the signed channel list named. Downloads the archive to disk (never more than its signed
   size, only from the GitHub hosts above, also after a redirect) and checks its fingerprint. A download cut short
   carries on from where it stopped the next time. Unpacks it one file at a time into a **new** folder,
-  `_upgrade/staging/<version>-build<N>-<random>/`, checking every entry first. Checks that the new
+  `_upgrade/staging/<version>-build<N>-<random>.partial/`, checking every entry first. Checks that the new
   `version.php` says the signed version and build. Copies the server's own files into it (below). For a test
   copy, writes the hidden-pass rule into the four `.htaccess` files with a new code, exactly as
-  `scripts/test-copy-pass.sh` does. Then tests the new copy and records it in `_upgrade/staged.json`.
+  `scripts/test-copy-pass.sh` does. Then tests the new copy, records it in `_upgrade/staged.json`, and only
+  then renames the folder to drop the `.partial` ending.
+- **Only `staged.json` names a finished copy.** The switch (U7) must find the ready copy through
+  `_upgrade/staged.json` and nothing else, never by looking at folder names. A folder still ending `.partial`
+  was never finished (the run stopped part-way, for example on a time limit); the next run removes it, and
+  removes unfinished downloads of other releases too.
+- **Asking again reuses the ready copy.** When `staged.json` already names a copy of the same release (the same
+  signed manifest, for the same copy) and that copy still passes the self-test, it is used again and nothing is
+  downloaded. A copy that no longer passes is made afresh and the broken one removed.
+- **At most two copies are kept**: the newest and the one before it. `staged.json` lists them under `kept`; when a
+  new copy is recorded, an older one that this code made and listed is removed. A folder nobody listed is left
+  alone. When U7 moves a ready copy out of `_upgrade/staging/`, it must update `staged.json` in the same step.
 - **What it refuses in an archive.** Links, folders, entries the signed manifest does not list, the same name
   twice, names that differ only in capital letters (files or folders), absolute paths and `..`, anything outside
   the release's folders (`Go2My.Link`, `G2My.Link`, `Lnks.page`, `_functions`, `_includes`, `_libraries`,
@@ -2032,15 +2043,25 @@ anything.
   Items at the top of the copy (`_auth_keys/`, `_uploads/`, `_backups/`, `_logs/`, `_sessions/`,
   `.g2ml-channel` and so on) are not copied: they stay where they are. A link anywhere inside the release's
   folders on the live site stops the job, so that a person can look at it first.
+- **What is never copied from the server.** A PHP script (`.php`, `.php5`, `.phtml`, `.pht`, `.phar`) found
+  among the server files inside a public web folder (`public_html`), for example under `.well-known/`. The
+  release never contains such a file there, so copying it would let something planted on the server run again
+  from the new copy. It is left behind, named in the answer, in `staged.json` and in one line of the server's
+  log, for a person to look at.
+- **Size limits on the server files.** A log file (`error_log`, `*.log`) over 5 MiB is not copied (the old copy
+  keeps it) and is named. Any other server file over 128 MiB, or all of them together over 512 MiB, stops the
+  job before anything is downloaded, because something is wrong.
 - **The self-test.** Every listed file is there with its signed fingerprint; every PHP file is read by the
   running PHP as PHP (without running it, and without a command line); the files every release needs are
   there; the list of database steps matches its signed fingerprint and loads; every copied server file arrived
   intact; nothing else is in the folder and nothing in it is a link.
 - **Room.** It wants free disk space of three times the archive, or twice the archive plus the unpacked files,
-  whichever is more, where PHP is allowed to measure it. Each request downloads for at most 25 seconds.
+  whichever is more, **plus** the server files it will copy in. Where the host does not let PHP measure free
+  space, a release whose files add up to more than **64 MiB** is refused (today's whole site folder, server
+  files included, is about 21.6 MB, so a normal release still goes ahead). Each request downloads for at most
+  25 seconds.
 - **Needs** the `zip` extension as well as `sodium`. Without either, the GitHub upload still works.
-- **Not done here.** Removing older prepared copies (each successful run leaves its own folder), and copying
-  again any server file written after the copy was prepared, are left to U7 and U8.
+- **Not done here.** Copying again any server file written after the copy was prepared is left to U7.
 
 #### ⚙️ The plan engine — how the coming wizard will run the SQL steps (#383, W4)
 

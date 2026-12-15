@@ -36,6 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scripts/test-copy-pass.sh` that a test proves gives the same bytes. A self-test then reads every PHP file as PHP
   (without running it), checks the required files, the step list and the copied files, and finds anything unexpected.
 - 🔧 `_upgrade/` is now in the upload's "never touch" list as well as never being in a release (`protected_paths.txt`).
+- 🔒 After the first review: a copy is made under a `.partial` name and renamed only after it passes its self-test
+  and `_upgrade/staged.json` names it (the switch must trust only that file); half-made copies and unfinished
+  downloads of other releases are removed by the next run. Asking again for the same release reuses the ready copy
+  while it still passes its self-test, and at most the two newest copies are kept. Server files have size limits
+  (a log over 5 MiB is left behind; any other file over 128 MiB, or 512 MiB in all, stops the job) and count
+  towards the disk estimate; where free space cannot be measured, a release over 64 MiB is refused. A PHP script
+  among the server files in a public web folder is never copied and is named instead. The credentials pattern in
+  `protected_paths.txt` now matches `auth_creds.php` exactly, so `xauth_creds.php` is not taken for it.
 - ⚠️ Not yet reviewed. The real downloader (`g2ml_updateHttpDownload()`) was not run against GitHub; tests use fake
   fetchers.
 
