@@ -30,7 +30,7 @@
 # Must-pass steps are syntax-level checks (JS parse, JSON validity, PHP lint)
 # plus PHPStan (level 5), all known-green on the current tree (#76). The old
 # advisory PHP_CodeSniffer step is gone (its PSR-12 rules disagreed with the
-# house style). The house-style check is "House style (shorthand baseline)" in
+# house style). The house-style check is "House style (shorthand, headers and comments baseline)" in
 # quality.yml (#341).
 #
 # @package    Go2My.Link

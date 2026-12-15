@@ -13,8 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   method with no `/** */` block directly above it, and a group of code lines (lines between blank lines) with no comment
   on one of its lines or directly above it (D-053, D-156).
 - 🔄 The check now reads `tests/` as well as `web/` (copied libraries, secrets and `vendor` folders are still left out).
-- 🔄 The baseline was written again once, as a reviewed exception, because these changes make the totals rise for the first
-  time (now 18,328). A later rise is still refused; `--allow-rise` exists only for such a reviewed exception.
+- 🔒 The check now also fails when the baseline file in a branch is higher than the one on the branch it goes into, so a
+  raised baseline cannot get through. The `--write-baseline` refusal stays, and a rewrite keeps the existing note.
+- 🔄 Reading the rules more exactly: empty lines inside plain HTML count as blank lines (so each block of a page
+  template needs its own comment); a header may follow `declare(strict_types=1);`; `scripts/` is scanned too; and groups
+  that only hold `declare`/`use`/`require` lines, a lone final `return`, or closers such as `});` need no comment.
+- 🔄 The job is now named "House style (shorthand, headers and comments baseline)".
 - 🔧 `web/assets/index.php` and `web/assets/BrandKit/index.php` now carry the standard copyright header.
 - ✨ New unit tests for each kind and for the wider scan. The tests that run PHP_CodeSniffer say NOT RUN when no phar is
   available.

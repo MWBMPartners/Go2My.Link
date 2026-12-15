@@ -11,7 +11,7 @@
 # More of the checks the owner's standing rules ask for (.llm-rules/standards/
 # B11-automated-checks.md). The full list is in docs/CI_CHECKS.md.
 #
-# MEANT TO BLOCK: "Copied libraries listed" and "House style (shorthand baseline)". It needs no network and was
+# MEANT TO BLOCK: "Copied libraries listed" and "House style (shorthand, headers and comments baseline)". It needs no network and was
 # tried on a developer's machine. A job only blocks a merge once the owner adds
 # it to a ruleset as a required check.
 #
@@ -93,13 +93,17 @@ jobs:
       - name: Compare the library list with the files
         run: php scripts/ci-check-libraries.php files
 
-  # House style (D-053, #341): shorthand in web/ (??, match, ternaries, ifs
-  # without braces, alternative syntax, short tags). The count per file and kind
-  # may only go down, against .github/lint/house-style-baseline.json. Blocking
-  # from the start because the baseline was taken from the code as it stands.
+  # House style (D-053, D-156, #341, #336): shorthand (??, match, ternaries, ifs
+  # without braces, alternative syntax, short tags), a copyright header on every
+  # file, a doc block above every function and a comment in every group of
+  # lines, in web/, tests/ and scripts/. The count per file and kind may only go
+  # down, against .github/lint/house-style-baseline.json. Two things are checked:
+  # the code against the baseline, and the baseline against the target branch's
+  # copy (so a raised baseline cannot get through). Blocking from the start
+  # because the baseline was taken from the code as it stands.
   # #336 brings the baseline to empty, then deletes the baseline and the script.
   house-style:
-    name: House style (shorthand baseline)
+    name: House style (shorthand, headers and comments baseline)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -110,6 +114,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
@@ -121,8 +126,22 @@ jobs:
           curl -fsSL "https://github.com/PHPCSStandards/PHP_CodeSniffer/releases/download/${PHPCS_VERSION}/phpcs.phar" -o phpcs.phar
           echo "${PHPCS_SHA256}  phpcs.phar" | sha256sum --check --strict
 
-      - name: Compare the shorthand count with the baseline
+      - name: Compare the counts with the baseline
         run: php scripts/ci-house-style.php --phpcs=phpcs.phar
+
+      # The baseline in this branch may not be higher than the one on the branch
+      # it goes into (a pull request's target, or alpha for a push). Where the
+      # target has no baseline yet (first introduction) this passes and says so.
+      - name: The baseline must not be higher than the target branch's
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          BASE="${BASE_REF:-alpha}"
+          if git show "origin/${BASE}:.github/lint/house-style-baseline.json" > base-baseline.json 2>/dev/null; then
+            php scripts/ci-house-style.php --compare-base=base-baseline.json
+          else
+            echo "origin/${BASE} has no .github/lint/house-style-baseline.json (first introduction), so there is nothing to compare with."
+          fi
 
   # On a pull request or push a finding only warns. The weekly scan in
   # security-scan.yml fails its run on a finding, so that it is noticed.

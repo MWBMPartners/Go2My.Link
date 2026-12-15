@@ -14,7 +14,7 @@
      Reports the shorthand PHP the project does not allow, and (#336) three
     comment rules: a copyright header on every file, a doc block above every
     named function, and a comment in every group of lines (D-053, D-156). It
-    scans web/ and tests/. It does NOT judge
+    scans web/, tests/ and scripts/. It does NOT judge
      layout (the old PSR-12 rules disagreed with the project's Allman braces
      and were removed). Run by scripts/ci-house-style.php, which compares the
      counts with .github/lint/house-style-baseline.json.
@@ -29,6 +29,7 @@
     <!-- Paths are relative to the repository root, where the check is run. -->
     <file>web</file>
     <file>tests</file>
+    <file>scripts</file>
 
     <!-- Copied libraries and secrets are not ours to restyle. -->
     <exclude-pattern>web/_libraries/*</exclude-pattern>

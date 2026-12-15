@@ -20,8 +20,17 @@
  *
  * A group passes when any line of it has a comment, or when a comment sits on
  * the line directly above it (which, because a group has no blank lines in it,
- * makes that comment part of the group). Each group with no comment is one
- * finding, reported on its first statement line.
+ * makes that comment part of the group). The doc block above a function counts
+ * as the comment for the first group of its body when nothing separates them.
+ * Each group with no comment is one finding, reported on its first statement
+ * line.
+ *
+ * Not counted, because a comment there would say nothing (B01):
+ *   - a group made only of declare, namespace, use, require, require_once,
+ *     include or include_once statements;
+ *   - a lone return statement directly before the closing brace of a function;
+ *   - lines made only of closers, such as }  or  }); .
+ * Lines inside inline HTML that are empty count as blank lines.
  *
  * Reported as HouseStyle.Comments.GroupComment.Missing.
  *
@@ -70,12 +79,16 @@ class GroupCommentSniff implements Sniff
         $tokens      = $phpcsFile->getTokens(); // Every token in the file.
         $neutral     = array(T_WHITESPACE, T_DOC_COMMENT_WHITESPACE); // Tokens that make a line blank.
         $markers     = array(T_OPEN_TAG, T_CLOSE_TAG, T_INLINE_HTML); // Lines that are not statements and not comments.
-        $classLike   = array(T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM); // Scopes whose own members are not statements.
+        $closers     = array(T_CLOSE_CURLY_BRACKET, T_CLOSE_PARENTHESIS, T_CLOSE_SQUARE_BRACKET, T_CLOSE_SHORT_ARRAY, T_SEMICOLON, T_COMMA); // Tokens that alone do not need a comment.
+        $classLike   = array(T_CLASS, T_ANON_CLASS, T_INTERFACE, T_TRAIT, T_ENUM); // Scopes whose own members are not statements.
+        $exemptWords = array(T_DECLARE, T_NAMESPACE, T_USE, T_REQUIRE, T_REQUIRE_ONCE, T_INCLUDE, T_INCLUDE_ONCE); // Statements that need no comment.
         $commentCode = array(T_COMMENT, T_DOC_COMMENT_OPEN_TAG, T_DOC_COMMENT_CLOSE_TAG, T_DOC_COMMENT_STAR, T_DOC_COMMENT_STRING, T_DOC_COMMENT_TAG); // Comment tokens.
         $filled      = array(); // Line => true when anything is on it.
         $commented   = array(); // Line => true when a comment is on it.
         $statement   = array(); // Line => token position of the first statement token on it.
+        $exemptLine  = array(); // Line => true when its statement is one that needs no comment.
         $lastLine    = 1; // The last line seen.
+        $inExempt    = false; // Whether we are inside a declare, use, require or similar statement.
 
         foreach ($tokens as $index => $token) // One token at a time.
         {
@@ -84,12 +97,11 @@ class GroupCommentSniff implements Sniff
                 continue; // Does not fill a line.
             }
 
-            $content   = rtrim($token['content'], "\r\n"); // Without its closing line break.
             $startLine = $token['line']; // Where it starts.
-            $endLine   = $startLine + substr_count($content, "\n"); // Where it ends.
             $isComment = in_array($token['code'], $commentCode, true); // Whether it is a comment.
             $isMarker  = in_array($token['code'], $markers, true); // Whether it is a tag or plain HTML.
             $isMember  = false; // Whether it is a class member heading.
+            $isCloser  = in_array($token['code'], $closers, true); // Whether it is only a closer.
 
             if (!$isComment && !$isMarker) // Real code.
             {
@@ -104,7 +116,40 @@ class GroupCommentSniff implements Sniff
                         $isMember = true; // A member, not a statement.
                     }
                 }
+
+                if (!$inExempt && in_array($token['code'], $exemptWords, true) === true) // The start of a declare, use or require statement.
+                {
+                    $previous = $phpcsFile->findPrevious(T_WHITESPACE, $index - 1, null, true); // The token before.
+
+                    if ($token['code'] !== T_USE || $previous === false || $tokens[$previous]['code'] !== T_CLOSE_PARENTHESIS) // Not the "use" of a closure.
+                    {
+                        $inExempt = true; // From here to the semicolon.
+                    }
+                }
             }
+
+            if ($token['code'] === T_INLINE_HTML) // Plain HTML: only its non-empty lines are filled.
+            {
+                $parts = explode("\n", $token['content']); // Its lines.
+
+                foreach ($parts as $offset => $part) // One line at a time.
+                {
+                    if (trim($part) !== '') // Something on it.
+                    {
+                        $filled[$startLine + $offset] = true; // Not blank.
+
+                        if ($startLine + $offset > $lastLine) // Further down than before.
+                        {
+                            $lastLine = $startLine + $offset; // Keep the last line.
+                        }
+                    }
+                }
+
+                continue; // Done with this token.
+            }
+
+            $content = rtrim($token['content'], "\r\n"); // Without its closing line break.
+            $endLine = $startLine + substr_count($content, "\n"); // Where it ends.
 
             for ($line = $startLine; $line <= $endLine; $line = $line + 1) // Every line the token touches.
             {
@@ -114,10 +159,23 @@ class GroupCommentSniff implements Sniff
                 {
                     $commented[$line] = true; // Remember it.
                 }
-                elseif (!$isMarker && !$isMember && !isset($statement[$line])) // The first statement token on this line.
+                elseif (!$isMarker && !$isMember && !$isCloser) // Something that is a statement.
                 {
-                    $statement[$line] = $index; // Remember where.
+                    if (!isset($statement[$line])) // The first one on this line.
+                    {
+                        $statement[$line] = $index; // Remember where.
+                    }
+
+                    if ($inExempt) // Part of a declare, use or require statement.
+                    {
+                        $exemptLine[$line] = true; // Remember.
+                    }
                 }
+            }
+
+            if (!$isComment && !$isMarker && $token['code'] === T_SEMICOLON) // A statement ends.
+            {
+                $inExempt = false; // Back to normal.
             }
 
             if ($endLine > $lastLine) // Further down than before.
@@ -128,6 +186,8 @@ class GroupCommentSniff implements Sniff
 
         $groupStatement = null; // First statement token of the current group.
         $groupCommented = false; // Whether the current group has a comment.
+        $groupAllExempt = true; // Whether every statement line is a declare, use or require.
+        $groupLastLine  = 0; // The last statement line of the group.
 
         for ($line = 1; $line <= $lastLine + 1; $line = $line + 1) // Every line, plus one blank at the end to close the last group.
         {
@@ -138,21 +198,68 @@ class GroupCommentSniff implements Sniff
                     $groupCommented = true; // The group is covered.
                 }
 
-                if ($groupStatement === null && isset($statement[$line])) // The first statement line of the group.
+                if (isset($statement[$line])) // It has a statement.
                 {
-                    $groupStatement = $statement[$line]; // Remember it.
+                    if ($groupStatement === null) // The first statement line of the group.
+                    {
+                        $groupStatement = $statement[$line]; // Remember it.
+                    }
+
+                    if (!isset($exemptLine[$line])) // Not a declare, use or require.
+                    {
+                        $groupAllExempt = false; // The group is not exempt.
+                    }
+
+                    $groupLastLine = $line; // The latest statement line.
                 }
             }
             else // A blank line ends the group.
             {
-                if ($groupStatement !== null && $groupCommented === false) // Statements and no comment.
+                if ($groupStatement !== null && $groupCommented === false && $groupAllExempt === false && $this->isLoneFinalReturn($phpcsFile, $groupStatement, $groupLastLine) === false) // Statements, no comment, no exemption.
                 {
                     $phpcsFile->addError('This group of lines has no comment. Put a comment on one of its lines or on the line directly above it (D-156).', $groupStatement, 'Missing'); // Report it.
                 }
 
                 $groupStatement = null; // Start a new group.
                 $groupCommented = false; // With no comment yet.
+                $groupAllExempt = true; // And nothing against the exemption yet.
             }
         }
+    }
+
+    /**
+     * Whether a group is one return statement directly before a function's closing brace.
+     *
+     * @param  File $phpcsFile The file being checked.
+     * @param  int  $first     The group's first statement token.
+     * @param  int  $lastLine  The group's last statement line.
+     * @return bool
+     */
+    private function isLoneFinalReturn(File $phpcsFile, int $first, int $lastLine): bool
+    {
+        $tokens = $phpcsFile->getTokens(); // Every token in the file.
+
+        if ($tokens[$first]['code'] !== T_RETURN) // Not a return.
+        {
+            return false; // Not exempt.
+        }
+
+        $end = $phpcsFile->findEndOfStatement($first); // The return's own semicolon.
+
+        if ($tokens[$end]['line'] < $lastLine) // Something else follows in the same group.
+        {
+            return false; // Not exempt.
+        }
+
+        $next = $phpcsFile->findNext(array(T_WHITESPACE, T_COMMENT), $end + 1, null, true); // What follows.
+
+        if ($next === false || $tokens[$next]['code'] !== T_CLOSE_CURLY_BRACKET || !isset($tokens[$next]['scope_condition'])) // Not a closing brace of a scope.
+        {
+            return false; // Not exempt.
+        }
+
+        $owner = $tokens[$tokens[$next]['scope_condition']]['code']; // What the brace closes.
+
+        return $owner === T_FUNCTION || $owner === T_CLOSURE; // Only a function counts.
     }
 }

@@ -13,7 +13,7 @@
  * ============================================================================
  *
  * D-053 says every file has a copyright header. This check looks at the first
- * comment block of a PHP file (the first comment after the opening tag) and
+ * comment block of a PHP file (the first comment after the opening tag, or after a declare line such as declare(strict_types=1) on the first line) and
  * reports the file when that block does not contain the word "Copyright", or
  * when the file has no comment at the top at all. A file with no PHP in it is
  * not looked at.
@@ -67,6 +67,18 @@ class FileHeaderSniff implements Sniff
         $ignored  = array(T_WHITESPACE); // Tokens that are not content.
         $position = $phpcsFile->findNext($ignored, $stackPtr + 1, null, true); // The first real token after the tag.
         $text     = ''; // The text of the first comment block.
+
+        while ($position !== false && $tokens[$position]['code'] === T_DECLARE) // A declare line may come before the header.
+        {
+            $semicolon = $phpcsFile->findNext(T_SEMICOLON, $position + 1); // Where that statement ends.
+
+            if ($semicolon === false) // Never ends.
+            {
+                break; // Give up.
+            }
+
+            $position = $phpcsFile->findNext($ignored, $semicolon + 1, null, true); // The next real token.
+        }
 
         if ($position !== false && $tokens[$position]['code'] === T_DOC_COMMENT_OPEN_TAG) // A slash-star-star block.
         {

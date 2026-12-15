@@ -212,8 +212,19 @@ function g2mlLibraries_licenceProblems(array $list, string $notices): array
 
     foreach ($list['libraries'] as $library) // Each entry.
     {
-        $name = isset($library['name']) ? (string) $library['name'] : '(no name)'; // For the messages.
-        $version = isset($library['version']) ? (string) $library['version'] : ''; // For the messages.
+        $name = '(no name)'; // For the messages, unless the entry has one.
+
+        if (isset($library['name'])) // It has a name.
+        {
+            $name = (string) $library['name']; // Use it.
+        }
+
+        $version = ''; // For the messages, unless the entry has one.
+
+        if (isset($library['version'])) // It has a version.
+        {
+            $version = (string) $library['version']; // Use it.
+        }
         $label = $name . ' ' . $version; // Name and version.
 
         if (!isset($library['licence']) || trim((string) $library['licence']) === '') // No licence written down.

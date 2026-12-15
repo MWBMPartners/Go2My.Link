@@ -241,20 +241,52 @@ test('House style: the new comment checks are in the ruleset and the scan covers
     assert_contains('*/vendor/*', $ruleset); // And vendor folders.
 });
 
-test('House style: the real baseline lists the new kinds, and a later rise is still refused (#336)', function (): void
+test('House style: a rewrite keeps the existing note, and there is no way to raise the baseline (#336)', function (): void
 {
-    $root     = dirname(__DIR__, 2); // The repository root.
-    $text     = (string) file_get_contents($root . '/.github/lint/house-style-baseline.json'); // The baseline text.
-    $baseline = g2mlHouseStyle_decode($text); // As counts.
+    $root   = dirname(__DIR__, 2); // The repository root.
+    $script = (string) file_get_contents($root . '/scripts/ci-house-style.php'); // The script.
+    $some   = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 2)); // A tiny baseline.
+    $more   = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 3)); // One group more.
+    $text   = g2mlHouseStyle_encode($some, 'A note written by hand.'); // With a kept note.
 
-    assert_contains('Reviewed exception', $text); // The exception is recorded in the file.
-    assert_true(is_array($baseline) && count($baseline) > 0, 'The baseline is empty.'); // Has entries.
+    assert_same('A note written by hand.', g2mlHouseStyle_note($text)); // The note is read back.
+    assert_same($some, g2mlHouseStyle_decode($text)); // And the counts too.
+    assert_contains('This list may only shrink', g2mlHouseStyle_note(g2mlHouseStyle_encode($some))); // No note given: the standard one.
+    assert_same('', g2mlHouseStyle_note('not json')); // Rubbish gives none.
+    assert_same(1, count(g2mlHouseStyle_raises($some, $more))); // A rise is refused.
+    assert_false(strpos($script, 'allow-rise') !== false, 'The --allow-rise flag must not exist.'); // No way round it.
+});
 
-    $some = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 2)); // A tiny baseline.
-    $more = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 3)); // One group more.
+test('House style: the baseline of a branch is compared with the target branch, and only a rise fails (#336)', function (): void
+{
+    $root    = dirname(__DIR__, 2); // The repository root.
+    $base    = tempnam(sys_get_temp_dir(), 'g2mlbase'); // The target branch's copy.
+    $real    = g2mlHouseStyle_decode((string) file_get_contents($root . '/.github/lint/house-style-baseline.json')); // This branch's baseline.
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($base); // The script.
 
-    assert_same(1, count(g2mlHouseStyle_raises($some, $more))); // Refused.
-    assert_contains('Reviewed exception', g2mlHouseStyle_encode($some)); // Every rewrite keeps the exception note.
+    file_put_contents($base, g2mlHouseStyle_encode($real)); // The same baseline.
+    exec($command . ' 2>&1', $output, $status); // Compare.
+    assert_same(0, $status, 'The same baseline must pass: ' . implode(' ', $output)); // Passes.
+
+    $lower = $real; // A target branch with a lower number.
+    $key   = array_key_first($lower); // Any file.
+    $kind  = array_key_first($lower[$key]); // Any kind.
+    $lower[$key][$kind] = $lower[$key][$kind] - 1; // One less on the target.
+    file_put_contents($base, g2mlHouseStyle_encode($lower)); // Save it.
+    exec($command . ' 2>&1', $output2, $status2); // Compare.
+    assert_same(1, $status2, 'A rise over the target branch must fail.'); // Fails.
+
+    $higher = $real; // A target branch with a higher number.
+    $higher[$key][$kind] = $higher[$key][$kind] + 5; // Five more on the target.
+    file_put_contents($base, g2mlHouseStyle_encode($higher)); // Save it.
+    exec($command . ' 2>&1', $output3, $status3); // Compare.
+    assert_same(0, $status3, 'A fall must pass.'); // Passes.
+
+    unlink($base); // Tidy up.
+    $workflow = (string) file_get_contents($root . '/.github/workflows/quality.yml'); // The workflow.
+    assert_contains('--compare-base=', $workflow); // The job runs the comparison.
+    assert_contains('origin/${BASE}:.github/lint/house-style-baseline.json', $workflow); // Against the target branch.
+    assert_contains('fetch-depth: 0', $workflow); // With its history.
 });
 
 test('House style: the file header check, the function doc block check and the group comment check find what they should (#336)', function (): void
@@ -283,10 +315,27 @@ test('House style: the file header check, the function doc block check and the g
     assert_same(0, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FunctionDocBlock', $header . "\nclass A\n{\n    /**\n     * Does a thing.\n     */\n    #[Foo]\n    final public static function a(): void\n    {\n    }\n}\n"), 'Modifiers and attributes between block and function are skipped.'); // Good.
     assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FunctionDocBlock', $header . "\nclass A\n{\n    public function a(): void\n    {\n    }\n}\n"), 'An undocumented method must fail.'); // Bad.
 
+    assert_same(0, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FileHeader', "<?php declare(strict_types=1);\n/**\n * Copyright (c) MWBM Partners Ltd.\n */\necho 1;\n"), 'A declare line before the header is allowed.'); // Good.
+
     // Group comment.
     assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.GroupComment', $header . "\n\$a = 1;\n\$b = 2;\n"), 'A group with no comment must fail.'); // Bad.
     assert_same(0, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.GroupComment', $header . "\n\$a = 1; // Comment on a line.\n\$b = 2;\n"), 'A group with a comment on one line must pass.'); // Good.
     assert_same(0, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.GroupComment', $header . "\n// Comment above the group.\n\$a = 1;\n\$b = 2;\n"), 'A group under a comment must pass.'); // Good.
     assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.GroupComment', $header . "\n// First group.\n\$a = 1;\n\n\$b = 2;\n"), 'A blank line starts a new group, which needs its own comment.'); // One bad.
     assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.GroupComment', $header . "\n/**\n * Does a thing.\n */\nfunction a(): void\n{\n\n    \$x = 1;\n}\n\n/**\n * Another.\n */\nfunction b(): void\n{\n    // Fine.\n    \$y = 2;\n}\n"), 'Only the uncommented group inside a function body counts.'); // Function a has one bare group after a blank line; function b is commented.
+
+    $g = 'HouseStyle.Comments.GroupComment'; // Short name.
+
+    // Exemptions.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, $g, "<?php\n/**\n * Copyright (c) MWBM Partners Ltd.\n */\n\ndeclare(strict_types=1);\n\nnamespace A\\B;\n\nuse A\\C;\nuse A\\D;\n\nrequire_once __DIR__ . '/a.php';\ninclude 'b.php';\n"), 'Groups of declare, namespace, use and require lines need no comment.'); // Exempt.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, $g, $header . "\nrequire_once 'a.php';\n\$x = 1;\n"), 'A require mixed with a real statement still needs a comment.'); // Not exempt.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, $g, $header . "\n// Doc.\nfunction a(): int\n{\n    \$x = 1; // Set.\n\n    return \$x;\n}\n"), 'A lone return before the closing brace of a function needs no comment.'); // Exempt.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, $g, $header . "\n// Doc.\nfunction a(): int\n{\n    \$x = 1; // Set.\n\n    echo 1;\n    return \$x;\n}\n"), 'A return with another statement still needs a comment.'); // Not exempt.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, $g, $header . "\n// Doc.\n\$f = array_map(function (\$v) // Map.\n{\n    \$w = \$v; // Copy.\n\n    // Comment.\n    echo 1;\n\n});\n"), 'A lone closer such as }); needs no comment.'); // Exempt.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, $g, $header . "\n// Make one.\n\$o = new class\n{\n    public \$p = 1;\n    public function m(): void {}\n};\n"), 'Members of an anonymous class are not statements.'); // Not counted.
+
+    // Inline HTML.
+    $template = $header . "\n// Set up.\n\$a = 1;\n?>\n<div>\n    <?php echo \$a; // Shown. ?>\n</div>\n\n<p>text</p>\n\n<section>\n    <?php echo \$a; ?>\n</section>\n\n<?php // Another. ?>\n<footer><?php echo \$a; ?></footer>\n"; // Blocks separated by blank lines, one echo without a comment.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, $g, $template), 'An inline echo with no comment in its own HTML block must be found.'); // One finding.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, $g, $header . "\n// Set up.\n\$a = 1;\n?>\n\n\n<p>text</p>\n"), 'Blank lines inside plain HTML are blank lines, and HTML alone is not a statement.'); // Nothing.
 });

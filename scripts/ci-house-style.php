@@ -20,10 +20,10 @@
  *   php scripts/ci-house-style.php --write-baseline [same options]
  *       Save the current counts as the baseline. Creates it if missing.
  *       Refuses when any count is higher than the existing baseline.
- *   php scripts/ci-house-style.php --write-baseline --allow-rise [same options]
- *       Writes even when counts are higher. ONLY for a reviewed exception, such
- *       as adding new kinds of check or widening the scan (#336 piece P0, once).
- *       Never use it to hide new problems in code.
+ *   php scripts/ci-house-style.php --compare-base=<file>
+ *       Compare the baseline in this branch with the baseline of the target
+ *       branch (a copy saved in <file>). Fails when any count is higher, so a
+ *       raised baseline cannot get through. Needs no PHP_CodeSniffer.
  *
  * Exit status: 0 nothing wrong, 1 problems found, 2 the check could not run.
  *
@@ -41,7 +41,7 @@ $baselinePath = $root . '/.github/lint/house-style-baseline.json'; // The saved 
 $phpcs        = 'phpcs.phar'; // Where PHP_CodeSniffer is.
 $reportPath   = ''; // A report already made, if given.
 $write        = false; // Whether to write the baseline.
-$allowRise    = false; // Whether a reviewed exception lets the baseline rise.
+$compareBase  = ''; // A copy of the target branch's baseline, if given.
 
 foreach (array_slice($argv, 1) as $argument) // Each word after the script name.
 {
@@ -49,9 +49,9 @@ foreach (array_slice($argv, 1) as $argument) // Each word after the script name.
     {
         $write = true; // Remember.
     }
-    elseif ($argument === '--allow-rise') // A reviewed exception.
+    elseif (strncmp($argument, '--compare-base=', 15) === 0) // The target branch's baseline.
     {
-        $allowRise = true; // Remember.
+        $compareBase = substr($argument, 15); // Take the path.
     }
     elseif (strncmp($argument, '--phpcs=', 8) === 0) // Where the phar is.
     {
@@ -68,13 +68,42 @@ foreach (array_slice($argv, 1) as $argument) // Each word after the script name.
     }
 }
 
+if ($compareBase !== '') // Only compare the two baseline files.
+{
+    $mine   = g2mlHouseStyle_decode((string) file_get_contents($baselinePath)); // This branch's baseline.
+    $theirs = g2mlHouseStyle_decode((string) file_get_contents($compareBase)); // The target branch's baseline.
+
+    if ($mine === null || $theirs === null) // One could not be read.
+    {
+        echo 'Could not read one of the two baseline files.' . PHP_EOL; // Say so.
+        exit(2); // Could not run.
+    }
+
+    $raises = g2mlHouseStyle_raises($theirs, $mine); // Anything higher than the target branch.
+
+    foreach ($raises as $line) // Show each.
+    {
+        echo 'FAIL ' . $line . PHP_EOL; // One per line.
+    }
+
+    echo count($raises) . ' count(s) in the baseline are higher than on the target branch.' . PHP_EOL; // The total.
+
+    if (count($raises) > 0) // Something rose.
+    {
+        echo 'The baseline may only go down. Fix the code instead of raising it.' . PHP_EOL; // What to do.
+        exit(1); // Fail.
+    }
+
+    exit(0); // All well.
+}
+
 if ($reportPath !== '') // A report was given.
 {
     $text = file_get_contents($reportPath); // Read it.
 }
 else // Make the report now.
 {
-    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phpcs) . ' --standard=' . escapeshellarg($root . '/.github/lint/house-style.xml') . ' --report=json -q ' . escapeshellarg($root . '/web') . ' ' . escapeshellarg($root . '/tests'); // Check web/ and tests/ (#336). Run it from the root so paths match.
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phpcs) . ' --standard=' . escapeshellarg($root . '/.github/lint/house-style.xml') . ' --report=json -q ' . escapeshellarg($root . '/web') . ' ' . escapeshellarg($root . '/tests') . ' ' . escapeshellarg($root . '/scripts'); // Check web/, tests/ and scripts/ (#336). Run it from the root so paths match.
     $text    = shell_exec('cd ' . escapeshellarg($root) . ' && ' . $command . ' 2>/dev/null'); // Its exit status is 1 whenever it finds something, so only the text matters.
 }
 
@@ -107,7 +136,7 @@ if (is_file($baselinePath)) // A baseline exists.
 
 if ($write) // Asked to save the counts.
 {
-    if ($baseline !== null && !$allowRise) // Only lowering is allowed, unless it is a reviewed exception.
+    if ($baseline !== null) // Only lowering is allowed.
     {
         $raises = g2mlHouseStyle_raises($baseline, $current); // Anything higher than before.
 
@@ -123,7 +152,14 @@ if ($write) // Asked to save the counts.
         }
     }
 
-    file_put_contents($baselinePath, g2mlHouseStyle_encode($current)); // Save it.
+    $note = ''; // The note to keep.
+
+if (is_file($baselinePath)) // A baseline exists.
+{
+    $note = g2mlHouseStyle_note((string) file_get_contents($baselinePath)); // Keep its note.
+}
+
+file_put_contents($baselinePath, g2mlHouseStyle_encode($current, $note)); // Save it.
     echo 'Baseline written to .github/lint/house-style-baseline.json.' . PHP_EOL; // Say so.
     exit(0); // Done.
 }

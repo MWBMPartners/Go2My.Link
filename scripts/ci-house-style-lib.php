@@ -179,9 +179,10 @@ function g2mlHouseStyle_raises(array $existing, array $new): array
  * Turn counts into the text saved in the baseline file.
  *
  * @param  array<string, array<string, int>> $counts File => (kind => count).
+ * @param  string                            $note   The note to keep (from the existing file); empty for the standard one.
  * @return string
  */
-function g2mlHouseStyle_encode(array $counts): string
+function g2mlHouseStyle_encode(array $counts, string $note = ''): string
 {
     $total = 0; // All problems together.
 
@@ -190,13 +191,38 @@ function g2mlHouseStyle_encode(array $counts): string
         $total = $total + array_sum($kinds); // Add them up.
     }
 
+    $standard = 'House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline'; // What this file says unless an existing note is kept.
+
+    if ($note === '') // No note given.
+    {
+        $note = $standard; // Use the standard one.
+    }
+
     $document = array(
-        'note'  => 'House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline. Reviewed exception, 2026-12-15 (#336 piece P0): this file was regenerated once with --allow-rise, because the new kinds of check (Comments.FileHeader, Comments.FunctionDocBlock, Comments.GroupComment, D-053 and D-156) and the wider scan (tests/ as well as web/) made the totals rise for the first time. Every later rise is still refused.', // What this file is.
+        'note'  => $note, // What this file is.
         'total' => $total, // For a quick look.
         'files' => (object) $counts, // An empty list must stay {} and not [].
     );
 
     return json_encode($document, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n"; // The text.
+}
+
+/**
+ * The note saved in a baseline file's text, so a rewrite can keep it.
+ *
+ * @param  string $text The file's text.
+ * @return string The note, or an empty string when there is none.
+ */
+function g2mlHouseStyle_note(string $text): string
+{
+    $document = json_decode($text, true); // Read it.
+
+    if (is_array($document) && isset($document['note']) && is_string($document['note'])) // A note is there.
+    {
+        return $document['note']; // Give it back.
+    }
+
+    return ''; // None.
 }
 
 /**
