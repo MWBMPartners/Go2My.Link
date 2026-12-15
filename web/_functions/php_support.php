@@ -32,7 +32,16 @@
 // ============================================================================
 // Compares the real resolved paths, not just the file names (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -62,6 +71,7 @@ function g2ml_phpSupportStatus(int $versionId, string $extraVersion): string
     // Order matters: too old first, then pre-release, then untested.
     if ($versionId < $lowestSupported)
     {
+        // Below the oldest supported version, so say it is too old.
         return 'too-old';
     }
 
@@ -71,24 +81,29 @@ function g2ml_phpSupportStatus(int $versionId, string $extraVersion): string
 
     if (preg_match('/^(alpha|beta|rc)\d*/i', $extraVersion) === 1)
     {
+        // The suffix starts with alpha, beta or rc, so it is a test build.
         $isPreRelease = true;
     }
 
     if (str_starts_with($extraVersion, '-dev'))
     {
+        // A '-dev' suffix is a development build, which is also a test build.
         $isPreRelease = true;
     }
 
     if ($isPreRelease)
     {
+        // A test build is reported as such, even on a version number we support.
         return 'pre-release';
     }
 
     if ($versionId >= $firstUntested)
     {
+        // Newer than the versions we have fully tested.
         return 'untested';
     }
 
+    // Not too old, not a test build and not newer than tested, so it is supported.
     return 'supported';
 }
 
@@ -103,11 +118,13 @@ function g2ml_phpSupportMessage(string $status, string $versionText): string
 {
     if ($status === 'too-old')
     {
+        // The version is below the minimum, so say what to upgrade to.
         return 'PHP ' . $versionText . ' is too old. Go2My.Link needs PHP 8.4 or newer.';
     }
 
     if ($status === 'pre-release')
     {
+        // A test build: warn against running a live site on it.
         return 'PHP ' . $versionText . ' is a test (pre-release) build of PHP. '
             . 'Go2My.Link is tested on PHP 8.4, 8.5 and 8.6. '
             . 'Do not run a live site on a pre-release PHP.';
@@ -115,9 +132,11 @@ function g2ml_phpSupportMessage(string $status, string $versionText): string
 
     if ($status === 'untested')
     {
+        // Newer than tested: it may work, but nobody has checked it fully.
         return 'PHP ' . $versionText . ' is newer than the versions Go2My.Link has been fully tested on (8.4, 8.5 and 8.6). '
             . 'It may work, but has not been fully tested yet.';
     }
 
+    // Any status not matched above, normally 'supported', gets the reassuring sentence.
     return 'PHP ' . $versionText . ' is a version Go2My.Link has been tested on.';
 }

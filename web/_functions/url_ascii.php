@@ -57,7 +57,16 @@
 // Compares the real resolved paths, not just the file names. Comparing names
 // wrongly fired when a different file with the same name was the script being
 // run (#198). realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -105,8 +114,10 @@ function g2ml_punycodeAdaptBias(int $delta, int $pointCount, bool $firstTime): i
         $delta = intdiv($delta, 2);
     }
 
+    // Scale the delta by how many code points are handled, as RFC 3492 asks.
     $delta += intdiv($delta, $pointCount);
 
+    // Shrink the delta until it is small, counting the steps of 36 this takes.
     $step = 0;
     while ($delta > 455)
     {
@@ -131,6 +142,7 @@ function g2ml_punycodeThreshold(int $position, int $bias): int
         return 1;
     }
 
+    // From 26 above the bias onwards the threshold stays at its largest, 26.
     if ($position >= $bias + 26)
     {
         return 26;
@@ -166,14 +178,17 @@ function g2ml_punycodeEncode(array $codePoints): string
         }
     }
 
+    // Remember how many plain ASCII characters were written.
     $basicCount   = strlen($output);
     $handledCount = $basicCount;
 
+    // If there were any, add the hyphen that separates them from the rest.
     if ($basicCount > 0)
     {
         $output .= '-';
     }
 
+    // The number of code points to be written in all.
     $totalCount = count($codePoints);
 
     while ($handledCount < $totalCount)
@@ -188,9 +203,11 @@ function g2ml_punycodeEncode(array $codePoints): string
             }
         }
 
+        // Move the delta on to the smallest code point not handled yet.
         $delta += ($smallest - $nextPoint) * ($handledCount + 1);
         $nextPoint = $smallest;
 
+        // Go through every code point again, in order.
         foreach ($codePoints as $codePoint)
         {
             if ($codePoint < $nextPoint)
@@ -198,23 +215,28 @@ function g2ml_punycodeEncode(array $codePoints): string
                 $delta++;
             }
 
+            // This is the code point being written now.
             if ($codePoint === $nextPoint)
             {
                 $quotient = $delta;
 
+                // Write the delta as a number in base 36, using digits of varying size.
                 for ($position = 36; ; $position += 36)
                 {
                     $threshold = g2ml_punycodeThreshold($position, $bias);
 
+                    // Once the rest is small enough for a last digit, stop.
                     if ($quotient < $threshold)
                     {
                         break;
                     }
 
+                    // Write one digit of the number and reduce what is left.
                     $output .= g2ml_punycodeDigit($threshold + (($quotient - $threshold) % (36 - $threshold)));
                     $quotient = intdiv($quotient - $threshold, 36 - $threshold);
                 }
 
+                // Write the last digit of the number.
                 $output .= g2ml_punycodeDigit($quotient);
                 $bias = g2ml_punycodeAdaptBias($delta, $handledCount + 1, $handledCount === $basicCount);
                 $delta = 0;
@@ -222,6 +244,7 @@ function g2ml_punycodeEncode(array $codePoints): string
             }
         }
 
+        // Move on to the next round, past the code point just handled.
         $delta++;
         $nextPoint++;
     }
@@ -251,6 +274,7 @@ function g2ml_punycodeDecode(string $encoded): array|false
         return false;
     }
 
+    // The decoder starts with the first code point after ASCII, a zero index, the starting bias and no output.
     $nextPoint = 128;
     $index     = 0;
     $bias      = 72;
@@ -267,33 +291,40 @@ function g2ml_punycodeDecode(string $encoded): array|false
         return false;
     }
 
+    // A hyphen was found, so the text before the last one is plain ASCII.
     if ($lastHyphen !== false)
     {
         for ($offset = 0; $offset < $lastHyphen; $offset++)
         {
             $byte = ord($encoded[$offset]);
 
+            // A byte of 0x80 or more is not plain ASCII, so the text is not valid.
             if ($byte >= 0x80)
             {
                 return false;
             }
 
+            // Keep this plain character as a code point.
             $output[] = $byte;
         }
 
+        // The coded part starts just after the hyphen.
         $position = $lastHyphen + 1;
     }
 
+    // The length of the whole text.
     $length = strlen($encoded);
 
     // No genuine result can need an index larger than this.
     $indexLimit = 0x110000 * ($length + 1);
 
+    // Each round of this loop reads one number and adds one code point.
     while ($position < $length)
     {
         $oldIndex = $index;
         $weight   = 1;
 
+        // Read the digits of one number.
         for ($step = 36; ; $step += 36)
         {
             if ($position >= $length)
@@ -301,9 +332,11 @@ function g2ml_punycodeDecode(string $encoded): array|false
                 return false;
             }
 
+            // Read the next character and step past it.
             $byte = ord($encoded[$position]);
             $position++;
 
+            // Turn the character into a digit: a to z are 0 to 25, A to Z the same, 0 to 9 are 26 to 35.
             if ($byte >= 0x61 && $byte <= 0x7A)
             {
                 $digit = $byte - 0x61;
@@ -321,38 +354,47 @@ function g2ml_punycodeDecode(string $encoded): array|false
                 return false;
             }
 
+            // Add this digit, scaled by its weight, to the running index.
             $index += $digit * $weight;
 
+            // An index that has grown past the limit cannot be genuine, so refuse the text.
             if ($index > $indexLimit)
             {
                 return false;
             }
 
+            // The size below which a digit is the last one of this number.
             $threshold = g2ml_punycodeThreshold($step, $bias);
 
+            // A digit below that size is the last one, so the number is complete.
             if ($digit < $threshold)
             {
                 break;
             }
 
+            // The next digit counts for more.
             $weight *= (36 - $threshold);
 
+            // A weight past the limit cannot be genuine, so refuse the text.
             if ($weight > $indexLimit)
             {
                 return false;
             }
         }
 
+        // Work out where the new code point goes and the new bias.
         $pointCount = count($output) + 1;
         $bias       = g2ml_punycodeAdaptBias($index - $oldIndex, $pointCount, $oldIndex === 0);
         $nextPoint += intdiv($index, $pointCount);
         $index      = $index % $pointCount;
 
+        // A code point beyond the Unicode range, or a surrogate, is not valid.
         if ($nextPoint > 0x10FFFF || ($nextPoint >= 0xD800 && $nextPoint <= 0xDFFF))
         {
             return false;
         }
 
+        // Put the code point in its place and move the index on.
         array_splice($output, $index, 0, [$nextPoint]);
         $index++;
     }
@@ -376,20 +418,25 @@ function g2ml_punycodeLabelIsValid(string $label): bool
 {
     $lowered = strtolower($label);
 
+    // A label that does not start with xn-- needs no further checking.
     if (strncmp($lowered, 'xn--', 4) !== 0)
     {
         return true;
     }
 
+    // The punycode text after the xn-- prefix.
     $payload = substr($lowered, 4);
 
+    // Nothing after the prefix, or too much, is not a valid label.
     if ($payload === '' || strlen($payload) > 59)
     {
         return false;
     }
 
+    // Decode the text into code points.
     $codePoints = g2ml_punycodeDecode($payload);
 
+    // Text that does not decode is not valid.
     if ($codePoints === false)
     {
         return false;
@@ -411,12 +458,14 @@ function g2ml_punycodeLabelIsValid(string $label): bool
             return false;
         }
 
+        // This is a real non-ASCII letter, which a genuine punycode label must have.
         if ($codePoint >= 0xA0)
         {
             $hasNonAscii = true;
         }
     }
 
+    // No non-ASCII letter at all, so this is not a genuine punycode label.
     if (!$hasNonAscii)
     {
         return false;
@@ -451,6 +500,7 @@ function g2ml_urlAsciiLowerCodePoint(int $codePoint): int
         return $codePoint + 0x20;
     }
 
+    // Latin-1 capitals (À to Þ, without the multiplication sign) sit 0x20 below their small letters.
     if ($codePoint >= 0xC0 && $codePoint <= 0xDE && $codePoint !== 0xD7)
     {
         return $codePoint + 0x20;
@@ -462,21 +512,25 @@ function g2ml_urlAsciiLowerCodePoint(int $codePoint): int
         return $codePoint + 1;
     }
 
+    // From Ĺ to Ň the capitals are the odd numbers, except Ŀ (U+013F), which is left alone.
     if ($codePoint >= 0x139 && $codePoint <= 0x148 && $codePoint % 2 === 1 && $codePoint !== 0x13F)
     {
         return $codePoint + 1;
     }
 
+    // From Ŋ to ŷ the capitals are the even numbers.
     if ($codePoint >= 0x14A && $codePoint <= 0x177 && $codePoint % 2 === 0)
     {
         return $codePoint + 1;
     }
 
+    // Ÿ (U+0178) gives ÿ (U+00FF), which is in the Latin-1 block, not next door.
     if ($codePoint === 0x178)
     {
         return 0xFF;
     }
 
+    // From Ź to ž the capitals are the odd numbers.
     if ($codePoint >= 0x179 && $codePoint <= 0x17E && $codePoint % 2 === 1)
     {
         return $codePoint + 1;
@@ -488,21 +542,25 @@ function g2ml_urlAsciiLowerCodePoint(int $codePoint): int
         return 0x3AC;
     }
 
+    // The Greek capitals with an accent, Έ to Ί, sit 0x25 below their small letters.
     if ($codePoint >= 0x388 && $codePoint <= 0x38A)
     {
         return $codePoint + 0x25;
     }
 
+    // Greek capital Ό gives ό.
     if ($codePoint === 0x38C)
     {
         return 0x3CC;
     }
 
+    // Greek capitals Ύ and Ώ sit 0x3F below their small letters.
     if ($codePoint === 0x38E || $codePoint === 0x38F)
     {
         return $codePoint + 0x3F;
     }
 
+    // The main Greek capitals, Α to Ϋ (without the unused U+03A2), sit 0x20 below their small letters.
     if ($codePoint >= 0x391 && $codePoint <= 0x3AB && $codePoint !== 0x3A2)
     {
         return $codePoint + 0x20;
@@ -514,6 +572,7 @@ function g2ml_urlAsciiLowerCodePoint(int $codePoint): int
         return $codePoint + 0x50;
     }
 
+    // The main Cyrillic capitals, А to Я, sit 0x20 below their small letters.
     if ($codePoint >= 0x410 && $codePoint <= 0x42F)
     {
         return $codePoint + 0x20;
@@ -531,14 +590,17 @@ function g2ml_urlAsciiLowerCodePoint(int $codePoint): int
             return $codePoint + 1;
         }
 
+        // An odd number in these runs is already a small letter, so it is returned as it is.
         return $codePoint;
     }
 
+    // The palochka capital (U+04C0) gives the small palochka (U+04CF).
     if ($codePoint === 0x4C0)
     {
         return 0x4CF;
     }
 
+    // In the middle run of the extra Cyrillic letters, the capitals are the odd numbers.
     if ($codePoint >= 0x4C1 && $codePoint <= 0x4CD && $codePoint % 2 === 1)
     {
         return $codePoint + 1;
@@ -587,11 +649,13 @@ function g2ml_urlAsciiLetterGroup(int $codePoint): string
         return 'latin';
     }
 
+    // Digits and the hyphen belong to no one alphabet.
     if (($codePoint >= 0x30 && $codePoint <= 0x39) || $codePoint === 0x2D)
     {
         return 'neutral';
     }
 
+    // Latin-1 small letters (ß to ö and ø to ÿ).
     if (($codePoint >= 0xDF && $codePoint <= 0xF6) || ($codePoint >= 0xF8 && $codePoint <= 0xFF))
     {
         return 'latin';
@@ -605,6 +669,7 @@ function g2ml_urlAsciiLetterGroup(int $codePoint): string
             return '';
         }
 
+        // Any other small letter in this run is Latin.
         return 'latin';
     }
 
@@ -614,6 +679,7 @@ function g2ml_urlAsciiLetterGroup(int $codePoint): string
         return 'latin';
     }
 
+    // From ĺ to ň the small letters are the even numbers.
     if ($codePoint >= 0x13A && $codePoint <= 0x148 && $codePoint % 2 === 0)
     {
         if ($codePoint === 0x140)
@@ -621,24 +687,29 @@ function g2ml_urlAsciiLetterGroup(int $codePoint): string
             return '';
         }
 
+        // Any other small letter in this run is Latin.
         return 'latin';
     }
 
+    // From ŋ to ŷ the small letters are the odd numbers.
     if ($codePoint >= 0x14B && $codePoint <= 0x177 && $codePoint % 2 === 1)
     {
         return 'latin';
     }
 
+    // From ź to ž the small letters are the even numbers.
     if ($codePoint >= 0x17A && $codePoint <= 0x17E && $codePoint % 2 === 0)
     {
         return 'latin';
     }
 
+    // Greek small letters, from ά to ώ.
     if ($codePoint >= 0x3AC && $codePoint <= 0x3CE)
     {
         return 'greek';
     }
 
+    // The main Cyrillic small letters, from а to џ.
     if ($codePoint >= 0x430 && $codePoint <= 0x45F)
     {
         return 'cyrillic';
@@ -723,25 +794,30 @@ function g2ml_urlAsciiLabelAlphabetsOk(array $label): bool
     $hasAsciiLetter = false;
     $hasLookalike   = false;
 
+    // Look at each letter of the label.
     foreach ($label as $codePoint)
     {
         $group = g2ml_urlAsciiLetterGroup($codePoint);
 
+        // Note whether the label holds a plain letter or digit (a to z, 0 to 9).
         if (($codePoint >= 0x61 && $codePoint <= 0x7A) || ($codePoint >= 0x30 && $codePoint <= 0x39))
         {
             $hasAsciiLetter = true;
         }
 
+        // Note whether the label holds a look-alike of a dash, slash or ring.
         if (g2ml_urlAsciiIsAsciiLookalike($codePoint))
         {
             $hasLookalike = true;
         }
 
+        // A letter that is not allowed at all makes the whole label invalid.
         if ($group === '')
         {
             return false;
         }
 
+        // Digits and the hyphen do not count towards the mix of alphabets.
         if ($group !== 'neutral')
         {
             $seen[$group] = true;
@@ -755,11 +831,13 @@ function g2ml_urlAsciiLabelAlphabetsOk(array $label): bool
         return false;
     }
 
+    // At most one alphabet is always fine.
     if (count($seen) <= 1)
     {
         return true;
     }
 
+    // Latin together with Japanese, Chinese or Korean is the one mix allowed.
     if (count($seen) === 2 && isset($seen['latin']) && isset($seen['cjk']))
     {
         return true;
@@ -791,8 +869,10 @@ function g2ml_hostToAscii(string $host): string|false
         return false;
     }
 
+    // Split the host into characters.
     $characters = preg_split('//u', $host, -1, PREG_SPLIT_NO_EMPTY);
 
+    // Refuse if it could not be split, or if there are too many characters.
     if ($characters === false || count($characters) > 253)
     {
         return false;
@@ -807,6 +887,7 @@ function g2ml_hostToAscii(string $host): string|false
         // The text was checked as valid UTF-8 above, so this always succeeds.
         $codePoint = (int) mb_ord($character, 'UTF-8');
 
+        // A full stop, or a look-alike of one, ends the label.
         if ($codePoint === 0x2E || $codePoint === 0x3002 || $codePoint === 0xFF0E || $codePoint === 0xFF61)
         {
             $labels[] = $current;
@@ -820,18 +901,23 @@ function g2ml_hostToAscii(string $host): string|false
             $codePoint -= 0xFEE0;
         }
 
+        // Lower-case the character, using the fixed list of ranges.
         $codePoint = g2ml_urlAsciiLowerCodePoint($codePoint);
 
+        // A character that is not allowed in a host name makes the whole host invalid.
         if (g2ml_urlAsciiLetterGroup($codePoint) === '')
         {
             return false;
         }
 
+        // Keep the character in the label being built.
         $current[] = $codePoint;
     }
 
+    // The last label has no dot after it, so store it here.
     $labels[] = $current;
 
+    // The number of labels, and the list of finished labels.
     $labelCount  = count($labels);
     $outputLabels = [];
 
@@ -846,19 +932,23 @@ function g2ml_hostToAscii(string $host): string|false
                 continue;
             }
 
+            // Any other empty label is not allowed.
             return false;
         }
 
+        // Refuse a label that mixes alphabets in a way that is not allowed.
         if (!g2ml_urlAsciiLabelAlphabetsOk($label))
         {
             return false;
         }
 
+        // A label may not start or end with a hyphen.
         if ($label[0] === 0x2D || $label[count($label) - 1] === 0x2D)
         {
             return false;
         }
 
+        // Find out whether the label is plain ASCII.
         $isAscii = true;
         foreach ($label as $codePoint)
         {
@@ -868,6 +958,7 @@ function g2ml_hostToAscii(string $host): string|false
             }
         }
 
+        // A plain ASCII label is written as it is.
         if ($isAscii)
         {
             $text = '';
@@ -876,6 +967,7 @@ function g2ml_hostToAscii(string $host): string|false
                 $text .= chr($codePoint);
             }
 
+            // Keep the finished label and go on to the next.
             $outputLabels[] = $text;
             continue;
         }
@@ -886,18 +978,23 @@ function g2ml_hostToAscii(string $host): string|false
             return false;
         }
 
+        // A label with other letters is written as punycode with the xn-- prefix.
         $encoded = 'xn--' . g2ml_punycodeEncode($label);
 
+        // A label longer than 63 bytes is not allowed.
         if (strlen($encoded) > 63)
         {
             return false;
         }
 
+        // Keep the finished label.
         $outputLabels[] = $encoded;
     }
 
+    // Join the labels back together with dots.
     $result = implode('.', $outputLabels);
 
+    // The whole host may not be longer than 253 bytes.
     if (strlen($result) > 253)
     {
         return false;
@@ -933,6 +1030,7 @@ function g2ml_urlAsciiStripEnds(string $text): string
     $invisible = ["\xEF\xBB\xBF", "\xE2\x80\x8B", "\xC2\xA0", "\xE3\x80\x80"];
     $plain     = " \t\n\r\0\x0B";
 
+    // Take characters off the start until something else is found.
     while ($start < $end)
     {
         if (strpos($plain, $text[$start]) !== false)
@@ -941,11 +1039,13 @@ function g2ml_urlAsciiStripEnds(string $text): string
             continue;
         }
 
+        // Check each of the four invisible characters against the start.
         $matched = false;
         foreach ($invisible as $bytes)
         {
             $size = strlen($bytes);
 
+            // If this invisible character is at the start, skip over it, note that one was found and leave this inner loop.
             if ($end - $start >= $size && substr_compare($text, $bytes, $start, $size) === 0)
             {
                 $start += $size;
@@ -954,12 +1054,14 @@ function g2ml_urlAsciiStripEnds(string $text): string
             }
         }
 
+        // Nothing to take off the start, so stop.
         if (!$matched)
         {
             break;
         }
     }
 
+    // Take characters off the end until something else is found.
     while ($end > $start)
     {
         if (strpos($plain, $text[$end - 1]) !== false)
@@ -968,11 +1070,13 @@ function g2ml_urlAsciiStripEnds(string $text): string
             continue;
         }
 
+        // Check each of the four invisible characters against the end.
         $matched = false;
         foreach ($invisible as $bytes)
         {
             $size = strlen($bytes);
 
+            // If this invisible character is at the end, cut it off, note that one was found and leave this inner loop.
             if ($end - $start >= $size && substr_compare($text, $bytes, $end - $size, $size) === 0)
             {
                 $end -= $size;
@@ -981,6 +1085,7 @@ function g2ml_urlAsciiStripEnds(string $text): string
             }
         }
 
+        // Nothing to take off the end, so stop.
         if (!$matched)
         {
             break;
@@ -1038,25 +1143,30 @@ function g2ml_urlToAscii(string $url): string|false
     // Take invisible characters and whitespace off both ends, in any order.
     $url = g2ml_urlAsciiStripEnds($url);
 
+    // Text with no non-ASCII byte and no space needs no change.
     if (preg_match('/[\x80-\xFF ]/', $url) !== 1)
     {
         return $url;
     }
 
+    // Split into the scheme, the host part and the rest. Text without a scheme is refused.
     if (preg_match('~^([A-Za-z][A-Za-z0-9+.\-]*://)([^/?#\\\\]*)(.*)$~s', $url, $parts) !== 1)
     {
         return false;
     }
 
+    // Keep the three parts.
     $prefix    = $parts[1];
     $authority = $parts[2];
     $rest      = $parts[3];
 
+    // A space in the host part is refused.
     if (strpos($authority, ' ') !== false)
     {
         return false;
     }
 
+    // A non-ASCII character in the host part means the host has to be converted.
     if (preg_match('/[\x80-\xFF]/', $authority) === 1)
     {
         if (strpos($authority, '@') !== false || strpos($authority, '[') !== false)
@@ -1064,6 +1174,7 @@ function g2ml_urlToAscii(string $url): string|false
             return false;
         }
 
+        // Set the port aside, if there is one, so only the host is converted.
         $port = '';
         if (preg_match('/^(.*)(:[0-9]*)$/s', $authority, $portParts) === 1)
         {
@@ -1071,23 +1182,29 @@ function g2ml_urlToAscii(string $url): string|false
             $port      = $portParts[2];
         }
 
+        // Convert the host to ASCII.
         $asciiHost = g2ml_hostToAscii($authority);
 
+        // A host that cannot be converted is refused.
         if ($asciiHost === false)
         {
             return false;
         }
 
+        // Put the converted host and the port back together.
         $authority = $asciiHost . $port;
     }
 
+    // Turn each run of non-ASCII bytes in the rest into %XX codes.
     $rest = preg_replace_callback('/[\x80-\xFF]+/', 'g2ml_urlAsciiPercentEncodeRun', $rest);
 
+    // The search failed (it gave null), so the address is refused.
     if ($rest === null)
     {
         return false;
     }
 
+    // Turn every space in the rest into %20.
     $rest = str_replace(' ', '%20', $rest);
 
     return $prefix . $authority . $rest;

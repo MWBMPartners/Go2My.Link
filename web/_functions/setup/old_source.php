@@ -152,6 +152,7 @@ function g2ml_oldSourceRuleSentence(string $code): string
         'secret_expired'      => 'The old database password was held for 60 minutes and has been forgotten. Type it again to carry on.',
     ];
 
+    // A known code gets its own sentence.
     if (isset($sentences[$code]))
     {
         return $sentences[$code];
@@ -186,11 +187,13 @@ function g2ml_oldSourceErrorSentence(int $number): string
         2026 => 'The encrypted connection to the old server could not be set up.',
     ];
 
+    // A known error number gets its sentence, with the number added so support can look it up.
     if (isset($sentences[$number]))
     {
         return $sentences[$number] . ' (error ' . $number . ')';
     }
 
+    // Number 0 means no error number is known, so give the general sentence without a number.
     if ($number === 0)
     {
         return 'The old database could not be used.';
@@ -211,18 +214,22 @@ function g2ml_oldSourceSeenAddress(string $serverMessage): string
 {
     $matches = [];
 
+    // Look for the address the server names, in the form the "not allowed" message uses. Nothing found means no address.
     if (preg_match('/^Host \'([0-9A-Za-z:.\-]{1,255})\' is not allowed/', $serverMessage, $matches) !== 1)
     {
         return '';
     }
 
+    // The address or host name the server named.
     $found = $matches[1];
 
+    // A valid IP address is safe to return.
     if (filter_var($found, FILTER_VALIDATE_IP) !== false)
     {
         return $found;
     }
 
+    // A plain host name (letters, digits, dots and hyphens, not starting or ending with a dot or hyphen) is safe to return too.
     if (preg_match('/^[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?$/D', $found) === 1)
     {
         return $found;
@@ -247,13 +254,16 @@ function g2ml_oldSourceIpInRange(string $packed, string $baseText, int $bits): b
 {
     $base = inet_pton($baseText);
 
+    // The range could not be read, or it is a different kind of address (IPv4 against IPv6), so it cannot match.
     if ($base === false || strlen($base) !== strlen($packed))
     {
         return false;
     }
 
+    // How many whole bytes the range fixes.
     $wholeBytes = intdiv($bits, 8);
 
+    // If any whole bytes are fixed, they must match exactly.
     if ($wholeBytes > 0)
     {
         if (substr($packed, 0, $wholeBytes) !== substr($base, 0, $wholeBytes))
@@ -262,13 +272,16 @@ function g2ml_oldSourceIpInRange(string $packed, string $baseText, int $bits): b
         }
     }
 
+    // How many bits are left over after the whole bytes.
     $leftOver = $bits % 8;
 
+    // No bits left over, so the whole bytes already matched.
     if ($leftOver === 0)
     {
         return true;
     }
 
+    // A mask with the leftover leading bits set, to compare only those bits of the next byte.
     $mask = (0xFF << (8 - $leftOver)) & 0xFF;
 
     return (ord($packed[$wholeBytes]) & $mask) === (ord($base[$wholeBytes]) & $mask);
@@ -293,18 +306,22 @@ function g2ml_oldSourceIsPublicAddress(string $address): bool
         return false;
     }
 
+    // Turn the address text into its packed bytes (4 for IPv4, 16 for IPv6).
     $packed = inet_pton($address);
 
+    // A packed form that cannot be made means the address cannot be judged, so refuse it.
     if ($packed === false)
     {
         return false;
     }
 
+    // Four bytes is an IPv4 address, judged by its own list of ranges.
     if (strlen($packed) === 4)
     {
         return g2ml_oldSourceIsPublicIpv4($packed);
     }
 
+    // Anything that is not 4 or 16 bytes cannot be an address, so refuse it.
     if (strlen($packed) !== 16)
     {
         return false;
@@ -316,11 +333,13 @@ function g2ml_oldSourceIsPublicAddress(string $address): bool
         return g2ml_oldSourceIsPublicIpv4(substr($packed, 12, 4));
     }
 
+    // An IPv4 address in the NAT64 form (64:ff9b::/96): judge the IPv4 part.
     if (g2ml_oldSourceIpInRange($packed, '64:ff9b::', 96))
     {
         return g2ml_oldSourceIsPublicIpv4(substr($packed, 12, 4));
     }
 
+    // An IPv4 address in the 6to4 form (2002::/16): judge the IPv4 part, which sits in bytes 2 to 5.
     if (g2ml_oldSourceIpInRange($packed, '2002::', 16))
     {
         return g2ml_oldSourceIsPublicIpv4(substr($packed, 2, 4));
@@ -341,6 +360,7 @@ function g2ml_oldSourceIsPublicAddress(string $address): bool
         ['3ffe::', 16],      // Old 6bone test network.
     ];
 
+    // Refuse the address if it falls inside any of these ranges.
     foreach ($refused as $range)
     {
         if (g2ml_oldSourceIpInRange($packed, $range[0], $range[1]))
@@ -378,6 +398,7 @@ function g2ml_oldSourceIsPublicIpv4(string $packed): bool
         ['240.0.0.0', 4],      // Reserved, and the broadcast address.
     ];
 
+    // Refuse the address if it falls inside any of these ranges.
     foreach ($refused as $range)
     {
         if (g2ml_oldSourceIpInRange($packed, $range[0], $range[1]))
@@ -407,6 +428,7 @@ function g2ml_oldSourceCheckHostName(string $host): array
 {
     $code = g2ml_oldSourceHostNameProblem($host);
 
+    // No problem found, so the name is acceptable.
     if ($code === '')
     {
         return ['ok' => true, 'code' => '', 'message' => ''];
@@ -428,18 +450,22 @@ function g2ml_oldSourceHostNameProblem(string $host): string
         return 'host_empty';
     }
 
+    // A name longer than 253 characters cannot be a real host name.
     if (strlen($host) > 253)
     {
         return 'host_too_long';
     }
 
+    // Only letters, digits, dots and hyphens are allowed.
     if (preg_match('/^[A-Za-z0-9.\-]+$/D', $host) !== 1)
     {
         return 'host_chars';
     }
 
+    // Compare names in lower case.
     $lower = strtolower($host);
 
+    // "localhost" and names ending in ".localhost" mean this very server, so refuse them.
     if ($lower === 'localhost' || substr($lower, -10) === '.localhost')
     {
         return 'host_localhost';
@@ -451,8 +477,10 @@ function g2ml_oldSourceHostNameProblem(string $host): string
         return '';
     }
 
+    // Split the name into its labels, the parts between the dots.
     $labels = explode('.', $lower);
 
+    // Check each label.
     foreach ($labels as $label)
     {
         if ($label === '' || strlen($label) > 63)
@@ -460,6 +488,7 @@ function g2ml_oldSourceHostNameProblem(string $host): string
             return 'host_chars';
         }
 
+        // A label may not start or end with a hyphen.
         if ($label[0] === '-' || substr($label, -1) === '-')
         {
             return 'host_chars';
@@ -470,6 +499,7 @@ function g2ml_oldSourceHostNameProblem(string $host): string
     // that ends that way is a number in disguise (for example 127.1).
     $lastLabel = $labels[count($labels) - 1];
 
+    // A name ending in a number or a hex number is a number in disguise.
     if (preg_match('/^[0-9]+$/D', $lastLabel) === 1 || preg_match('/^0x[0-9a-f]*$/D', $lastLabel) === 1)
     {
         return 'host_numeric_form';
@@ -507,16 +537,20 @@ function g2ml_oldSourceResolveHost(string $host): array
         }
     );
 
+    // Look the name up in two ways to compare the answers: a DNS look-up of IPv4 and IPv6 records, and the system's own IPv4 look-up.
     $records = dns_get_record($host, DNS_A | DNS_AAAA);
     $plain   = gethostbynamel($host);
 
+    // Put the normal error handling back.
     restore_error_handler();
 
+    // The DNS look-up failed outright, so there is no answer.
     if ($records === false)
     {
         return [];
     }
 
+    // Collect each address that DNS gave, IPv4 or IPv6.
     foreach ($records as $record)
     {
         if (isset($record['ip']))
@@ -524,6 +558,7 @@ function g2ml_oldSourceResolveHost(string $host): array
             $found[] = (string) $record['ip'];
         }
 
+        // The record holds an IPv6 address.
         if (isset($record['ipv6']))
         {
             $found[] = (string) $record['ipv6'];
@@ -543,9 +578,11 @@ function g2ml_oldSourceResolveHost(string $host): array
             }
         }
 
+        // Only IPv6 addresses were found, so return them without repeats. The caller can then say "IPv6 only".
         return array_values(array_unique($found));
     }
 
+    // Add the addresses the system look-up found.
     foreach ($plain as $address)
     {
         $found[] = (string) $address;
@@ -575,13 +612,16 @@ function g2ml_oldSourceCheckAddress(string $host, bool $privateNetworkAllowed, ?
 {
     $nameCheck = g2ml_oldSourceCheckHostName($host);
 
+    // A name that fails its own rules is refused with that sentence.
     if ($nameCheck['ok'] !== true)
     {
         return ['ok' => false, 'code' => $nameCheck['code'], 'message' => $nameCheck['message'], 'addresses' => []];
     }
 
+    // The addresses the name stands for, filled in below.
     $addresses = [];
 
+    // A name that is already an IP address stands for itself.
     if (filter_var($host, FILTER_VALIDATE_IP) !== false)
     {
         $addresses[] = $host;
@@ -598,13 +638,16 @@ function g2ml_oldSourceCheckAddress(string $host, bool $privateNetworkAllowed, ?
         }
     }
 
+    // No address was found, so the name could not be looked up.
     if (count($addresses) === 0)
     {
         return ['ok' => false, 'code' => 'host_not_found', 'message' => g2ml_oldSourceRuleSentence('host_not_found'), 'addresses' => []];
     }
 
+    // Work out whether any of the addresses is an IPv4 one (it has no colon).
     $hasIpv4 = false;
 
+    // Look at each address.
     foreach ($addresses as $address)
     {
         if (strpos((string) $address, ':') === false)
@@ -613,11 +656,13 @@ function g2ml_oldSourceCheckAddress(string $host, bool $privateNetworkAllowed, ?
         }
     }
 
+    // With no IPv4 address at all, the name is refused.
     if ($hasIpv4 !== true)
     {
         return ['ok' => false, 'code' => 'host_ipv6_only', 'message' => g2ml_oldSourceRuleSentence('host_ipv6_only'), 'addresses' => []];
     }
 
+    // Unless the owner said the old database is on the private network, every address must be public.
     if ($privateNetworkAllowed !== true)
     {
         foreach ($addresses as $address)
@@ -647,14 +692,17 @@ function g2ml_oldSourceCheckPort(int|string $port): int|false
             return false;
         }
 
+        // Turn the text into a number.
         $port = (int) $port;
     }
 
+    // 3306 is the usual port, so it is always allowed.
     if ($port === 3306)
     {
         return 3306;
     }
 
+    // Any other port must be from 1024 to 65535.
     if ($port >= 1024 && $port <= 65535)
     {
         return $port;
@@ -719,35 +767,44 @@ function g2ml_oldSourceCheckSettings(array $settings): array
     $errors  = [];
     $private = false;
 
+    // Only an exact true in the private network setting counts.
     if (isset($settings['private_network']) && $settings['private_network'] === true)
     {
         $private = true;
     }
 
+    // The host name starts empty.
     $host = '';
 
+    // Use the host setting when it holds text.
     if (isset($settings['host']) && is_string($settings['host']))
     {
         $host = $settings['host'];
     }
 
+    // Check the host name by its own rules.
     $hostCheck = g2ml_oldSourceCheckHostName($host);
 
+    // A host name that fails is an error, recorded under its problem code.
     if ($hostCheck['ok'] !== true)
     {
         $errors['host'] = $hostCheck['code'];
     }
 
+    // The port as a number, and the port as it was typed.
     $portNumber = 0;
     $portInput  = '';
 
+    // Use the typed port when it is a number or text.
     if (isset($settings['port']) && (is_int($settings['port']) || is_string($settings['port'])))
     {
         $portInput = $settings['port'];
     }
 
+    // Check the typed port.
     $portChecked = g2ml_oldSourceCheckPort($portInput);
 
+    // A bad port is an error. Otherwise keep the checked number.
     if ($portChecked === false)
     {
         $errors['port'] = 'port_invalid';
@@ -757,43 +814,53 @@ function g2ml_oldSourceCheckSettings(array $settings): array
         $portNumber = $portChecked;
     }
 
+    // The database name starts empty.
     $database = '';
 
+    // Use the database setting when it holds text.
     if (isset($settings['database']) && is_string($settings['database']))
     {
         $database = $settings['database'];
     }
 
+    // A database name that breaks the rules is an error.
     if (!g2ml_oldSourceCheckDatabaseName($database))
     {
         $errors['database'] = 'database_invalid';
     }
 
+    // The user name starts empty.
     $user = '';
 
+    // Use the user setting when it holds text.
     if (isset($settings['user']) && is_string($settings['user']))
     {
         $user = $settings['user'];
     }
 
+    // A user name that breaks the rules is an error.
     if (!g2ml_oldSourceCheckUserName($user))
     {
         $errors['user'] = 'user_invalid';
     }
 
+    // The encryption choice starts empty.
     $encryption = '';
 
+    // Use the encryption setting when it holds text.
     if (isset($settings['encryption']) && is_string($settings['encryption']))
     {
         $encryption = $settings['encryption'];
     }
 
+    // The three encryption choices that are known.
     $known = [
         G2ML_OLD_SOURCE_ENCRYPTION_VERIFY,
         G2ML_OLD_SOURCE_ENCRYPTION_NOVERIFY,
         G2ML_OLD_SOURCE_ENCRYPTION_NONE,
     ];
 
+    // An unknown choice is an error. "Not encrypted" is an error unless the private network box is ticked.
     if (!in_array($encryption, $known, true))
     {
         $errors['encryption'] = 'encryption_invalid';
@@ -818,55 +885,70 @@ function g2ml_oldSourceLogFacts(array $settings, bool $encrypted): array
 {
     $user = '';
 
+    // Use the user setting when it holds text.
     if (isset($settings['user']) && is_string($settings['user']))
     {
         $user = $settings['user'];
     }
 
+    // The user name is shown masked, never whole.
     $maskedUser = '';
 
+    // Keep only the first character and hide the rest.
     if ($user !== '')
     {
         $maskedUser = substr($user, 0, 1) . '***';
     }
 
+    // The encryption choice that was made.
     $encryptionChoice = '';
 
+    // Use the encryption setting when it holds text.
     if (isset($settings['encryption']) && is_string($settings['encryption']))
     {
         $encryptionChoice = $settings['encryption'];
     }
 
+    // Whether the connection was encrypted, in words.
     $encryptedText = 'no';
 
+    // The caller says it was encrypted.
     if ($encrypted === true)
     {
         $encryptedText = 'yes';
     }
 
+    // Whether the server's certificate was checked, in words.
     $checkedText = 'no';
 
+    // Only the "verify" choice checks the certificate.
     if ($encryptionChoice === G2ML_OLD_SOURCE_ENCRYPTION_VERIFY)
     {
         $checkedText = 'yes';
     }
 
+    // The host name starts empty.
     $host = '';
 
+    // Use the host setting when it holds text.
     if (isset($settings['host']) && is_string($settings['host']))
     {
         $host = $settings['host'];
     }
 
+    // The port, as text, starts empty.
     $port = '';
 
+    // Use the port setting when it is a number or text.
     if (isset($settings['port']) && (is_int($settings['port']) || is_string($settings['port'])))
     {
         $port = (string) $settings['port'];
     }
 
+    // The database name starts empty.
     $database = '';
 
+    // Use the database setting when it holds text.
     if (isset($settings['database']) && is_string($settings['database']))
     {
         $database = $settings['database'];
@@ -901,6 +983,7 @@ function g2ml_oldSourceCountTry(array &$session, string $dailyFile, int $now): a
 {
     $recent = [];
 
+    // Keep the earlier tries from this session that are still inside the time window.
     if (isset($session[G2ML_OLD_SOURCE_ATTEMPTS_KEY]) && is_array($session[G2ML_OLD_SOURCE_ATTEMPTS_KEY]))
     {
         foreach ($session[G2ML_OLD_SOURCE_ATTEMPTS_KEY] as $time)
@@ -912,17 +995,21 @@ function g2ml_oldSourceCountTry(array &$session, string $dailyFile, int $now): a
         }
     }
 
+    // Add this try to the list and save it in the session.
     $recent[] = $now;
     $session[G2ML_OLD_SOURCE_ATTEMPTS_KEY] = $recent;
 
+    // More tries than the window allows, so refuse.
     if (count($recent) > G2ML_OLD_SOURCE_TRIES_PER_WINDOW)
     {
         return ['ok' => false, 'code' => 'too_many_tries', 'message' => g2ml_oldSourceRuleSentence('too_many_tries')];
     }
 
+    // Count today's tries, from every session together, in the shared file.
     $today = gmdate('Y-m-d', $now);
     $count = g2ml_oldSourceBumpDailyCount($dailyFile, $today);
 
+    // More tries than one day allows, so refuse.
     if ($count > G2ML_OLD_SOURCE_TRIES_PER_DAY)
     {
         return ['ok' => false, 'code' => 'too_many_tries_day', 'message' => g2ml_oldSourceRuleSentence('too_many_tries_day')];
@@ -945,6 +1032,7 @@ function g2ml_oldSourceBumpDailyCount(string $dailyFile, string $today): int
 {
     $failed = G2ML_OLD_SOURCE_TRIES_PER_DAY + 1;
 
+    // The folder for the file is missing, so count it as over the limit.
     if (!is_dir(dirname($dailyFile)))
     {
         return $failed;
@@ -958,45 +1046,57 @@ function g2ml_oldSourceBumpDailyCount(string $dailyFile, string $today): int
         }
     );
 
+    // Open the file for reading and writing, creating it if it is missing, without emptying it.
     $handle = fopen($dailyFile, 'c+');
 
+    // Put the normal error handling back.
     restore_error_handler();
 
+    // The file could not be opened, so count it as over the limit.
     if ($handle === false)
     {
         return $failed;
     }
 
+    // Take the lock so that no other request counts at the same moment. Without it, count it as over the limit.
     if (!flock($handle, LOCK_EX))
     {
         fclose($handle);
 
+        // Count it as over the limit.
         return $failed;
     }
 
+    // Read what the file holds: the day and the number of tries.
     $text    = stream_get_contents($handle);
     $stored  = [];
     $current = 0;
 
+    // Read the stored text as JSON, if there is any.
     if (is_string($text) && $text !== '')
     {
         $decoded = json_decode($text, true);
 
+        // Use it only when it gave a list.
         if (is_array($decoded))
         {
             $stored = $decoded;
         }
     }
 
+    // Use the stored count only when it is for today.
     if (isset($stored['day']) && $stored['day'] === $today && isset($stored['count']) && is_int($stored['count']))
     {
         $current = $stored['count'];
     }
 
+    // Count this try.
     $current = $current + 1;
 
+    // Empty the file and go back to its start, ready for the new count.
     $saved = ftruncate($handle, 0) && rewind($handle);
 
+    // Write the new day and count, and check that all of it was written.
     if ($saved === true)
     {
         $encoded = (string) json_encode(['day' => $today, 'count' => $current]);
@@ -1004,9 +1104,11 @@ function g2ml_oldSourceBumpDailyCount(string $dailyFile, string $today): int
         $saved   = $written === strlen($encoded) && fflush($handle);
     }
 
+    // Let go of the lock and close the file.
     flock($handle, LOCK_UN);
     fclose($handle);
 
+    // The new count could not be written, so count it as over the limit.
     if ($saved !== true)
     {
         return $failed;
@@ -1034,51 +1136,64 @@ function g2ml_oldSourceStripQuoted(string $sql): string|false
     $out    = '';
     $index  = 0;
 
+    // Go through the text one character at a time.
     while ($index < $length)
     {
         $char = $sql[$index];
 
+        // Not a quote mark, so copy it as it is and move on.
         if ($char !== "'" && $char !== '"' && $char !== '`')
         {
             $out   = $out . $char;
             $index = $index + 1;
 
+            // Go back for the next character.
             continue;
         }
 
+        // This is a quote mark. Note which kind, and find where the quoted piece ends.
         $quote  = $char;
         $closed = false;
         $index  = $index + 1;
 
+        // Read inside the quoted piece.
         while ($index < $length)
         {
             $inside = $sql[$index];
 
+            // A backslash (outside backticks) hides the next character, so skip both.
             if ($inside === '\\' && $quote !== '`')
             {
                 $index = $index + 2;
 
+                // Go back for the next character inside the piece.
                 continue;
             }
 
+            // The kind of quote mark that opened the piece was found.
             if ($inside === $quote)
             {
                 if ($index + 1 < $length && $sql[$index + 1] === $quote)
                 {
                     $index = $index + 2;
 
+                    // Go back for the next character inside the piece.
                     continue;
                 }
 
+                // A single quote mark of that kind closes the piece.
                 $closed = true;
                 $index  = $index + 1;
 
+                // Leave the inner loop, because the piece has ended.
                 break;
             }
 
+            // An ordinary character inside the piece, so move past it.
             $index = $index + 1;
         }
 
+        // The piece was never closed, so the text cannot be checked and is refused.
         if ($closed !== true)
         {
             return false;
@@ -1121,25 +1236,31 @@ function g2ml_oldSourceStatementAllowed(string $sql): bool
         return false; // No zero byte, and no backslash anywhere: values go through "?".
     }
 
+    // Take the quoted pieces out of the text, so that what is inside quotes cannot fool the checks below.
     $stripped = g2ml_oldSourceStripQuoted($sql);
 
+    // Text with a quote that is never closed cannot be checked, so refuse it.
     if ($stripped === false)
     {
         return false;
     }
 
+    // Trim blank characters from both ends of what is left.
     $stripped = trim($stripped);
 
+    // Nothing is left to run, so refuse it.
     if ($stripped === '')
     {
         return false;
     }
 
+    // A semicolon would allow a second statement and a hash starts a comment, so refuse both.
     if (strpos($stripped, ';') !== false || strpos($stripped, '#') !== false)
     {
         return false;
     }
 
+    // Comment markers can hide part of a statement, so refuse them.
     if (strpos($stripped, '--') !== false || strpos($stripped, '/*') !== false || strpos($stripped, '*/') !== false)
     {
         return false;
@@ -1150,37 +1271,69 @@ function g2ml_oldSourceStatementAllowed(string $sql): bool
         return false; // The stripper's own marker may not appear in a statement.
     }
 
+    // Does it start with SELECT, or with SHOW?
     $isSelect = preg_match('/^SELECT\b/i', $stripped) === 1;
     $isShow   = preg_match('/^SHOW\b/i', $stripped) === 1;
 
     if ($isSelect !== true && $isShow !== true)
     {
         // Only the two SET statements this library itself uses are allowed.
-        $words = strtolower(preg_replace('/\s*=\s*/', '=', preg_replace('/\s+/', ' ', $sql) ?? '') ?? '');
+        // Squeeze every run of blank characters into one space. The search
+        // gives null when it fails, which is treated as empty text.
+        $squeezedRaw = preg_replace('/\s+/', ' ', $sql);
+        if (isset($squeezedRaw)) // The search worked.
+        {
+            $squeezedText = $squeezedRaw; // Use what it returned.
+        }
+        else // The search failed.
+        {
+            $squeezedText = ''; // Treat it as empty text.
+        }
 
+        // Remove the blanks around every "=". A failed search gives null,
+        // which is again treated as empty text.
+        $tightenedRaw = preg_replace('/\s*=\s*/', '=', $squeezedText);
+        if (isset($tightenedRaw)) // The search worked.
+        {
+            $tightenedText = $tightenedRaw; // Use what it returned.
+        }
+        else // The search failed.
+        {
+            $tightenedText = ''; // Treat it as empty text.
+        }
+
+        // Compare in lower case.
+        $words = strtolower($tightenedText);
+
+        // These two SET statements are the only ones allowed, and only when the whole text matches.
         if ($words === "set session time_zone='+00:00'" || $words === 'set session transaction read only')
         {
             return true;
         }
     }
 
+    // Anything that is not SELECT, SHOW or one of those two SET statements is refused.
     if ($isSelect !== true && $isShow !== true)
     {
         return false;
     }
 
+    // INTO could write to a file or a variable, so refuse it.
     if (preg_match('/\bINTO\b/i', $stripped) === 1)
     {
         return false;
     }
 
+    // FOR UPDATE, FOR SHARE and LOCK IN SHARE MODE take locks on rows, so refuse them.
     if (preg_match('/\bFOR\s+(UPDATE|SHARE)\b|\bLOCK\s+IN\s+SHARE\s+MODE\b/i', $stripped) === 1)
     {
         return false;
     }
 
+    // Functions that wait, take locks or read files, which a plain read has no need for.
     $badFunctions = '/\b(SLEEP|BENCHMARK|GET_LOCK|RELEASE_LOCK|RELEASE_ALL_LOCKS|IS_FREE_LOCK|IS_USED_LOCK|LOAD_FILE|MASTER_POS_WAIT|SOURCE_POS_WAIT|WAIT_FOR_EXECUTED_GTID_SET)\s*\(/i';
 
+    // Refuse a statement that calls one of them.
     if (preg_match($badFunctions, $stripped) === 1)
     {
         return false;
@@ -1246,53 +1399,66 @@ function g2ml_oldSourceRunStatement(mysqli $link, string $sql, array $values = [
         ];
     }
 
+    // The rows that are read, filled in below.
     $rows = [];
 
+    // Prepare, run and read the statement. A database exception becomes a plain failure result.
     try
     {
         $statement = $link->prepare($sql);
 
+        // The statement could not be prepared, so report the database's error number.
         if ($statement === false)
         {
             return g2ml_oldSourceQueryFailure($link->errno);
         }
 
+        // Send every value as text, with a "?" in the statement for each.
         if (count($values) > 0)
         {
             $types  = str_repeat('s', count($values));
             $params = [];
 
+            // Turn each value into text.
             foreach ($values as $value)
             {
                 $params[] = (string) $value;
             }
 
+            // Attach the values to the statement.
             $statement->bind_param($types, ...$params);
         }
 
+        // The statement did not run, so close it and report its error number.
         if ($statement->execute() !== true)
         {
             $number = $statement->errno;
             $statement->close();
 
+            // Report the error number, never the text the database sent.
             return g2ml_oldSourceQueryFailure($number);
         }
 
+        // Fetch the result, if the statement gave one.
         $result = $statement->get_result();
 
+        // Read every row into the list.
         if ($result instanceof mysqli_result)
         {
             $row = $result->fetch_assoc();
 
+            // Keep reading until there are no more rows.
             while ($row !== null && $row !== false)
             {
                 $rows[] = $row;
                 $row = $result->fetch_assoc();
             }
 
+            // Free the result.
             $result->free();
         }
 
+        // Close the statement.
         $statement->close();
     }
     catch (mysqli_sql_exception $exception)
@@ -1336,8 +1502,10 @@ function g2ml_oldSourceReadOnlyOpen(mysqli $link, ?bool $set): bool
 {
     static $open = [];
 
+    // Each link is told apart by its object number.
     $id = spl_object_id($link);
 
+    // Note that the link is inside a read-only transaction, or no longer inside one. A null only asks.
     if ($set === true)
     {
         $open[$id] = true;
@@ -1367,6 +1535,7 @@ function g2ml_oldSourceReadOnly(mysqli $link, callable $work): mixed
         return $work($link); // Already inside one: the outer call ends it.
     }
 
+    // Start a read-only transaction. If it cannot be started, or raises an error, give up with false.
     try
     {
         if ($link->begin_transaction(MYSQLI_TRANS_START_READ_ONLY) !== true)
@@ -1379,8 +1548,10 @@ function g2ml_oldSourceReadOnly(mysqli $link, callable $work): mixed
         return false;
     }
 
+    // Note that the link is inside a read-only transaction.
     g2ml_oldSourceReadOnlyOpen($link, true);
 
+    // Run the work. Whatever happens, note that the transaction is over and roll it back, because nothing is ever to be kept.
     try
     {
         return $work($link);
@@ -1479,8 +1650,10 @@ function g2ml_oldSourceResume(array $settings, ?string $cookieKey, array &$sessi
         'server_version' => '',
     ];
 
+    // Use the real time unless a time was given.
     $time = time();
 
+    // A time was given (the tests do this), so use it.
     if ($now !== null)
     {
         $time = $now;
@@ -1492,45 +1665,57 @@ function g2ml_oldSourceResume(array $settings, ?string $cookieKey, array &$sessi
         $why  = '';
         $read = g2ml_oldSourceSecretRead($session, $cookieKey, $time, $why);
 
+        // Keep the reason the read gave (for example, that it ran out). With no reason, or if the read worked after all, call it missing.
         if ($read !== false || $why === '')
         {
             $why = 'secret_missing';
         }
 
+        // Fill in the reason and its plain sentence.
         $failure['code']    = $why;
         $failure['message'] = g2ml_oldSourceRuleSentence($why);
 
+        // Give the failure back.
         return $failure;
     }
 
+    // The fingerprint of the settings that were used when the password was typed.
     $expected = '';
 
+    // Use the saved fingerprint when it is text.
     if (isset($session[G2ML_OLD_SOURCE_FINGERPRINT_KEY]) && is_string($session[G2ML_OLD_SOURCE_FINGERPRINT_KEY]))
     {
         $expected = $session[G2ML_OLD_SOURCE_FINGERPRINT_KEY];
     }
 
+    // The fingerprint of the settings now.
     $actual = g2ml_oldSourceFingerprint($settings);
 
+    // With either fingerprint missing, or when they differ, the settings are not the ones the password was typed for.
     if ($expected === '' || $actual === '' || !hash_equals($expected, $actual))
     {
         $failure['code']    = 'settings_changed';
         $failure['message'] = g2ml_oldSourceRuleSentence('settings_changed');
 
+        // Give the failure back.
         return $failure;
     }
 
+    // Read the password back from the session, using the key from the cookie.
     $reason   = '';
     $password = g2ml_oldSourceSecretRead($session, $cookieKey, $time, $reason);
 
+    // The password could not be read, so give the reason that came back.
     if ($password === false)
     {
         $failure['code']    = $reason;
         $failure['message'] = g2ml_oldSourceRuleSentence($reason);
 
+        // Give the failure back.
         return $failure;
     }
 
+    // Connect again without counting a try. The open function needs a file name, but an uncounted open never uses it.
     $dummyFile = '';
 
     return g2ml_oldSourceOpenInternal($settings, $password, $session, $dummyFile, $resolver, $time, false);
@@ -1551,17 +1736,21 @@ function g2ml_oldSourceFingerprint(array $settings): string
         return '';
     }
 
+    // Collect each setting that goes into the fingerprint, in a fixed order.
     $parts = [];
 
+    // Take each of these settings in turn.
     foreach (['host', 'port', 'user', 'database', 'encryption', 'private_network', 'ca_file'] as $name)
     {
         $value = '';
 
+        // Only text, a whole number or a true/false value is used. Anything else stays empty.
         if (isset($settings[$name]) && (is_string($settings[$name]) || is_int($settings[$name]) || is_bool($settings[$name])))
         {
             $value = (string) $settings[$name];
         }
 
+        // Add this setting, as text, to the list.
         $parts[] = $value;
     }
 
@@ -1594,29 +1783,37 @@ function g2ml_oldSourceOpenInternal(array $settings, #[\SensitiveParameter] stri
         'server_version' => '',
     ];
 
+    // Check the settings against the rules for what the owner types.
     $checked = g2ml_oldSourceCheckSettings($settings);
 
+    // A rule is broken, so report the first one.
     if ($checked['ok'] !== true)
     {
         $fields = array_keys($checked['errors']);
         $first  = $checked['errors'][$fields[0]];
 
+        // Fill in the first problem and its plain sentence.
         $failure['code']    = $first;
         $failure['message'] = g2ml_oldSourceRuleSentence($first);
 
+        // Give the failure back.
         return $failure;
     }
 
+    // The password breaks its rules, so refuse it.
     if (!g2ml_oldSourceCheckPassword($password))
     {
         $failure['code']    = 'password_invalid';
         $failure['message'] = g2ml_oldSourceRuleSentence('password_invalid');
 
+        // Give the failure back.
         return $failure;
     }
 
+    // Use the real time unless a time was given.
     $time = time();
 
+    // A time was given, so use it.
     if ($now !== null)
     {
         $time = $now;
@@ -1630,29 +1827,36 @@ function g2ml_oldSourceOpenInternal(array $settings, #[\SensitiveParameter] stri
     {
         $counted = g2ml_oldSourceCountTry($session, $dailyFile, $time);
 
+        // Over a limit, so report why.
         if ($counted['ok'] !== true)
         {
             $failure['code']    = $counted['code'];
             $failure['message'] = $counted['message'];
 
+            // Give the failure back.
             return $failure;
         }
     }
 
+    // The private network box, off unless it is ticked.
     $private = false;
 
+    // Only an exact true counts as ticked.
     if (isset($settings['private_network']) && $settings['private_network'] === true)
     {
         $private = true;
     }
 
+    // Check that every address the host stands for may be used.
     $address = g2ml_oldSourceCheckAddress((string) $settings['host'], $private, $resolver);
 
+    // The host is not allowed, so report why.
     if ($address['ok'] !== true)
     {
         $failure['code']    = $address['code'];
         $failure['message'] = $address['message'];
 
+        // Give the failure back.
         return $failure;
     }
 
@@ -1662,8 +1866,10 @@ function g2ml_oldSourceOpenInternal(array $settings, #[\SensitiveParameter] stri
     $driver  = new mysqli_driver();
     $oldMode = $driver->report_mode;
 
+    // Make the library throw errors while connecting.
     $driver->report_mode = MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT;
 
+    // Connect, and put the old reporting mode back whatever happens.
     try
     {
         return g2ml_oldSourceConnectNow($settings, $password, $checked['port'], $failure);
@@ -1689,6 +1895,7 @@ function g2ml_oldSourceConnectProblemKind(string $driverText): string
         return 'certificate';
     }
 
+    // The text says that the server does not offer encryption.
     if (preg_match('/(does not|doesn\'t|not) (support|offer|have)[^.]{0,20}(ssl|tls|encrypt)|ssl[^.]{0,30}(not supported|not available|disabled)|server does not support|no ssl/i', $driverText) === 1)
     {
         return 'no_encryption';
@@ -1713,10 +1920,12 @@ function g2ml_oldSourceConnectFailure(array $failure, int $number, string $drive
     $failure['number']  = $number;
     $failure['message'] = g2ml_oldSourceErrorSentence($number);
 
+    // When encryption was asked for, look at what kind of problem it was.
     if ($encryption !== G2ML_OLD_SOURCE_ENCRYPTION_NONE)
     {
         $kind = g2ml_oldSourceConnectProblemKind($driverText);
 
+        // A certificate problem while the certificate was being checked.
         if ($kind === 'certificate' && $encryption === G2ML_OLD_SOURCE_ENCRYPTION_VERIFY)
         {
             $failure['code']    = 'certificate_untrusted';
@@ -1751,22 +1960,26 @@ function g2ml_oldSourceSystemCaLocations(array $extraFiles = []): array
     $dirs  = [];
     $found = openssl_get_cert_locations();
 
+    // Add the certificate file that OpenSSL knows about by default.
     if (isset($found['default_cert_file']) && is_string($found['default_cert_file']))
     {
         $files[] = $found['default_cert_file'];
     }
 
+    // Add the certificate folder that OpenSSL knows about by default.
     if (isset($found['default_cert_dir']) && is_string($found['default_cert_dir']))
     {
         $dirs[] = $found['default_cert_dir'];
     }
 
+    // Add the usual places for certificates on common systems.
     $files[] = '/etc/ssl/certs/ca-certificates.crt';
     $files[] = '/etc/pki/tls/certs/ca-bundle.crt';
     $files[] = '/etc/ssl/cert.pem';
     $files[] = '/etc/ssl/ca-bundle.pem';
     $dirs[]  = '/etc/ssl/certs';
 
+    // Use the first file that exists, can be read and is not empty.
     foreach ($files as $file)
     {
         if ($file !== '' && is_file($file) && is_readable($file) && filesize($file) > 0)
@@ -1775,12 +1988,14 @@ function g2ml_oldSourceSystemCaLocations(array $extraFiles = []): array
         }
     }
 
+    // Otherwise use the first folder that can be read and has files in it.
     foreach ($dirs as $dir)
     {
         if ($dir !== '' && is_dir($dir) && is_readable($dir))
         {
             $entries = scandir($dir);
 
+            // A folder holding more than "." and ".." has certificates in it.
             if (is_array($entries) && count($entries) > 2)
             {
                 return ['file' => '', 'dir' => $dir];
@@ -1810,31 +2025,39 @@ function g2ml_oldSourceApplyVerify(mysqli $link, string $caFile): string
             return 'ca_file_unreadable';
         }
 
+        // Tell the connection which certificate file to trust.
         $link->ssl_set(null, null, $caFile, null, null);
 
+        // Nothing to report: the given file is in use.
         return '';
     }
 
+    // No file was given, so look for the system's own certificates.
     $locations = g2ml_oldSourceSystemCaLocations();
 
+    // None were found, so report that.
     if ($locations['file'] === '' && $locations['dir'] === '')
     {
         return 'ca_not_found';
     }
 
+    // The file and the folder to trust, left empty unless found.
     $systemFile = null;
     $systemDir  = null;
 
+    // Use the file if one was found.
     if ($locations['file'] !== '')
     {
         $systemFile = $locations['file'];
     }
 
+    // Use the folder if one was found.
     if ($locations['dir'] !== '')
     {
         $systemDir = $locations['dir'];
     }
 
+    // Tell the connection to trust them.
     $link->ssl_set(null, null, $systemFile, $systemDir, null);
 
     return '';
@@ -1873,40 +2096,51 @@ function g2ml_oldSourceOpenEncrypted(string $host, int $port, string $user, #[\S
         'server_version' => '',
     ];
 
+    // Remember the library's reporting mode, to put it back later.
     $driver  = new mysqli_driver();
     $oldMode = $driver->report_mode;
 
+    // Make the library throw errors while connecting.
     $driver->report_mode = MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT;
 
+    // Text of warnings caught while connecting, whether the catcher is on, and a new connection object.
     $caught    = '';
     $handlerOn = false;
     $link      = mysqli_init();
 
+    // The connection object could not be made, so put the mode back and fail.
     if ($link === false)
     {
         $driver->report_mode = $oldMode;
 
+        // Give the failure back.
         return $failure;
     }
 
+    // Set up the connection, connect and check that it is encrypted.
     try
     {
         $link->options(MYSQLI_OPT_CONNECT_TIMEOUT, G2ML_OLD_SOURCE_CONNECT_SECONDS);
         $link->options(MYSQLI_OPT_READ_TIMEOUT, G2ML_OLD_SOURCE_READ_SECONDS);
         $link->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, true);
 
+        // Tell the connection how to check the certificate.
         $problem = g2ml_oldSourceApplyVerify($link, $caFile);
 
+        // That could not be set up, so report why.
         if ($problem !== '')
         {
             $failure['code']    = $problem;
             $failure['message'] = g2ml_oldSourceRuleSentence($problem);
 
+            // Give the failure back.
             return $failure;
         }
 
+        // Note that the warning catcher is going on, so the end of this function takes it off.
         $handlerOn = true;
 
+        // Catch warnings and keep their text, only to work out what kind of problem it was. The text is never shown.
         set_error_handler(
             static function (int $level, string $text) use (&$caught): bool
             {
@@ -1916,24 +2150,30 @@ function g2ml_oldSourceOpenEncrypted(string $host, int $port, string $user, #[\S
             }
         );
 
+        // Connect, asking for encryption, and use a full character set (utf8mb4).
         $link->real_connect($host, $user, $password, $database, $port, null, MYSQLI_CLIENT_SSL);
         $link->set_charset('utf8mb4');
 
+        // Ask the server which cipher the connection uses.
         $cipher = $link->query("SHOW SESSION STATUS LIKE 'Ssl_cipher'");
         $row    = [];
 
+        // Read the answer, if there is one.
         if ($cipher instanceof mysqli_result)
         {
             $fetched = $cipher->fetch_row();
 
+            // Keep it when it is a list.
             if (is_array($fetched))
             {
                 $row = $fetched;
             }
 
+            // Free the result.
             $cipher->free();
         }
 
+        // No cipher name means the connection is not encrypted, so close it and refuse.
         if (!isset($row[1]) || !is_string($row[1]) || $row[1] === '')
         {
             $link->close();
@@ -1941,9 +2181,11 @@ function g2ml_oldSourceOpenEncrypted(string $host, int $port, string $user, #[\S
             $failure['number']  = 2026;
             $failure['message'] = g2ml_oldSourceRuleSentence('not_encrypted');
 
+            // Give the failure back.
             return $failure;
         }
 
+        // The connection works and is encrypted, so give it back.
         return [
             'ok'             => true,
             'link'           => $link,
@@ -1959,6 +2201,7 @@ function g2ml_oldSourceOpenEncrypted(string $host, int $port, string $user, #[\S
         $number = (int) $exception->getCode();
         $result = g2ml_oldSourceConnectFailure($failure, $number, $exception->getMessage() . ' ' . $caught, G2ML_OLD_SOURCE_ENCRYPTION_VERIFY);
 
+        // Give the failure back.
         return $result;
     }
     finally
@@ -1968,6 +2211,7 @@ function g2ml_oldSourceOpenEncrypted(string $host, int $port, string $user, #[\S
             restore_error_handler();
         }
 
+        // Put the old reporting mode back whatever happened.
         $driver->report_mode = $oldMode;
     }
 }
@@ -1987,6 +2231,7 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
     $encryption = (string) $settings['encryption'];
     $flags      = 0;
 
+    // Work out the connection flags: encrypted with the certificate checked, or encrypted without checking it. "Not encrypted" leaves them empty.
     if ($encryption === G2ML_OLD_SOURCE_ENCRYPTION_VERIFY)
     {
         $flags = MYSQLI_CLIENT_SSL;
@@ -1996,24 +2241,30 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
         $flags = MYSQLI_CLIENT_SSL | MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT;
     }
 
+    // Make the connection object.
     $link = mysqli_init();
 
+    // It could not be made, so fail.
     if ($link === false)
     {
         $failure['code']    = 'cannot_connect';
         $failure['message'] = g2ml_oldSourceRuleSentence('cannot_connect');
 
+        // Give the failure back.
         return $failure;
     }
 
+    // Text of warnings caught while connecting, and whether the catcher is on.
     $caught    = '';
     $handlerOn = false;
 
+    // Set up the connection and connect. A database exception becomes a plain failure result.
     try
     {
         $link->options(MYSQLI_OPT_CONNECT_TIMEOUT, G2ML_OLD_SOURCE_CONNECT_SECONDS);
         $link->options(MYSQLI_OPT_READ_TIMEOUT, G2ML_OLD_SOURCE_READ_SECONDS);
 
+        // When the certificate is to be checked, say so and tell the connection which authorities to trust.
         if ($encryption === G2ML_OLD_SOURCE_ENCRYPTION_VERIFY)
         {
             $link->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, true);
@@ -2024,18 +2275,22 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
             // rather than quietly accepting any certificate.
             $caFileGiven = '';
 
+            // Use the certificate file the owner gave, if there is one.
             if (isset($settings['ca_file']) && is_string($settings['ca_file']))
             {
                 $caFileGiven = $settings['ca_file'];
             }
 
+            // Tell the connection how to check the certificate.
             $caProblem = g2ml_oldSourceApplyVerify($link, $caFileGiven);
 
+            // That could not be set up, so report why.
             if ($caProblem !== '')
             {
                 $failure['code']    = $caProblem;
                 $failure['message'] = g2ml_oldSourceRuleSentence($caProblem);
 
+                // Give the failure back.
                 return $failure;
             }
         }
@@ -2045,6 +2300,7 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
         // they never reach the page; they are only used to pick a sentence.
         $handlerOn = true;
 
+        // Catch warnings, keeping their text only to pick a sentence.
         set_error_handler(
             static function (int $level, string $text) use (&$caught): bool
             {
@@ -2054,6 +2310,7 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
             }
         );
 
+        // Connect with the settings given.
         $link->real_connect(
             (string) $settings['host'],
             (string) $settings['user'],
@@ -2069,13 +2326,16 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
         $number  = (int) $exception->getCode();
         $failure = g2ml_oldSourceConnectFailure($failure, $number, $exception->getMessage() . ' ' . $caught, $encryption);
 
+        // No address is named unless the error is 1130 below.
         $failure['seen_address'] = '';
 
+        // Error 1130 means the old server refuses this server's address, so pick out the address it names.
         if ($number === 1130)
         {
             $failure['seen_address'] = g2ml_oldSourceSeenAddress($exception->getMessage());
         }
 
+        // Give the failure back.
         return $failure;
     }
     finally
@@ -2104,10 +2364,12 @@ function g2ml_oldSourceFinishConnect(mysqli $link, string $encryption, array $fa
         'SET SESSION TRANSACTION READ ONLY',
     ];
 
+    // Run each set-up statement: the time zone to UTC, then read-only for the session.
     foreach ($setup as $statement)
     {
         $done = g2ml_oldSourceRunStatement($link, $statement);
 
+        // A set-up statement failed, so close the link and report why.
         if ($done['ok'] !== true)
         {
             $link->close();
@@ -2115,10 +2377,12 @@ function g2ml_oldSourceFinishConnect(mysqli $link, string $encryption, array $fa
             $failure['number']  = $done['number'];
             $failure['message'] = $done['message'];
 
+            // Give the failure back.
             return $failure;
         }
     }
 
+    // Use the full character set (utf8mb4). If that fails, close the link and report it.
     try
     {
         if ($link->set_charset('utf8mb4') !== true)
@@ -2127,6 +2391,7 @@ function g2ml_oldSourceFinishConnect(mysqli $link, string $encryption, array $fa
             $failure['code']    = 'cannot_connect';
             $failure['message'] = g2ml_oldSourceRuleSentence('cannot_connect');
 
+            // Give the failure back.
             return $failure;
         }
     }
@@ -2137,22 +2402,27 @@ function g2ml_oldSourceFinishConnect(mysqli $link, string $encryption, array $fa
         $failure['number']  = (int) $exception->getCode();
         $failure['message'] = g2ml_oldSourceErrorSentence($failure['number']);
 
+        // Give the failure back.
         return $failure;
     }
 
+    // Work out whether the connection is encrypted, from the cipher name the server gives.
     $encrypted = false;
     $cipher    = g2ml_oldSourceRunStatement($link, "SHOW SESSION STATUS LIKE 'Ssl_cipher'");
 
+    // The server answered with a row.
     if ($cipher['ok'] === true && count($cipher['rows']) > 0)
     {
         $values = array_values($cipher['rows'][0]);
 
+        // A cipher name that is not empty means the connection is encrypted.
         if (isset($values[1]) && is_string($values[1]) && $values[1] !== '')
         {
             $encrypted = true;
         }
     }
 
+    // Encryption was asked for but is not there, so close the link and refuse.
     if ($encryption !== G2ML_OLD_SOURCE_ENCRYPTION_NONE && $encrypted !== true)
     {
         $link->close();
@@ -2160,6 +2430,7 @@ function g2ml_oldSourceFinishConnect(mysqli $link, string $encryption, array $fa
         $failure['number']  = 2026;
         $failure['message'] = g2ml_oldSourceRuleSentence('not_encrypted');
 
+        // Give the failure back.
         return $failure;
     }
 
@@ -2204,14 +2475,17 @@ function g2ml_oldSourceSecretStore(array &$session, #[\SensitiveParameter] strin
     // (A wipe, at the end, on cancel or on failure, still forgets both.)
     unset($session[G2ML_OLD_SOURCE_SESSION_KEY]);
 
+    // Make a new random key and encrypt the password with it.
     $key        = bin2hex(random_bytes(32));
     $ciphertext = g2ml_encrypt($password, $key);
 
+    // The encryption failed, so there is nothing to store.
     if ($ciphertext === false)
     {
         return false;
     }
 
+    // Keep the encrypted password and the time in the session. The key goes only to the caller, for the cookie.
     $session[G2ML_OLD_SOURCE_SESSION_KEY] = [
         'cipher' => $ciphertext,
         'stored' => $now,
@@ -2238,46 +2512,59 @@ function g2ml_oldSourceSecretRead(#[\SensitiveParameter] array &$session, #[\Sen
 {
     $reason = '';
 
+    // No secret is held in the session at all.
     if (!isset($session[G2ML_OLD_SOURCE_SESSION_KEY]) || !is_array($session[G2ML_OLD_SOURCE_SESSION_KEY]))
     {
         $reason = 'secret_missing';
 
+        // Give back false, with the reason set.
         return false;
     }
 
+    // The secret held in the session.
     $held = $session[G2ML_OLD_SOURCE_SESSION_KEY];
 
+    // The held entry is not in the right form, so wipe it and refuse.
     if (!isset($held['cipher'], $held['stored']) || !is_string($held['cipher']) || !is_int($held['stored']))
     {
         g2ml_oldSourceSecretWipe($session);
         $reason = 'secret_missing';
 
+        // Give back false, with the reason set.
         return false;
     }
 
+    // How long ago the secret was stored.
     $age = $now - $held['stored'];
 
+    // Too old, or stored in the future, so wipe it and say it ran out.
     if ($age >= G2ML_OLD_SOURCE_SECRET_SECONDS || $age < 0)
     {
         g2ml_oldSourceSecretWipe($session);
         $reason = 'secret_expired';
 
+        // Give back false, with the reason set.
         return false;
     }
 
+    // The cookie key is missing or is not 64 hex digits.
     if ($cookieKey === null || preg_match('/^[0-9a-f]{64}$/D', $cookieKey) !== 1)
     {
         $reason = 'secret_missing';
 
+        // Give back false, with the reason set.
         return false;
     }
 
+    // Decrypt the password with the cookie key.
     $password = g2ml_decrypt($held['cipher'], $cookieKey);
 
+    // It would not decrypt, so the key is wrong or gone.
     if ($password === false)
     {
         $reason = 'secret_missing';
 
+        // Give back false, with the reason set.
         return false;
     }
 
@@ -2301,6 +2588,7 @@ function g2ml_oldSourceSecretWipe(array &$session): void
         unset($session[G2ML_OLD_SOURCE_SESSION_KEY]);
     }
 
+    // Forget the settings fingerprint too.
     unset($session[G2ML_OLD_SOURCE_FINGERPRINT_KEY]);
 }
 
@@ -2319,13 +2607,16 @@ function g2ml_oldSourceSecretHeld(array $session, int $now): bool
         return false;
     }
 
+    // The held entry.
     $held = $session[G2ML_OLD_SOURCE_SESSION_KEY];
 
+    // It has no valid stored time, so it is not held.
     if (!isset($held['stored']) || !is_int($held['stored']))
     {
         return false;
     }
 
+    // It is held only while it is less than 60 minutes old, and not from the future.
     $age = $now - $held['stored'];
 
     return $age >= 0 && $age < G2ML_OLD_SOURCE_SECRET_SECONDS;

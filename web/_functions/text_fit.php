@@ -34,7 +34,16 @@
 // ============================================================================
 // Compares the real resolved paths, not just the file names (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -70,11 +79,13 @@ function g2ml_fitCharacters(?string $value, int $maxCharacters): ?string
 {
     if ($value === null)
     {
+        // Nothing to fit, so pass the null through for the column to store as empty.
         return null;
     }
 
     if (function_exists('mb_substr') && function_exists('mb_scrub'))
     {
+        // Replace invalid UTF-8, then cut by characters so no character is split.
         return mb_substr(mb_scrub($value, 'UTF-8'), 0, $maxCharacters, 'UTF-8');
     }
 
@@ -94,14 +105,17 @@ function g2ml_fitBytes(?string $value, int $maxBytes): ?string
 {
     if ($value === null)
     {
+        // Nothing to fit, so pass the null through for the column to store as empty.
         return null;
     }
 
     if (function_exists('mb_strcut') && function_exists('mb_scrub'))
     {
+        // Replace invalid UTF-8, then cut by bytes, backing off so no character is split.
         return mb_strcut(mb_scrub($value, 'UTF-8'), 0, $maxBytes, 'UTF-8');
     }
 
+    // Without the mbstring extension, swap every non-ASCII byte for '?' and cut by bytes.
     return substr((string) preg_replace('/[^\x00-\x7F]/', '?', $value), 0, $maxBytes);
 }
 
@@ -126,11 +140,14 @@ function g2ml_encodeJSONColumn(mixed $value, string $what, string $log): ?string
     {
         if (json_last_error() === JSON_ERROR_DEPTH)
         {
+            // Too deeply nested: store a short note in place of the value.
             return '{"_note":"' . $what . ' omitted from ' . $log . ' (nested too deeply)"}';
         }
 
+        // Any other failure: log it, then store nothing for this value.
         g2ml_serverLog('[Go2My.Link] WARNING: ' . $what . ' for the ' . $log . ' could not be written as JSON (' . json_last_error_msg() . '); the row is kept without it.');
 
+        // Null leaves the column empty, so the row can still be saved.
         return null;
     }
 

@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `linkspage_manage.php` now follow the house style completely (D-053, D-156): no `??` (6 gone, all in the direct-access
   guard) and a comment on every group of lines (439 added). Function comments and file headers were already there. The
   behaviour is meant to be exactly the same. The saved house-style list went down from 16,911 to 16,466.
+- 🔄 Piece 6b: `log_redaction.php`, `php_support.php`, `text_fit.php`, `url_ascii.php`, `user_time.php` and
+  `setup/old_source.php` now follow the house style completely (D-053, D-156): no `??` (7 gone) and a comment on every
+  group of lines (415 added). Function comments and file headers were already there. The behaviour is meant to be
+  exactly the same. The saved house-style list went down from 15,753 to 15,331.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

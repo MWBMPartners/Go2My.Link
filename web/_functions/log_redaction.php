@@ -47,7 +47,16 @@
 // ============================================================================
 // Compares the real resolved paths, not just the file names (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -446,11 +455,13 @@ function _g2ml_logDecode(string $text): string
     {
         $decoded = urldecode($text);
 
+        // Nothing more to undo once decoding changes nothing, so stop early.
         if ($decoded === $text)
         {
             break;
         }
 
+        // Decode once more on the next round.
         $text = $decoded;
     }
 
@@ -470,6 +481,7 @@ function _g2ml_redactLogParameter(string $pair): string
         return '';
     }
 
+    // Load the rules for names that may keep their value, and find the first "=".
     $rules      = g2ml_logSafeParameterRules();
     $equalsAt   = strpos($pair, '=');
 
@@ -481,23 +493,28 @@ function _g2ml_redactLogParameter(string $pair): string
             return $pair;
         }
 
+        // Not a name on the list, so hide the whole part.
         return '[redacted]';
     }
 
+    // Split the part at the first "=" into a name and a value.
     $name        = substr($pair, 0, $equalsAt);
     $value       = substr($pair, $equalsAt + 1);
     $decodedName = _g2ml_logDecode($name);
     $lowerName   = strtolower($decodedName);
 
+    // A name on the list may keep its value, if the value fits its rule.
     if (isset($rules[$lowerName]))
     {
         $decodedValue = _g2ml_logDecode($value);
 
+        // The value fits the rule and does not look like a secret, so keep it as written.
         if (preg_match($rules[$lowerName], $decodedValue) === 1 && !_g2ml_logLooksSecret($decodedValue))
         {
             return $name . '=' . $value;
         }
 
+        // The value does not fit the rule or looks like a secret, so hide it.
         return $name . '=[redacted]';
     }
 
@@ -508,6 +525,7 @@ function _g2ml_redactLogParameter(string $pair): string
         $name = '[redacted]';
     }
 
+    // With nothing after the "=", there is no value to hide, so keep just the name and the "=".
     if ($value === '')
     {
         return $name . '=';
@@ -533,6 +551,7 @@ function _g2ml_redactLogPath(string $path): string
     $redactRest    = false;
     $parts         = explode('/', $path);
 
+    // Check each part of the path in turn.
     foreach ($parts as $index => $part)
     {
         if ($part === '')
@@ -540,8 +559,10 @@ function _g2ml_redactLogPath(string $path): string
             continue;
         }
 
+        // Undo any percent-encoding so a hidden secret can be seen.
         $decoded = _g2ml_logDecode($part);
 
+        // Hide this part when a marker word came before it, when it looks like a secret, or when it holds one of ? & = # (a query string hidden by encoding).
         if ($redactRest || _g2ml_logLooksSecret($decoded) || strpbrk($decoded, '?&=#') !== false)
         {
             $parts[$index] = '[redacted]';
@@ -555,6 +576,7 @@ function _g2ml_redactLogPath(string $path): string
             $parts[$index] = $maskedPart; // Keep the masked form, one part at a time.
         }
 
+        // A part such as "invite" means everything after it is a token, so hide the rest.
         if (in_array(strtolower($decoded), $secretFollows, true))
         {
             $redactRest = true;
@@ -580,58 +602,72 @@ function g2ml_redactLogURL(?string $url): ?string
         return $url;
     }
 
+    // Start with no fragment (the part after "#").
     $fragment = '';
     $hashAt   = strpos($url, '#');
 
+    // There is a fragment, so cut it off and keep only whether it had content.
     if ($hashAt !== false)
     {
         $fragment = '#';
 
+        // Something follows the "#", so show that it was hidden. A bare "#" is kept as it is.
         if ($hashAt < strlen($url) - 1)
         {
             $fragment = '#[redacted]';
         }
 
+        // Keep only what comes before the "#".
         $url = substr($url, 0, $hashAt);
     }
 
+    // Start with no query string (the part after "?").
     $query      = null;
     $questionAt = strpos($url, '?');
 
+    // There is a query string, so cut it off and keep it for later.
     if ($questionAt !== false)
     {
         $query = substr($url, $questionAt + 1);
         $url   = substr($url, 0, $questionAt);
     }
 
+    // The part before the path (scheme and host) starts empty.
     $start = '';
     $found = [];
 
+    // The address begins with a scheme and host such as "https://host".
     if (preg_match('~^((?:[A-Za-z][A-Za-z0-9+.-]*:)?//)([^/]*)~', $url, $found) === 1)
     {
         $host = $found[2];
         $atAt = strrpos($host, '@');
 
+        // The host carries a user name or password before an "@", so hide that part.
         if ($atAt !== false)
         {
             $host = '[redacted]@' . substr($host, $atAt + 1);
         }
 
+        // Keep the scheme and host, and take them off the front of the address.
         $start = $found[1] . $host;
         $url   = substr($url, strlen($found[0]));
     }
 
+    // Hide secrets in the path and put the scheme and host back in front.
     $safe = $start . _g2ml_redactLogPath($url);
 
+    // Add the cleaned query string back, if there was one.
     if ($query !== null)
     {
         $safeParts = [];
 
+        // Clean each "name=value" part on its own.
         foreach (explode('&', $query) as $pair)
         {
             $safeParts[] = _g2ml_redactLogParameter($pair);
         }
 
+        // Join the cleaned parts back into a query string.
         $safe .= '?' . implode('&', $safeParts);
     }
 
@@ -675,6 +711,7 @@ function g2ml_redactLogSecrets(string $text): string
         $text
     );
 
+    // The search failed (it gave null), so none of the text is kept.
     if ($result === null)
     {
         return $unchecked;
@@ -690,6 +727,7 @@ function g2ml_redactLogSecrets(string $text): string
         $result
     );
 
+    // The search failed (it gave null), so none of the text is kept.
     if ($result === null)
     {
         return $unchecked;
@@ -712,6 +750,7 @@ function g2ml_redactLogSecrets(string $text): string
         $result
     );
 
+    // The search failed (it gave null), so none of the text is kept.
     if ($result === null)
     {
         return $unchecked;
