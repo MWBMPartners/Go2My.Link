@@ -23,14 +23,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ✨ Each move is recorded in a journal (`_upgrade/switch.json`) before it is made. The test-copy pass file moves
   together with the web folders. Afterwards the key pages are asked for and the files and `version.php` are
   checked; any failure, or any move that fails, puts every folder back exactly. If the request is stopped
-  part-way, the next request to any page or the setup wizard finishes or reverses the swap first (falling back to
-  the copy kept in `_upgrade/escape/` if `_functions` is missing at that moment) and asks the visitor to try again.
+  part-way, the next request to any page or the setup wizard finishes or reverses the swap first and asks the
+  visitor to try again.
 - ✨ One previous release is kept in `_upgrade/previous/` for going back from the dashboard (once), and an escape
   hatch page with a one-time code can put it back for an hour even if the new code is broken. DEPLOYMENT.md
   explains how to go back by hand.
 - 🔒 A `.htaccess` or `.user.ini` among the server files in a public web folder is no longer copied into a new copy
   (it could make another file run as PHP); it is named instead, like a PHP file there.
 - 🧪 `tests/run.php` now allows 512 MB: the run had reached about 125 MB of PHP's usual 128 MB.
+- 🔒 After the first review: both rollbacks bring the server files the site wrote since the install back with the
+  earlier release, and nothing newer is overwritten; a server file that exists nowhere else is moved into
+  `_upgrade/kept-server-files/` rather than deleted, also before an old kept release is removed. Every page entry
+  point now loads `_upgrade/escape/guard.php` first while a swap is unfinished, so a swap cut off while `_functions`
+  or `_includes` was moved out is still put right. A swap that cannot be put right is tried three times, then set
+  aside with the site open again, and the escape hatch can finish it later. The self-check no longer fails on logs
+  or certificate checks the site writes meanwhile; PHP is asked to re-read its code after every reversal; both
+  rollbacks refuse while someone else holds the site in maintenance mode.
 - ⚠️ Not yet reviewed. Tested only on PHP 8.6 on macOS with throwaway folders and PHP's own small web server;
   not tried on DreamHost or against the real addresses.
 

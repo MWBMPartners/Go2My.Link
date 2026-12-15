@@ -78,6 +78,13 @@ define('G2ML_PAGE_ROUTER', true);
 // From _admin/public_html → _admin → Go2My.Link → web
 define('G2ML_ROOT', dirname(__DIR__, 3));
 
+// 🩹 If the update button's swap of the site's folders was cut off part-way,
+// it is put right before anything from the shared folders is loaded (#384, U7).
+if (is_file(G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'switch.json') && is_file(G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'guard.php')) // Rare: a swap's journal is there.
+{
+    require_once G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'guard.php'; // Kept outside the release folders by the switch; stops this request if the shared folders are not in place.
+}
+
 // ============================================================================
 // 🚀 Step 3: Bootstrap the Application
 // ============================================================================

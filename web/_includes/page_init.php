@@ -219,18 +219,14 @@ if (!defined('G2ML_ROOT'))
 // the old folders back (or finishes the tidying, when the new ones had already
 // passed their check) before anything else is loaded, then asks the visitor
 // to try again in a moment. Almost always this is one look for one file.
-// update_switch_core.php loads only log_redaction.php beside it, so it works
-// whichever version's folders are in place. If the stop came just as the
-// _functions folder was being swapped, the copy the swap kept in
-// _upgrade/escape/ is used instead.
+// This step runs only when the shared folders are in place. When the stop came
+// while _functions or _includes was moved out, this file cannot even be
+// loaded: every page entry point first loads _upgrade/escape/guard.php (kept
+// outside the release folders by the switch), which puts it right with the
+// kept copy of the switching code and stops the request.
 // ============================================================================
 
 $g2mlSwitchCore = G2ML_ROOT . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'update_switch_core.php'; // The swap's own code.
-
-if (!is_file($g2mlSwitchCore)) // The _functions folder is not in place this moment.
-{
-    $g2mlSwitchCore = G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'switch_core.php'; // The kept copy.
-}
 
 if (is_file(G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'switch.json') && is_file($g2mlSwitchCore)) // A swap's journal is there (rare).
 {

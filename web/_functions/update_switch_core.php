@@ -17,13 +17,15 @@
  * working when anything else is broken, so it loads only one other file of the
  * site, log_redaction.php beside it (which masks e-mail addresses in the log
  * and itself needs nothing); otherwise it uses only PHP's own functions. The
- * escape hatch keeps copies of both files in _upgrade/escape/. Three things
- * rely on that:
+ * switch keeps copies of both files, and a small guard.php, in
+ * _upgrade/escape/ before each job. Three things rely on that:
  *
  *   1. every page (web/_includes/page_init.php) and the setup wizard call
  *      g2ml_switchRecoverForRequest() first. If a swap was cut off part-way
  *      (the host stopped PHP, the power went), the next request finds the
- *      half-done swap and puts the old files back before anything else runs;
+ *      half-done swap and puts the old files back before anything else runs.
+ *      Every page entry point loads guard.php even before page_init.php, so
+ *      this works when _functions or _includes is the folder missing;
  *   2. the "escape hatch" page loads a COPY of this file kept outside the
  *      release folders, so it can put the previous version back even when the
  *      new code is broken;
@@ -144,6 +146,18 @@ const G2ML_SWITCH_MAINTENANCE_SECONDS = 1800;
 /** The largest journal or record this code reads, in bytes. */
 const G2ML_SWITCH_MAX_RECORD_BYTES = 65536;
 
+/** Requests that try to put right a swap left part-way before it is set aside for a person. */
+const G2ML_SWITCH_MAX_RECOVERY_TRIES = 3;
+
+/** The folder, inside _upgrade, where server files that exist nowhere else are kept rather than deleted. */
+const G2ML_SWITCH_KEPT = 'kept-server-files';
+
+/** The most entries a carry of server files looks at (far more than a site holds). */
+const G2ML_SWITCH_CARRY_MAX_ENTRIES = 200000;
+
+/** The most bytes a carry of server files copies in one go (512 MiB, as U6 allows). */
+const G2ML_SWITCH_CARRY_MAX_BYTES = 536870912;
+
 // ============================================================================
 // 📋 Small helpers (copies of U6's, so this file does not need update_stage.php)
 // ============================================================================
@@ -201,6 +215,9 @@ function g2ml_switchPaths(string $copyRoot): array
         'hatch'       => $work . DIRECTORY_SEPARATOR . G2ML_SWITCH_ESCAPE . DIRECTORY_SEPARATOR . 'hatch.json', // The escape hatch's record.
         'hatchCode'   => $work . DIRECTORY_SEPARATOR . G2ML_SWITCH_ESCAPE . DIRECTORY_SEPARATOR . 'switch_core.php', // The kept copy of this file.
         'hatchLogger' => $work . DIRECTORY_SEPARATOR . G2ML_SWITCH_ESCAPE . DIRECTORY_SEPARATOR . 'log_redaction.php', // The kept copy of the logger it loads.
+        'guard'       => $work . DIRECTORY_SEPARATOR . G2ML_SWITCH_ESCAPE . DIRECTORY_SEPARATOR . 'guard.php', // What every page loads first while a journal is there.
+        'tries'       => $work . DIRECTORY_SEPARATOR . 'switch-tries.json', // How many requests tried to put right a swap left part-way.
+        'kept'        => $work . DIRECTORY_SEPARATOR . G2ML_SWITCH_KEPT, // Server files kept rather than deleted.
         'maintenance' => $root . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . '.maintenance', // W5's maintenance file.
     ); // The places.
 }
@@ -1029,6 +1046,7 @@ function g2ml_switchUndo(array $paths, array &$journal, array $options, string $
         return $back; // The next request tries again.
     }
 
+    g2ml_switchForgetCompiledCode(); // The old code is back: PHP must read it again.
     g2ml_switchTidyIncoming($paths, $journal); // The hatch and the note this job added.
 
     $out = $paths['work'] . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $journal['out']); // The outgoing folder, now empty.
@@ -1121,7 +1139,8 @@ function g2ml_switchFinish(array $paths, array $journal): array
 
         @unlink($paths['record']); // Nothing is prepared now.
 
-        // One previous release is kept: the one just moved out. Older ones go.
+        // One previous release is kept: the one just moved out. Older ones go,
+        // once any server file in them that exists nowhere else is kept aside.
         g2ml_switchRemoveOtherPrevious($paths, basename($journal['out'])); // Tidied.
     }
     else // A rollback: the kept release is live again.
@@ -1160,6 +1179,11 @@ function g2ml_switchFinish(array $paths, array $journal): array
  * Remove every kept release in _upgrade/previous/ except one. Only names
  * this code gives are removed; anything else is left for a person to see.
  *
+ * Before one is removed, any server file in it that exists nowhere else (the
+ * live site has no file there, or has an older one) is moved into
+ * _upgrade/kept-server-files/ instead of being deleted. A kept release whose
+ * note does not say where its server files are is not removed at all.
+ *
  * @param  array  $paths
  * @param  string $keep  The folder to keep.
  * @return void
@@ -1180,8 +1204,728 @@ function g2ml_switchRemoveOtherPrevious(array $paths, string $keep): void
             continue; // Left alone.
         }
 
-        g2ml_switchRemoveTree($paths['previous'] . DIRECTORY_SEPARATOR . $name); // Removed (a link is removed itself, never followed).
+        $folder = $paths['previous'] . DIRECTORY_SEPARATOR . $name; // The old kept release.
+
+        if (is_link($folder)) // A link (never followed).
+        {
+            @unlink($folder); // The link itself removed.
+            continue; // Next.
+        }
+
+        $note = g2ml_switchReadRecord($folder . DIRECTORY_SEPARATOR . G2ML_SWITCH_NOTE); // Which version, and where its server files are.
+
+        if (!is_array($note) || !isset($note['servers']) || !g2ml_switchServerRootsAreValid($note['servers'])) // Not known.
+        {
+            g2ml_switchLog('the kept release _upgrade/previous/' . $name . ' was not removed: it does not say where its server files are, so it may hold some that exist nowhere else. A person may delete it once they have checked.'); // Said.
+            continue; // Kept.
+        }
+
+        $saved = g2ml_switchKeepUnique($paths, $paths['copy'], $folder, $note['servers'], 'from-' . $name); // Server files that exist nowhere else, kept.
+
+        if (!$saved['ok']) // Not all of them could be kept.
+        {
+            g2ml_switchLog('the kept release _upgrade/previous/' . $name . ' was not removed: ' . $saved['message']); // Said.
+            continue; // Kept.
+        }
+
+        g2ml_switchRemoveTree($folder); // Removed (a link inside is removed itself, never followed).
     }
+}
+
+// ============================================================================
+// 🗄️ The server's own files inside the release folders
+// ============================================================================
+
+/**
+ * Whether a server file is a PHP script, or a file of rules that changes how
+ * the web server or PHP treat files (.htaccess or .user.ini), inside a public
+ * web root (a "public_html" folder). Such a file is never carried: the release
+ * never holds one among the server files, so one there was put on the server
+ * by someone else. update_stage.php's g2ml_updateIsRefusedCarryPath() uses this
+ * one rule.
+ *
+ * @param  string $relative
+ * @return bool
+ */
+function g2ml_switchIsRefusedServerPath(string $relative): bool
+{
+    $parts = explode('/', strtolower($relative)); // Each part, in small letters.
+
+    if (!in_array('public_html', array_slice($parts, 0, -1), true)) // Not inside a public web root.
+    {
+        return false; // Carried as usual.
+    }
+
+    $name = (string) end($parts); // The file's own name.
+
+    // Apache reads .htaccess in every folder it serves, and PHP reads .user.ini
+    // in every folder it runs a script from.
+    // 📖 https://httpd.apache.org/docs/2.4/howto/htaccess.html
+    // 📖 https://www.php.net/manual/en/configuration.file.per-user.php
+    if ($name === '.htaccess' || $name === '.user.ini') // A file of rules.
+    {
+        return true; // Refused.
+    }
+
+    // Every name the web server may run as PHP.
+    // 📖 https://www.php.net/manual/en/install.unix.apache2.php
+    return (preg_match('/\.(php[0-9]*|phtml|pht|phar)$/D', $name) === 1); // A PHP script.
+}
+
+/**
+ * Whether a server file is a log the site or PHP keeps writing (error_log, or
+ * a name ending .log). update_stage.php's g2ml_updateIsLogPath() uses this.
+ *
+ * @param  string $relative
+ * @return bool
+ */
+function g2ml_switchIsLogPath(string $relative): bool
+{
+    $name = strtolower(basename($relative)); // The file's own name.
+
+    if ($name === 'error_log' || str_ends_with($name, '.log')) // A log.
+    {
+        return true; // Yes.
+    }
+
+    return false; // No.
+}
+
+/**
+ * Whether a list of server items (the protected items found inside the
+ * release folders, as U6's g2ml_updatePlanCarry() gives them in 'items') has
+ * the expected form: relative paths inside a release folder, nothing odd.
+ *
+ * @param  mixed $roots
+ * @return bool
+ */
+function g2ml_switchServerRootsAreValid(mixed $roots): bool
+{
+    if (!is_array($roots) || !array_is_list($roots) || count($roots) > 5000) // Not a list, or far too long.
+    {
+        return false; // Refused.
+    }
+
+    $folders = array_slice(g2ml_switchItemNames(), 0, -2); // The release folders (the two files last are not folders).
+
+    foreach ($roots as $root) // Each item.
+    {
+        if (!is_array($root) || !isset($root['path'], $root['kind']) || !is_string($root['path']) || !in_array($root['kind'], array('file', 'folder'), true)) // Odd shape.
+        {
+            return false; // Refused.
+        }
+
+        $parts = explode('/', $root['path']); // Its parts.
+
+        if (count($parts) < 2 || !in_array($parts[0], $folders, true)) // Not inside a release folder.
+        {
+            return false; // Refused.
+        }
+
+        foreach ($parts as $part) // Each part.
+        {
+            if ($part === '' || $part === '.' || $part === '..' || preg_match('/^[A-Za-z0-9._@+~ -]+$/D', $part) !== 1) // Empty, a step up, or an odd character.
+            {
+                return false; // Refused.
+            }
+        }
+    }
+
+    return true; // Fine.
+}
+
+/**
+ * Both lists of server items as one, each path once (the first list wins).
+ *
+ * @param  array $first
+ * @param  array $second
+ * @return array
+ */
+function g2ml_switchMergeRoots(array $first, array $second): array
+{
+    $merged = array(); // Path => item.
+
+    foreach (array($first, $second) as $list) // Each list, in order.
+    {
+        foreach ($list as $root) // Each item.
+        {
+            if (!isset($merged[$root['path']])) // Not seen yet.
+            {
+                $merged[$root['path']] = array('path' => $root['path'], 'kind' => $root['kind']); // Kept.
+            }
+        }
+    }
+
+    ksort($merged); // A fixed order (a folder before what is in it).
+
+    return array_values($merged); // The list.
+}
+
+/**
+ * Move one server file or folder into _upgrade/kept-server-files/<label>/,
+ * where it is kept for a person rather than deleted.
+ *
+ * @param  array  $paths
+ * @param  string $label     Which job or folder it came from.
+ * @param  string $relative  Its path inside the copy.
+ * @param  string $full      Where it is now.
+ * @return bool  True when it was moved.
+ */
+function g2ml_switchKeepAside(array $paths, string $label, string $relative, string $full): bool
+{
+    $folder = $paths['kept'] . DIRECTORY_SEPARATOR . $label . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, dirname($relative)); // Its folder there.
+
+    if (!g2ml_switchMakePrivate($paths['kept']) || !g2ml_switchMakeChain($paths['kept'], $label . '/' . dirname($relative))) // Could not be made safely.
+    {
+        return false; // Not moved.
+    }
+
+    $target = $folder . DIRECTORY_SEPARATOR . basename($relative); // Its new name.
+
+    if (g2ml_switchExists($target)) // Already one of that name.
+    {
+        $target .= '.' . bin2hex(random_bytes(4)); // A name of its own.
+    }
+
+    return @rename($full, $target); // Moved.
+}
+
+/**
+ * Make each folder of a relative path inside a top folder, never through a
+ * link. New folders are private.
+ *
+ * @param  string $top       An existing folder.
+ * @param  string $relative  Folders below it ('.' or '' for none).
+ * @return bool
+ */
+function g2ml_switchMakeChain(string $top, string $relative): bool
+{
+    $place = $top; // Where we are.
+
+    foreach (explode('/', $relative) as $part) // Each folder.
+    {
+        if ($part === '' || $part === '.') // Nothing.
+        {
+            continue; // Next.
+        }
+
+        if ($part === '..') // A step up.
+        {
+            return false; // Refused.
+        }
+
+        $place .= DIRECTORY_SEPARATOR . $part; // One deeper.
+
+        if (is_link($place) || (file_exists($place) && !is_dir($place))) // A link, or a file in the way.
+        {
+            return false; // Refused.
+        }
+
+        if (!is_dir($place) && !@mkdir($place, 0700)) // Missing, and cannot be made.
+        {
+            return false; // Refused.
+        }
+    }
+
+    return true; // Made.
+}
+
+/**
+ * Bring the server files of one copy of the release folders up to date from
+ * another: used before a rollback, so that what the live site wrote since the
+ * install (uploads, certificate checks, logs, a changed .htpasswd) comes back
+ * with the earlier release. The source is only read. A file is copied when it
+ * differs; a file the source no longer has is moved aside into
+ * _upgrade/kept-server-files/ rather than deleted; and a target file that is
+ * newer than the source's is moved aside before it is replaced, so nothing
+ * newer is ever lost. A PHP script or rule file in a public web root is never
+ * copied. A link anywhere stops the job before anything is replaced.
+ *
+ * @param  array  $paths
+ * @param  string $fromRoot  The copy read from (the live site).
+ * @param  string $toRoot    The copy written to (the kept release).
+ * @param  array  $roots     The server items (see g2ml_switchServerRootsAreValid()).
+ * @param  string $label     Which job, for _upgrade/kept-server-files/.
+ * @return array  A result. data has 'copied' and 'keptAside' counts.
+ */
+function g2ml_switchCarryServerFiles(array $paths, string $fromRoot, string $toRoot, array $roots, string $label): array
+{
+    $state = array('copied' => 0, 'keptAside' => 0, 'entries' => 0, 'bytes' => 0, 'error' => ''); // Progress.
+
+    foreach ($roots as $root) // Each server item.
+    {
+        if (!g2ml_switchCarryOne($paths, $fromRoot, $toRoot, $root['path'], $root['kind'], $label, $state)) // Stopped.
+        {
+            return g2ml_switchResult(false, 'carry', 'The server files could not be brought back with the earlier version: ' . $state['error'], array('copied' => $state['copied'], 'keptAside' => $state['keptAside'])); // Refused.
+        }
+    }
+
+    return g2ml_switchResult(true, '', 'Server files brought up to date: ' . $state['copied'] . ' copied, ' . $state['keptAside'] . ' kept aside.', array('copied' => $state['copied'], 'keptAside' => $state['keptAside'])); // Done.
+}
+
+/**
+ * Carry one server item (a file, or a folder and everything in it). See
+ * g2ml_switchCarryServerFiles().
+ *
+ * @param  array  $paths
+ * @param  string $fromRoot
+ * @param  string $toRoot
+ * @param  string $relative
+ * @param  string $kind      'file' or 'folder', as it was when listed.
+ * @param  string $label
+ * @param  array  $state     Progress (changed here); 'error' says why it stopped.
+ * @return bool  False to stop.
+ */
+function g2ml_switchCarryOne(array $paths, string $fromRoot, string $toRoot, string $relative, string $kind, string $label, array &$state): bool
+{
+    $from = $fromRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative); // In the source.
+    $to   = $toRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative); // In the target.
+
+    $state['entries']++; // Counted.
+
+    if ($state['entries'] > G2ML_SWITCH_CARRY_MAX_ENTRIES) // Far more than a site holds.
+    {
+        $state['error'] = 'there are far more server files than expected.'; // Why.
+        return false; // Stopped.
+    }
+
+    clearstatcache(true, $from); // Ask the disk.
+    clearstatcache(true, $to); // Ask the disk.
+
+    if (is_link($from) || is_link($to)) // A link on either side.
+    {
+        $state['error'] = '"' . $relative . '" is a link. A person should look at it first.'; // Why.
+        return false; // Stopped.
+    }
+
+    if (!file_exists($from)) // The source no longer has it.
+    {
+        if (!file_exists($to)) // Nor the target.
+        {
+            return true; // Nothing to do.
+        }
+
+        if (!g2ml_switchKeepAside($paths, $label, $relative, $to)) // Kept aside rather than deleted.
+        {
+            $state['error'] = '"' . $relative . '" could not be moved aside.'; // Why.
+            return false; // Stopped.
+        }
+
+        $state['keptAside']++; // Counted.
+        return true; // Done.
+    }
+
+    if (is_dir($from)) // A folder: make it, then everything in it.
+    {
+        return g2ml_switchCarryFolder($paths, $fromRoot, $toRoot, $relative, $label, $state); // Done (or stopped).
+    }
+
+    if (!is_file($from)) // Neither a file nor a folder (a socket, for example).
+    {
+        return true; // Left alone.
+    }
+
+    if (!g2ml_switchMakeChain($toRoot, dirname($relative))) // The folders it sits in, never through a link.
+    {
+        $state['error'] = 'the folder for "' . $relative . '" is not usable.'; // Why.
+        return false; // Stopped.
+    }
+
+    return g2ml_switchCarryFileTo($paths, $from, $to, $relative, $label, $state); // Done (or stopped).
+}
+
+/**
+ * Carry one server folder and everything in it. See g2ml_switchCarryServerFiles().
+ *
+ * @param  array  $paths
+ * @param  string $fromRoot
+ * @param  string $toRoot
+ * @param  string $relative
+ * @param  string $label
+ * @param  array  $state
+ * @return bool  False to stop.
+ */
+function g2ml_switchCarryFolder(array $paths, string $fromRoot, string $toRoot, string $relative, string $label, array &$state): bool
+{
+    $from = $fromRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative); // In the source.
+    $to   = $toRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative); // In the target.
+
+    if (file_exists($to) && !is_dir($to)) // A file where the folder goes.
+    {
+        if (!g2ml_switchKeepAside($paths, $label, $relative, $to)) // Kept aside rather than deleted.
+        {
+            $state['error'] = '"' . $relative . '" could not be moved aside.'; // Why.
+            return false; // Stopped.
+        }
+
+        $state['keptAside']++; // Counted.
+    }
+
+    if (!g2ml_switchMakeChain($toRoot, $relative)) // Could not be made safely.
+    {
+        $state['error'] = 'the folder "' . $relative . '" could not be made.'; // Why.
+        return false; // Stopped.
+    }
+
+    $names = @scandir($from); // What the source holds.
+
+    if ($names === false) // Cannot be read.
+    {
+        $state['error'] = '"' . $relative . '" cannot be read.'; // Why.
+        return false; // Stopped.
+    }
+
+    $there = array(); // Names the source holds.
+
+    foreach ($names as $name) // Each entry.
+    {
+        if ($name === '.' || $name === '..') // The folder and its parent.
+        {
+            continue; // Skipped.
+        }
+
+        $there[$name] = true; // Noted.
+
+        if (!g2ml_switchCarryOne($paths, $fromRoot, $toRoot, $relative . '/' . $name, 'file', $label, $state)) // Stopped.
+        {
+            return false; // Stopped.
+        }
+    }
+
+    $targets = @scandir($to); // What the target holds now.
+
+    if ($targets === false) // Cannot be read.
+    {
+        $state['error'] = 'the folder "' . $relative . '" in the kept copy cannot be read.'; // Why.
+        return false; // Stopped.
+    }
+
+    foreach ($targets as $name) // Each entry.
+    {
+        if ($name === '.' || $name === '..' || isset($there[$name])) // The folder, its parent, or one the source holds.
+        {
+            continue; // Kept.
+        }
+
+        if (!g2ml_switchKeepAside($paths, $label, $relative . '/' . $name, $to . DIRECTORY_SEPARATOR . $name)) // The source no longer has it: kept aside rather than deleted.
+        {
+            $state['error'] = '"' . $relative . '/' . $name . '" could not be moved aside.'; // Why.
+            return false; // Stopped.
+        }
+
+        $state['keptAside']++; // Counted.
+    }
+
+    $mode = @fileperms($from); // The source's permissions.
+
+    if ($mode !== false) // Known.
+    {
+        @chmod($to, $mode & 0777); // The same.
+    }
+
+    return true; // Done.
+}
+
+/**
+ * Carry one server file. See g2ml_switchCarryServerFiles().
+ *
+ * @param  array  $paths
+ * @param  string $from
+ * @param  string $to
+ * @param  string $relative
+ * @param  string $label
+ * @param  array  $state
+ * @return bool  False to stop.
+ */
+function g2ml_switchCarryFileTo(array $paths, string $from, string $to, string $relative, string $label, array &$state): bool
+{
+    if (g2ml_switchIsRefusedServerPath($relative)) // A PHP script or rule file in a public web root.
+    {
+        return true; // Never copied (the kept copy keeps whatever it had).
+    }
+
+    if (is_dir($to)) // A folder where the file goes.
+    {
+        if (!g2ml_switchKeepAside($paths, $label, $relative, $to)) // Kept aside rather than deleted.
+        {
+            $state['error'] = '"' . $relative . '" could not be moved aside.'; // Why.
+            return false; // Stopped.
+        }
+
+        $state['keptAside']++; // Counted.
+    }
+
+    $size = (int) @filesize($from); // The source's size.
+
+    if (is_file($to) && (int) @filesize($to) === $size && hash_equals((string) @hash_file('sha256', $from), (string) @hash_file('sha256', $to))) // The same already.
+    {
+        return true; // Nothing to do.
+    }
+
+    if (is_file($to) && (int) @filemtime($to) > (int) @filemtime($from)) // The target's copy is newer: never overwritten.
+    {
+        if (!g2ml_switchKeepAside($paths, $label, $relative, $to)) // Kept aside first.
+        {
+            $state['error'] = '"' . $relative . '" could not be moved aside.'; // Why.
+            return false; // Stopped.
+        }
+
+        $state['keptAside']++; // Counted.
+    }
+
+    $state['bytes'] += $size; // Added up.
+
+    if ($state['bytes'] > G2ML_SWITCH_CARRY_MAX_BYTES) // Far more than expected.
+    {
+        $state['error'] = 'the server files add up to more than ' . G2ML_SWITCH_CARRY_MAX_BYTES . ' bytes. A person should look at them.'; // Why.
+        return false; // Stopped.
+    }
+
+    $temporary = $to . '.' . bin2hex(random_bytes(4)) . '.g2ml-carry'; // Written beside it first.
+
+    if (!@copy($from, $temporary)) // Not copied.
+    {
+        @unlink($temporary); // Tidied.
+        $state['error'] = '"' . $relative . '" could not be copied.'; // Why.
+        return false; // Stopped.
+    }
+
+    $mode = @fileperms($from); // The source's permissions.
+
+    if ($mode !== false) // Known.
+    {
+        @chmod($temporary, $mode & 0777); // The same.
+    }
+
+    @touch($temporary, (int) @filemtime($from)); // The same time, so it is not later taken for newer.
+
+    if (!@rename($temporary, $to)) // Could not be put in place.
+    {
+        @unlink($temporary); // Tidied.
+        $state['error'] = '"' . $relative . '" could not be put in place.'; // Why.
+        return false; // Stopped.
+    }
+
+    $state['copied']++; // Counted.
+
+    return true; // Done.
+}
+
+/**
+ * Before a kept release is removed: move into _upgrade/kept-server-files/ any
+ * of its server files that exist nowhere else, that is, the live site has no
+ * file at that place, or has one that differs and is older.
+ *
+ * @param  array  $paths
+ * @param  string $liveRoot
+ * @param  string $folder  The kept release.
+ * @param  array  $roots   Its server items (from its note).
+ * @param  string $label
+ * @return array  A result.
+ */
+function g2ml_switchKeepUnique(array $paths, string $liveRoot, string $folder, array $roots, string $label): array
+{
+    $work = array(); // Relative paths still to look at.
+
+    foreach ($roots as $root) // Each server item.
+    {
+        $work[] = $root['path']; // To look at.
+    }
+
+    $seen = 0; // Entries looked at.
+
+    while (count($work) > 0) // Until everything is looked at.
+    {
+        $relative = array_shift($work); // The next one.
+        $here     = $folder . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative); // In the kept release.
+        $live     = $liveRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative); // On the live site.
+
+        $seen++; // Counted.
+
+        if ($seen > G2ML_SWITCH_CARRY_MAX_ENTRIES) // Far too many.
+        {
+            return g2ml_switchResult(false, 'keep', 'it holds far more server files than expected.'); // Refused.
+        }
+
+        clearstatcache(true, $here); // Ask the disk.
+
+        if (is_link($here)) // A link (never followed).
+        {
+            continue; // Removed with the folder.
+        }
+
+        if (is_dir($here)) // A folder: look inside.
+        {
+            $names = @scandir($here); // What it holds.
+
+            if ($names === false) // Cannot be read.
+            {
+                return g2ml_switchResult(false, 'keep', '"' . $relative . '" in it cannot be read.'); // Refused.
+            }
+
+            foreach ($names as $name) // Each entry.
+            {
+                if ($name !== '.' && $name !== '..') // A real entry.
+                {
+                    $work[] = $relative . '/' . $name; // Looked at later.
+                }
+            }
+
+            continue; // Next.
+        }
+
+        if (!is_file($here)) // Nothing there.
+        {
+            continue; // Next.
+        }
+
+        $unique = false; // Unless found to be.
+
+        if (is_link($live) || !is_file($live)) // The live site has no file there.
+        {
+            $unique = true; // The only copy.
+        }
+        elseif ((int) @filemtime($here) > (int) @filemtime($live) && ((int) @filesize($here) !== (int) @filesize($live) || !hash_equals((string) @hash_file('sha256', $here), (string) @hash_file('sha256', $live)))) // Differs, and is newer.
+        {
+            $unique = true; // Newer than the live one.
+        }
+
+        if ($unique && !g2ml_switchKeepAside($paths, $label, $relative, $here)) // Could not be kept.
+        {
+            return g2ml_switchResult(false, 'keep', '"' . $relative . '" in it could not be moved to _upgrade/' . G2ML_SWITCH_KEPT . '/.'); // Refused.
+        }
+    }
+
+    return g2ml_switchResult(true, '', 'Server files that exist nowhere else were kept.'); // Done.
+}
+
+/**
+ * Ask PHP to read the code files again (after files were swapped, put back or
+ * tidied), where the host allows it.
+ *
+ * @return void
+ */
+function g2ml_switchForgetCompiledCode(): void
+{
+    // 📖 https://www.php.net/manual/en/function.opcache-reset.php
+    if (function_exists('opcache_reset')) // Allowed on this host.
+    {
+        @opcache_reset(); // Forget the old code.
+    }
+}
+
+/**
+ * Write the copies every page relies on while a swap is in progress, outside
+ * the release folders: this file, the logger it loads, and guard.php (which
+ * every page loads first while a journal is there). Written before every job,
+ * so a journal is never there without them.
+ *
+ * @param  array $paths
+ * @return bool
+ */
+function g2ml_switchWriteEscapeCopies(array $paths): bool
+{
+    if (!g2ml_switchMakePrivate($paths['escape'])) // Its own folder.
+    {
+        return false; // Refused.
+    }
+
+    if (realpath(__FILE__) === realpath($paths['hatchCode'])) // This is the kept copy already (the escape hatch is running).
+    {
+        return (is_file($paths['hatchLogger']) && g2ml_switchWriteFile($paths['guard'], g2ml_switchGuardText(), 0600)); // The copies are there; the guard written again.
+    }
+
+    $library = (string) @file_get_contents(__FILE__); // This file.
+    $logger  = (string) @file_get_contents(__DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php'); // The logger this file loads.
+    // The one line, at the start of a line, where this file loads the logger.
+    $line    = "/^require_once __DIR__ \\. DIRECTORY_SEPARATOR \\. 'log_redaction\\.php'; \\/\\/ g2ml_serverLog\\(\\)\\.$/m"; // How this file loads it.
+    $guarded = "if (!function_exists('g2ml_serverLog')) // The kept copy loads the logger only when it is not loaded yet, so it can never be declared twice.\n{\n    require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php'; // g2ml_serverLog().\n}"; // The guarded load.
+    $found   = 0; // Lines replaced.
+
+    if ($library !== '' && $logger !== '') // Both read.
+    {
+        $library = (string) preg_replace_callback($line, function (array $match) use ($guarded): string // The line found.
+        {
+            return $guarded; // Replaced by the guarded load.
+        }, $library, -1, $found); // The kept copy's load, guarded.
+    }
+
+    if ($library === '' || $logger === '' || $found !== 1) // Not readable, or not in the expected form.
+    {
+        return false; // Refused.
+    }
+
+    return (g2ml_switchWriteFile($paths['hatchLogger'], $logger, 0600) && g2ml_switchWriteFile($paths['hatchCode'], $library, 0600) && g2ml_switchWriteFile($paths['guard'], g2ml_switchGuardText(), 0600)); // All three written.
+}
+
+/**
+ * The text of guard.php. Every page entry point loads it first while a swap's
+ * journal is there. When the shared folders a page needs are in place, it
+ * does nothing, and page_init.php puts the swap right with the code in
+ * _functions. When they are not (a swap was cut off while one was moved out),
+ * it loads the kept copy of this file, puts the swap right, and always stops
+ * the request with "try again in a moment".
+ *
+ * @return string
+ */
+function g2ml_switchGuardText(): string
+{
+    return "<?php\n"
+        . "/**\n"
+        . " * Go2My.Link update switch guard (#384, U7). Written by the update button; safe to\n"
+        . " * delete when _upgrade/switch.json is not there. Needs no file of the release.\n"
+        . " */\n"
+        . "\n"
+        . "\$g2mlGuardRoot  = dirname(__DIR__, 2); // The copy's top folder.\n"
+        . "\$g2mlGuardReady = true; // Unless a shared file a page needs is missing.\n"
+        . "\n"
+        . "foreach (array('_functions/update_switch_core.php', '_functions/log_redaction.php', '_functions/request_input.php', '_includes/page_init.php') as \$g2mlGuardFile) // What every page loads before its own recovery step.\n"
+        . "{\n"
+        . "    if (!is_file(\$g2mlGuardRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, \$g2mlGuardFile))) // Missing: its folder is being swapped.\n"
+        . "    {\n"
+        . "        \$g2mlGuardReady = false; // The page cannot load.\n"
+        . "    }\n"
+        . "}\n"
+        . "\n"
+        . "if (!\$g2mlGuardReady && is_file(__DIR__ . DIRECTORY_SEPARATOR . 'switch_core.php')) // Put right here, with the kept copy.\n"
+        . "{\n"
+        . "    require_once __DIR__ . DIRECTORY_SEPARATOR . 'switch_core.php'; // The kept copy of the switch.\n"
+        . "    g2ml_switchRecoverForRequest(\$g2mlGuardRoot, true); // Finished or reversed; this request always stops.\n"
+        . "}\n"
+        . "\n"
+        . "unset(\$g2mlGuardRoot, \$g2mlGuardReady, \$g2mlGuardFile); // Tidy up.\n";
+}
+
+/**
+ * Set a journal aside for a person (it cannot be read, or putting the swap
+ * right failed too many times): it is renamed, so no request acts on it
+ * again; while it is there no new swap or rollback starts (only the escape
+ * hatch may try it again). A hold this swap put on the site is lifted.
+ *
+ * @param  array      $paths
+ * @param  array|null $journal  The journal, when it could be read.
+ * @param  string     $why      For the log.
+ * @return string  The name it was given.
+ */
+function g2ml_switchSetAside(array $paths, ?array $journal, string $why): string
+{
+    $aside = $paths['work'] . DIRECTORY_SEPARATOR . 'switch-damaged-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(2)) . '.json'; // A name of its own.
+
+    @rename($paths['journal'], $aside); // Set aside.
+    @unlink($paths['tries']); // The count starts again for any later job.
+
+    // A swap's own hold is lifted (one someone else made is left alone): no
+    // request works on the folders now, as the caller holds the lock.
+    g2ml_switchMaintenanceOff($paths); // Opened again.
+
+    if (is_array($journal) && isset($journal['id'], $journal['kind'], $journal['from'], $journal['to'])) // Known.
+    {
+        g2ml_switchWriteRecord($paths['attempt'], array('id' => $journal['id'], 'kind' => $journal['kind'], 'outcome' => 'set-aside', 'from' => $journal['from'], 'to' => $journal['to'], 'why' => $why, 'at' => time())); // For the Updates screen.
+    }
+
+    g2ml_switchLog($why . ' The journal was kept as _upgrade/' . basename($aside) . '. A person should check the site\'s folders (docs/DEPLOYMENT.md, "If the update button stops part-way"), then delete it; the escape hatch, while it works, can try once more.'); // Loud, once.
+
+    return basename($aside); // Its name.
 }
 
 // ============================================================================
@@ -1212,24 +1956,97 @@ function g2ml_switchRecoverLocked(string $copyRoot, array $options = array()): a
         // When unsure, change nothing: no site file is moved. The journal is
         // set aside under a new name (kept for a person to read), so this is
         // said once in the log rather than on every request.
-        $aside = $paths['work'] . DIRECTORY_SEPARATOR . 'switch-damaged-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(2)) . '.json'; // A name of its own.
-        @rename($paths['journal'], $aside); // Set aside.
-        g2ml_switchLog('a swap journal (_upgrade/switch.json) could not be read, so no site file was moved. It was kept as ' . basename($aside) . '. A person should check the site\'s folders (docs/DEPLOYMENT.md, "If the update button stops part-way").'); // Loud, once.
-        return g2ml_switchResult(false, 'journal-damaged', 'A swap was left part-way and its journal cannot be read, so no site file was moved. A person must check the folders by hand (docs/DEPLOYMENT.md, "If the update button stops part-way").', array('acted' => false, 'aside' => basename($aside))); // When unsure, change nothing.
+        $aside = g2ml_switchSetAside($paths, null, 'a swap journal (_upgrade/switch.json) could not be read, so no site file was moved.'); // Set aside.
+        return g2ml_switchResult(false, 'journal-damaged', 'A swap was left part-way and its journal cannot be read, so no site file was moved. A person must check the folders by hand (docs/DEPLOYMENT.md, "If the update button stops part-way").', array('acted' => false, 'aside' => $aside)); // When unsure, change nothing.
     }
 
     if ($journal['state'] === 'switched') // The check had passed; only tidying was left.
     {
         $finished = g2ml_switchFinish($paths, $journal); // Finished.
+        g2ml_switchForgetCompiledCode(); // The code in place may have changed.
         $finished['data']['acted'] = true; // Something was done.
         return $finished; // The answer.
     }
 
+    // Count the tries, so a swap that cannot be put right (a folder that may
+    // not be written to, for example) does not close the site for ever.
+    $tries = g2ml_switchReadRecord($paths['tries']); // Earlier tries.
+    $count = 1; // This one.
+
+    if (is_array($tries) && isset($tries['id'], $tries['count']) && $tries['id'] === $journal['id'] && is_int($tries['count'])) // Earlier tries at this job.
+    {
+        $count = $tries['count'] + 1; // One more.
+    }
+
+    g2ml_switchWriteRecord($paths['tries'], array('id' => $journal['id'], 'count' => $count)); // Counted first, in case this request is stopped too.
+
     // Any other state: the swap was not confirmed, so the old files go back.
     $undone = g2ml_switchUndo($paths, $journal, $options, 'the request doing it stopped part-way (state "' . $journal['state'] . '")'); // Put back.
+    g2ml_switchForgetCompiledCode(); // The code in place may have changed.
     $undone['data']['acted'] = true; // Something was done (or tried).
 
+    if ($undone['ok']) // Put right.
+    {
+        @unlink($paths['tries']); // The count is no longer needed.
+        return $undone; // The answer.
+    }
+
+    if ($undone['reason'] !== 'stopped' && $count >= G2ML_SWITCH_MAX_RECOVERY_TRIES) // Tried enough: a person must look.
+    {
+        $aside = g2ml_switchSetAside($paths, $journal, 'a swap left part-way could not be put right after ' . $count . ' tries (' . $undone['message'] . '), so it is no longer tried on every request and the site is open again.'); // Set aside.
+
+        $undone['reason']        = 'recovery-gave-up'; // Why.
+        $undone['message']      .= ' After ' . $count . ' tries the journal was set aside as ' . $aside . ' for a person to look at.'; // Said.
+        $undone['data']['aside'] = $aside; // Its name.
+    }
+
     return $undone; // The answer.
+}
+
+/**
+ * Try once more to put right each swap that was set aside because it could not
+ * be put right (used by the escape hatch, after its code was checked, with the
+ * lock held). A journal that cannot be read is never acted on.
+ *
+ * @param  string $copyRoot
+ * @param  array  $options  Tests only.
+ * @return array  A result: ok when none is left set aside.
+ */
+function g2ml_switchRetrySetAside(string $copyRoot, array $options = array()): array
+{
+    $paths = g2ml_switchPaths($copyRoot); // The places.
+
+    foreach (g2ml_switchDamagedJournals($paths) as $name) // Each one set aside.
+    {
+        $file    = $paths['work'] . DIRECTORY_SEPARATOR . $name; // Where it is.
+        $journal = g2ml_switchReadRecord($file); // Its contents.
+
+        if (!is_array($journal) || !g2ml_switchJournalIsValid($journal) || g2ml_switchExists($paths['journal'])) // Cannot be read, or another journal is there.
+        {
+            return g2ml_switchResult(false, 'journal-damaged', 'An earlier swap left a journal that cannot be acted on (_upgrade/' . $name . ').'); // Refused.
+        }
+
+        if (!@rename($file, $paths['journal'])) // Not put back.
+        {
+            return g2ml_switchResult(false, 'journal-damaged', 'The journal of an earlier swap (_upgrade/' . $name . ') could not be picked up again.'); // Refused.
+        }
+
+        @unlink($paths['tries']); // A fresh count.
+
+        $result = g2ml_switchRecoverLocked($copyRoot, $options); // Put right (or not).
+
+        if (!$result['ok']) // Still not.
+        {
+            if (g2ml_switchExists($paths['journal'])) // Not set aside again yet.
+            {
+                g2ml_switchSetAside($paths, $journal, 'the escape hatch tried once more to put right a swap left part-way, and it still could not be done (' . $result['message'] . ').'); // Set aside again at once.
+            }
+
+            return g2ml_switchResult(false, 'still-stuck', 'An earlier update was left part-way and still cannot be put right: ' . $result['message']); // Said.
+        }
+    }
+
+    return g2ml_switchResult(true, '', 'Nothing is left part-way.'); // Done.
 }
 
 /**
@@ -1303,28 +2120,39 @@ function g2ml_switchRecover(string $copyRoot, array $options = array()): array
  * reverses it, this request stops with "try again in a moment" (503), because
  * the files it had already started to use may just have changed.
  *
- * @param  string $copyRoot  The copy's top folder.
+ * guard.php passes $stopAlways: it runs only when the shared folders a page
+ * needs are missing, so the request cannot carry on whatever happened (and the
+ * kept copy of this file it loaded must not meet the site's own copy).
+ *
+ * @param  string $copyRoot    The copy's top folder.
+ * @param  bool   $stopAlways  Stop the request even when nothing was done.
  * @return void
  */
-function g2ml_switchRecoverForRequest(string $copyRoot): void
+function g2ml_switchRecoverForRequest(string $copyRoot, bool $stopAlways = false): void
 {
     $journal = rtrim($copyRoot, '/' . DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . G2ML_SWITCH_JOURNAL; // The journal.
 
-    if (!file_exists($journal) && !is_link($journal)) // No job: the usual case.
+    if (!$stopAlways && !file_exists($journal) && !is_link($journal)) // No job: the usual case.
     {
         return; // Carry on.
     }
 
-    $result = g2ml_switchRecover($copyRoot); // Finish or reverse it.
+    $result = g2ml_switchRecover($copyRoot); // Finish or reverse it (nothing to do when there is no job).
 
-    if (!isset($result['data']['acted']) || $result['data']['acted'] !== true) // Nothing done (none, busy, or damaged).
+    if (!$stopAlways && (!isset($result['data']['acted']) || $result['data']['acted'] !== true)) // Nothing done (none, busy, or damaged).
     {
         return; // Carry on with this request.
     }
 
     if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg') // Not a web request.
     {
-        return; // Nothing to send.
+        if (!$stopAlways) // The script may carry on.
+        {
+            return; // Nothing to send.
+        }
+
+        fwrite(STDERR, 'Go2My.Link: the site\'s folders are being swapped by the update button. Try again in a moment.' . PHP_EOL); // Said.
+        exit(75); // "Try again later" (EX_TEMPFAIL).
     }
 
     if (!headers_sent()) // Nothing sent yet.
@@ -1348,12 +2176,20 @@ function g2ml_switchRecoverForRequest(string $copyRoot): void
  * makes any checks first (the dashboard checks the live code is still what
  * the swap installed; the escape hatch checks its own record).
  *
+ * Before anything moves, the server's own files inside the release folders
+ * (uploads, certificate checks, logs, .htpasswd and the rest) are brought
+ * from the live site into the kept release, so nothing the site wrote since
+ * the install is lost (see g2ml_switchCarryServerFiles()). Which items those
+ * are comes from the kept release's note, plus $extraRoots (the dashboard
+ * measures the live site again with U6's code; the escape hatch cannot).
+ *
  * @param  string        $copyRoot
- * @param  callable|null $check    A self-check after the moves, or null.
- * @param  array         $options  Tests only.
+ * @param  callable|null $check       A self-check after the moves, or null.
+ * @param  array         $options     Tests only.
+ * @param  array         $extraRoots  More server items (see g2ml_switchServerRootsAreValid()).
  * @return array  A result.
  */
-function g2ml_switchRollbackLocked(string $copyRoot, ?callable $check, array $options = array()): array
+function g2ml_switchRollbackLocked(string $copyRoot, ?callable $check, array $options = array(), array $extraRoots = array()): array
 {
     $paths = g2ml_switchPaths($copyRoot); // The places.
 
@@ -1382,6 +2218,15 @@ function g2ml_switchRollbackLocked(string $copyRoot, ?callable $check, array $op
     {
         return g2ml_switchResult(false, 'rollback-missing', 'The kept earlier version is no longer there.'); // Refused.
     }
+
+    $keptNote = g2ml_switchReadRecord($kept . DIRECTORY_SEPARATOR . G2ML_SWITCH_NOTE); // Which version it is, and where its server files are.
+
+    if (!is_array($keptNote) || !isset($keptNote['servers']) || !g2ml_switchServerRootsAreValid($keptNote['servers']) || !g2ml_switchServerRootsAreValid($extraRoots)) // Not known: the server files could not be brought back.
+    {
+        return g2ml_switchResult(false, 'rollback-servers', 'The kept earlier version does not say where its server files are, so it is not put back automatically (files the site wrote since the install would be lost). Use "Going back by hand" in docs/DEPLOYMENT.md.'); // Refused.
+    }
+
+    $roots = g2ml_switchMergeRoots($extraRoots, $keptNote['servers']); // Every server item, each once.
 
     $journal = array( // The plan.
         'schema'      => 1, // This form.
@@ -1423,7 +2268,21 @@ function g2ml_switchRollbackLocked(string $copyRoot, ?callable $check, array $op
         return g2ml_switchResult(false, 'stopped', 'Stopped after closing the site (test).'); // Dead.
     }
 
-    return g2ml_switchProceed($paths, $journal, $check, $options, array('version' => $last['to']['version'], 'build' => $last['to']['build'])); // Run it.
+    // The site is closed now, so the server files are brought into the kept
+    // release as they are this moment.
+    $carried = g2ml_switchCarryServerFiles($paths, $paths['copy'], $kept, $roots, 'rollback-' . $journal['id']); // Brought up to date.
+
+    if (!$carried['ok']) // Stopped (nothing has moved yet).
+    {
+        return g2ml_switchFail($paths, $journal, $options, $carried); // Undone.
+    }
+
+    if (!g2ml_switchCarryOn($options, 'carried', 0)) // A test cut the power.
+    {
+        return g2ml_switchResult(false, 'stopped', 'Stopped after bringing the server files across (test).'); // Dead.
+    }
+
+    return g2ml_switchProceed($paths, $journal, $check, $options, array('version' => $last['to']['version'], 'build' => $last['to']['build'], 'servers' => $roots)); // Run it.
 }
 
 /**
@@ -1447,6 +2306,17 @@ function g2ml_switchBegin(array $paths, array &$journal, array $options): array
         return g2ml_switchResult(false, 'journal', 'A journal of another swap is still there, so nothing was moved.'); // Refused.
     }
 
+    if (g2ml_switchMaintenanceRead($paths['maintenance'], time()) === 'other') // Someone else closed the site (the setup wizard running steps, for example).
+    {
+        return g2ml_switchResult(false, 'site-held', 'The site is in maintenance mode for another reason (the setup wizard may be running database steps). Finish that first; nothing was changed.'); // Refused.
+    }
+
+    // The copies every page relies on while the journal is there, written first.
+    if (!g2ml_switchWriteEscapeCopies($paths)) // Not written.
+    {
+        return g2ml_switchResult(false, 'escape', 'The copies of the switching code kept in _upgrade/escape/ could not be written, so nothing was moved.'); // Refused.
+    }
+
     if (!g2ml_switchSaveJournal($paths, $journal, time())) // Not written.
     {
         @unlink($paths['journal']); // Nothing half-written left behind.
@@ -1459,6 +2329,11 @@ function g2ml_switchBegin(array $paths, array &$journal, array $options): array
     {
         $journal['maintenance'] = ''; // Nothing of ours to lift.
         return g2ml_switchFail($paths, $journal, $options, g2ml_switchResult(false, 'maintenance', 'The site could not be put into maintenance mode, so nothing was moved.')); // Undone.
+    }
+
+    if ($journal['maintenance'] === 'other') // Someone else closed it just now.
+    {
+        return g2ml_switchFail($paths, $journal, $options, g2ml_switchResult(false, 'site-held', 'The site was put into maintenance mode for another reason just now, so nothing was moved.')); // Undone.
     }
 
     if (!g2ml_switchSaveJournal($paths, $journal, time())) // Not written.
@@ -1556,13 +2431,11 @@ function g2ml_switchWriteHatch(array $paths, string $dashboardFolder, string $re
         return g2ml_switchResult(false, 'hatch', 'The escape hatch\'s folder could not be made.'); // Refused.
     }
 
-    // The running copy of this file (the old, working code) is kept beside the record.
-    $library = (string) @file_get_contents(__FILE__); // This file.
-    $logger  = (string) @file_get_contents(__DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php'); // The logger this file loads.
-
-    if ($library === '' || $logger === '' || !g2ml_switchWriteFile($paths['hatchLogger'], $logger, 0600) || !g2ml_switchWriteFile($paths['hatchCode'], $library, 0600)) // Not copied.
+    // The running copy of this file (the old, working code) and its logger
+    // were kept beside the record when the job began (g2ml_switchBegin()).
+    if (!is_file($paths['hatchCode']) || !is_file($paths['hatchLogger'])) // Not there.
     {
-        return g2ml_switchResult(false, 'hatch', 'The escape hatch\'s own code could not be kept.'); // Refused.
+        return g2ml_switchResult(false, 'hatch', 'The escape hatch\'s own code is not there.'); // Refused.
     }
 
     $code    = bin2hex(random_bytes(16)); // 128 random bits, shown once.
@@ -1765,6 +2638,17 @@ function g2ml_switchEscapePage(string $copyRoot, string $switchId, array $option
 
     try // The lock is let go however this ends.
     {
+        // A swap that could not be put right was set aside for a person. The
+        // person may have fixed the cause (a folder's permissions, for
+        // example), so the hatch tries once more to put it right first.
+        $retried = g2ml_switchRetrySetAside($copyRoot, $options); // Tried again.
+
+        if (!$retried['ok']) // Still not put right.
+        {
+            g2ml_switchEscapeSend(500, 'Not done', '<p>' . g2ml_switchHtml($retried['message']) . '</p><p>Nothing more was changed. Use the steps in the guide instead (docs/DEPLOYMENT.md, "Going back by hand").</p>'); // Said.
+            return; // Done.
+        }
+
         $last = g2ml_switchReadRecord($paths['last']); // The last finished job.
 
         if (!is_array($last) || !isset($last['id'], $last['kind']) || $last['id'] !== $switchId || $last['kind'] !== 'switch') // The swap this hatch belongs to is not the last one any more.

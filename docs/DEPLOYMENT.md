@@ -958,7 +958,7 @@ Never uploaded and never removed, in every copy:
 | `.g2ml-build` | What arrived: commit, branch and time. The upload removes it first and writes it last, so it is missing after a partly finished upload. The setup wizard shows it (#383) |
 | `.g2ml-static-pass` | A test copy's hidden-pass code (#357); the upload writes a new one for test copies only, before any code, and never removes it |
 | `*.mmdb` | The country database is uploaded on its own, with no removals, and only when a run downloaded it |
-| `_upgrade/` | The update button's work folder: downloaded releases and new copies being prepared (#384, U6), the previous release kept for going back (`previous/`), the escape hatch's own code (`escape/`) and the journal of a switch in progress (`switch.json`) (#384, U7). Only the site itself writes there |
+| `_upgrade/` | The update button's work folder: downloaded releases and new copies being prepared (#384, U6), the previous release kept for going back (`previous/`), server files kept rather than deleted (`kept-server-files/`), the switching code's own copies and guard (`escape/`) and the journal of a switch in progress (`switch.json`) (#384, U7). Only the site itself writes there |
 | `.git/`, `.github/`, `.vscode/`, `.idea/`, `.gitignore`, `.gitkeep`, `.gitattributes`, `README.md`, `DEV_NOTES.md`, `CLAUDE.md`, `.DS_Store`, `Thumbs.db` | Repository clutter |
 | `*.env`, `.env.*` | Settings files that usually hold passwords or keys (#384) |
 
@@ -2083,7 +2083,8 @@ wizard (`/setup/`) to run any waiting upgrade steps, which never run by themselv
 - **The site is closed for the swap** with W5's maintenance file (`_auth_keys/.maintenance`, reason
   `update-switch`, for at most 30 minutes). Only the file is used, never the database setting, so a test copy's
   swap never pauses the live site. Short links and LinksPage pages are never paused (W5). If the site is already
-  closed for another reason (for example the setup wizard running steps), the switch refuses.
+  closed for another reason (for example the setup wizard running steps), the switch and both kinds of rollback
+  refuse, and that hold is left as it is.
 - **Late server files.** Server files the live site wrote after the copy was prepared (a new certificate check, a
   grown `error_log`) are copied in again; ones removed from the live site are removed from the copy; `staged.json`
   is updated to match.
@@ -2093,9 +2094,13 @@ wizard (`/setup/`) to run any waiting upgrade steps, which never run by themselv
   `_upgrade/previous/<old version>-build<N>-<random>/`, then the new one is renamed into its place. The test-copy
   pass file `.g2ml-static-pass` moves right after the web folders, so it always matches their `.htaccess` files.
   Server folders at the top (`_auth_keys/`, `_uploads/`, `_logs/`, `.g2ml-channel` and the rest) never move. Every
-  step is recorded first in a journal, `_upgrade/switch.json`.
+  step is recorded first in a journal, `_upgrade/switch.json`. Before the journal is written, the switch keeps
+  copies of its own code, of the logger it uses and of a small `guard.php` in `_upgrade/escape/` (see "If the
+  update button stops part-way").
 - **The self-check.** The live files must match the signed list, `version.php` must say the new version and build,
-  and the carried server files and (on a test copy) the pass file must be right. Then the four key pages are asked
+  and the carried server files and (on a test copy) the pass file must be right. Logs (`error_log`, `*.log`) and
+  certificate checks under `.well-known/` are not compared: the live site and the host keep writing them, even
+  while the site is closed. Then the four key pages are asked
   for (`https://[test-copy.]go2my.link/`, `g2my.link/`, `lnks.page/` and `admin.go2my.link/setup/`), without
   following redirects. A page counts as working if it answers 200 with a page, a redirect, 401, 403 or 503
   (the site is still closed while they are asked). Anything else (a blank page, 404, 500, no answer) fails.
@@ -2103,7 +2108,11 @@ wizard (`/setup/`) to run any waiting upgrade steps, which never run by themselv
   site is exactly as before; the prepared copy stays ready to try again. The reason is kept in
   `_upgrade/last-attempt.json`.
 - **When it worked.** The site opens again, the prepared copy's record is removed, only **one** previous release
-  is kept in `_upgrade/previous/` (older ones are removed), and `_upgrade/last-switch.json` records what changed.
+  is kept in `_upgrade/previous/`, and `_upgrade/last-switch.json` records what changed. Each kept release has a
+  `release.json` saying its version and where its server files are. Before an older kept release is removed, any
+  server file in it that exists nowhere else (the live site has none there, or an older one) is moved into
+  `_upgrade/kept-server-files/` instead of being deleted, for a person to look at. A kept release without that
+  note (one made by hand, for example) is never removed automatically.
 - **The escape hatch.** Each switch writes a page with a random name, `recover-<32 letters and digits>.php`, into
   the new dashboard folder, and shows the administrator its address and a one-time code **once**. Posting the code
   on that page puts the previous release back, using a copy of the switching code kept in `_upgrade/escape/`
@@ -2113,6 +2122,13 @@ wizard (`/setup/`) to run any waiting upgrade steps, which never run by themselv
 - **Going back from the dashboard.** `g2ml_updateRollback()` (for U8's screen) puts the kept previous release
   back, with the same self-check, if the code on the server is still the one the switch put there. It can be used
   once; after it, the release that was rolled back is kept until the next switch, but is not offered again.
+- **Server files come back with a rollback.** Both ways of going back first bring the server's own files inside
+  the release folders (uploads, certificate checks, logs, `.htpasswd`, the credentials include, the GeoIP
+  database) from the live site into the kept release, so nothing written since the install is lost. A file that
+  differs is copied; a file the live site no longer has, or a kept copy that is newer than the live one, is moved
+  into `_upgrade/kept-server-files/rollback-<job>/` rather than deleted. A PHP script or rule file in a public web
+  folder is never copied. The dashboard measures the live site again with U6's rules; the escape hatch uses the
+  list in the kept release's `release.json`. A kept release without that list is not put back automatically.
 - **Needs** what U6 needs, plus curl or `allow_url_fopen` for the self-check pages.
 
 ##### If the update button stops part-way
@@ -2120,12 +2136,21 @@ wizard (`/setup/`) to run any waiting upgrade steps, which never run by themselv
 The host can stop a PHP request at any moment. The journal `_upgrade/switch.json` says how far the swap got, and
 **the next request to any page** (or to the setup wizard) finishes the job before anything else: it puts the old
 folders back, or, if the new ones had already passed their self-check, just finishes the tidying. That request
-answers "try again in a moment" (503); the next one is normal. If the `_functions` folder happens to be missing at
-that moment, the copy kept in `_upgrade/escape/` is used.
+answers "try again in a moment" (503); the next one is normal.
 
-If the journal cannot be read, nothing is moved. It is renamed to `_upgrade/switch-damaged-<date>-<time>-<code>.json`,
-one line goes in the server's error log, and no new switch or rollback starts until a person has checked the
-folders (as below) and deleted that file.
+- **Every page entry point** (each `index.php` and the other files that name the site's folder before loading
+  `_includes/page_init.php`) first looks for the journal and, when it is there, loads `_upgrade/escape/guard.php`.
+  The guard does nothing while the shared files a page needs are in place: `page_init.php` then puts the swap
+  right with the code in `_functions`. If the stop came while `_functions` or `_includes` was moved out, a page
+  could not load at all, so the guard loads the kept copy of the switching code from `_upgrade/escape/`, puts the
+  swap right, and stops that request with 503 (also while another request is still working on it).
+- **A swap that cannot be put right** (a folder the site may not write to, for example) is tried by three
+  requests. Then the journal is set aside as `_upgrade/switch-damaged-<date>-<time>-<code>.json`, the site's
+  maintenance hold is lifted, one line goes in the server's error log and `_upgrade/last-attempt.json` says
+  `set-aside`. The folders may be half swapped, so no new switch or rollback starts until a person has checked them
+  (as below) and deleted that file. The escape hatch, while it works, tries once more to put it right first (after
+  the cause has been fixed), and then goes back.
+- **A journal that cannot be read** is never acted on: nothing is moved, and it is set aside in the same way.
 
 ##### Going back by hand
 
@@ -2142,7 +2167,14 @@ use SFTP. Nothing here touches the database.
    `_sessions` or `.g2ml-channel`.
 4. Delete `_auth_keys/.maintenance` if its reason is `update-switch`, and delete
    `Go2My.Link/_admin/public_html/recover-*.php` if one is left.
-5. Open the site and the setup wizard to check them, then delete the `-broken` items.
+5. **Bring the server's own files across before deleting anything.** The `-broken` folders hold what the site
+   wrote since the update. From each one, copy into the folder that is now in place: `Go2My.Link/.auth/`,
+   everything under any `public_html/.well-known/`, any `_uploads/`, `_backups/` or `private_html/` folders, any
+   `.htpasswd`, `.env` and `error_log` or `*.log` files, and `_libraries/maxminddb/*.mmdb`. Where both have a
+   file, keep the newer one. Do not copy PHP files, `.htaccess` or `.user.ini` files from inside `.well-known/` or
+   other server folders in a `public_html`.
+6. Open the site and the setup wizard to check them. Only then delete the `-broken` items (or keep them
+   somewhere outside the web folders for a while).
 
 #### ⚙️ The plan engine — how the coming wizard will run the SQL steps (#383, W4)
 

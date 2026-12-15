@@ -517,6 +517,15 @@ function g2ml_updateCheckLiveFiles(string $copyRoot, array $manifest, array $car
 
     foreach ($carried as $item) // Each carried server file.
     {
+        // The live site keeps writing its logs, and the host's certificate
+        // tool adds and removes files under .well-known/, even while the site
+        // is closed; a change there says nothing about the release, so it
+        // must not undo a good install.
+        if (g2ml_switchIsLogPath($item['path']) || str_contains('/' . strtolower($item['path']) . '/', '/.well-known/')) // Written by the live site at any time.
+        {
+            continue; // Not checked.
+        }
+
         $path = $copyRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $item['path']); // Where it is now.
 
         if (is_link($path) || !is_file($path) || (int) filesize($path) !== $item['size'] || !hash_equals($item['sha256'], (string) hash_file('sha256', $path))) // Missing or changed.
@@ -1159,7 +1168,7 @@ function g2ml_updateSwitchLocked(string $copyRoot, array $context, callable $pro
         return $asked; // Passed or failed.
     }; // The check.
 
-    $result = g2ml_switchProceed($paths, $journal, $check, $options, array('version' => $context['currentVersion'], 'build' => $context['currentBuild'])); // Swapped, checked and tidied — or put back.
+    $result = g2ml_switchProceed($paths, $journal, $check, $options, array('version' => $context['currentVersion'], 'build' => $context['currentBuild'], 'servers' => $serverFiles['data']['items'])); // Swapped, checked and tidied — or put back. The note says where the outgoing release's server files are (for a rollback, and before it is ever removed).
 
     if (!$result['ok']) // Put back (or stopped by a test).
     {
@@ -1292,8 +1301,18 @@ function g2ml_updateRollbackLocked(string $copyRoot, array $context, callable $p
         return $asked; // Passed or failed.
     }; // The check.
 
+    // The live site's server files, measured again with U6's rules, so that
+    // any written since the install (in a new place, too) come back with the
+    // earlier version.
+    $serverFiles = g2ml_updatePlanCarry($copyRoot); // Measured (refuses links and odd sizes).
+
+    if (!$serverFiles['ok']) // Refused.
+    {
+        return $serverFiles; // With the reason.
+    }
+
     $hatch  = g2ml_switchReadRecord($paths['hatch']); // The escape hatch of the install being undone, if any.
-    $result = g2ml_switchRollbackLocked($copyRoot, $check, $options); // Put back.
+    $result = g2ml_switchRollbackLocked($copyRoot, $check, $options, $serverFiles['data']['items']); // Put back, with the server files.
 
     if (!$result['ok']) // Not done (and the newer release is back in place).
     {

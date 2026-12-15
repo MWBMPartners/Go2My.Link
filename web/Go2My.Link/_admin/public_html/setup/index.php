@@ -83,12 +83,15 @@ if (!in_array($g2mlSetupMethod, array('GET', 'HEAD', 'POST'), true)) // Anything
 $g2mlWebRoot = dirname(__DIR__, 4); // web/
 
 // An update switch left part-way is put right first, as on every page (#384, U7).
-$g2mlSwitchCore = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'update_switch_core.php'; // The swap's own code.
-
-if (!is_file($g2mlSwitchCore)) // The _functions folder is not in place this moment.
+// guard.php (kept outside the release folders) deals with it when the shared
+// folders are not in place, and stops this request; otherwise the code in
+// _functions does, below.
+if (is_file($g2mlWebRoot . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'switch.json') && is_file($g2mlWebRoot . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'guard.php')) // Rare: a swap's journal is there.
 {
-    $g2mlSwitchCore = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'switch_core.php'; // The copy the swap kept.
+    require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'guard.php'; // Stops this request if the shared folders are not in place.
 }
+
+$g2mlSwitchCore = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'update_switch_core.php'; // The swap's own code.
 
 if (is_file($g2mlWebRoot . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'switch.json') && is_file($g2mlSwitchCore)) // A swap's journal is there (rare).
 {

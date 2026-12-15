@@ -61,6 +61,13 @@ define('G2ML_COMPONENT_DOMAIN', 'g2my.link');
 define('G2ML_ALLOW_NO_DATABASE', true);
 define('G2ML_ROOT', dirname(__DIR__, 2));
 
+// 🩹 If the update button's swap of the site's folders was cut off part-way,
+// it is put right before anything from the shared folders is loaded (#384, U7).
+if (is_file(G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'switch.json') && is_file(G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'guard.php')) // Rare: a swap's journal is there.
+{
+    require_once G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'guard.php'; // Kept outside the release folders by the switch; stops this request if the shared folders are not in place.
+}
+
 require_once G2ML_ROOT
     . DIRECTORY_SEPARATOR . '_includes'
     . DIRECTORY_SEPARATOR . 'page_init.php';

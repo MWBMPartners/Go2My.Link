@@ -1544,14 +1544,7 @@ function g2ml_updateCarryLimits(array $changes = array()): array
  */
 function g2ml_updateIsLogPath(string $relative): bool
 {
-    $name = strtolower(basename($relative)); // The file's own name.
-
-    if ($name === 'error_log' || str_ends_with($name, '.log')) // A log.
-    {
-        return true; // Yes.
-    }
-
-    return false; // No.
+    return g2ml_switchIsLogPath($relative); // The one rule, shared with the switch (update_switch_core.php).
 }
 
 /**
@@ -1575,27 +1568,7 @@ function g2ml_updateIsLogPath(string $relative): bool
  */
 function g2ml_updateIsRefusedCarryPath(string $relative): bool
 {
-    $parts = explode('/', strtolower($relative)); // Each part, in small letters.
-
-    if (!in_array('public_html', array_slice($parts, 0, -1), true)) // Not inside a public web root.
-    {
-        return false; // Carried as usual.
-    }
-
-    $name = end($parts); // The file's own name.
-
-    // Apache reads .htaccess in every folder it serves, and PHP reads .user.ini
-    // in every folder it runs a script from.
-    // 📖 https://httpd.apache.org/docs/2.4/howto/htaccess.html
-    // 📖 https://www.php.net/manual/en/configuration.file.per-user.php
-    if ($name === '.htaccess' || $name === '.user.ini') // A file of rules.
-    {
-        return true; // Refused.
-    }
-
-    // Every name the web server may run as PHP.
-    // 📖 https://www.php.net/manual/en/install.unix.apache2.php
-    return (preg_match('/\.(php[0-9]*|phtml|pht|phar)$/D', $name) === 1); // A PHP script.
+    return g2ml_switchIsRefusedServerPath($relative); // The one rule, shared with the rollback (update_switch_core.php).
 }
 
 /**

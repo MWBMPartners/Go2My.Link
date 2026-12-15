@@ -197,7 +197,7 @@ function _g2mlSwRunPage(string $file, string $method, array $post): string
 }
 
 /** Start PHP's own web server on this computer; returns [process, port] or null. */
-function _g2mlSwServer(string $docroot, string $router): ?array
+function _g2mlSwServer(string $docroot, string $router = ''): ?array
 {
     if (!function_exists('proc_open')) // Cannot start one.
     {
@@ -219,7 +219,12 @@ function _g2mlSwServer(string $docroot, string $router): ?array
         return null; // None.
     }
 
-    $command = array(PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $docroot, $router); // The server.
+    $command = array(PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $docroot); // The server.
+
+    if ($router !== '') // A page that answers every address.
+    {
+        $command[] = $router; // Used.
+    }
     $process = proc_open($command, array(0 => array('pipe', 'r'), 1 => array('file', '/dev/null', 'w'), 2 => array('file', '/dev/null', 'w')), $pipes); // Started.
 
     if (!is_resource($process)) // Not started.
@@ -355,7 +360,9 @@ test('#384 U7: a prepared release is installed: folders swapped, server files ke
     assert_same(1, preg_match('/^1\.0\.0-build72-[0-9a-f]{8}$/D', $result['data']['previous']), 'named after the old version'); // Its name.
     assert_same("<?php\n// Old code.\n", (string) file_get_contents($kept . '/Go2My.Link/public_html/index.php'), 'the old code is kept'); // Kept.
     assert_same("commit=abcdef1\n", (string) file_get_contents($kept . '/.g2ml-build'), 'with its own note of what arrived'); // Kept.
-    assert_same(array('version' => '1.0.0', 'build' => 72), json_decode((string) file_get_contents($kept . '/release.json'), true), 'and a note of its version'); // Noted.
+    $note = json_decode((string) file_get_contents($kept . '/release.json'), true); // Its note.
+    assert_same(array('version' => '1.0.0', 'build' => 72), array('version' => $note['version'], 'build' => $note['build']), 'and a note of its version'); // Noted.
+    assert_true(in_array(array('path' => 'Go2My.Link/public_html/.well-known/acme-challenge', 'kind' => 'folder'), $note['servers'], true), 'and of where its server files are'); // Noted.
 
     // A fresh note of what arrived, the hand-over and the tidying.
     $stamp = g2ml_buildStampRead($setup['live']); // The note.
@@ -455,8 +462,16 @@ test('#384 U7: the file check after the swap catches a changed file, a wrong ver
     assert_contains('assets/readme.txt', $changed['message']); // Named.
 
     file_put_contents($staged . '/assets/readme.txt', "Pictures.\n"); // Put right.
-    unlink($staged . '/Go2My.Link/public_html/error_log'); // A server file missing.
-    assert_contains('error_log', implode(' ', g2ml_updateCheckLiveFiles($staged, $manifest, $carried, 'live')['data']['problems']), 'a missing server file fails'); // Named.
+    unlink($staged . '/Go2My.Link/public_html/.htpasswd'); // A server file missing.
+    assert_contains('.htpasswd', implode(' ', g2ml_updateCheckLiveFiles($staged, $manifest, $carried, 'live')['data']['problems']), 'a missing server file fails'); // Named.
+    file_put_contents($staged . '/Go2My.Link/public_html/.htpasswd', "user:hash\n"); // Put back.
+
+    // The live site keeps writing its logs and the host's certificate tool its
+    // checks, even while the site is closed: neither undoes a good install.
+    file_put_contents($staged . '/Go2My.Link/public_html/error_log', "an old error\na new one, written during the check\n"); // Grown.
+    unlink($staged . '/Go2My.Link/public_html/.well-known/acme-challenge/token123'); // Removed by the certificate tool.
+    $written = g2ml_updateCheckLiveFiles($staged, $manifest, $carried, 'live'); // Checked.
+    assert_true($written['ok'], 'a log written to, or a certificate check removed, during the check is not a failure: ' . implode(' ', $written['data']['problems'])); // Passes.
 
     $wrong = $manifest; // A manifest claiming another build.
     $wrong['build'] = 74; // Not what version.php says.
@@ -1065,60 +1080,124 @@ test('#384 U7: the escape hatch removes itself after five wrong codes, after its
 // Requests: the 503 after putting a swap right, and the real prober
 // ============================================================================
 
-test('#384 U7: every page and the setup wizard put a half-done swap right before anything else, and the visitor is asked to try again', function (): void
+test('#384 U7: every page entry point loads the guard before any shared folder, and the setup wizard and page_init.php put a swap right early', function (): void
 {
-    $init  = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_includes/page_init.php'); // The shared page start.
-    $setup = (string) file_get_contents(dirname(__DIR__, 2) . '/web/Go2My.Link/_admin/public_html/setup/index.php'); // The wizard.
+    $web   = dirname(__DIR__, 2) . '/web/'; // The site's folder.
+    $init  = (string) file_get_contents($web . '_includes/page_init.php'); // The shared page start.
+    $setup = (string) file_get_contents($web . 'Go2My.Link/_admin/public_html/setup/index.php'); // The wizard.
+    $guard = "require_once G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'guard.php';"; // The line every entry point has.
+    $found = 0; // Entry points checked.
 
-    $hook = strpos($init, 'g2ml_switchRecoverForRequest(G2ML_ROOT)'); // The call.
-    assert_true($hook !== false, 'page_init.php calls the recovery'); // Called.
-    assert_true($hook < strpos($init, "require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'environment.php'"), 'before any other function file is loaded'); // Early.
-    assert_true(strpos($setup, 'g2ml_switchRecoverForRequest($g2mlWebRoot)') !== false, 'the setup wizard calls it too'); // Called.
-    assert_true(strpos($setup, 'g2ml_switchRecoverForRequest') < strpos($setup, "'wizard_access.php'"), 'before the wizard loads its own files'); // Early.
+    foreach (array('G2My.Link', 'Go2My.Link', 'Lnks.page') as $component) // Each component's folder.
+    {
+        $walk = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web . $component, FilesystemIterator::SKIP_DOTS)); // Every file.
 
-    $core = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/update_switch_core.php'); // The core.
+        foreach ($walk as $file) // Each one.
+        {
+            $source = (string) file_get_contents($file->getPathname()); // Its text.
+            $define = strpos($source, "define('G2ML_ROOT'"); // Where it names the site's folder: an entry point.
+
+            if ($file->getExtension() !== 'php' || $define === false) // Not an entry point.
+            {
+                continue; // Next.
+            }
+
+            $found++; // Counted.
+            $name   = substr($file->getPathname(), strlen($web)); // Its path.
+            $at     = strpos($source, $guard); // The guard.
+            $loads  = preg_match_all('/^\s*require(_once)?\s+(G2ML_ROOT|dirname\(__DIR__)/m', $source, $all, PREG_OFFSET_CAPTURE, $define); // Every file it loads after that.
+
+            assert_true($at !== false && $at > $define, $name . ' loads the guard after naming the site\'s folder'); // There.
+            assert_true($loads >= 1 && $all[0][0][1] <= $at && $all[0][0][1] > $define, $name . ' loads the guard before any shared folder'); // First (the first load after naming the folder is the guard itself).
+        }
+    }
+
+    assert_true($found >= 14, 'every entry point was checked (' . $found . ')'); // All of them.
+
+    $hook = strpos($init, 'g2ml_switchRecoverForRequest(G2ML_ROOT)'); // page_init.php's own step.
+    assert_true($hook !== false && $hook < strpos($init, "require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'environment.php'"), 'page_init.php puts a swap right before loading the rest of the site'); // Early.
+    assert_false(str_contains($init, "'escape' . DIRECTORY_SEPARATOR . 'switch_core.php'"), 'page_init.php never loads the kept copy itself (the guard does, and stops the request)'); // Never.
+    assert_true(strpos($setup, "'guard.php'") < strpos($setup, 'g2ml_switchRecoverForRequest($g2mlWebRoot)'), 'the setup wizard loads the guard first'); // First.
+    assert_true(strpos($setup, 'g2ml_switchRecoverForRequest') < strpos($setup, "'wizard_access.php'"), 'and puts a swap right before loading its own files'); // Early.
+
+    $core = (string) file_get_contents($web . '_functions/update_switch_core.php'); // The core.
     preg_match_all('/^\s*(require|include)(_once)?\b.*$/m', $core, $loads); // Every file it loads.
     assert_same(array("require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php'; // g2ml_serverLog()."), array_map('trim', $loads[0]), 'the core loads only the logger beside it'); // Nearly self-contained.
-    assert_same(0, preg_match('/^\s*(require|include)(_once)?\b/m', (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/log_redaction.php')), 'and the logger loads nothing'); // Self-contained.
-    assert_true(strpos($init, "'escape' . DIRECTORY_SEPARATOR . 'switch_core.php'") !== false, 'page_init.php falls back to the kept copy when _functions is not in place'); // Fallback.
-    assert_true(strpos($setup, "'escape' . DIRECTORY_SEPARATOR . 'switch_core.php'") !== false, 'so does the setup wizard'); // Fallback.
+    assert_same(0, preg_match('/^\s*(require|include)(_once)?\b/m', (string) file_get_contents($web . '_functions/log_redaction.php')), 'and the logger loads nothing'); // Self-contained.
+});
 
-    // A real web request, through PHP's own small web server on this computer.
-    $prepared = _g2mlSwPrepared(); // A prepared release.
-    $asked    = array(); // Pages asked.
-    $functions = $prepared['live'] . '/_functions'; // The live shared code folder.
-    $cut       = _g2mlSwSwitch($prepared, _g2mlSwProber($asked), array('afterStep' => function (string $where, int $index) use ($functions): bool
+test('#384 U7: a swap cut off while _functions or _includes was moved out is put right by a real page entry point, which answers 503', function (): void
+{
+    $entry = (string) file_get_contents(dirname(__DIR__, 2) . '/web/G2My.Link/public_html/index.php'); // The real short-link entry point.
+
+    foreach (array('_functions', '_includes') as $missing) // Each shared folder page_init.php needs.
     {
-        return ($where !== 'forward' || file_exists($functions)); // Dead as soon as the old _functions is out and the new one not yet in.
+        $prepared = _g2mlSwPrepared('live', array('G2My.Link/public_html/index.php' => $entry)); // A prepared release, with the real entry point in the live copy.
+        $asked    = array(); // Pages asked.
+        $folder   = $prepared['live'] . '/' . $missing; // The folder that will be missing.
+        $cut      = _g2mlSwSwitch($prepared, _g2mlSwProber($asked), array('afterStep' => function (string $where, int $index) use ($folder): bool
+        {
+            return ($where !== 'forward' || file_exists($folder)); // Dead as soon as the old one is out and the new one not yet in.
+        })); // Cut.
+
+        assert_same('stopped', $cut['reason'], $missing); // Cut.
+        assert_false(file_exists($folder), 'the cut left no ' . $missing . ' folder in place'); // The hard case.
+        assert_true(is_file($prepared['live'] . '/_upgrade/escape/guard.php'), 'the guard was written before anything moved'); // There.
+
+        $server = _g2mlSwServer($prepared['live'] . '/G2My.Link/public_html'); // The short-link web folder, served as it is.
+
+        if ($server === null) // Could not start a server here.
+        {
+            echo '  (part skipped: PHP\'s own web server could not be started, so the real entry point was NOT run)' . PHP_EOL; // Said.
+            assert_true(g2ml_switchRecover($prepared['live'])['ok'], 'recovered directly instead'); // Recovered.
+        }
+        else // A server.
+        {
+            $first  = g2ml_updateHttpProbeWith('http://127.0.0.1:' . $server[1] . '/index.php', 'curl'); // The first request.
+            $second = g2ml_updateHttpProbeWith('http://127.0.0.1:' . $server[1] . '/index.php', 'stream'); // The next one.
+            proc_terminate($server[0]); // Stopped.
+
+            assert_same(503, $first['status'], $missing . ': the request that put it right asks the visitor to try again'); // 503.
+            assert_contains('try again', $first['body']); // Said.
+            assert_false(503 === $second['status'] && str_contains($second['body'], 'try again'), $missing . ': the next request goes on to the page itself'); // Not held.
+        }
+
+        _g2mlSwAssertOld($prepared, 'after the web request (' . $missing . ')'); // Put right.
+        _g2mlSwTidy($prepared); // Tidy.
+    }
+});
+
+test('#384 U7: the guard does nothing while the shared folders are in place, and stops the request when they are not, even when another request is busy', function (): void
+{
+    $prepared = _g2mlSwPrepared(); // A prepared release.
+    $paths    = _g2mlSwPaths($prepared); // The places.
+    $asked    = array(); // Pages asked.
+    $cut      = _g2mlSwSwitch($prepared, _g2mlSwProber($asked), array('afterStep' => function (string $where, int $index): bool
+    {
+        return ($where !== 'moved'); // Dead after every move, before the check: every folder is in place.
     })); // Cut.
     assert_same('stopped', $cut['reason']); // Cut.
-    assert_false(file_exists($prepared['live'] . '/_functions'), 'the cut left no _functions folder in place'); // The hard case.
 
-    // The same steps as page_init.php: the core in _functions, or else the kept copy.
-    $live   = $prepared['live']; // The copy.
-    $router = $prepared['work'] . '/router.php'; // The test's page.
-    file_put_contents($router, "<?php\n\$core = " . var_export($live . '/_functions/update_switch_core.php', true) . ";\nif (!is_file(\$core)) { \$core = " . var_export($live . '/_upgrade/escape/switch_core.php', true) . "; }\nif (is_file(" . var_export($live . '/_upgrade/switch.json', true) . ") && is_file(\$core)) { require_once \$core; g2ml_switchRecoverForRequest(" . var_export($live, true) . "); }\necho 'the page';\n"); // As page_init.php does.
-
-    $server = _g2mlSwServer($prepared['work'], $router); // Started.
-
-    if ($server === null) // Could not start a server here.
+    // The guard needs four shared files; this test copy's own are stand-ins.
+    foreach (array('_functions/update_switch_core.php', '_functions/log_redaction.php', '_functions/request_input.php', '_includes/page_init.php') as $file) // Each one.
     {
-        echo '  (part skipped: PHP\'s own web server could not be started, so the 503 was not seen over the web)' . PHP_EOL; // Said.
-        assert_true(g2ml_switchRecover($prepared['live'])['ok'], 'recovered directly instead'); // Recovered.
-    }
-    else // A server.
-    {
-        $first  = g2ml_updateHttpProbeWith('http://127.0.0.1:' . $server[1] . '/', 'curl'); // The first request.
-        $second = g2ml_updateHttpProbeWith('http://127.0.0.1:' . $server[1] . '/', 'stream'); // The next one.
-        proc_terminate($server[0]); // Stopped.
-
-        assert_same(503, $first['status'], 'the request that put it right asks the visitor to try again'); // 503.
-        assert_contains('try again', $first['body']); // Said.
-        assert_same(200, $second['status'], 'the next request is served normally'); // Served.
-        assert_same('the page', $second['body']); // The page.
+        _g2mlStgPut($prepared['live'], $file, "<?php\n"); // In place.
     }
 
-    _g2mlSwAssertOld($prepared, 'after the web request'); // Put right.
+    $quiet = _g2mlSwRunPage($paths['guard'], 'GET', array()); // Loaded while the folders are in place.
+    assert_same('', $quiet, 'the guard does nothing: page_init.php deals with it'); // Nothing.
+    assert_true(file_exists($paths['journal']), 'and nothing was put right yet'); // Left.
+
+    $other = fopen($paths['lock'], 'cb'); // Another request holds the lock.
+    flock($other, LOCK_EX | LOCK_NB); // Held.
+    unlink($prepared['live'] . '/_includes/page_init.php'); // A shared file missing now.
+    $busy = shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($paths['guard']) . ' 2>&1; echo "exit=$?"'); // Loaded while the folders are not in place.
+    assert_contains('exit=75', (string) $busy, 'the request stops even though another request is busy'); // Stopped.
+    assert_true(file_exists($paths['journal']), 'and the busy request is left alone'); // Left.
+    flock($other, LOCK_UN); // Let go.
+    fclose($other); // Closed.
+
+    assert_true(g2ml_switchRecover($prepared['live'])['ok'], 'put right'); // Recovered.
     _g2mlSwTidy($prepared); // Tidy.
 });
 
@@ -1186,6 +1265,249 @@ test('#384 U7: the status for the Updates screen says what is prepared, installe
     assert_true($after['rollbackAvailable'], 'a rollback can be offered'); // Offered.
     assert_same($result['data']['hatch']['expires'], $after['hatchExpires'], 'the hatch\'s end is known'); // Known.
     assert_same('switch', $after['last']['kind'], 'the install is the last change'); // Last.
+
+    _g2mlSwTidy($setup); // Tidy.
+});
+
+// ============================================================================
+// Server files across a rollback, and swaps that cannot be put right
+// ============================================================================
+
+/** Prepare the same release again with U6 on a copy now running 1.0.0 build 72. */
+function _g2mlSwPrepareAgain(array $setup): void
+{
+    $log    = array(); // Small downloads.
+    $zipLog = array(); // Archive downloads.
+    $staged = g2ml_updateStageRelease(_g2mlStgOffer($setup['version'], 73), $setup['live'], $setup['context'], _g2mlStgFetcher($setup['small'], $log), _g2mlStgFileFetcher($setup['files'], $zipLog)); // U6.
+
+    assert_true($staged['ok'], 'prepared again: ' . $staged['reason'] . ' ' . $staged['message']); // Prepared.
+}
+
+/** The context of a copy now running the installed release. */
+function _g2mlSwNewContext(array $setup): array
+{
+    $context = $setup['context']; // The copy's facts.
+    $context['currentVersion'] = '1.0.1'; // Its version.
+    $context['currentBuild']   = 73; // Its build.
+
+    return $context; // The facts.
+}
+
+/** The one kept release whose name starts with a version, or ''. */
+function _g2mlSwKept(array $setup, string $version): string
+{
+    foreach (_g2mlStgList(_g2mlSwPaths($setup)['previous']) as $name) // Each kept release.
+    {
+        if (str_starts_with($name, $version . '-build')) // This version.
+        {
+            return _g2mlSwPaths($setup)['previous'] . '/' . $name; // Its folder.
+        }
+    }
+
+    return ''; // None.
+}
+
+test('#384 U7: server files written after an install come back with a rollback, and survive the next install (scenario A)', function (): void
+{
+    $setup = _g2mlSwPrepared(); // A prepared release.
+    $live  = $setup['live']; // The live copy.
+    $paths = _g2mlSwPaths($setup); // The places.
+    $asked = array(); // Pages asked.
+
+    assert_true(_g2mlSwSwitch($setup, _g2mlSwProber($asked))['ok'], 'installed'); // Worked.
+
+    _g2mlStgPut($live, 'Go2My.Link/public_html/.well-known/acme-challenge/after-install', "written after the install\n"); // A new server file.
+    _g2mlStgPut($live, 'Go2My.Link/public_html/.htpasswd', "user:new-hash\n", 0640); // A changed one.
+    touch($live . '/Go2My.Link/public_html/.htpasswd', time() + 60); // Clearly newer.
+    unlink($live . '/Go2My.Link/public_html/error_log'); // One removed by the owner.
+
+    $back = g2ml_updateRollback($live, _g2mlSwNewContext($setup), _g2mlSwProber($asked), _g2mlSwUrls()); // Rolled back.
+    assert_true($back['ok'], 'rolled back: ' . $back['reason'] . ' ' . $back['message']); // Worked.
+    assert_same("<?php\n// Old code.\n", (string) file_get_contents($live . '/Go2My.Link/public_html/index.php'), 'the old code is back'); // Old.
+    assert_same("written after the install\n", (string) file_get_contents($live . '/Go2My.Link/public_html/.well-known/acme-challenge/after-install'), 'the new server file came back with it'); // Carried.
+    assert_same("user:new-hash\n", (string) file_get_contents($live . '/Go2My.Link/public_html/.htpasswd'), 'the changed one too, not the older copy'); // Newer.
+    assert_same('640', decoct(fileperms($live . '/Go2My.Link/public_html/.htpasswd') & 0777), 'with its permissions'); // Kept.
+    assert_false(file_exists($live . '/Go2My.Link/public_html/error_log'), 'the removed one does not come back'); // Not back.
+
+    $aside = glob($paths['kept'] . '/rollback-*/Go2My.Link/public_html/error_log'); // Where the older copy went.
+    assert_same(1, count($aside), 'its older copy is kept aside in _upgrade/kept-server-files, not deleted'); // Kept.
+
+    _g2mlSwPrepareAgain($setup); // The same release prepared again.
+    $again = _g2mlSwSwitch($setup, _g2mlSwProber($asked)); // Installed again.
+    assert_true($again['ok'], 'installed again: ' . $again['reason'] . ' ' . $again['message']); // Worked.
+    assert_same("written after the install\n", (string) file_get_contents($live . '/Go2My.Link/public_html/.well-known/acme-challenge/after-install'), 'the server file survives the next install'); // Survives.
+    assert_same("user:new-hash\n", (string) file_get_contents($live . '/Go2My.Link/public_html/.htpasswd'), 'and so does the change'); // Survives.
+    assert_same(1, count(_g2mlStgList($paths['previous'])), 'one kept release, as before'); // One.
+
+    _g2mlSwTidy($setup); // Tidy.
+});
+
+test('#384 U7: the escape hatch brings server files written after the install back too', function (): void
+{
+    $setup  = _g2mlSwPrepared(); // A prepared release.
+    $live   = $setup['live']; // The live copy.
+    $asked  = array(); // Pages asked.
+    $result = _g2mlSwSwitch($setup, _g2mlSwProber($asked)); // Installed.
+    assert_true($result['ok'], 'installed'); // Worked.
+
+    _g2mlStgPut($live, 'Go2My.Link/public_html/.well-known/acme-challenge/after-install', "written after the install\n"); // A new server file.
+    _g2mlStgPut($live, 'Go2My.Link/.auth/auth_creds.php', "<?php\n// changed after the install\n", 0600); // A changed one.
+
+    $hatch  = $live . '/Go2My.Link/_admin/public_html' . $result['data']['hatch']['urlPath']; // The hatch.
+    $output = _g2mlSwRunPage($hatch, 'POST', array('code' => $result['data']['hatch']['code'])); // Used.
+
+    assert_contains('previous version is back', $output, 'rolled back: ' . $output); // Done.
+    assert_same("<?php\n// Old code.\n", (string) file_get_contents($live . '/Go2My.Link/public_html/index.php'), 'the old code is back'); // Old.
+    assert_same("written after the install\n", (string) file_get_contents($live . '/Go2My.Link/public_html/.well-known/acme-challenge/after-install'), 'the new server file came back with it'); // Carried.
+    assert_same("<?php\n// changed after the install\n", (string) file_get_contents($live . '/Go2My.Link/.auth/auth_creds.php'), 'and the changed credentials include'); // Carried.
+
+    _g2mlSwTidy($setup); // Tidy.
+});
+
+test('#384 U7: a kept release is never removed with server files that exist nowhere else', function (): void
+{
+    $setup = _g2mlSwPrepared('live', array('Go2My.Link/public_html/.well-known/.htaccess' => "# planted\n")); // A rule file that is never carried.
+    $paths = _g2mlSwPaths($setup); // The places.
+    $asked = array(); // Pages asked.
+
+    assert_true(_g2mlSwSwitch($setup, _g2mlSwProber($asked))['ok'], 'installed'); // Worked.
+    $first = _g2mlSwKept($setup, '1.0.0'); // The kept release.
+    assert_true(is_file($first . '/Go2My.Link/public_html/.well-known/.htaccess'), 'only the kept release has the rule file'); // There.
+
+    $back = g2ml_updateRollback($setup['live'], _g2mlSwNewContext($setup), _g2mlSwProber($asked), _g2mlSwUrls()); // Rolled back.
+    assert_true($back['ok'], 'rolled back: ' . $back['message']); // Worked.
+    _g2mlSwPrepareAgain($setup); // Prepared again.
+    assert_true(_g2mlSwSwitch($setup, _g2mlSwProber($asked))['ok'], 'installed again'); // Worked (the rolled-back release is removed now).
+
+    $kept = glob($paths['kept'] . '/*/Go2My.Link/public_html/.well-known/.htaccess'); // Kept aside.
+    assert_true(count($kept) >= 1, 'the file was kept in _upgrade/kept-server-files before its release was removed'); // Kept.
+
+    // A kept release that does not say where its server files are is never removed.
+    $odd = $paths['previous'] . '/0.9.0-build70-aaaaaaaa'; // Made by hand, say.
+    mkdir($odd . '/Go2My.Link', 0700, true); // A folder.
+    file_put_contents($odd . '/release.json', '{"version":"0.9.0","build":70}'); // No server items.
+    g2ml_switchRemoveOtherPrevious($paths, basename(_g2mlSwKept($setup, '1.0.0'))); // Tidied.
+    assert_true(is_dir($odd), 'it is left for a person'); // Kept.
+
+    _g2mlSwTidy($setup); // Tidy.
+});
+
+test('#384 U7: a swap that cannot be put right is tried three times, then set aside, the site opened again, and the escape hatch can finish it later', function (): void
+{
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) // The superuser ignores permissions.
+    {
+        echo '  (skipped: running as root, so permissions cannot stop a move)' . PHP_EOL; // Said.
+        return; // Nothing to test.
+    }
+
+    $setup  = _g2mlSwPrepared(); // A prepared release.
+    $paths  = _g2mlSwPaths($setup); // The places.
+    $asked  = array(); // Pages asked.
+    $locked = ''; // The outgoing folder, once made read-only.
+    $result = _g2mlSwSwitch($setup, _g2mlSwProber($asked, 500), array('afterStep' => function (string $where, int $index) use ($setup, &$locked): bool
+    {
+        if ($where === 'moved') // Every move done, before the check.
+        {
+            $locked = _g2mlSwKept($setup, '1.0.0'); // The outgoing folder.
+            chmod($locked, 0500); // Nothing can be moved out of it.
+        }
+
+        return true; // Carry on.
+    })); // The check fails, and the old folders cannot be put back.
+
+    assert_same('self-check', $result['reason'], 'the check failed'); // Why.
+    assert_false($result['data']['reversed'], 'and putting back failed'); // Stuck.
+
+    for ($try = 1; $try <= 2; $try++) // Two more requests.
+    {
+        $again = g2ml_switchRecover($setup['live']); // A page request.
+        assert_false($again['ok'], 'try ' . $try . ' fails'); // Fails.
+        assert_true(file_exists($paths['journal']), 'try ' . $try . ': the journal is still there'); // Kept.
+        assert_true(file_exists($paths['maintenance']), 'try ' . $try . ': the site is still closed'); // Closed.
+    }
+
+    $last = g2ml_switchRecover($setup['live']); // The third request.
+    assert_same('recovery-gave-up', $last['reason'], 'the third try gives up'); // Gave up.
+    assert_false(file_exists($paths['journal']), 'the journal is set aside'); // Aside.
+    assert_same(1, count(g2ml_switchDamagedJournals($paths)), 'under a name of its own'); // Named.
+    assert_false(file_exists($paths['maintenance']), 'the site is open again'); // Open.
+    assert_same('set-aside', json_decode((string) file_get_contents($paths['attempt']), true)['outcome'], 'the Updates screen can say so'); // Recorded.
+    assert_same(array('acted' => false), g2ml_switchRecover($setup['live'])['data'], 'later requests are not held up'); // Free.
+    assert_same('journal-damaged', _g2mlSwSwitch($setup, _g2mlSwProber($asked))['reason'], 'no new install starts meanwhile'); // Blocked.
+
+    chmod($locked, 0700); // A person fixed the cause.
+    $retried = g2ml_switchRetrySetAside($setup['live']); // What the escape hatch does first.
+    assert_true($retried['ok'], 'tried again, it is put right: ' . $retried['message']); // Done.
+    _g2mlSwAssertOld($setup, 'after trying again'); // As before.
+    assert_same(array(), g2ml_switchDamagedJournals($paths), 'nothing is left set aside'); // Clear.
+
+    _g2mlSwTidy($setup); // Tidy.
+});
+
+test('#384 U7: a rollback stuck part-way is finished by the escape hatch once the cause is fixed, which then rolls back', function (): void
+{
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) // The superuser ignores permissions.
+    {
+        echo '  (skipped: running as root, so permissions cannot stop a move)' . PHP_EOL; // Said.
+        return; // Nothing to test.
+    }
+
+    $setup   = _g2mlSwPrepared(); // A prepared release.
+    $paths   = _g2mlSwPaths($setup); // The places.
+    $asked   = array(); // Pages asked.
+    $install = _g2mlSwSwitch($setup, _g2mlSwProber($asked)); // Installed.
+    assert_true($install['ok'], 'installed'); // Worked.
+
+    $locked = ''; // The rollback's outgoing folder, once made read-only.
+    $back   = g2ml_updateRollback($setup['live'], _g2mlSwNewContext($setup), _g2mlSwProber($asked, 500), _g2mlSwUrls(), array('afterStep' => function (string $where, int $index) use ($setup, &$locked): bool
+    {
+        if ($where === 'moved') // Every move done, before the check.
+        {
+            $locked = _g2mlSwKept($setup, '1.0.1'); // The rollback's outgoing folder.
+            chmod($locked, 0500); // Nothing can be moved out of it.
+        }
+
+        return true; // Carry on.
+    })); // The check fails, and putting back fails.
+    assert_false($back['ok'], 'the rollback failed'); // Failed.
+
+    for ($try = 1; $try <= 3; $try++) // Three page requests.
+    {
+        g2ml_switchRecover($setup['live']); // Tried.
+    }
+
+    assert_same(1, count(g2ml_switchDamagedJournals($paths)), 'it was set aside'); // Aside.
+    chmod($locked, 0700); // A person fixed the cause.
+
+    $hatch  = $setup['live'] . '/Go2My.Link/_admin/public_html' . $install['data']['hatch']['urlPath']; // The hatch (in the folder of whichever release is live now).
+
+    if (!is_file($hatch)) // The newer release's folder is not live now.
+    {
+        $hatch = _g2mlSwKept($setup, '1.0.1') . '/Go2My.Link/_admin/public_html' . $install['data']['hatch']['urlPath']; // Run from where it is (as if it were reachable).
+    }
+
+    $output = _g2mlSwRunPage($hatch, 'POST', array('code' => $install['data']['hatch']['code'])); // Used.
+    assert_contains('previous version is back', $output, 'the hatch finished the stuck job and rolled back: ' . $output); // Done.
+    assert_same($setup['before'], _g2mlStgSnapshot($setup['live']), 'the live copy is exactly as before the install'); // As before.
+    assert_same(array(), g2ml_switchDamagedJournals($paths), 'nothing is left set aside'); // Clear.
+
+    _g2mlSwTidy($setup); // Tidy.
+});
+
+test('#384 U7: a rollback is refused while someone else holds the site in maintenance mode', function (): void
+{
+    $setup = _g2mlSwPrepared(); // A prepared release.
+    $paths = _g2mlSwPaths($setup); // The places.
+    $asked = array(); // Pages asked.
+    assert_true(_g2mlSwSwitch($setup, _g2mlSwProber($asked))['ok'], 'installed'); // Worked.
+
+    file_put_contents($paths['maintenance'], json_encode(array('until' => time() + 600, 'reason' => 'upgrade', 'started' => time()))); // The setup wizard is running steps.
+    $back = g2ml_updateRollback($setup['live'], _g2mlSwNewContext($setup), _g2mlSwProber($asked), _g2mlSwUrls()); // Tried.
+
+    assert_same('site-held', $back['reason'], 'refused'); // Refused.
+    _g2mlSwAssertNew($setup, 'after the refused rollback'); // Nothing changed.
+    assert_same('upgrade', json_decode((string) file_get_contents($paths['maintenance']), true)['reason'], 'and the wizard\'s hold is left as it was'); // Untouched.
+    assert_false(file_exists($paths['journal']), 'no journal was left'); // Closed.
 
     _g2mlSwTidy($setup); // Tidy.
 });
