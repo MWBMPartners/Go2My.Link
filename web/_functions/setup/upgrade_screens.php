@@ -943,6 +943,7 @@ function g2ml_upgradeWhat(array $item): string
             return g2ml_upgradeText('what_changes', 'Will run. It changes data that is there.');
         }
 
+        // An action that only adds rows, so the plain "will run" wording is enough.
         return g2ml_upgradeText('what_adds', 'Will run.');
     }
 

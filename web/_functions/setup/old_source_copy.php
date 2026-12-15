@@ -220,9 +220,11 @@ function g2ml_oldCopyCheckAllowList(array $allow): array
     {
         $failure['problem'] = 'The list of columns to copy is empty, so there is nothing to copy.';
 
+        // Give back the failure.
         return $failure;
     }
 
+    // The small tables to copy whole, and the history table when the list has one.
     $small   = [];
     $history = '';
 
@@ -230,49 +232,63 @@ function g2ml_oldCopyCheckAllowList(array $allow): array
     {
         $table = (string) $table; // Array keys that look like numbers become numbers; make it text again.
 
+        // Refuse a table that is not a plain name or that is never copied.
         if (!g2ml_oldSourceFitValidName($table) || g2ml_oldSourceFitIsForbidden($table, ''))
         {
             $failure['problem'] = 'The list of columns to copy names a table that is not allowed.';
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Refuse the name of the copier's own progress table.
         if (strtolower($table) === strtolower(G2ML_OLD_COPY_STATE_TABLE))
         {
             $failure['problem'] = 'The list of columns to copy uses the name of the copier\'s own progress table.';
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Refuse a table with no columns.
         if (!is_array($columns) || count($columns) === 0)
         {
             $failure['problem'] = 'The list of columns to copy has a table with no columns.';
 
+            // Give back the failure.
             return $failure;
         }
 
+        // The column names already seen in this table.
         $seen = [];
 
+        // Check each column of the table.
         foreach ($columns as $column)
         {
             $problem = g2ml_oldCopyColumnProblem($table, $column);
 
+            // Refuse the list when a column has a problem.
             if ($problem !== '')
             {
                 $failure['problem'] = $problem;
 
+                // Give back the failure.
                 return $failure;
             }
 
+            // Work out the column's name in lower case.
             $lower = strtolower((string) $column['column']);
 
+            // Refuse the same column named twice.
             if (isset($seen[$lower]))
             {
                 $failure['problem'] = 'The list of columns to copy names the same column twice.';
 
+                // Give back the failure.
                 return $failure;
             }
 
+            // Remember the column name.
             $seen[$lower] = true;
         }
 
@@ -286,14 +302,17 @@ function g2ml_oldCopyCheckAllowList(array $allow): array
         }
     }
 
+    // Check the history table's number column, when the list has a history table.
     if ($history !== '')
     {
         $keyProblem = g2ml_oldCopyHistoryKeyProblem($allow[$history]);
 
+        // Refuse the list when the history table's number column has a problem.
         if ($keyProblem !== '')
         {
             $failure['problem'] = $keyProblem;
 
+            // Give back the failure.
             return $failure;
         }
     }
@@ -315,18 +334,22 @@ function g2ml_oldCopyColumnProblem(string $table, mixed $column): string
         return 'The list of columns to copy has an entry that is not complete.';
     }
 
+    // Take the column's name.
     $name = (string) $column['column'];
 
+    // Refuse a column name that is not a plain name or that is never copied.
     if (!g2ml_oldSourceFitValidName($name) || g2ml_oldSourceFitIsForbidden($table, $name))
     {
         return 'The list of columns to copy names a column that is not allowed.';
     }
 
+    // Refuse a column of a kind the copy cannot handle.
     if (!g2ml_oldSourceFitTypeAllowed((string) $column['data_type'], (string) $column['column_type']))
     {
         return 'The list of columns to copy has a column of a kind the copy cannot handle.';
     }
 
+    // Refuse a character set name that is not a plain name.
     if (isset($column['character_set']) && (string) $column['character_set'] !== '')
     {
         if (preg_match('/^[a-z0-9_]{1,32}$/D', (string) $column['character_set']) !== 1)
@@ -335,6 +358,7 @@ function g2ml_oldCopyColumnProblem(string $table, mixed $column): string
         }
     }
 
+    // Refuse a collation name that is not a plain name.
     if (isset($column['collation']) && (string) $column['collation'] !== '')
     {
         if (preg_match('/^[a-z0-9_]{1,64}$/D', (string) $column['collation']) !== 1)
@@ -364,6 +388,7 @@ function g2ml_oldCopyHistoryKeyProblem(array $columns): string
                 return '';
             }
 
+            // Say the history number column is not a whole number.
             return 'The history number column is not a whole number, so the history cannot be copied in order.';
         }
     }
@@ -381,6 +406,7 @@ function g2ml_oldCopyColumnNames(array $columns): array
 {
     $names = [];
 
+    // Collect the name of each column.
     foreach ($columns as $column)
     {
         $names[] = (string) $column['column'];
@@ -407,6 +433,7 @@ function g2ml_oldCopyChooseCollation(string $oldCollation, array $knownCollation
 {
     $oldCollation = strtolower($oldCollation);
 
+    // Use the old collation when it is a plain utf8mb4 one that the new server knows.
     if (preg_match('/^utf8mb4_[a-z0-9_]{1,50}$/D', $oldCollation) === 1 && in_array($oldCollation, $knownCollations, true))
     {
         return $oldCollation;
@@ -438,22 +465,27 @@ function g2ml_oldCopyColumnDefinition(array $column, array $knownCollations, boo
         throw new InvalidArgumentException('A column kind that is not allowed was refused.');
     }
 
+    // Start with a column that may be empty, and make it NOT NULL when it is the key.
     $nullPart = 'NULL DEFAULT NULL';
 
+    // A key column may not be empty.
     if ($isKey)
     {
         $nullPart = 'NOT NULL';
     }
 
+    // A whole number column keeps its type, and "unsigned" when the old column had it.
     if (in_array($dataType, ['tinyint', 'smallint', 'mediumint', 'int', 'bigint'], true))
     {
         $type = $dataType;
 
+        // Keep "unsigned" from the old column type.
         if (strpos($columnType, ' unsigned') !== false)
         {
             $type = $type . ' unsigned';
         }
 
+        // Give back the definition of the whole number column.
         return $name . ' ' . $type . ' ' . $nullPart;
     }
 
@@ -465,8 +497,10 @@ function g2ml_oldCopyColumnDefinition(array $column, array $knownCollations, boo
         // value itself is copied exactly, and text compares the same way an enum does.
         $longest = 1;
 
+        // Read the listed values of the enum column.
         preg_match_all("/'([^']*)'/", $columnType, $values);
 
+        // Find the longest of the listed values.
         foreach ($values[1] as $value)
         {
             if (strlen($value) > $longest)
@@ -475,21 +509,26 @@ function g2ml_oldCopyColumnDefinition(array $column, array $knownCollations, boo
             }
         }
 
+        // Store the enum as a varchar long enough for the longest value.
         $columnType = 'varchar(' . $longest . ')';
         $dataType   = 'varchar';
     }
 
+    // A text column is created with the utf8mb4 character set and a collation the server knows.
     if (in_array($dataType, ['varchar', 'char', 'tinytext', 'text', 'mediumtext', 'longtext'], true))
     {
         $oldCollation = '';
 
+        // Take the old collation when the column has one.
         if (isset($column['collation']))
         {
             $oldCollation = (string) $column['collation'];
         }
 
+        // Choose the collation to use.
         $collation = g2ml_oldCopyChooseCollation($oldCollation, $knownCollations);
 
+        // Give back the definition of the text column.
         return $name . ' ' . $columnType . ' CHARACTER SET utf8mb4 COLLATE ' . $collation . ' ' . $nullPart;
     }
 
@@ -513,19 +552,23 @@ function g2ml_oldCopyBuildCreateSql(string $tempDb, string $table, array $column
     $parts   = [];
     $keyName = '';
 
+    // Work out the definition of each column, and the key when this is the history table.
     foreach ($columns as $column)
     {
         $isKey = false;
 
+        // The history table's number column is the key.
         if ($table === G2ML_OLD_COPY_HISTORY_TABLE && strtolower((string) $column['column']) === strtolower(G2ML_OLD_COPY_HISTORY_KEY))
         {
             $isKey   = true;
             $keyName = (string) $column['column'];
         }
 
+        // Add the column's definition.
         $parts[] = '    ' . g2ml_oldCopyColumnDefinition($column, $knownCollations, $isKey);
     }
 
+    // Add the primary key when there is one.
     if ($keyName !== '')
     {
         $parts[] = '    PRIMARY KEY (' . g2ml_oldCopyQuote($keyName) . ')';
@@ -608,11 +651,13 @@ function g2ml_oldCopyBatchSql(string $oldDb, string $table, array $columnNames, 
         throw new InvalidArgumentException('A history number that is not a plain number was refused.');
     }
 
+    // Refuse a number that is not plain.
     if ($upToKey !== null && !g2ml_oldCopyKeyIsSafe($upToKey))
     {
         throw new InvalidArgumentException('A history number that is not a plain number was refused.');
     }
 
+    // Refuse a read of changed rows without an upper limit.
     if ($onlyChanged && $upToKey === null)
     {
         throw new InvalidArgumentException('A changed-rows read without an upper limit was refused.');
@@ -623,26 +668,32 @@ function g2ml_oldCopyBatchSql(string $oldDb, string $table, array $columnNames, 
         throw new InvalidArgumentException('A batch size outside the allowed range was refused.');
     }
 
+    // Quote each column name.
     $quotedColumns = [];
 
+    // Quote each column name.
     foreach ($columnNames as $name)
     {
         $quotedColumns[] = g2ml_oldCopyQuote($name);
     }
 
+    // Build the condition: rows with a key, after the last key copied, up to the limit, and changed since the cut-off when asked.
     $key   = g2ml_oldCopyQuote($keyColumn);
     $where = $key . ' IS NOT NULL';
 
+    // Only rows after the last key copied are read.
     if ($afterKey !== null)
     {
         $where = $key . ' > ' . $afterKey;
     }
 
+    // Only rows up to the upper limit are read.
     if ($upToKey !== null)
     {
         $where = $where . ' AND ' . $key . ' <= ' . $upToKey;
     }
 
+    // When only changed rows are wanted, add the changed-time condition.
     if ($onlyChanged)
     {
         $where = $where . ' AND ' . g2ml_oldCopyQuote(G2ML_OLD_COPY_CHANGED_COLUMN) . ' >= ?';
@@ -666,9 +717,11 @@ function g2ml_oldCopyChangedWindow(string $nextKey): ?array
         return null;
     }
 
+    // Take the next key as a number.
     $first = (int) $nextKey;
     $after = null;
 
+    // The key to read after is one less than the next key, when the next key is above zero.
     if ($first > 0)
     {
         $after = (string) ($first - 1);
@@ -712,11 +765,13 @@ function g2ml_oldCopyKeyIsUnique(array $rows, string $keyColumn): bool
 {
     $byIndex = [];
 
+    // Group the index rows by index name.
     foreach ($rows as $row)
     {
         $byIndex[(string) $row['indexName']][] = $row;
     }
 
+    // A unique index of just this one column makes the key unique.
     foreach ($byIndex as $parts)
     {
         if (count($parts) === 1 && (int) $parts[0]['nonUnique'] === 0 && strtolower((string) $parts[0]['columnName']) === strtolower($keyColumn))
@@ -740,6 +795,7 @@ function g2ml_oldCopyWholeSql(string $oldDb, string $table, array $columnNames):
 {
     $quotedColumns = [];
 
+    // Quote each column name.
     foreach ($columnNames as $name)
     {
         $quotedColumns[] = g2ml_oldCopyQuote($name);
@@ -762,6 +818,7 @@ function g2ml_oldCopyRowBytes(array $row): int
 {
     $bytes = 16; // A little for the row itself.
 
+    // Add up the size of the values in the row.
     foreach ($row as $value)
     {
         if ($value !== null)
@@ -787,6 +844,7 @@ function g2ml_oldCopyTrimBatch(array $rowBytes, int $maxBytes): int
     $total = 0;
     $keep  = 0;
 
+    // Count how many rows fit in the byte limit, always at least one.
     foreach ($rowBytes as $bytes)
     {
         if ($keep > 0 && $total + $bytes > $maxBytes)
@@ -794,6 +852,7 @@ function g2ml_oldCopyTrimBatch(array $rowBytes, int $maxBytes): int
             break;
         }
 
+        // Add the row and count it.
         $total = $total + $bytes;
         $keep  = $keep + 1;
     }
@@ -820,6 +879,7 @@ function g2ml_oldCopyChunkRows(array $rowBytes, int $byteBudget, int $columnCoun
     $count       = 0;
     $bytes       = 0;
 
+    // Split the rows into chunks that fit the byte budget and the largest allowed number of rows.
     foreach ($rowBytes as $index => $size)
     {
         if ($count > 0 && ($bytes + $size > $byteBudget || $count >= $perChunkMax))
@@ -830,10 +890,12 @@ function g2ml_oldCopyChunkRows(array $rowBytes, int $byteBudget, int $columnCoun
             $bytes    = 0;
         }
 
+        // Count the row in the chunk.
         $count = $count + 1;
         $bytes = $bytes + $size;
     }
 
+    // Close the last chunk.
     if ($count > 0)
     {
         $chunks[] = [$start, $count];
@@ -868,11 +930,13 @@ function g2ml_oldCopyNextBatchSize(int $current, int $fetched, int $written, int
         $next = $current * 2; // Plenty of room; go faster.
     }
 
+    // Never go above the largest batch size.
     if ($next > G2ML_OLD_COPY_BATCH_MAX_ROWS)
     {
         $next = G2ML_OLD_COPY_BATCH_MAX_ROWS;
     }
 
+    // Never go below the smallest batch size.
     if ($next < G2ML_OLD_COPY_BATCH_MIN_ROWS)
     {
         $next = G2ML_OLD_COPY_BATCH_MIN_ROWS;
@@ -904,6 +968,7 @@ function g2ml_oldCopyNextAction(array $states, array $small, string $history): a
         }
     }
 
+    // The history table is looked at after the small tables.
     if ($history !== '')
     {
         if (!isset($states[$history]))
@@ -911,8 +976,10 @@ function g2ml_oldCopyNextAction(array $states, array $small, string $history): a
             return ['table' => $history, 'action' => 'pending'];
         }
 
+        // Read the phase of the history table.
         $phase = (string) $states[$history]['phase'];
 
+        // A history table that is not done must go on.
         if ($phase === 'pending' || $phase === 'copying' || $phase === 'changed')
         {
             return ['table' => $history, 'action' => $phase];
@@ -941,9 +1008,11 @@ function g2ml_oldCopyChangedSince(?string $takenAt): ?string
         return null;
     }
 
+    // Read the time in UTC.
     $zone = new DateTimeZone('UTC');
     $when = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $takenAt, $zone);
 
+    // Give back nothing when the time could not be read.
     if ($when === false)
     {
         return null;
@@ -966,17 +1035,21 @@ function g2ml_oldCopyPercent(array $states): int
     $total = 0.0;
     $done  = 0.0;
 
+    // Work out how much of the copy is done, weighting each table by its rows.
     foreach ($states as $state)
     {
         $weight = 1.0;
 
+        // Weigh the table by its number of rows, or as one when the number is not known.
         if ($state['sourceRows'] !== null && (int) $state['sourceRows'] > 0)
         {
             $weight = (float) (int) $state['sourceRows'];
         }
 
+        // Work out how much of this table is done.
         $fraction = 0.0;
 
+        // A finished table is all done; a started one is done in proportion to the rows copied.
         if ((string) $state['phase'] === 'done')
         {
             $fraction = 1.0;
@@ -986,10 +1059,12 @@ function g2ml_oldCopyPercent(array $states): int
             $fraction = min(1.0, (float) (int) $state['rowsCopied'] / $weight);
         }
 
+        // Add this table to the totals.
         $total = $total + $weight;
         $done  = $done + ($weight * $fraction);
     }
 
+    // Report zero when there is nothing to count.
     if ($total <= 0.0)
     {
         return 0;
@@ -1018,6 +1093,7 @@ function g2ml_oldCopyNewerFields(string $table, bool $isHistory, array $state): 
         'note'       => null,
     ];
 
+    // The history table also gets its changed key and cut-off time.
     if ($isHistory)
     {
         $fields['changedKey']   = null;
@@ -1042,6 +1118,7 @@ function g2ml_oldCopyErrorSentence(int $number): string
 {
     $sentence = 'The new database stopped the copy';
 
+    // Choose the sentence from the database's error number.
     if ($number === 1044 || $number === 1142 || $number === 1143 || $number === 1227)
     {
         $sentence = 'The new database user is not allowed to do this in the temporary database. It needs the right to create, fill, change and drop tables there';
@@ -1091,21 +1168,26 @@ function g2ml_oldCopyNewQuery(mysqli $link, string $sql, array $values = []): ar
 {
     $failure = ['ok' => false, 'rows' => [], 'affected' => 0, 'errno' => 0];
 
+    // Run the query inside a try block, so a database error is turned into a failed answer.
     try
     {
         $statement = $link->prepare($sql);
 
+        // Give back the error number when the query could not be prepared.
         if ($statement === false)
         {
             $failure['errno'] = $link->errno;
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Bind the values, all as text, with null kept as null.
         if (count($values) > 0)
         {
             $params = [];
 
+            // Turn each value into text, but keep null as null.
             foreach ($values as $value)
             {
                 if ($value === null)
@@ -1118,33 +1200,41 @@ function g2ml_oldCopyNewQuery(mysqli $link, string $sql, array $values = []): ar
                 }
             }
 
+            // Bind the values to the query.
             $statement->bind_param(str_repeat('s', count($params)), ...$params);
         }
 
+        // Give back the error number when the query failed.
         if ($statement->execute() !== true)
         {
             $failure['errno'] = $statement->errno;
             $statement->close();
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Read the rows the query gave, when it gave any.
         $rows   = [];
         $result = $statement->get_result();
 
+        // Read every row and free the result.
         if ($result instanceof mysqli_result)
         {
             $row = $result->fetch_assoc();
 
+            // Read each row in turn.
             while ($row !== null && $row !== false)
             {
                 $rows[] = $row;
                 $row    = $result->fetch_assoc();
             }
 
+            // Free the result.
             $result->free();
         }
 
+        // Count the rows the query changed and close the statement.
         $affected = (int) $statement->affected_rows;
         $statement->close();
     }
@@ -1152,6 +1242,7 @@ function g2ml_oldCopyNewQuery(mysqli $link, string $sql, array $values = []): ar
     {
         $failure['errno'] = (int) $exception->getCode();
 
+        // Give back the failure with the error number.
         return $failure;
     }
 
@@ -1238,30 +1329,37 @@ function g2ml_oldCopyInTransaction(mysqli $new, callable $work): array
         g2ml_oldCopyRollback($new);
         g2ml_serverLog('[Go2My.Link] old copy: a fault in the copier stopped a batch (' . get_class($fault) . ').');
 
+        // Give back the failure that is a fault in the copier.
         return ['ok' => false, 'interrupted' => false, 'errno' => 0, 'message' => 'The copy stopped because of a fault in the copier itself (' . get_class($fault) . '). Nothing from this batch was kept. Carrying on would only repeat it, so please report it.'];
     }
     catch (Throwable $thrown)
     {
         g2ml_oldCopyRollback($new);
 
+        // Give back that the copy was stopped before the batch was saved.
         return ['ok' => false, 'interrupted' => true, 'errno' => 0, 'message' => 'The copy was stopped before this batch was saved. Nothing from it was kept; the next request carries on from the last saved point.'];
     }
 
+    // Roll back a batch that failed.
     if ($outcome['ok'] !== true)
     {
         g2ml_oldCopyRollback($new);
         $outcome['interrupted'] = false;
 
+        // Give back the failure.
         return $outcome;
     }
 
+    // Roll back a batch that could not be saved.
     if (!g2ml_oldCopyCommit($new))
     {
         g2ml_oldCopyRollback($new);
 
+        // Give back the failure that the batch could not be saved.
         return ['ok' => false, 'interrupted' => false, 'errno' => 0, 'message' => 'The new database would not save this batch, so nothing from it was kept.'];
     }
 
+    // The batch was saved.
     $outcome['interrupted'] = false;
 
     return $outcome;
@@ -1280,15 +1378,18 @@ function g2ml_oldCopyPrepareNewSide(mysqli $new): array
     $saved = &g2ml_oldCopySavedSettings();
     $id    = spl_object_id($new);
 
+    // Remember the new connection's own time zone and SQL mode the first time.
     if (!isset($saved[$id]))
     {
         $before = g2ml_oldCopyNewQuery($new, 'SELECT @@session.time_zone AS `zoneNow`, @@session.sql_mode AS `modeNow`');
 
+        // Keep them only when they are plain values.
         if ($before['ok'] === true && count($before['rows']) > 0)
         {
             $zone = (string) $before['rows'][0]['zoneNow'];
             $mode = (string) $before['rows'][0]['modeNow'];
 
+            // Remember them for this connection.
             if (preg_match('/^[A-Za-z0-9_\/+:\-]{1,64}$/D', $zone) === 1 && preg_match('/^[A-Z0-9_,]{0,500}$/D', $mode) === 1)
             {
                 $saved[$id] = ['time_zone' => $zone, 'sql_mode' => $mode];
@@ -1296,20 +1397,25 @@ function g2ml_oldCopyPrepareNewSide(mysqli $new): array
         }
     }
 
+    // Set the new connection to the UTC time zone.
     $set = g2ml_oldCopyNewQuery($new, "SET SESSION time_zone = '+00:00'");
 
+    // Give back the failure when that was refused.
     if ($set['ok'] !== true)
     {
         return ['ok' => false, 'message' => g2ml_oldCopyErrorSentence($set['errno'])];
     }
 
+    // Set a strict SQL mode.
     $set = g2ml_oldCopyNewQuery($new, "SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'");
 
+    // Give back the failure when that was refused.
     if ($set['ok'] !== true)
     {
         return ['ok' => false, 'message' => g2ml_oldCopyErrorSentence($set['errno'])];
     }
 
+    // Set the utf8mb4 character set.
     try
     {
         if ($new->set_charset('utf8mb4') !== true)
@@ -1351,14 +1457,17 @@ function g2ml_oldCopyRestoreNewSide(mysqli $new): void
     $saved = &g2ml_oldCopySavedSettings();
     $id    = spl_object_id($new);
 
+    // Do nothing when no settings were saved for this connection.
     if (!isset($saved[$id]))
     {
         return;
     }
 
+    // Take the saved settings off the list.
     $before = $saved[$id];
     unset($saved[$id]);
 
+    // Put the time zone and the SQL mode back.
     g2ml_oldCopyNewQuery($new, 'SET SESSION time_zone = ?', [$before['time_zone']]);
     g2ml_oldCopyNewQuery($new, 'SET SESSION sql_mode = ?', [$before['sql_mode']]);
 }
@@ -1374,6 +1483,7 @@ function g2ml_oldCopyPrepareOldSide(mysqli $old): array
 {
     $set = g2ml_oldSourceRunStatement($old, "SET SESSION time_zone = '+00:00'");
 
+    // Give back the failure when the old connection would not use UTC.
     if ($set['ok'] !== true)
     {
         return ['ok' => false, 'message' => $set['message']];
@@ -1394,11 +1504,13 @@ function g2ml_oldCopyPacketBudget(mysqli $new): int
     $read   = g2ml_oldCopyNewQuery($new, 'SELECT @@max_allowed_packet AS `packetSize`');
     $budget = 524288; // A careful guess when the server will not say.
 
+    // Use half the packet size less a little, or a careful guess, as the byte budget for an insert.
     if ($read['ok'] === true && count($read['rows']) > 0)
     {
         $budget = intdiv((int) $read['rows'][0]['packetSize'], 2) - 8192;
     }
 
+    // Never use a budget below 32 kilobytes.
     if ($budget < 32768)
     {
         $budget = 32768;
@@ -1430,23 +1542,28 @@ function g2ml_oldCopyInsertRows(mysqli $new, string $tempDb, string $table, arra
         throw new InvalidArgumentException('An insert word that is not allowed was refused.');
     }
 
+    // Quote each column name.
     $quotedColumns = [];
 
+    // Quote each column name.
     foreach ($columnNames as $name)
     {
         $quotedColumns[] = g2ml_oldCopyQuote($name);
     }
 
+    // Build the start of the insert and the placeholders for one row.
     $head    = $verb . ' INTO ' . g2ml_oldCopyQuoteDatabase($tempDb) . '.' . g2ml_oldCopyQuote($table) . ' (' . implode(', ', $quotedColumns) . ') VALUES ';
     $oneRow  = '(' . implode(', ', array_fill(0, count($columnNames), '?')) . ')';
     $chunks  = g2ml_oldCopyChunkRows($rowBytes, $budget, count($columnNames));
     $written = 0;
 
+    // Write each chunk of rows.
     foreach ($chunks as $index => $chunk)
     {
         $slice  = array_slice($rows, $chunk[0], $chunk[1]);
         $values = [];
 
+        // Collect the values of the rows in the chunk.
         foreach ($slice as $row)
         {
             foreach ($columnNames as $name)
@@ -1455,14 +1572,17 @@ function g2ml_oldCopyInsertRows(mysqli $new, string $tempDb, string $table, arra
             }
         }
 
+        // Build and run the insert for the chunk.
         $sql  = $head . implode(', ', array_fill(0, count($slice), $oneRow));
         $done = g2ml_oldCopyNewQuery($new, $sql, $values);
 
+        // Give back the failure when the insert failed.
         if ($done['ok'] !== true)
         {
             return ['ok' => false, 'written' => $written, 'errno' => $done['errno'], 'message' => g2ml_oldCopyErrorSentence($done['errno'])];
         }
 
+        // Count the rows written.
         $written = $written + count($slice);
 
         if ($deadline !== null && microtime(true) > $deadline && $index < count($chunks) - 1)
@@ -1490,24 +1610,30 @@ function g2ml_oldCopyLoadStates(mysqli $new, string $tempDb): array
     $sql = 'SELECT `tableName`, `phase`, `rowsCopied`, `lastKey`, `changedKey`, `batchSize`, `sourceRows`, `takenAt`, `changedSince`, `finishedAt`, `passNumber`, `note` FROM '
         . g2ml_oldCopyQuoteDatabase($tempDb) . '.' . g2ml_oldCopyQuote(G2ML_OLD_COPY_STATE_TABLE);
 
+    // Read the progress rows from the temporary database.
     $read = g2ml_oldCopyNewQuery($new, $sql);
 
+    // Give back the failure when they could not be read.
     if ($read['ok'] !== true)
     {
         return ['ok' => false, 'states' => [], 'message' => g2ml_oldCopyErrorSentence($read['errno'])];
     }
 
+    // The progress of each table.
     $states = [];
 
+    // Read each progress row.
     foreach ($read['rows'] as $row)
     {
         $sourceRows = null;
 
+        // Take the rough row count when it is known.
         if ($row['sourceRows'] !== null)
         {
             $sourceRows = (int) $row['sourceRows'];
         }
 
+        // Keep the table's progress.
         $states[(string) $row['tableName']] = [
             'tableName'    => (string) $row['tableName'],
             'phase'        => (string) $row['phase'],
@@ -1549,15 +1675,18 @@ function g2ml_oldCopySaveState(mysqli $new, string $tempDb, string $table, array
             throw new InvalidArgumentException('A state field that is not known was refused.');
         }
 
+        // Add the field to the update.
         $sets[]   = g2ml_oldCopyQuote((string) $name) . ' = ?';
         $values[] = $value;
     }
 
+    // Add the table's name and update the progress row.
     $values[] = $table;
     $sql      = 'UPDATE ' . g2ml_oldCopyQuoteDatabase($tempDb) . '.' . g2ml_oldCopyQuote(G2ML_OLD_COPY_STATE_TABLE)
         . ' SET ' . implode(', ', $sets) . ' WHERE `tableName` = ?';
     $done     = g2ml_oldCopyNewQuery($new, $sql, $values);
 
+    // Give back the failure when the update was refused.
     if ($done['ok'] !== true)
     {
         return ['ok' => false, 'errno' => $done['errno'], 'message' => g2ml_oldCopyErrorSentence($done['errno'])];
@@ -1585,6 +1714,7 @@ function g2ml_oldCopyOldSelect(mysqli $old, string $sql, array $values = []): ar
         return g2ml_oldSourceQuery($link, $sql, $values);
     });
 
+    // Give back the failure when the old server would not start a read-only reading.
     if (!is_array($outcome))
     {
         return ['ok' => false, 'rows' => [], 'number' => 0, 'message' => 'The old server would not start a read-only reading, so nothing was read.'];
@@ -1604,6 +1734,7 @@ function g2ml_oldCopyOldTime(mysqli $old): array
 {
     $read = g2ml_oldCopyOldSelect($old, "SELECT DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i:%s') AS `nowUtc`");
 
+    // Give back the failure when the old server would not tell the time.
     if ($read['ok'] !== true || count($read['rows']) === 0)
     {
         return ['ok' => false, 'time' => '', 'message' => 'The old server would not tell the time. ' . $read['message']];
@@ -1627,10 +1758,12 @@ function g2ml_oldCopyOldCount(mysqli $old, string $oldDb, string $table, ?string
 {
     $sql = 'SELECT COUNT(*) AS `rowCount` FROM ' . g2ml_oldCopyQuoteDatabase($oldDb) . '.' . g2ml_oldCopyQuote($table);
 
+    // Count only the rows that have a key, when a key column is given.
     if ($keyColumn !== null && $keyColumn !== '')
     {
         $sql = $sql . ' WHERE ' . g2ml_oldCopyQuote($keyColumn) . ' IS NOT NULL';
 
+        // Count only the rows after the key given, when one is given.
         if ($afterKey !== null)
         {
             if (!g2ml_oldCopyKeyIsSafe($afterKey))
@@ -1638,12 +1771,15 @@ function g2ml_oldCopyOldCount(mysqli $old, string $oldDb, string $table, ?string
                 return ['ok' => false, 'count' => 0, 'message' => 'A saved history number is not a plain number, so the old rows could not be counted.'];
             }
 
+            // Add the condition on the key.
             $sql = $sql . ' AND ' . g2ml_oldCopyQuote($keyColumn) . ' > ' . $afterKey;
         }
     }
 
+    // Count the old rows.
     $read = g2ml_oldCopyOldSelect($old, $sql);
 
+    // Give back the failure when the count could not be made.
     if ($read['ok'] !== true || count($read['rows']) === 0)
     {
         return ['ok' => false, 'count' => 0, 'message' => 'The old rows of ' . $table . ' could not be counted. ' . $read['message']];
@@ -1668,6 +1804,7 @@ function g2ml_oldCopyOldNextKey(mysqli $old, string $oldDb, string $table, strin
     $key = g2ml_oldCopyQuote($keyColumn);
     $sql = 'SELECT MIN(' . $key . ') AS `nextKey` FROM ' . g2ml_oldCopyQuoteDatabase($oldDb) . '.' . g2ml_oldCopyQuote($table) . ' WHERE ' . $key . ' IS NOT NULL';
 
+    // Look only at keys after the key given, when one is given.
     if ($afterKey !== null)
     {
         if (!g2ml_oldCopyKeyIsSafe($afterKey))
@@ -1675,18 +1812,23 @@ function g2ml_oldCopyOldNextKey(mysqli $old, string $oldDb, string $table, strin
             return ['ok' => false, 'key' => null, 'message' => 'A saved history number is not a plain number. Copy the history again from the start.'];
         }
 
+        // Add the condition on the key.
         $sql = $sql . ' AND ' . $key . ' > ' . $afterKey;
     }
 
+    // Search for the next key.
     $read = g2ml_oldCopyOldSelect($old, $sql);
 
+    // Give back the failure when the search could not be made.
     if ($read['ok'] !== true || count($read['rows']) === 0)
     {
         return ['ok' => false, 'key' => null, 'message' => 'The old history could not be searched for the next number. ' . $read['message']];
     }
 
+    // Take the next key.
     $value = $read['rows'][0]['nextKey'];
 
+    // Give back no key when there is no later row.
     if ($value === null)
     {
         return ['ok' => true, 'key' => null, 'message' => ''];
@@ -1713,11 +1855,13 @@ function g2ml_oldCopyOldKeyUniqueCheck(mysqli $old, string $oldDb, string $table
         [$oldDb, $table]
     );
 
+    // Give back the failure when the indexes could not be read.
     if ($read['ok'] !== true)
     {
         return ['ok' => false, 'message' => 'The old history\'s indexes could not be read. ' . $read['message']];
     }
 
+    // Give back the failure when the number column is not unique on its own.
     if (!g2ml_oldCopyKeyIsUnique($read['rows'], $keyColumn))
     {
         return ['ok' => false, 'message' => 'The old history\'s number column (' . $keyColumn . ') is not unique on its own, so copying "replace by number" could merge different rows. Nothing was copied from the history.'];
@@ -1737,10 +1881,12 @@ function g2ml_oldCopyRowsAsText(array $rows): array
 {
     $out = [];
 
+    // Turn each row into text, but keep null as null.
     foreach ($rows as $row)
     {
         $clean = [];
 
+        // Turn each value into text, but keep null as null.
         foreach ($row as $name => $value)
         {
             if ($value === null)
@@ -1753,6 +1899,7 @@ function g2ml_oldCopyRowsAsText(array $rows): array
             }
         }
 
+        // Keep the row.
         $out[] = $clean;
     }
 
@@ -1809,98 +1956,126 @@ function g2ml_oldCopyPrepareTargetInner(mysqli $new, string $tempDb, string $pro
     $failure = ['ok' => false, 'message' => '', 'created' => []];
     $plan    = g2ml_oldCopyCheckAllowList($allow);
 
+    // Give back the failure when the list of columns is not usable.
     if ($plan['ok'] !== true)
     {
         $failure['message'] = $plan['problem'];
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Check the names of the temporary, protected and old databases.
     $guard = g2ml_oldCopyCheckTargetName($tempDb, $protectedDb, $oldDb);
 
+    // Give back the failure when a name is not allowed.
     if ($guard !== '')
     {
         $failure['message'] = $guard;
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Set up the new connection.
     $sides = g2ml_oldCopyPrepareNewSide($new);
 
+    // Give back the failure when the new connection could not be set up.
     if ($sides['ok'] !== true)
     {
         $failure['message'] = $sides['message'];
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Ask whether the temporary database exists.
     $exists = g2ml_oldCopyNewQuery($new, 'SELECT `SCHEMA_NAME` AS `schemaName` FROM `information_schema`.`SCHEMATA` WHERE `SCHEMA_NAME` = ?', [$tempDb]);
 
+    // Give back the failure when that could not be asked.
     if ($exists['ok'] !== true)
     {
         $failure['message'] = g2ml_oldCopyErrorSentence($exists['errno']);
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Give back the failure when the temporary database is not there or cannot be seen.
     if (count($exists['rows']) === 0)
     {
         $failure['message'] = 'The temporary database does not exist, or the new database user cannot see it. Make it in the hosting panel and add the new database user to it.';
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Read the tables and columns already in the temporary database.
     $inside = g2ml_oldCopyReadTargetColumns($new, $tempDb);
 
+    // Give back the failure when they could not be read.
     if ($inside['ok'] !== true)
     {
         $failure['message'] = $inside['message'];
 
+        // Give back the failure.
         return $failure;
     }
 
+    // The tables the copier makes itself.
     $ours = [strtolower(G2ML_OLD_COPY_STATE_TABLE) => true, strtolower(G2ML_OLD_COPY_RESULTS_TABLE) => true];
 
+    // Add each table of the list to the tables that are the copier's own.
     foreach ($allow as $table => $columns)
     {
         $ours[strtolower((string) $table)] = true;
     }
 
+    // Refuse a table in the temporary database that the copier did not make.
     foreach ($inside['tables'] as $lowerName => $found)
     {
         if (!isset($ours[$lowerName]))
         {
             $failure['message'] = 'The temporary database already holds a table that this copy did not make. Use an empty database, so nothing of yours can be touched.';
 
+            // Give back the failure.
             return $failure;
         }
     }
 
+    // Compare each existing table with the columns wanted.
     foreach ($allow as $table => $columns)
     {
         $lowerTable = strtolower((string) $table);
 
+        // A table that does not exist yet needs no comparison.
         if (!isset($inside['tables'][$lowerTable]))
         {
             continue;
         }
 
+        // Collect the columns wanted, in lower case.
         $wanted = [];
 
+        // Add each wanted column in lower case.
         foreach (g2ml_oldCopyColumnNames($columns) as $name)
         {
             $wanted[] = strtolower($name);
         }
 
+        // Take the columns the table already has.
         $have = $inside['tables'][$lowerTable];
 
+        // Put both lists in the same order.
         sort($wanted);
         sort($have);
 
+        // Refuse a table made for a different set of columns.
         if ($wanted !== $have)
         {
             $failure['message'] = 'The temporary table ' . $table . ' was made for a different set of columns. Empty the temporary database, then start the copy again.';
 
+            // Give back the failure.
             return $failure;
         }
     }
@@ -1923,26 +2098,31 @@ function g2ml_oldCopyCheckTargetName(string $tempDb, string $protectedDb, string
         return 'The temporary database name is not a plain name.';
     }
 
+    // Refuse a protected database name that is not a plain name.
     if (!g2ml_oldSourceCheckDatabaseName($protectedDb))
     {
         return 'The new site\'s database name is missing or not a plain name, so the copier cannot be sure it is not touching it. Nothing was touched.';
     }
 
+    // Refuse an old database name that is not a plain name.
     if (!g2ml_oldSourceCheckDatabaseName($oldDb))
     {
         return 'The old database name is missing or not a plain name, so the copier cannot be sure it is not touching it. Nothing was touched.';
     }
 
+    // Refuse a temporary database that is the new site's own database.
     if (strtolower($tempDb) === strtolower($protectedDb))
     {
         return 'The temporary database must not be the new site\'s own database. Nothing was touched.';
     }
 
+    // Refuse a temporary database that is the old database.
     if (strtolower($tempDb) === strtolower($oldDb))
     {
         return 'The temporary database must not be the old database. Nothing was touched.';
     }
 
+    // Refuse a temporary database that is one of the server's own databases.
     if (strtolower($tempDb) === 'information_schema' || strtolower($tempDb) === 'mysql' || strtolower($tempDb) === 'performance_schema' || strtolower($tempDb) === 'sys')
     {
         return 'The temporary database must not be one of the database server\'s own databases.';
@@ -1962,29 +2142,36 @@ function g2ml_oldCopyReadTargetColumns(mysqli $new, string $tempDb): array
 {
     $tables = g2ml_oldCopyNewQuery($new, 'SELECT `TABLE_NAME` AS `tableName` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = ?', [$tempDb]);
 
+    // Give back the failure when the tables could not be listed.
     if ($tables['ok'] !== true)
     {
         return ['ok' => false, 'message' => g2ml_oldCopyErrorSentence($tables['errno']), 'tables' => []];
     }
 
+    // Read the columns of the temporary database.
     $columns = g2ml_oldCopyNewQuery($new, 'SELECT `TABLE_NAME` AS `tableName`, `COLUMN_NAME` AS `columnName` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = ?', [$tempDb]);
 
+    // Give back the failure when the columns could not be read.
     if ($columns['ok'] !== true)
     {
         return ['ok' => false, 'message' => g2ml_oldCopyErrorSentence($columns['errno']), 'tables' => []];
     }
 
+    // Collect the columns of each table.
     $found = [];
 
+    // Start each table with no columns.
     foreach ($tables['rows'] as $row)
     {
         $found[strtolower((string) $row['tableName'])] = [];
     }
 
+    // Add each column to its table.
     foreach ($columns['rows'] as $row)
     {
         $lowerTable = strtolower((string) $row['tableName']);
 
+        // Keep the column when its table is known.
         if (isset($found[$lowerTable]))
         {
             $found[$lowerTable][] = strtolower((string) $row['columnName']);
@@ -2008,21 +2195,26 @@ function g2ml_oldCopyBuildTables(mysqli $new, string $tempDb, array $allow, arra
 {
     $collations = g2ml_oldCopyNewQuery($new, "SELECT `COLLATION_NAME` AS `collationName` FROM `information_schema`.`COLLATIONS` WHERE `CHARACTER_SET_NAME` = 'utf8mb4'");
 
+    // Give back the failure when the collations could not be read.
     if ($collations['ok'] !== true)
     {
         return ['ok' => false, 'message' => g2ml_oldCopyErrorSentence($collations['errno']), 'created' => []];
     }
 
+    // Collect the collations the server knows.
     $known = [];
 
+    // Note each collation, in lower case.
     foreach ($collations['rows'] as $row)
     {
         $known[] = strtolower((string) $row['collationName']);
     }
 
+    // The tables made, and the work to do: the progress table and each table of the list.
     $created = [];
     $jobs    = [G2ML_OLD_COPY_STATE_TABLE => g2ml_oldCopyBuildStateSql($tempDb)];
 
+    // Add the work for each table of the list.
     foreach ($allow as $table => $columns)
     {
         $jobs[(string) $table] = g2ml_oldCopyBuildCreateSql($tempDb, (string) $table, $columns, $known);
@@ -2035,21 +2227,26 @@ function g2ml_oldCopyBuildTables(mysqli $new, string $tempDb, array $allow, arra
             continue; // Already there and the right shape.
         }
 
+        // Make the table.
         $done = g2ml_oldCopyNewQuery($new, $sql);
 
+        // Give back the failure when the table could not be made.
         if ($done['ok'] !== true)
         {
             return ['ok' => false, 'message' => g2ml_oldCopyErrorSentence($done['errno']), 'created' => $created];
         }
 
+        // Note the table as made.
         $created[] = (string) $table;
     }
 
+    // Add a progress row for each table, keeping any row that is already there.
     foreach ($allow as $table => $columns)
     {
         $insert = 'INSERT IGNORE INTO ' . g2ml_oldCopyQuoteDatabase($tempDb) . '.' . g2ml_oldCopyQuote(G2ML_OLD_COPY_STATE_TABLE) . ' (`tableName`) VALUES (?)';
         $done   = g2ml_oldCopyNewQuery($new, $insert, [(string) $table]);
 
+        // Give back the failure when a progress row could not be added.
         if ($done['ok'] !== true)
         {
             return ['ok' => false, 'message' => g2ml_oldCopyErrorSentence($done['errno']), 'created' => $created];
@@ -2103,62 +2300,77 @@ function g2ml_oldCopyStepInner(mysqli $old, mysqli $new, string $oldDb, string $
 {
     $plan = g2ml_oldCopyCheckAllowList($allow);
 
+    // Give back the failure when the list of columns is not usable.
     if ($plan['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, '', 0, $plan['problem']);
     }
 
+    // Give back the failure when a database name is not a plain name.
     if (!g2ml_oldSourceCheckDatabaseName($oldDb) || !g2ml_oldSourceCheckDatabaseName($tempDb))
     {
         return g2ml_oldCopyResult(false, false, '', 0, 'A database name is not a plain name, so nothing was copied.');
     }
 
+    // Give back the failure when the temporary database is the old database.
     if (strtolower($oldDb) === strtolower($tempDb))
     {
         return g2ml_oldCopyResult(false, false, '', 0, 'The temporary database must not be the old database, so nothing was copied.');
     }
 
+    // Set up the new connection.
     $newSide = g2ml_oldCopyPrepareNewSide($new);
 
+    // Give back the failure when the new connection could not be set up.
     if ($newSide['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, '', 0, $newSide['message']);
     }
 
+    // Set up the old connection.
     $oldSide = g2ml_oldCopyPrepareOldSide($old);
 
+    // Give back the failure when the old connection could not be set up.
     if ($oldSide['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, '', 0, $oldSide['message']);
     }
 
+    // Read the progress of each table.
     $load = g2ml_oldCopyLoadStates($new, $tempDb);
 
+    // Give back the failure when the progress could not be read.
     if ($load['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, '', 0, $load['message'] . ' Prepare the temporary database first.');
     }
 
+    // Work out the next piece of work.
     $next = g2ml_oldCopyNextAction($load['states'], $plan['small'], $plan['history']);
 
+    // Report that the copy is complete when there is nothing left.
     if ($next['action'] === 'none')
     {
         return g2ml_oldCopyResult(true, true, '', 0, 'The copy is complete.');
     }
 
+    // Give back the failure when the progress table has no row for the table.
     if (!isset($load['states'][$next['table']]))
     {
         return g2ml_oldCopyResult(false, false, $next['table'], 0, 'The progress table has no row for ' . $next['table'] . '. Prepare the temporary database first.');
     }
 
+    // Take the table's progress and its columns.
     $state   = $load['states'][$next['table']];
     $columns = $allow[$next['table']];
 
+    // A small table is copied whole.
     if ($next['action'] === 'reload')
     {
         return g2ml_oldCopyReloadSmall($old, $new, $oldDb, $tempDb, $next['table'], $columns, $beforeSave);
     }
 
+    // A history table that has not started is started.
     if ($next['action'] === 'pending')
     {
         return g2ml_oldCopyStartHistory($old, $new, $oldDb, $tempDb, $next['table'], $state);
@@ -2184,63 +2396,78 @@ function g2ml_oldCopyReloadSmall(mysqli $old, mysqli $new, string $oldDb, string
 {
     $time = g2ml_oldCopyOldTime($old);
 
+    // Give back the failure when the old server would not tell the time.
     if ($time['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, $table, 0, $time['message']);
     }
 
+    // Count the rows of the old table.
     $count = g2ml_oldCopyOldCount($old, $oldDb, $table, null, null);
 
+    // Give back the failure when they could not be counted.
     if ($count['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, $table, 0, $count['message']);
     }
 
+    // Refuse a table that is too big to be copied whole.
     if ($count['count'] > G2ML_OLD_COPY_SMALL_TABLE_MAX_ROWS)
     {
         return g2ml_oldCopyResult(false, false, $table, 0, 'The old table ' . $table . ' holds ' . $count['count'] . ' rows, which is more than a table copied whole may hold (' . G2ML_OLD_COPY_SMALL_TABLE_MAX_ROWS . '). Nothing was copied.');
     }
 
+    // Read the whole old table.
     $names = g2ml_oldCopyColumnNames($columns);
     $read  = g2ml_oldCopyOldSelect($old, g2ml_oldCopyWholeSql($oldDb, $table, $names));
 
+    // Give back the failure when the old table could not be read.
     if ($read['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, $table, 0, 'The old table ' . $table . ' could not be read. ' . $read['message']);
     }
 
+    // Turn the rows into text and work out the size of each.
     $rows     = g2ml_oldCopyRowsAsText($read['rows']);
     $rowBytes = [];
 
+    // Work out the size of each row.
     foreach ($rows as $row)
     {
         $rowBytes[] = g2ml_oldCopyRowBytes($row);
     }
 
+    // Work out the byte budget of one insert and take the time of the old server.
     $budget = g2ml_oldCopyPacketBudget($new);
     $taken  = $time['time'];
 
+    // Empty the table and put the rows in, in one transaction.
     $outcome = g2ml_oldCopyInTransaction($new, function () use ($new, $tempDb, $table, $names, $rows, $rowBytes, $budget, $taken, $beforeSave): array
     {
         $empty = g2ml_oldCopyNewQuery($new, 'DELETE FROM ' . g2ml_oldCopyQuoteDatabase($tempDb) . '.' . g2ml_oldCopyQuote($table));
 
+        // Give back the failure when the table could not be emptied.
         if ($empty['ok'] !== true)
         {
             return ['ok' => false, 'errno' => $empty['errno'], 'message' => g2ml_oldCopyErrorSentence($empty['errno'])];
         }
 
+        // Insert the rows.
         $put = g2ml_oldCopyInsertRows($new, $tempDb, $table, $names, $rows, $rowBytes, 'INSERT', $budget, null);
 
+        // Give back the failure when the rows could not be inserted.
         if ($put['ok'] !== true)
         {
             return $put;
         }
 
+        // Run the test hook, if there is one, before the progress is saved.
         if ($beforeSave !== null)
         {
             $beforeSave($table, $put['written']);
         }
 
+        // Save the table as done.
         $saved = g2ml_oldCopySaveState($new, $tempDb, $table, [
             'phase'      => 'done',
             'rowsCopied' => $put['written'],
@@ -2250,6 +2477,7 @@ function g2ml_oldCopyReloadSmall(mysqli $old, mysqli $new, string $oldDb, string
             'note'       => null,
         ]);
 
+        // Give back the failure when the progress could not be saved.
         if ($saved['ok'] !== true)
         {
             return $saved;
@@ -2258,11 +2486,13 @@ function g2ml_oldCopyReloadSmall(mysqli $old, mysqli $new, string $oldDb, string
         return ['ok' => true, 'errno' => 0, 'message' => '', 'written' => $put['written']];
     });
 
+    // Give back the failure when the transaction failed.
     if ($outcome['ok'] !== true)
     {
         $result                = g2ml_oldCopyResult(false, false, $table, 0, (string) $outcome['message']);
         $result['interrupted'] = ($outcome['interrupted'] === true);
 
+        // Give back the failure.
         return $result;
     }
 
@@ -2285,35 +2515,44 @@ function g2ml_oldCopyStartHistory(mysqli $old, mysqli $new, string $oldDb, strin
 {
     $time = g2ml_oldCopyOldTime($old);
 
+    // Give back the failure when the old server would not tell the time.
     if ($time['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, $table, 0, $time['message']);
     }
 
+    // Take the last history number copied.
     $lastKey = $state['lastKey'];
 
+    // Give back the failure when it is not a plain number.
     if ($lastKey !== null && !g2ml_oldCopyKeyIsSafe($lastKey))
     {
         return g2ml_oldCopyResult(false, false, $table, 0, 'The saved history number is not a plain number. Copy the history again from the start.');
     }
 
+    // Check that the history number column is unique on its own.
     $unique = g2ml_oldCopyOldKeyUniqueCheck($old, $oldDb, $table, G2ML_OLD_COPY_HISTORY_KEY);
 
+    // Give back the failure when it is not.
     if ($unique['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, $table, 0, $unique['message']);
     }
 
+    // Count the history rows still to copy.
     $count = g2ml_oldCopyOldCount($old, $oldDb, $table, G2ML_OLD_COPY_HISTORY_KEY, $lastKey);
 
+    // Give back the failure when they could not be counted.
     if ($count['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, $table, 0, $count['message']);
     }
 
+    // Remember the time and the number of rows expected.
     $taken   = $time['time'];
     $expects = $count['count'];
 
+    // Save that the history copy has started, in one transaction.
     $outcome = g2ml_oldCopyInTransaction($new, function () use ($new, $tempDb, $table, $taken, $expects): array
     {
         return g2ml_oldCopySaveState($new, $tempDb, $table, [
@@ -2325,6 +2564,7 @@ function g2ml_oldCopyStartHistory(mysqli $old, mysqli $new, string $oldDb, strin
         ]);
     });
 
+    // Give back the failure when the progress could not be saved.
     if ($outcome['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, $table, 0, (string) $outcome['message']);
@@ -2354,18 +2594,22 @@ function g2ml_oldCopyHistoryBatch(mysqli $old, mysqli $new, string $oldDb, strin
     $names   = g2ml_oldCopyColumnNames($columns);
     $cursor  = $state['lastKey'];
 
+    // A pass over changed rows starts from the changed-rows cursor.
     if ($changedPass)
     {
         $cursor = $state['changedKey'];
     }
 
+    // Give back the failure when the cursor is not a plain number.
     if ($cursor !== null && !g2ml_oldCopyKeyIsSafe($cursor))
     {
         return g2ml_oldCopyResult(false, false, $table, 0, 'The saved history number is not a plain number. Copy the history again from the start.');
     }
 
+    // Find the history number column's name as the old table spells it.
     $keyName = G2ML_OLD_COPY_HISTORY_KEY;
 
+    // Look for the history number column among the columns.
     foreach ($names as $name)
     {
         if (strtolower($name) === strtolower(G2ML_OLD_COPY_HISTORY_KEY))
@@ -2374,20 +2618,25 @@ function g2ml_oldCopyHistoryBatch(mysqli $old, mysqli $new, string $oldDb, strin
         }
     }
 
+    // Take the batch size, and use the largest one when it is out of range.
     $size = (int) $state['batchSize'];
 
+    // A batch size out of range is replaced by the largest.
     if ($size < G2ML_OLD_COPY_BATCH_MIN_ROWS || $size > G2ML_OLD_COPY_BATCH_MAX_ROWS)
     {
         $size = G2ML_OLD_COPY_BATCH_MAX_ROWS;
     }
 
+    // The values to bind: the changed-since time on a changed-rows pass.
     $values = [];
 
+    // A changed-rows pass also binds the changed-since time.
     if ($changedPass)
     {
         $values[] = (string) $state['changedSince'];
     }
 
+    // Start reading after the cursor.
     $afterKey = $cursor;
     $upTo     = null;
 
@@ -2396,34 +2645,42 @@ function g2ml_oldCopyHistoryBatch(mysqli $old, mysqli $new, string $oldDb, strin
         // Look at one range of history numbers at a time, so no statement scans the whole old table.
         $next = g2ml_oldCopyOldNextKey($old, $oldDb, $table, $keyName, $cursor);
 
+        // Give back the failure when the next key could not be found.
         if ($next['ok'] !== true)
         {
             return g2ml_oldCopyResult(false, false, $table, 0, $next['message']);
         }
 
+        // When no later key is left, the pass is at its end.
         if ($next['key'] === null)
         {
             return g2ml_oldCopyHistoryPassEnd($new, $tempDb, $table, $state, true);
         }
 
+        // Work out the range of keys to read this time.
         $window = g2ml_oldCopyChangedWindow($next['key']);
 
+        // Give back the failure when a key is too large for the range.
         if ($window === null)
         {
             return g2ml_oldCopyResult(false, false, $table, 0, 'A history number is too large for the changed-rows pass to step through. Copy the history again from the start.');
         }
 
+        // Read after the start of the range and up to its end.
         $afterKey = $window['after'];
         $upTo     = $window['upTo'];
     }
 
+    // Read the next batch of history rows.
     $read = g2ml_oldCopyOldSelect($old, g2ml_oldCopyBatchSql($oldDb, $table, $names, $keyName, $afterKey, $upTo, $size, $changedPass), $values);
 
+    // Give back the failure when the batch could not be read.
     if ($read['ok'] !== true)
     {
         return g2ml_oldCopyHistoryReadFailed($new, $tempDb, $table, $changedPass, $read);
     }
 
+    // Turn the rows into text.
     $rows = g2ml_oldCopyRowsAsText($read['rows']);
 
     if (count($rows) === 0)
@@ -2436,24 +2693,30 @@ function g2ml_oldCopyHistoryBatch(mysqli $old, mysqli $new, string $oldDb, strin
                 return g2ml_oldCopySaveState($new, $tempDb, $table, ['changedKey' => $upTo]);
             });
 
+            // Give back the failure when the skip could not be saved.
             if ($skip['ok'] !== true)
             {
                 return g2ml_oldCopyResult(false, false, $table, 0, (string) $skip['message']);
             }
 
+            // Say that no history rows changed in this range.
             return g2ml_oldCopyResult(true, false, $table, 0, 'No history rows changed in the numbers up to ' . $upTo . '.');
         }
 
+        // The batch was empty, so this pass is at its end.
         return g2ml_oldCopyHistoryPassEnd($new, $tempDb, $table, $state, $changedPass);
     }
 
+    // Work out the size of each row.
     $rowBytes = [];
 
+    // Work out the size of each row.
     foreach ($rows as $row)
     {
         $rowBytes[] = g2ml_oldCopyRowBytes($row);
     }
 
+    // Keep only as many rows as fit the byte limit.
     $fetched = count($rows);
     $keep    = g2ml_oldCopyTrimBatch($rowBytes, G2ML_OLD_COPY_BATCH_MAX_BYTES);
     $rows    = array_slice($rows, 0, $keep);
@@ -2467,23 +2730,28 @@ function g2ml_oldCopyHistoryBatch(mysqli $old, mysqli $new, string $oldDb, strin
         }
     }
 
+    // Work out the byte budget of one insert and the time limit.
     $budget   = g2ml_oldCopyPacketBudget($new);
     $deadline = $started + G2ML_OLD_COPY_BATCH_MAX_SECONDS;
 
+    // Insert the rows and save the progress in one transaction.
     $outcome = g2ml_oldCopyInTransaction($new, function () use ($new, $tempDb, $table, $names, $rows, $rowBytes, $budget, $deadline, $beforeSave, $keyName, $state, $changedPass, $fetched, $size, $started, $upTo): array
     {
         $put = g2ml_oldCopyInsertRows($new, $tempDb, $table, $names, $rows, $rowBytes, 'REPLACE', $budget, $deadline);
 
+        // Give back the failure when the rows could not be written.
         if ($put['ok'] !== true)
         {
             return $put;
         }
 
+        // Run the test hook, if there is one, before the progress is saved.
         if ($beforeSave !== null)
         {
             $beforeSave($table, $put['written']);
         }
 
+        // Work out the new batch size and the rows copied so far.
         $written = $put['written'];
         $bytes   = array_sum(array_slice($rowBytes, 0, $written));
         $lastRow = $rows[$written - 1];
@@ -2492,6 +2760,7 @@ function g2ml_oldCopyHistoryBatch(mysqli $old, mysqli $new, string $oldDb, strin
             'rowsCopied' => (int) $state['rowsCopied'] + $written,
         ];
 
+        // A changed-rows pass moves the changed-rows cursor; the first pass moves the last key.
         if ($changedPass)
         {
             $fields['changedKey'] = g2ml_oldCopyChangedCursor($fetched, $written, $size, (string) $lastRow[$keyName], (string) $upTo);
@@ -2501,8 +2770,10 @@ function g2ml_oldCopyHistoryBatch(mysqli $old, mysqli $new, string $oldDb, strin
             $fields['lastKey'] = (string) $lastRow[$keyName];
         }
 
+        // Save the progress.
         $saved = g2ml_oldCopySaveState($new, $tempDb, $table, $fields);
 
+        // Give back the failure when the progress could not be saved.
         if ($saved['ok'] !== true)
         {
             return $saved;
@@ -2511,16 +2782,20 @@ function g2ml_oldCopyHistoryBatch(mysqli $old, mysqli $new, string $oldDb, strin
         return ['ok' => true, 'errno' => 0, 'message' => '', 'written' => $written];
     });
 
+    // Give back the failure when the transaction failed.
     if ($outcome['ok'] !== true)
     {
         $result                = g2ml_oldCopyResult(false, false, $table, 0, (string) $outcome['message']);
         $result['interrupted'] = ($outcome['interrupted'] === true);
 
+        // Give back the failure.
         return $result;
     }
 
+    // Name what was copied, for the message.
     $what = 'history rows';
 
+    // Use the other name on a changed-rows pass.
     if ($changedPass)
     {
         $what = 'changed history rows';
@@ -2552,11 +2827,13 @@ function g2ml_oldCopyHistoryReadFailed(mysqli $new, string $tempDb, string $tabl
             return g2ml_oldCopySaveState($new, $tempDb, $table, ['phase' => 'done', 'finishedAt' => gmdate('Y-m-d H:i:s'), 'note' => $note]);
         });
 
+        // Give back the failure when the progress could not be saved.
         if ($saved['ok'] !== true)
         {
             return g2ml_oldCopyResult(false, false, $table, 0, (string) $saved['message']);
         }
 
+        // Give back the success.
         return g2ml_oldCopyResult(true, false, $table, 0, $note);
     }
 
@@ -2580,17 +2857,20 @@ function g2ml_oldCopyHistoryPassEnd(mysqli $new, string $tempDb, string $table, 
     $fields  = ['phase' => 'done', 'finishedAt' => gmdate('Y-m-d H:i:s')];
     $message = 'The history copy is complete.';
 
+    // After the first pass, look for changed rows when the copy has a cut-off time.
     if (!$changedPass && $state['changedSince'] !== null)
     {
         $fields  = ['phase' => 'changed', 'changedKey' => null];
         $message = 'New history rows are in. Now looking for history rows the old service changed.';
     }
 
+    // Save that the pass has ended.
     $outcome = g2ml_oldCopyInTransaction($new, function () use ($new, $tempDb, $table, $fields): array
     {
         return g2ml_oldCopySaveState($new, $tempDb, $table, $fields);
     });
 
+    // Give back the failure when the progress could not be saved.
     if ($outcome['ok'] !== true)
     {
         return g2ml_oldCopyResult(false, false, $table, 0, (string) $outcome['message']);
@@ -2618,40 +2898,48 @@ function g2ml_oldCopyRun(mysqli $old, mysqli $new, string $oldDb, string $tempDb
 {
     $prepared = g2ml_oldCopyPrepareTarget($new, $tempDb, $protectedDb, $oldDb, $allow);
 
+    // Give back the failure when the temporary database could not be prepared.
     if ($prepared['ok'] !== true)
     {
         $result            = g2ml_oldCopyResult(false, false, '', 0, $prepared['message']);
         $result['steps']   = 0;
         $result['percent'] = 0;
 
+        // Give back the failure.
         return $result;
     }
 
+    // Note the start time and what has been done so far.
     $started = microtime(true);
     $steps   = 0;
     $rows    = 0;
     $result  = g2ml_oldCopyResult(true, false, '', 0, '');
 
+    // Take steps until one fails, the copy is done, or the time is used up.
     while (true)
     {
         $result = g2ml_oldCopyStep($old, $new, $oldDb, $tempDb, $allow, $beforeSave);
         $steps  = $steps + 1;
         $rows   = $rows + $result['rows'];
 
+        // Stop when a step failed or the copy is done.
         if ($result['ok'] !== true || $result['done'] === true)
         {
             break;
         }
 
+        // Stop when the time is used up.
         if ((microtime(true) - $started) >= $budgetSeconds)
         {
             break;
         }
     }
 
+    // Add the number of steps and rows to the result.
     $result['steps'] = $steps;
     $result['rows']  = $rows;
 
+    // Add the percentage done to the result.
     $progress          = g2ml_oldCopyProgress($new, $tempDb);
     $result['percent'] = $progress['percent'];
 
@@ -2674,14 +2962,17 @@ function g2ml_oldCopyProgress(mysqli $new, string $tempDb): array
 {
     $load = g2ml_oldCopyLoadStates($new, $tempDb);
 
+    // Give back the failure when the progress could not be read.
     if ($load['ok'] !== true)
     {
         return ['ok' => false, 'message' => $load['message'], 'percent' => 0, 'done' => false, 'taken_at' => '', 'tables' => []];
     }
 
+    // The copy is done when every table is done.
     $all   = (count($load['states']) > 0);
     $taken = '';
 
+    // Look at each table.
     foreach ($load['states'] as $state)
     {
         if ((string) $state['phase'] !== 'done')
@@ -2689,6 +2980,7 @@ function g2ml_oldCopyProgress(mysqli $new, string $tempDb): array
             $all = false;
         }
 
+        // Remember the earliest time at which a table was read.
         if ($state['takenAt'] !== null && ($taken === '' || (string) $state['takenAt'] < $taken))
         {
             $taken = (string) $state['takenAt'];
@@ -2743,34 +3035,43 @@ function g2ml_oldCopyBringNewerInner(mysqli $new, string $tempDb, array $allow):
         return ['ok' => false, 'message' => 'The temporary database name is not a plain name.'];
     }
 
+    // Check the list of columns to copy.
     $plan = g2ml_oldCopyCheckAllowList($allow);
 
+    // Give back the failure when the list is not usable.
     if ($plan['ok'] !== true)
     {
         return ['ok' => false, 'message' => $plan['problem']];
     }
 
+    // Set up the new connection.
     $sides = g2ml_oldCopyPrepareNewSide($new);
 
+    // Give back the failure when it could not be set up.
     if ($sides['ok'] !== true)
     {
         return ['ok' => false, 'message' => $sides['message']];
     }
 
+    // Read the progress of each table.
     $load = g2ml_oldCopyLoadStates($new, $tempDb);
 
+    // Give back the failure when it could not be read.
     if ($load['ok'] !== true)
     {
         return ['ok' => false, 'message' => $load['message']];
     }
 
+    // Work out what is still to do.
     $next = g2ml_oldCopyNextAction($load['states'], $plan['small'], $plan['history']);
 
+    // Refuse while the earlier copy is not finished.
     if ($next['action'] !== 'none')
     {
         return ['ok' => false, 'message' => 'The earlier copy is not finished yet. Carry on with it first.'];
     }
 
+    // Set up each table for a pass over newer rows, in one transaction.
     $outcome = g2ml_oldCopyInTransaction($new, function () use ($new, $tempDb, $load, $plan): array
     {
         foreach ($load['states'] as $table => $state)
@@ -2778,6 +3079,7 @@ function g2ml_oldCopyBringNewerInner(mysqli $new, string $tempDb, array $allow):
             $isHistory = ((string) $table === $plan['history']);
             $saved     = g2ml_oldCopySaveState($new, $tempDb, (string) $table, g2ml_oldCopyNewerFields((string) $table, $isHistory, $state));
 
+            // Give back the failure when the progress could not be saved.
             if ($saved['ok'] !== true)
             {
                 return $saved;
@@ -2787,6 +3089,7 @@ function g2ml_oldCopyBringNewerInner(mysqli $new, string $tempDb, array $allow):
         return ['ok' => true, 'errno' => 0, 'message' => ''];
     });
 
+    // Give back the failure when the transaction failed.
     if ($outcome['ok'] !== true)
     {
         return ['ok' => false, 'message' => (string) $outcome['message']];
@@ -2815,13 +3118,16 @@ function g2ml_oldCopyCheckOwned(mysqli $new, string $tempDb, array $allow, bool 
     $failure = ['ok' => false, 'message' => '', 'empty' => false, 'tables' => []];
     $inside  = g2ml_oldCopyReadTargetColumns($new, $tempDb);
 
+    // Give back the failure when the tables could not be read.
     if ($inside['ok'] !== true)
     {
         $failure['message'] = $inside['message'];
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Say the database holds no copy, when it is empty.
     if (count($inside['tables']) === 0)
     {
         if ($allowEmpty)
@@ -2829,20 +3135,26 @@ function g2ml_oldCopyCheckOwned(mysqli $new, string $tempDb, array $allow, bool 
             return ['ok' => true, 'message' => '', 'empty' => true, 'tables' => []];
         }
 
+        // Refuse a database that holds no copy.
         $failure['message'] = 'That database holds no copy made here, so nothing was changed.';
 
+        // Give back the failure.
         return $failure;
     }
 
+    // The tables this copy makes, by lower-case name.
     $ours = [strtolower(G2ML_OLD_COPY_STATE_TABLE) => G2ML_OLD_COPY_STATE_TABLE, strtolower(G2ML_OLD_COPY_RESULTS_TABLE) => G2ML_OLD_COPY_RESULTS_TABLE];
 
+    // Add each table of the list.
     foreach ($allow as $table => $columns)
     {
         $ours[strtolower((string) $table)] = (string) $table;
     }
 
+    // Collect the tables that this copy did not make.
     $foreign = [];
 
+    // Note each table that is not the copier's own.
     foreach ($inside['tables'] as $lowerName => $columns)
     {
         if (!isset($ours[$lowerName]))
@@ -2858,42 +3170,54 @@ function g2ml_oldCopyCheckOwned(mysqli $new, string $tempDb, array $allow, bool 
         }
     }
 
+    // Refuse a database that holds tables this copy did not make.
     if (count($foreign) > 0)
     {
         $failure['message'] = 'That database holds tables this copy did not make (' . implode(', ', $foreign) . '), so it was not touched.';
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Refuse a database with no progress table.
     if (!isset($inside['tables'][strtolower(G2ML_OLD_COPY_STATE_TABLE)]))
     {
         $failure['message'] = 'That database has no progress table from this copier, so it was not touched.';
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Read the progress of each table.
     $load = g2ml_oldCopyLoadStates($new, $tempDb);
 
+    // Give back the failure when it could not be read.
     if ($load['ok'] !== true)
     {
         $failure['message'] = $load['message'];
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Collect the names of the tables, as this copy spells them.
     $found = [];
 
+    // Refuse a copied table that has no row in the progress table.
     foreach ($inside['tables'] as $lowerName => $columns)
     {
         $name = $ours[$lowerName];
 
+        // Refuse a copied table that has no row in the progress table.
         if ($name !== G2ML_OLD_COPY_STATE_TABLE && $name !== G2ML_OLD_COPY_RESULTS_TABLE && !isset($load['states'][$name]))
         {
             $failure['message'] = 'The copied table ' . $name . ' has no row in the progress table, so that database was not touched.';
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Note the table.
         $found[] = $name;
     }
 
@@ -2940,46 +3264,57 @@ function g2ml_oldCopyRestartHistoryInner(mysqli $new, string $tempDb, string $pr
 {
     $plan = g2ml_oldCopyCheckAllowList($allow);
 
+    // Give back the failure when the list is not usable.
     if ($plan['ok'] !== true)
     {
         return ['ok' => false, 'message' => $plan['problem']];
     }
 
+    // Give back the failure when there is no history table.
     if ($plan['history'] === '')
     {
         return ['ok' => false, 'message' => 'There is no history table in the list, so there is nothing to copy again.'];
     }
 
+    // Check the names of the databases.
     $guard = g2ml_oldCopyCheckTargetName($tempDb, $protectedDb, $oldDb);
 
+    // Give back the failure when a name is not allowed.
     if ($guard !== '')
     {
         return ['ok' => false, 'message' => $guard];
     }
 
+    // Check that the temporary database holds only this copy's tables.
     $owned = g2ml_oldCopyCheckOwned($new, $tempDb, $allow, false);
 
+    // Give back the failure when it does not.
     if ($owned['ok'] !== true)
     {
         return ['ok' => false, 'message' => $owned['message']];
     }
 
+    // Give back the failure when the history table was not copied.
     if (!in_array($plan['history'], $owned['tables'], true))
     {
         return ['ok' => false, 'message' => 'That database has no copied history table, so it was not touched.'];
     }
 
+    // Set up the new connection.
     $sides = g2ml_oldCopyPrepareNewSide($new);
 
+    // Give back the failure when it could not be set up.
     if ($sides['ok'] !== true)
     {
         return ['ok' => false, 'message' => $sides['message']];
     }
 
+    // Empty the history table in one transaction, and save the progress as starting again.
     $outcome = g2ml_oldCopyInTransaction($new, function () use ($new, $tempDb): array
     {
         $empty = g2ml_oldCopyNewQuery($new, 'DELETE FROM ' . g2ml_oldCopyQuoteDatabase($tempDb) . '.' . g2ml_oldCopyQuote(G2ML_OLD_COPY_HISTORY_TABLE));
 
+        // Give back the failure when the table could not be emptied.
         if ($empty['ok'] !== true)
         {
             return ['ok' => false, 'errno' => $empty['errno'], 'message' => g2ml_oldCopyErrorSentence($empty['errno'])];
@@ -2998,6 +3333,7 @@ function g2ml_oldCopyRestartHistoryInner(mysqli $new, string $tempDb, string $pr
         ]);
     });
 
+    // Give back the failure when the transaction failed.
     if ($outcome['ok'] !== true)
     {
         return ['ok' => false, 'message' => (string) $outcome['message']];
@@ -3026,100 +3362,128 @@ function g2ml_oldCopyCompare(mysqli $old, mysqli $new, string $oldDb, string $te
     $failure = ['ok' => false, 'message' => '', 'old_time' => '', 'newer_than_copy' => 0, 'tables' => []];
     $plan    = g2ml_oldCopyCheckAllowList($allow);
 
+    // Give back the failure when the list is not usable.
     if ($plan['ok'] !== true)
     {
         $failure['message'] = $plan['problem'];
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Set up the old connection.
     $oldSide = g2ml_oldCopyPrepareOldSide($old);
 
+    // Give back the failure when it could not be set up.
     if ($oldSide['ok'] !== true)
     {
         $failure['message'] = $oldSide['message'];
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Read the old server's time.
     $time = g2ml_oldCopyOldTime($old);
 
+    // Give back the failure when it could not be read.
     if ($time['ok'] !== true)
     {
         $failure['message'] = $time['message'];
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Compare each table's rows in the old database with the rows copied.
     $tables = [];
     $newer  = 0;
 
+    // Count the rows of each table in the old database.
     foreach ($allow as $table => $columns)
     {
         $table  = (string) $table;
         $oldNum = g2ml_oldCopyOldCount($old, $oldDb, $table, null, null);
 
+        // Give back the failure when they could not be counted.
         if ($oldNum['ok'] !== true)
         {
             $failure['message'] = $oldNum['message'];
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Count the rows copied.
         $copyNum = g2ml_oldCopyNewQuery($new, 'SELECT COUNT(*) AS `rowCount` FROM ' . g2ml_oldCopyQuoteDatabase($tempDb) . '.' . g2ml_oldCopyQuote($table));
 
+        // Give back the failure when they could not be counted.
         if ($copyNum['ok'] !== true)
         {
             $failure['message'] = g2ml_oldCopyErrorSentence($copyNum['errno']);
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Work out how many rows are gone from the old database and how many are not yet copied.
         $copyRows = (int) $copyNum['rows'][0]['rowCount'];
         $oldRows  = $oldNum['count'];
         $gone     = 0;
         $missing  = 0;
 
+        // Rows in the copy that are not in the old database are gone from it.
         if ($copyRows > $oldRows)
         {
             $gone = $copyRows - $oldRows;
         }
 
+        // Rows in the old database that are not in the copy are not yet copied.
         if ($oldRows > $copyRows)
         {
             $missing = $oldRows - $copyRows;
         }
 
+        // Keep the figures of this table.
         $tables[$table] = ['old_rows' => $oldRows, 'copy_rows' => $copyRows, 'gone_from_old' => $gone, 'not_yet_copied' => $missing];
     }
 
+    // Look for history rows above the highest number copied.
     if ($plan['history'] !== '')
     {
         $top = g2ml_oldCopyNewQuery($new, 'SELECT MAX(`' . G2ML_OLD_COPY_HISTORY_KEY . '`) AS `topKey` FROM ' . g2ml_oldCopyQuoteDatabase($tempDb) . '.' . g2ml_oldCopyQuote($plan['history']));
 
+        // Give back the failure when the highest number could not be read.
         if ($top['ok'] !== true)
         {
             $failure['message'] = g2ml_oldCopyErrorSentence($top['errno']);
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Take the highest history number copied, if there is one.
         $topKey = null;
 
+        // Take the highest history number copied, if there is one.
         if ($top['rows'][0]['topKey'] !== null)
         {
             $topKey = (string) $top['rows'][0]['topKey'];
         }
 
+        // Count the old history rows above the highest number copied.
         $above = g2ml_oldCopyOldCount($old, $oldDb, $plan['history'], G2ML_OLD_COPY_HISTORY_KEY, $topKey);
 
+        // Give back the failure when they could not be counted.
         if ($above['ok'] !== true)
         {
             $failure['message'] = $above['message'];
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Keep the count.
         $newer = $above['count'];
     }
 
@@ -3156,41 +3520,52 @@ function g2ml_oldCopyEmpty(mysqli $new, string $tempDb, string $protectedDb, str
     $failure = ['ok' => false, 'message' => '', 'dropped' => []];
     $plan    = g2ml_oldCopyCheckAllowList($allow);
 
+    // Give back the failure when the list is not usable.
     if ($plan['ok'] !== true)
     {
         $failure['message'] = $plan['problem'];
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Check the names of the databases.
     $guard = g2ml_oldCopyCheckTargetName($tempDb, $protectedDb, $oldDb);
 
+    // Give back the failure when a name is not allowed.
     if ($guard !== '')
     {
         $failure['message'] = $guard;
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Check that the temporary database holds only this copy's tables.
     $owned = g2ml_oldCopyCheckOwned($new, $tempDb, $allow, true);
 
+    // Give back the failure when it does not.
     if ($owned['ok'] !== true)
     {
         $failure['message'] = $owned['message'];
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Report that an empty temporary database needs nothing done.
     if ($owned['empty'] === true)
     {
         return ['ok' => true, 'message' => 'The temporary database is already empty. You can delete it in the hosting panel.', 'dropped' => []];
     }
 
+    // Collect the tables dropped.
     $dropped = [];
 
     // The copied tables first, then the check's answers, and the progress table last, so a stop part way still leaves a database the checks recognise.
     $names = [];
 
+    // List the copied tables first.
     foreach ($owned['tables'] as $name)
     {
         if ($name !== G2ML_OLD_COPY_STATE_TABLE && $name !== G2ML_OLD_COPY_RESULTS_TABLE)
@@ -3199,21 +3574,26 @@ function g2ml_oldCopyEmpty(mysqli $new, string $tempDb, string $protectedDb, str
         }
     }
 
+    // Then the check's answers, and the progress table last.
     $names[] = G2ML_OLD_COPY_RESULTS_TABLE;
     $names[] = G2ML_OLD_COPY_STATE_TABLE;
 
+    // Drop each table.
     foreach ($names as $name)
     {
         $done = g2ml_oldCopyNewQuery($new, 'DROP TABLE IF EXISTS ' . g2ml_oldCopyQuoteDatabase($tempDb) . '.' . g2ml_oldCopyQuote($name));
 
+        // Give back the failure, with what was dropped so far, when a drop failed.
         if ($done['ok'] !== true)
         {
             $failure['message'] = g2ml_oldCopyErrorSentence($done['errno']);
             $failure['dropped'] = $dropped;
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Note the table as dropped.
         $dropped[] = $name;
     }
 

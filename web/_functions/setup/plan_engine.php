@@ -384,6 +384,7 @@ function g2ml_planOptions(array $options): array
     {
         $clean['manifest'] = $options['manifest'];
 
+        // Keep the folder of the SQL files when one is given as text.
         if (isset($options['sqlRoot']) && is_string($options['sqlRoot']))
         {
             $clean['sqlRoot'] = $options['sqlRoot'];
@@ -642,6 +643,7 @@ function g2ml_planRecovery(array $step, string $status): array
             return g2ml_planDecision('record-done', $label . ' was cut off, but its check shows its changes are all in place.', false, 0, true);
         }
 
+        // The step is not safe to run twice and its check does not show it is done, so a person must look.
         return g2ml_planDecision('needs-person', $label . ' was cut off part way and is not safe to run twice. Check in phpMyAdmin which of its changes are there, then choose "done" or "run again".', true);
     }
 
@@ -662,6 +664,7 @@ function g2ml_planRecovery(array $step, string $status): array
             return g2ml_planDecision('run', $label . ' failed before and its file has changed since. It is safe to run twice, so it runs again from its start.', false, 0, true);
         }
 
+        // The step is not safe to run twice and its file has changed, so a person must look.
         return g2ml_planDecision('needs-person', $label . ' failed before, its file has changed since, and it is not safe to run twice. Check in phpMyAdmin which of its changes are there, then choose "done" or "run again".', true);
     }
 
@@ -670,6 +673,7 @@ function g2ml_planRecovery(array $step, string $status): array
     {
         $from = 0; // Where it stopped.
 
+        // Take the number of statements already done from the record, when it has one.
         if (is_array($step['ledgerRow']) && isset($step['ledgerRow']['statementsDone']))
         {
             $from = (int) $step['ledgerRow']['statementsDone'];
@@ -737,6 +741,7 @@ function g2ml_planDecideOne(array $step, array $facts): array
 
         $decision['ledgerState'] = $state; // What the record says.
 
+        // Give back the decision.
         return $decision;
     }
 
@@ -746,6 +751,7 @@ function g2ml_planDecideOne(array $step, array $facts): array
         $decision                = g2ml_planDecision('needs-person', 'The file for ' . $label . ' could not be read. Check that the upload was complete.', true);
         $decision['ledgerState'] = $state;
 
+        // Give back the decision that a person must check.
         return $decision;
     }
 
@@ -787,6 +793,7 @@ function g2ml_planDecideOne(array $step, array $facts): array
     {
         $rowRun = 0; // The run that started it.
 
+        // Take the number of the run that started the step from the record, when it has one.
         if (is_array($step['ledgerRow']) && isset($step['ledgerRow']['runID']))
         {
             $rowRun = (int) $step['ledgerRow']['runID'];
@@ -991,6 +998,7 @@ function g2ml_planDecideItems(array $steps, array $facts): array
             continue;
         }
 
+        // Note whether any step belongs before the code is switched or after it.
         if ($item['effectivePhase'] === 'after-code')
         {
             $hasAfter = true;
@@ -1033,6 +1041,7 @@ function g2ml_planDecideItems(array $steps, array $facts): array
             continue;
         }
 
+        // Mark an item as part of the current phase when it only needs recording or belongs to that phase.
         if ($item['action'] === 'adopt' || $item['action'] === 'record-done' || $item['effectivePhase'] === $currentPhase)
         {
             $items[$position]['inCurrentPhase'] = true;
@@ -1376,6 +1385,7 @@ function g2ml_planProbeCheck(mysqli $db, array $check): ?bool
     $types  = '';      // Its value types.
     $values = array(); // Its values.
 
+    // Choose the question to ask the database from the kind of check.
     switch ($check['check'])
     {
         case 'table':
@@ -1384,12 +1394,14 @@ function g2ml_planProbeCheck(mysqli $db, array $check): ?bool
             $values = array((string) $check['table']);
             break;
 
+        // A column check asks about the column in the table.
         case 'column':
             $sql    = 'SELECT COUNT(*) AS `found` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? AND `COLUMN_NAME` = ?';
             $types  = 'ss';
             $values = array((string) $check['table'], (string) $check['column']);
             break;
 
+        // An index check asks about the index in the table.
         case 'index':
             $sql    = 'SELECT COUNT(*) AS `found` FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? AND `INDEX_NAME` = ?';
             $types  = 'ss';
@@ -1404,6 +1416,7 @@ function g2ml_planProbeCheck(mysqli $db, array $check): ?bool
                 return null;
             }
 
+            // Use the question built for this check.
             $sql    = $built['sql'];
             $types  = $built['types'];
             $values = $built['values'];
@@ -1422,6 +1435,7 @@ function g2ml_planProbeCheck(mysqli $db, array $check): ?bool
             $values = $built['values']; // Its values.
             break;
 
+        // A procedure check asks about the routine by name.
         case 'procedure':
             $sql    = 'SELECT COUNT(*) AS `found` FROM `information_schema`.`ROUTINES` WHERE `ROUTINE_SCHEMA` = DATABASE() AND `ROUTINE_NAME` = ? AND `ROUTINE_TYPE` = \'PROCEDURE\'';
             $types  = 's';
@@ -1434,6 +1448,7 @@ function g2ml_planProbeCheck(mysqli $db, array $check): ?bool
                 return null;
             }
 
+            // A settings check asks whether the setting row is there.
             $sql    = 'SELECT COUNT(*) AS `found` FROM `tblSettings` WHERE `settingID` = ?';
             $types  = 's';
             $values = array($check['key']);
@@ -1445,6 +1460,7 @@ function g2ml_planProbeCheck(mysqli $db, array $check): ?bool
                 return null;
             }
 
+            // A translation check asks whether the text is there for the locale.
             $sql    = 'SELECT COUNT(*) AS `found` FROM `tblTranslations` WHERE `localeCode` = ? AND `translationKey` = ?';
             $types  = 'ss';
             $values = array($check['locale'], $check['key']);
@@ -1459,6 +1475,7 @@ function g2ml_planProbeCheck(mysqli $db, array $check): ?bool
                 return null;
             }
 
+            // Use the question built for this check.
             $sql    = $built['sql'];
             $types  = $built['types'];
             $values = $built['values'];
@@ -1478,6 +1495,7 @@ function g2ml_planProbeCheck(mysqli $db, array $check): ?bool
             return false;
         }
 
+        // Any other failure means the check could not be asked.
         return null;
     }
 
@@ -1588,6 +1606,7 @@ function g2ml_planProbe(mysqli $db, $probe): string
 
         $answer = g2ml_planProbeCheck($db, $check); // Ask it.
 
+        // Count a check as unknown, as held, or as not held.
         if ($answer === null)
         {
             $unknown = true;
@@ -1646,6 +1665,7 @@ function g2ml_planRunningSteps(mysqli $db): array
     $unknown = array('ok' => false, 'busy' => false, 'steps' => array()); // The answer when it cannot be told.
     $who     = g2ml_ledgerRun($db, 'SELECT CONNECTION_ID() AS `me`, DATABASE() AS `here`'); // This connection and database.
 
+    // Say it cannot be told when the connection could not name itself.
     if ($who['ok'] !== true || count($who['rows']) === 0)
     {
         return $unknown;
@@ -1807,17 +1827,20 @@ function g2ml_planDetectInner(mysqli $db, string $copyRoot, array $opts): array
     // The database the connection is on.
     $name = g2ml_ledgerRun($db, 'SELECT DATABASE() AS `here`');
 
+    // Stop when no database is selected on the connection.
     if ($name['ok'] !== true || count($name['rows']) === 0 || $name['rows'][0]['here'] === null)
     {
         $answer['message'] = 'No database is selected on the connection, so nothing can be checked.';
         return $answer;
     }
 
+    // Remember the database name.
     $answer['database'] = (string) $name['rows'][0]['here'];
 
     // Its tables.
     $tables = g2ml_ledgerRun($db, 'SELECT `TABLE_NAME` AS `name` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE()');
 
+    // Stop when the list of tables could not be read.
     if ($tables['ok'] !== true)
     {
         $answer['message'] = 'The list of tables in the database could not be read.';
@@ -1839,12 +1862,14 @@ function g2ml_planDetectInner(mysqli $db, string $copyRoot, array $opts): array
 
         $answer['siteTableCount'] = $answer['siteTableCount'] + 1; // Any other table.
 
+        // Remember whether the settings table is there.
         if ($table === 'tblSettings')
         {
             $hasSettings = true;
         }
     }
 
+    // Say whether both ledger tables are there, and that the look succeeded.
     $answer['hasLedger'] = ($ledgerFound === 2);
     $answer['ok']        = true;
 
@@ -1853,6 +1878,7 @@ function g2ml_planDetectInner(mysqli $db, string $copyRoot, array $opts): array
     {
         $counts = g2ml_ledgerRun($db, 'SELECT SUM(`stepKind` = \'schema\') AS `schemaRows`, SUM(`stepKind` = \'migration\') AS `upgradeRows` FROM `tblUpgradeLedger`');
 
+        // Stop when the record of steps could not be read.
         if ($counts['ok'] !== true || count($counts['rows']) === 0)
         {
             $answer['ok']      = false;
@@ -1962,6 +1988,7 @@ function g2ml_planPrepare(mysqli $db, string $root, string $mode, array $opts): 
             return $answer;
         }
 
+        // Load the list of steps from the copy of the site.
         $answer['sqlRoot'] = $answer['copyRoot'] . DIRECTORY_SEPARATOR . '_sql';
         $loaded            = g2ml_stepsLoad($answer['sqlRoot'] . DIRECTORY_SEPARATOR . 'steps.json', $answer['sqlRoot']);
         $errors            = $loaded['errors'];
@@ -2001,6 +2028,7 @@ function g2ml_planPrepare(mysqli $db, string $root, string $mode, array $opts): 
             return $answer;
         }
 
+        // A test copy of the site uses the "test-copy" mode instead of "upgrade".
         if ($mode === 'upgrade')
         {
             $mode               = 'test-copy';
@@ -2026,6 +2054,7 @@ function g2ml_planPrepare(mysqli $db, string $root, string $mode, array $opts): 
         return $answer;
     }
 
+    // Refuse a mode other than a new installation when the database is empty.
     if ($mode !== 'fresh' && $detect['state'] === 'fresh')
     {
         $answer['status']  = 'refused';
@@ -2033,6 +2062,7 @@ function g2ml_planPrepare(mysqli $db, string $root, string $mode, array $opts): 
         return $answer;
     }
 
+    // Refuse a mode other than a new installation when an installation was started and not finished.
     if ($mode !== 'fresh' && $detect['installing'] === true)
     {
         $answer['status']  = 'refused';
@@ -2040,6 +2070,7 @@ function g2ml_planPrepare(mysqli $db, string $root, string $mode, array $opts): 
         return $answer;
     }
 
+    // Everything checked out, so the plan is ready.
     $answer['ok']     = true;
     $answer['status'] = 'ready';
 
@@ -2060,6 +2091,7 @@ function g2ml_planCompute(mysqli $db, array $prep, array $opts, array $lockFacts
     $mode     = $prep['mode'];                   // The checked mode.
     $listMode = 'upgrade';                       // A test copy reads the upgrade list and marks what it may not run.
 
+    // A new installation reads the "fresh" list.
     if ($mode === 'fresh')
     {
         $listMode = 'fresh';
@@ -2085,6 +2117,7 @@ function g2ml_planCompute(mysqli $db, array $prep, array $opts, array $lockFacts
     // The record, if it is there.
     $rows = array();
 
+    // Read the ledger rows when the tables are there.
     if (g2ml_ledgerTablesExist($db))
     {
         $rows = g2ml_ledgerAll($db);
@@ -2100,11 +2133,13 @@ function g2ml_planCompute(mysqli $db, array $prep, array $opts, array $lockFacts
         $row                     = null; // Its record.
         $stepID                  = (string) $step['stepID'];
 
+        // Take this step's record from the ledger, if it has one.
         if (isset($rows[$stepID]))
         {
             $row = $rows[$stepID];
         }
 
+        // Add what the plan needs to know about the step: its record, its file checksum and what has not been checked yet.
         $step['ledgerRow']       = $row;
         $step['currentChecksum'] = g2ml_ledgerChecksumFile((string) $step['path']);
         $step['readable']        = ($step['currentChecksum'] !== '');
@@ -2120,6 +2155,7 @@ function g2ml_planCompute(mysqli $db, array $prep, array $opts, array $lockFacts
 
         $status = ''; // The record's status.
 
+        // Take the status from the record, when it has one.
         if (is_array($row) && isset($row['stepStatus']))
         {
             $status = (string) $row['stepStatus'];
@@ -2130,6 +2166,7 @@ function g2ml_planCompute(mysqli $db, array $prep, array $opts, array $lockFacts
         {
             $read = g2ml_sqlReadFile((string) $step['path']);
 
+            // Read the file of a failed or started step, to know whether it can safely be run again and how many statements it has.
             if ($read['ok'] === true)
             {
                 $step['stateful']       = g2ml_sqlClassify($read['statements'])['stateful'];
@@ -2155,6 +2192,7 @@ function g2ml_planCompute(mysqli $db, array $prep, array $opts, array $lockFacts
                 $askProbe = true;
             }
 
+            // Ask the step's check when one is needed.
             if ($askProbe === true)
             {
                 $step['probeResult'] = g2ml_planProbe($db, $step['probe']);
@@ -2262,6 +2300,7 @@ function g2ml_planBaselineSteps(array $prep, array $rows): array
             continue;
         }
 
+        // Add the step to the list of steps to record.
         $todo[] = array(
             'stepID'   => (string) $step['stepID'],
             'kind'     => (string) $step['kind'],
@@ -2335,6 +2374,7 @@ function g2ml_planBuild(mysqli $db, string $root, string $mode, array $options =
 
         $holder = null; // Who holds the lock.
 
+        // Ask who holds the run lock, when its tables exist.
         if (g2ml_ledgerTablesExist($db))
         {
             $holder = g2ml_runLockHolder($db);
@@ -2344,6 +2384,7 @@ function g2ml_planBuild(mysqli $db, string $root, string $mode, array $options =
         $liveRun = 0;
         $ownRun  = 0;
 
+        // Work out whether the lock is held by a live run of someone else or by the caller's own run.
         if (is_array($holder) && $holder['stale'] !== true)
         {
             if ($opts['runID'] > 0 && $opts['runID'] === (int) $holder['runID'])
@@ -2359,6 +2400,7 @@ function g2ml_planBuild(mysqli $db, string $root, string $mode, array $options =
         $resumeStep  = ''; // A cut file of the caller's own run.
         $resumeIndex = 0;
 
+        // Take the caller's own cut-off step and where to carry on, when the caller's own run is known.
         if ($ownRun > 0 && is_array($opts['resume']) && $opts['resume']['runID'] === $ownRun)
         {
             $resumeStep  = $opts['resume']['stepID'];
@@ -2367,6 +2409,7 @@ function g2ml_planBuild(mysqli $db, string $root, string $mode, array $options =
 
         $plan = g2ml_planCompute($db, $prep, $opts, array('ownRunID' => $ownRun, 'liveRunID' => $liveRun, 'resumeStepID' => $resumeStep, 'resumeIndex' => $resumeIndex)); // The plan.
 
+        // Build the plan and put its parts into the answer.
         $answer['ok']           = true;
         $answer['status']       = 'ready';
         $answer['message']      = g2ml_planSentence($plan);
@@ -2402,6 +2445,7 @@ function g2ml_planSentence(array $plan): string
         $sentence = $sentence . ', and ' . count($summary['needsPerson']) . ' need(s) a person';
     }
 
+    // Finish the sentence.
     $sentence = $sentence . '.';
 
     if ($plan['currentPhase'] !== '' && $plan['currentPhase'] !== 'install') // In an upgrade, say which phase.
@@ -2587,10 +2631,12 @@ function g2ml_planIdleStatus(array $plan): array
                     $status = $item['action'];
                 }
 
+                // Stop looking once the stopping item is found.
                 break;
             }
         }
 
+        // Give back the status and the reason the run stops.
         return array('status' => $status, 'message' => $plan['summary']['stopReason']);
     }
 
@@ -2617,6 +2663,7 @@ function g2ml_planDoneSentence(array $summary, string $extra): string
 
     $sentence = 'Every step is applied.'; // Nothing waits.
 
+    // Add the extra words, when there are any.
     if ($extra !== '')
     {
         $sentence = $sentence . ' ' . $extra;
@@ -2638,6 +2685,7 @@ function g2ml_planHeartbeatCount(mysqli $db, int $runID): int
 {
     $answer = g2ml_ledgerRun($db, 'SELECT `heartbeatCount` FROM `tblUpgradeRuns` WHERE `runID` = ? AND `lockSlot` = 1', 'i', array($runID));
 
+    // Give back minus one when the run's lock row cannot be found.
     if ($answer['ok'] !== true || count($answer['rows']) === 0)
     {
         return -1;
@@ -2666,6 +2714,7 @@ function g2ml_planResumeFacts(mysqli $db, array $prep, ?array $resume, int $ownR
 {
     $none = array('stepID' => '', 'index' => 0); // Not trusted.
 
+    // Trust the resume facts only when they match this run and its heartbeat count.
     if ($resume === null || $resume['runID'] !== $ownRunID || $heartbeatCount < 0 || $resume['heartbeatCount'] !== $heartbeatCount)
     {
         return $none;
@@ -2673,6 +2722,7 @@ function g2ml_planResumeFacts(mysqli $db, array $prep, ?array $resume, int $ownR
 
     $row = g2ml_ledgerGet($db, $resume['stepID']); // The record of the step.
 
+    // Trust the step's record only when it is still started, belongs to this run and matches the resume facts.
     if (!is_array($row) || (string) $row['stepStatus'] !== 'started' || (int) $row['runID'] !== $ownRunID || (int) $row['statementsDone'] !== $resume['nextIndex'])
     {
         return $none;
@@ -2680,6 +2730,7 @@ function g2ml_planResumeFacts(mysqli $db, array $prep, ?array $resume, int $ownR
 
     $listed = g2ml_stepsForMode($prep['manifest'], 'upgrade', $prep['sqlRoot']); // Find the step's file.
 
+    // Find the step in the list for the mode.
     if ($prep['mode'] === 'fresh')
     {
         $listed = g2ml_stepsForMode($prep['manifest'], 'fresh', $prep['sqlRoot']);
@@ -2706,6 +2757,7 @@ function g2ml_planResumeFacts(mysqli $db, array $prep, ?array $resume, int $ownR
             return $none; // A file that runs whole is never carried on part way.
         }
 
+        // Carry on with the step part way.
         return array('stepID' => $resume['stepID'], 'index' => $resume['nextIndex']);
     }
 
@@ -2736,6 +2788,7 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         $answer         = g2ml_planRunAnswer($prep['status'], $prep['message']);
         $answer['mode'] = $prep['mode'];
 
+        // Give back the answer for a plan that is not ready.
         return $answer;
     }
 
@@ -2760,13 +2813,16 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
             $answer = g2ml_planRunAnswer('refused', 'That phase is not part of this mode.');
         }
 
+        // Add the mode and the next phase to the answer.
         $answer['mode']      = $mode;
         $answer['modeNote']  = $prep['modeNote'];
         $answer['nextPhase'] = $look['currentPhase'];
 
+        // Give back the answer.
         return $answer;
     }
 
+    // Report when there is nothing left to do and no run is in progress.
     if (g2ml_planHasWork($look) === false && ($opts['runID'] === 0 || !g2ml_ledgerTablesExist($db)))
     {
         $idle                = g2ml_planIdleStatus($look);
@@ -2778,6 +2834,7 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         $answer['remaining'] = $look['summary']['pending'];
         $answer['plan']      = g2ml_planPublic($prep, $look, null);
 
+        // Give back the answer for an idle plan.
         return $answer;
     }
 
@@ -2787,6 +2844,7 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         $answer         = g2ml_planRunAnswer('error', 'The record of steps (tblUpgradeLedger and tblUpgradeRuns) could not be made. Check that the database user may create tables.');
         $answer['mode'] = $mode;
 
+        // Give back the failure to make the record of steps.
         return $answer;
     }
 
@@ -2818,23 +2876,28 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         $context['runID'] = 0;
         $lock             = g2ml_runLockAcquire($db, $context, $opts['takeOverStale']);
 
+        // Refuse when the run lock could not be taken.
         if ($lock['acquired'] !== true)
         {
             $answer           = g2ml_planRunAnswer('refused', g2ml_planLockSentence($lock['reason']));
             $answer['mode']   = $mode;
             $answer['holder'] = $lock['holder'];
 
+            // A failure of the lock itself is an error, not only a refusal.
             if ($lock['reason'] === 'error')
             {
                 $answer['status'] = 'error';
             }
 
+            // Give back the refusal.
             return $answer;
         }
 
+        // Keep the run number and token of the lock just taken.
         $runID = (int) $lock['runID'];
         $token = (string) $lock['token'];
 
+        // Note when the lock was taken over from a run that had stopped.
         if ($lock['reason'] === 'taken-over')
         {
             $note = 'The run lock was taken over from a run that had stopped saying it was working.';
@@ -2852,11 +2915,13 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         $message = 'The database server is still working on a step for an earlier request (or the check for that could not be made), so nothing was started. Wait a few minutes and try again; if it goes on for more than an hour, check in phpMyAdmin (the Processes tab) what is running for this database.';
         g2ml_runLockRelease($db, $runID, $token, 'stopped', $message); // Nothing was done under the run lock: give it back.
 
+        // Report that the run is waiting and that the lock was given back.
         $answer                 = g2ml_planRunAnswer('waiting', $message);
         $answer['mode']         = $mode;
         $answer['modeNote']     = $prep['modeNote'];
         $answer['lockReleased'] = true;
 
+        // Give back the waiting answer.
         return $answer;
     }
 
@@ -2881,11 +2946,13 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         {
             $message = 'Found already in place by its check.';
 
+            // Say who found the changes in place: the step's own check or an administrator.
             if ($item['byPerson'] === true)
             {
                 $message = 'An administrator checked that its changes are in place.';
             }
 
+            // Record the step as adopted and add it to the list of steps run.
             g2ml_ledgerRecordMarked($db, $item['stepID'], $item['kind'], $item['file'], g2ml_planChecksumOf($prep, $item), 'adopted', $context, $message);
             $answer['stepsRun'][] = g2ml_planStepResult($item, 'adopted', 0, 0, 0, 0.0, $message);
         }
@@ -2893,6 +2960,7 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         {
             $message = 'Its check showed its changes in place after it was cut off or failed.';
 
+            // Say who found the changes in place: the step's own check or an administrator.
             if ($item['byPerson'] === true)
             {
                 $message = 'An administrator checked that its changes are in place.';
@@ -2900,6 +2968,7 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
 
             $done = 0; // Statements recorded so far.
 
+            // Take the number of statements recorded so far from the ledger row, when there is one.
             if (isset($plan['ledgerRows'][$item['stepID']]['statementsDone']))
             {
                 $done = (int) $plan['ledgerRows'][$item['stepID']]['statementsDone'];
@@ -2979,6 +3048,7 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
                 $applied[$item['file']] = true;
             }
 
+            // Go on to the next step.
             continue;
         }
 
@@ -3027,6 +3097,7 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
         }
     }
 
+    // Put the final status, message, remaining steps and next phase into the answer.
     $answer['status']    = $stop['status'];
     $answer['message']   = $stop['message'];
     $answer['ok']        = !in_array($stop['status'], array('refused', 'error', 'failed', 'lost-lock'), true);
@@ -3056,6 +3127,7 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
     {
         $runStatus = 'stopped'; // Ended for a reason a person or a later call deals with.
 
+        // Choose the status the run's record ends with.
         if ($stop['status'] === 'finished' || $stop['status'] === 'phase-done')
         {
             $runStatus = 'finished';
@@ -3065,6 +3137,7 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
             $runStatus = 'failed';
         }
 
+        // Give back the lock and clear the run number and token from the answer.
         $answer['lockReleased'] = g2ml_runLockRelease($db, $runID, $token, $runStatus, $answer['message']);
         $answer['runID']        = 0;
         $answer['runToken']     = '';
@@ -3077,6 +3150,7 @@ function g2ml_planRunInner(mysqli $db, string $root, string $mode, array $opts, 
 
     g2ml_planStepLockRelease($db); // This call is over: no step of it is running any more.
 
+    // Add the public plan and the time taken to the answer.
     $answer['plan']           = g2ml_planPublic($prep, $after, null);
     $answer['elapsedSeconds'] = round(microtime(true) - $startedAt, 3);
 
@@ -3172,6 +3246,7 @@ function g2ml_planLockSentence(string $reason): string
         return 'Another administrator, or another browser tab, is running the steps now. Nothing was done; try again when it has finished.';
     }
 
+    // Another run holds the lock but has gone quiet.
     if ($reason === 'stale')
     {
         return 'Another run holds the lock but has not said it is working for 10 minutes. Nothing was done. Tick "take over the stopped run" to carry on in its place.';
@@ -3290,6 +3365,7 @@ function g2ml_planRunStep(mysqli $db, array $prep, array $item, array $context, 
     {
         $message = 'This run no longer holds the run lock (another run took it over), so it stopped before ' . $label . '.';
 
+        // Report that this run lost the lock before the step.
         return array('status' => 'lost-lock', 'message' => $message, 'result' => g2ml_planStepResult($item, 'failed', 0, $start, 0, 0.0, $message), 'progress' => null);
     }
 
@@ -3299,6 +3375,7 @@ function g2ml_planRunStep(mysqli $db, array $prep, array $item, array $context, 
         g2ml_ledgerRecordStart($db, $item['stepID'], $item['kind'], $item['file'], $checksum, $context, $runID, $token, ($item['rerunnable'] === true));
         g2ml_ledgerRecordFinish($db, $item['stepID'], 'failed', 0, $message, $runID, $token);
 
+        // Report that the step's file could not be read.
         return array('status' => 'failed', 'message' => $message, 'result' => g2ml_planStepResult($item, 'failed', 0, 0, 0, 0.0, $message), 'progress' => null);
     }
 
@@ -3317,6 +3394,7 @@ function g2ml_planRunStep(mysqli $db, array $prep, array $item, array $context, 
         {
             $message = trim('The start of ' . $label . ' could not be recorded, so it was not run. ' . g2ml_ledgerLastRefusal()); // The ledger's own plain reason.
 
+            // Report that the start of the step could not be recorded.
             return array('status' => 'error', 'message' => $message, 'result' => g2ml_planStepResult($item, 'failed', 0, $start, $total, 0.0, $message), 'progress' => null);
         }
 
@@ -3329,6 +3407,7 @@ function g2ml_planRunStep(mysqli $db, array $prep, array $item, array $context, 
     // The time left for this call; the runner always runs at least one statement.
     $left = $opts['budgetSeconds'] - (microtime(true) - $startedAt);
 
+    // Never leave less than a thousandth of a second, so at least one statement runs.
     if ($left < 0.001)
     {
         $left = 0.001;
@@ -3360,6 +3439,7 @@ function g2ml_planRunStep(mysqli $db, array $prep, array $item, array $context, 
     {
         $message = 'This run lost the run lock while ' . $label . ' was running. The run that took over will check the step.';
 
+        // Report that this run lost the lock while the step ran.
         return array('status' => 'lost-lock', 'message' => $message, 'result' => g2ml_planStepResult($item, 'failed', $count, (int) $ran['nextIndex'], $total, $seconds, $message), 'progress' => null);
     }
 
@@ -3378,12 +3458,15 @@ function g2ml_planRunStep(mysqli $db, array $prep, array $item, array $context, 
                     $message = $message . ' (' . $result['kind'] . ')';
                 }
 
+                // Complete the message with the reason.
                 $message = $message . ' failed: ' . $result['error'] . ' Fix the cause, then run the steps again.';
             }
         }
 
+        // Record the failure with how far the step got.
         g2ml_ledgerRecordFinish($db, $item['stepID'], 'failed', (int) $ran['nextIndex'], $message, $runID, $token);
 
+        // Report the failure.
         return array('status' => 'failed', 'message' => $message, 'result' => g2ml_planStepResult($item, 'failed', $count, (int) $ran['nextIndex'], $total, $seconds, $message), 'progress' => null);
     }
 
@@ -3391,6 +3474,7 @@ function g2ml_planRunStep(mysqli $db, array $prep, array $item, array $context, 
     {
         g2ml_ledgerRecordFinish($db, $item['stepID'], 'done', $total, '', $runID, $token);
 
+        // Report that the step is done.
         return array('status' => 'done', 'message' => '', 'result' => g2ml_planStepResult($item, 'done', $count, $total, $total, $seconds, ''), 'progress' => null);
     }
 

@@ -2,7 +2,7 @@
     "note": "House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline",
     "rulesVersion": 2,
     "rulesNote": "Version 2: inline HTML is split per line, so each block of a page template is its own group; groups of declare/use/require, a lone final return and lone closers are exempt; scripts/ is scanned; anonymous class members are not statements. Version 1 was the first set of comment rules (#336 P0).",
-    "total": 13557,
+    "total": 12571,
     "files": {
         "tests/bootstrap.php": {
             "HouseStyle.Comments.GroupComment.Missing": 22
@@ -928,39 +928,6 @@
             "HouseStyle.Comments.GroupComment.Missing": 3
         },
         "web/_functions/effective_role.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 1
-        },
-        "web/_functions/setup/backup.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 47
-        },
-        "web/_functions/setup/ledger.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 66
-        },
-        "web/_functions/setup/old_import_gate.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 50
-        },
-        "web/_functions/setup/old_source_copy.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 380
-        },
-        "web/_functions/setup/old_source_fit.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 124
-        },
-        "web/_functions/setup/old_stage.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 2
-        },
-        "web/_functions/setup/old_stage_screens.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 30
-        },
-        "web/_functions/setup/plan_engine.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 84
-        },
-        "web/_functions/setup/sql_runner.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 185
-        },
-        "web/_functions/setup/steps_manifest.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 17
-        },
-        "web/_functions/setup/upgrade_screens.php": {
             "HouseStyle.Comments.GroupComment.Missing": 1
         },
         "web/_includes/accessibility.php": {

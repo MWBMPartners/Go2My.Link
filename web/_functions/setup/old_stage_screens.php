@@ -114,6 +114,7 @@ function g2ml_oldStageResultTables(array $resultSets): string
                 unset($row['section']); // Already the heading.
             }
 
+            // Keep the row, now without the label column, for this list.
             $trimmed[] = $row;
         }
 
@@ -219,6 +220,7 @@ function g2ml_oldStageDetailsForm(array $context, array $saved, string $tempDb):
     {
         $typed = g2ml_installField($context['post'], $field);
 
+        // Only a value that was actually typed replaces the earlier one.
         if ($typed !== '')
         {
             $values[$field] = $typed;
@@ -242,14 +244,17 @@ function g2ml_oldStageDetailsForm(array $context, array $saved, string $tempDb):
     {
         $checked = '';
 
+        // Tick the radio button that matches the choice made.
         if ($value === $encryption)
         {
             $checked = ' checked="checked"';
         }
 
+        // Add this radio button to the list of choices.
         $options .= '<label><input type="radio" name="old_encryption" value="' . g2ml_setupE($value) . '"' . $checked . '> ' . g2ml_setupE($words) . '</label>';
     }
 
+    // Build the form fields: the connection details, the protection choices and the temporary database name.
     $fields = g2ml_installInput('old_host', 'Old database server', 'text', $values['old_host'], 'off')
         . g2ml_installInput('old_port', 'Port', 'text', $values['old_port'], 'off')
         . g2ml_installInput('old_database', 'Old database name', 'text', $values['old_database'], 'off')
@@ -272,6 +277,7 @@ function g2ml_oldStageDetailsForm(array $context, array $saved, string $tempDb):
             $holdChecked = ''; // Left as they left it.
         }
 
+        // Add the tick box that asks for the main site to be held closed during the import.
         $fields .= '<label><input type="checkbox" name="hold_site" value="1"' . $holdChecked . '> ' . g2ml_setupE(g2ml_wizardText('setup.hold_in_stage', 'Keep the main site and dashboard closed until the old data has been checked (short links keep working).')) . '</label>';
     }
 
@@ -308,11 +314,13 @@ function g2ml_oldStageReport(array $context, array $state): string
     $html   = '<h3>What was found (nothing has been changed)</h3>';
     $line   = 'The connection is not encrypted.';
 
+    // Say whether the connection to the old server is encrypted.
     if ($report['encrypted'] === true)
     {
         $line = 'The connection is encrypted.';
     }
 
+    // Show the old server's version and the encryption sentence, then open the list of findings.
     $html .= '<p>' . g2ml_setupE('Old server version ' . $report['server_version'] . '. ' . $line) . '</p><ul>';
 
     foreach (array_merge($report['fit'], $report['lengths'], $report['problems']) as $sentence) // Each finding.
@@ -320,6 +328,7 @@ function g2ml_oldStageReport(array $context, array $state): string
         $html .= '<li>' . g2ml_setupE((string) $sentence) . '</li>';
     }
 
+    // Close the list of findings.
     $html .= '</ul>';
 
     if (count($report['tables']) > 0) // Counts.
@@ -327,16 +336,19 @@ function g2ml_oldStageReport(array $context, array $state): string
         $rows    = array();
         $history = 0;
 
+        // Make one row for each old table, and remember how many history rows there are.
         foreach ($report['tables'] as $table => $count)
         {
             $rows[] = array('Old table' => $table, 'Rows' => $count);
 
+            // The history table's count decides how many batches the copy needs.
             if ($table === G2ML_OLD_COPY_HISTORY_TABLE)
             {
                 $history = (int) $count;
             }
         }
 
+        // Show the table of row counts and the estimate of how long the history takes.
         $html .= g2ml_oldStageTable('Rows to copy', $rows)
             . '<p>' . g2ml_setupE('The history takes about ' . (int) ceil($history / G2ML_OLD_COPY_BATCH_MAX_ROWS) . ' batches to copy, and about as many again to move.') . '</p>';
     }
@@ -345,11 +357,13 @@ function g2ml_oldStageReport(array $context, array $state): string
     {
         $fields = '';
 
+        // Offer one tick box for each column the person must look at before it is left behind.
         foreach (array_values($report['switch']) as $number => $name)
         {
             $fields .= g2ml_oldStageTick('accept_' . $number, $name, 'I have looked at ' . $name . '; it is safe to leave it behind.');
         }
 
+        // Add the form that records what the person accepted and runs the check again.
         $html .= g2ml_setupForm('old_accept', $fields . g2ml_oldStagePasswordField($context, 'old-password-accept'), 'Check again');
     }
 
@@ -357,6 +371,7 @@ function g2ml_oldStageReport(array $context, array $state): string
     {
         $fields = '';
 
+        // The old database user can write, so warn about it and ask for the person's agreement.
         if ($report['can_write'] === true)
         {
             $html   .= '<div class="problem"><p>The old database user may do more than read (or its rights could not be read). The wizard only reads, but a user that may only read is safer.</p></div>';
@@ -369,6 +384,7 @@ function g2ml_oldStageReport(array $context, array $state): string
             $fields .= g2ml_oldStageTick('fresh_copy', '1', 'Throw away the earlier copy and copy again.');
         }
 
+        // Everything checked out, so add the form that starts the copy.
         $html .= g2ml_setupForm('old_copy', $fields . g2ml_oldStagePasswordField($context, 'old-password-copy'), 'Copy the old records');
     }
 
@@ -453,6 +469,7 @@ function g2ml_oldStageVerifiedScreen(array $context, array $state): string
         $html .= '<div class="problem" role="status"><p>The lists of this check are no longer in the temporary database, so they cannot be shown or accepted. Press "Check the result again" to make them again.</p></div>';
     }
 
+    // The check passed, so offer to finish the import.
     if ($verdict === 'PASS' || $verdict === 'PASS (accepted)')
     {
         $html .= '<p>Finishing empties the temporary database and forgets the old database details. If g2my.link has not switched yet, bring newer records after it does, before finishing.</p>'
@@ -512,6 +529,7 @@ function g2ml_oldStageScreen(array $context, bool $open): string
             return $html . '<p>' . g2ml_setupE($access['message']) . '</p>';
         }
 
+        // Ask the person to type their own password again, because it is no longer fresh.
         return $html . '<p>To see or carry on with the old-data import, type your own password again.</p>'
             . g2ml_setupForm('old_reauth', '<label for="old-admin-password">Your password</label><input type="password" id="old-admin-password" name="admin_password" value="" required="required" autocomplete="current-password">', 'Confirm password');
     }
@@ -519,6 +537,7 @@ function g2ml_oldStageScreen(array $context, bool $open): string
     $state = g2ml_oldStageLoad($context); // Where the run is.
     $phase = $state['phase'];
 
+    // No run is under way (none yet, finished, or the note was unreadable): show the introduction and the details form.
     if ($phase === 'none' || $phase === 'finished' || $phase === 'unreadable')
     {
         if ($phase === 'finished')
@@ -527,21 +546,26 @@ function g2ml_oldStageScreen(array $context, bool $open): string
             $open  = false;
         }
 
+        // Tell the person when the note of an earlier run could not be read.
         if ($phase === 'unreadable')
         {
             $html .= '<div class="problem" role="alert"><p>The note of an earlier run could not be read. Type the details again.</p></div>';
         }
 
+        // By default the details section starts closed.
         $tag = '<details>';
 
+        // Open the details section when the caller asked for it open.
         if ($open === true)
         {
             $tag = '<details open="open">';
         }
 
+        // Show the details section with the introduction and the form for the old database's details.
         return $html . $tag . '<summary>Bring the old data across</summary>' . g2ml_oldStageIntro() . g2ml_oldStageDetailsForm($context, array(), '') . '</details>';
     }
 
+    // Remind the person which old and temporary databases this run uses.
     $html .= '<p>' . g2ml_setupE('Old database "' . $state['settings']['database'] . '" on "' . $state['settings']['host'] . '", temporary database "' . $state['temp_db'] . '".') . '</p>';
 
     if ($phase === 'tested')
@@ -566,11 +590,13 @@ function g2ml_oldStageScreen(array $context, bool $open): string
     {
         $options = '<option value="">Choose an account</option>';
 
+        // List each account that may own the old links that belong to no organisation.
         foreach (g2ml_oldStageOwners($context['db']) as $name)
         {
             $options .= '<option value="' . g2ml_setupE($name) . '">' . g2ml_setupE($name) . '</option>';
         }
 
+        // Show the screen for moving the records, with the owner choice and a button to run the check again.
         $html .= '<h3>Move the records</h3><p>The check before moving passed.</p>'
             . '<p>Old links of an organisation go to that organisation\'s administrator. Choose who gets the rest.</p>'
             . g2ml_setupForm('old_move', '<label for="links_owner">Who owns old links that belong to no organisation, or to an organisation with no administrator? Choose the account of the old service\'s owner. This cannot be changed by moving again.</label><select id="links_owner" name="links_owner" required="required">' . $options . '</select>', 'Move the records into the site')
@@ -582,11 +608,13 @@ function g2ml_oldStageScreen(array $context, bool $open): string
         $html .= '<h3>Moving the records</h3><p>' . g2ml_setupE((int) $state['move_index'] . ' of ' . $total . ' steps are done.') . '</p>'
             . '<p><progress max="' . (int) $total . '" value="' . (int) $state['move_index'] . '" aria-label="Move steps done">' . (int) $state['move_index'] . '</progress></p>';
 
+        // Say how many history rows are still to be moved, once that number is known.
         if ($state['history_left'] !== null)
         {
             $html .= '<p>' . g2ml_setupE((int) $state['history_left'] . ' history rows are still to move.') . '</p>';
         }
 
+        // Add the button that carries on with the move.
         $html .= g2ml_setupForm('old_move', '', 'Continue');
     }
     elseif ($phase === 'moved')
@@ -602,11 +630,13 @@ function g2ml_oldStageScreen(array $context, bool $open): string
         $html .= g2ml_oldStageVerifiedScreen($context, $state);
     }
 
+    // Once a copy exists, let the person bring newer records.
     if (in_array($phase, array('copied', 'checked', 'move', 'moved', 'verifying', 'verified'), true))
     {
         $html .= g2ml_setupForm('old_newer', g2ml_oldStagePasswordField($context, 'old-password-newer'), 'Bring newer records', 'secondary');
     }
 
+    // When the old database password is being held, offer to forget it.
     if (g2ml_oldStagePasswordHeld($context))
     {
         $html .= g2ml_setupForm('old_forget', '', 'Forget the old database password', 'secondary');

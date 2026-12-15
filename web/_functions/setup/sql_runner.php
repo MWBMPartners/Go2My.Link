@@ -178,13 +178,16 @@ function g2ml_sqlKeptCommentPrefix(string $text, int $position, int $length): in
         return 0;
     }
 
+    // Read the character after the slash and star.
     $third = $text[$position + 2];
 
+    // A "!" or "+" after the star keeps the comment, with one character in front of its inside.
     if ($third === '!' || $third === '+')
     {
         return 1;
     }
 
+    // An "M!" after the star keeps the comment, with two characters in front of its inside.
     if ($third === 'M' && $position + 3 < $length && $text[$position + 3] === '!')
     {
         return 2;
@@ -209,13 +212,16 @@ function g2ml_sqlIsDashComment(string $text, int $position, int $length): bool
         return false;
     }
 
+    // A dash comment at the very end of the text counts as a comment.
     if ($position + 2 >= $length)
     {
         return true;
     }
 
+    // Look at the character after the two dashes.
     $after = $text[$position + 2];
 
+    // Two dashes followed by a space, a tab, a new line or a control character start a comment.
     if ($after === ' ' || $after === "\t" || $after === "\n" || ord($after) < 32)
     {
         return true;
@@ -271,6 +277,7 @@ function g2ml_sqlParse(string $text): array
     $countedOffset  = 0;     // Newlines have been counted up to here ...
     $countedLines   = 1;     // ... and this is the line number there.
 
+    // Read the text one character at a time until all of it has been read.
     while ($position < $length)
     {
         $char = $text[$position];
@@ -290,6 +297,7 @@ function g2ml_sqlParse(string $text): array
                     $newDelimiter = substr($newDelimiter, 1, -1);
                 }
 
+                // A DELIMITER line with no new delimiter is a problem, which is reported once; otherwise the new delimiter and its stop characters are used.
                 if ($newDelimiter === '')
                 {
                     if ($problem === '')
@@ -304,6 +312,7 @@ function g2ml_sqlParse(string $text): array
                     $stops        = g2ml_sqlReaderStops($delimiter);
                 }
 
+                // Skip the DELIMITER line itself and go on.
                 $position = $position + strlen($matches[0]);
                 continue;
             }
@@ -317,6 +326,7 @@ function g2ml_sqlParse(string $text): array
                 $buffer .= $char;
             }
 
+            // Step past the character and go on.
             $position = $position + 1;
             continue;
         }
@@ -330,6 +340,7 @@ function g2ml_sqlParse(string $text): array
                 $startOffset = $position;
             }
 
+            // Find where this quoted piece of text ends.
             $end = g2ml_sqlFindQuoteEnd($text, $position, $length);
 
             if ($end === -1)
@@ -340,11 +351,13 @@ function g2ml_sqlParse(string $text): array
                     $problem = 'A quoted piece of text that starts on line ' . g2ml_sqlLineAt($text, $position, $countedOffset, $countedLines) . ' is never closed.';
                 }
 
+                // An unfinished quote takes the rest of the text.
                 $buffer  .= substr($text, $position);
                 $position = $length;
                 continue;
             }
 
+            // Keep the quoted text as it is and go on after it.
             $buffer  .= substr($text, $position, $end - $position);
             $position = $end;
             continue;
@@ -356,6 +369,7 @@ function g2ml_sqlParse(string $text): array
         {
             $newline = strpos($text, "\n", $position);
 
+            // A comment runs to the end of the line, or to the end of the text.
             if ($newline === false)
             {
                 $commentEnd = $length;
@@ -371,6 +385,7 @@ function g2ml_sqlParse(string $text): array
                 $buffer .= substr($text, $position, $commentEnd - $position);
             }
 
+            // Go on after the comment.
             $position = $commentEnd;
             continue;
         }
@@ -381,8 +396,10 @@ function g2ml_sqlParse(string $text): array
             // "/*!" and "/*M!" are run by the server; "/*+" is an optimiser hint.
             $isKept = (g2ml_sqlKeptCommentPrefix($text, $position, $length) > 0);
 
+            // Look for the end of the block comment.
             $close = strpos($text, '*/', $position + 2);
 
+            // An unfinished block comment is a problem, which is reported once.
             if ($close === false)
             {
                 if ($problem === '')
@@ -395,6 +412,7 @@ function g2ml_sqlParse(string $text): array
                 continue;
             }
 
+            // A comment that the server runs is kept as the start of a statement.
             if ($isKept === true)
             {
                 if ($hasContent === false)
@@ -411,6 +429,7 @@ function g2ml_sqlParse(string $text): array
                 $buffer .= substr($text, $position, $close + 2 - $position);
             }
 
+            // Go on after the comment.
             $position = $close + 2;
             continue;
         }
@@ -428,6 +447,7 @@ function g2ml_sqlParse(string $text): array
                 );
             }
 
+            // The statement is complete: start a new one and skip the delimiter.
             $buffer     = '';
             $hasContent = false;
             $position   = $position + $delimiterLen;
@@ -444,6 +464,7 @@ function g2ml_sqlParse(string $text): array
             $startOffset = $position;
         }
 
+        // Take the plain run up to the next character that needs a look.
         $run       = strcspn($text, $stops, $position + 1);
         $buffer   .= substr($text, $position, $run + 1);
         $position  = $position + $run + 1;
@@ -479,6 +500,7 @@ function g2ml_sqlFindQuoteEnd(string $text, int $start, int $length): int
     $quote    = $text[$start];
     $position = $start + 1;
 
+    // A backtick quote ends at the next backtick; the other quotes also stop at a backslash.
     if ($quote === '`')
     {
         $stops = '`';
@@ -493,11 +515,13 @@ function g2ml_sqlFindQuoteEnd(string $text, int $start, int $length): int
         // Jump over the plain text to the next quote or backslash.
         $position = $position + strcspn($text, $stops, $position);
 
+        // Stop when the end of the text was reached without a closing quote.
         if ($position >= $length)
         {
             break;
         }
 
+        // Look at the character found.
         $char = $text[$position];
 
         if ($char === '\\')
@@ -514,6 +538,7 @@ function g2ml_sqlFindQuoteEnd(string $text, int $start, int $length): int
             continue;
         }
 
+        // The closing quote is found; give back the position after it.
         return $position + 1;
     }
 
@@ -540,6 +565,7 @@ function g2ml_sqlLineAt(string $text, int $offset, int &$countedOffset, int &$co
         $countedLines  = 1;
     }
 
+    // Count the new lines between the last counted position and this one.
     $countedLines  = $countedLines + substr_count($text, "\n", $countedOffset, $offset - $countedOffset);
     $countedOffset = $offset;
 
@@ -560,13 +586,16 @@ function g2ml_sqlReadStatements(string $text): array
 {
     $parsed = g2ml_sqlParse($text);
 
+    // Refuse text that could not be read.
     if ($parsed['problem'] !== '')
     {
         throw new InvalidArgumentException($parsed['problem']);
     }
 
+    // Collect the SQL of each statement.
     $list = array();
 
+    // Keep the SQL of each statement.
     foreach ($parsed['statements'] as $statement)
     {
         $list[] = $statement['sql'];
@@ -588,22 +617,28 @@ function g2ml_sqlReadFile(string $path): array
         return array('ok' => false, 'statements' => array(), 'error' => 'The SQL file could not be read.');
     }
 
+    // Read the file.
     $text = file_get_contents($path);
 
+    // Report when the file could not be read.
     if ($text === false)
     {
         return array('ok' => false, 'statements' => array(), 'error' => 'The SQL file could not be read.');
     }
 
+    // Split the text into statements.
     $parsed = g2ml_sqlParse($text);
 
+    // Report the problem when the text could not be split.
     if ($parsed['problem'] !== '')
     {
         return array('ok' => false, 'statements' => array(), 'error' => $parsed['problem']);
     }
 
+    // Collect the SQL of each statement.
     $list = array();
 
+    // Keep the SQL of each statement.
     foreach ($parsed['statements'] as $statement)
     {
         $list[] = $statement['sql'];
@@ -625,11 +660,13 @@ function g2ml_sqlUnwrapExecutableComment(string $sql): string
 {
     $trimmed = trim($sql);
 
+    // Only a comment is unwrapped; any other text is given back unchanged.
     if (strncmp($trimmed, '/*', 2) !== 0)
     {
         return $sql;
     }
 
+    // Give back what is inside a "run by the server" comment, when it is a single one.
     if (preg_match('~^/\*M?!\d*\s*(.*?)\s*\*/$~s', $trimmed, $matches) === 1 && strpos($matches[1], '*/') === false)
     {
         return $matches[1];
@@ -659,10 +696,12 @@ function g2ml_sqlReadAsServer(string $sql, bool $readExecutable = true): string
     $out      = '';
     $stops    = "'\"`#-/";
 
+    // Read the SQL one piece at a time.
     while ($position < $length)
     {
         $run = strcspn($sql, $stops, $position);
 
+        // Copy the plain run up to the next character that needs a look.
         if ($run > 0)
         {
             $out      .= substr($sql, $position, $run);
@@ -670,42 +709,51 @@ function g2ml_sqlReadAsServer(string $sql, bool $readExecutable = true): string
             continue;
         }
 
+        // Look at the character found.
         $char = $sql[$position];
 
+        // A quote is copied whole, up to its closing quote or the end of the text.
         if ($char === "'" || $char === '"' || $char === '`')
         {
             $end = g2ml_sqlFindQuoteEnd($sql, $position, $length);
 
+            // An unfinished quote runs to the end of the text.
             if ($end === -1)
             {
                 $end = $length;
             }
 
+            // Keep the quoted text and go on after it.
             $out     .= substr($sql, $position, $end - $position);
             $position = $end;
             continue;
         }
 
+        // A comment that runs to the end of the line is replaced by a space.
         if ($char === '#' || ($char === '-' && g2ml_sqlIsDashComment($sql, $position, $length)))
         {
             $newline = strpos($sql, "\n", $position);
 
+            // Stop when there is no end of the line.
             if ($newline === false)
             {
                 break;
             }
 
+            // Put a space in the comment's place and go on at the end of the line.
             $out     .= ' ';
             $position = $newline;
             continue;
         }
 
+        // A block comment is dropped, or read as SQL when the server would run it.
         if ($char === '/' && $position + 1 < $length && $sql[$position + 1] === '*')
         {
             $prefix     = g2ml_sqlKeptCommentPrefix($sql, $position, $length);
             $executable = ($prefix > 0 && $sql[$position + 2] !== '+');
             $close      = strpos($sql, '*/', $position + 2);
 
+            // An unfinished block comment stops the reading, unless it is a kind the server runs.
             if ($close === false)
             {
                 if ($executable === false)
@@ -723,16 +771,19 @@ function g2ml_sqlReadAsServer(string $sql, bool $readExecutable = true): string
                 $after = $close + 2;
             }
 
+            // Read what is inside a comment the server runs, as SQL of its own.
             if ($executable === true && $readExecutable === true)
             {
                 $inside = substr($sql, $position + 2 + $prefix, $close - $position - 2 - $prefix);
                 $inside = preg_replace('/^\d*/', '', $inside);
 
+                // Use an empty text when the digits could not be removed.
                 if ($inside === null)
                 {
                     $inside = '';
                 }
 
+                // Add the inside of the comment, read the same way.
                 $out .= ' ' . g2ml_sqlReadAsServer($inside, true) . ' ';
             }
             else
@@ -740,10 +791,12 @@ function g2ml_sqlReadAsServer(string $sql, bool $readExecutable = true): string
                 $out .= ' ';
             }
 
+            // Go on after the comment.
             $position = $after;
             continue;
         }
 
+        // Copy the character and go on.
         $out     .= $char;
         $position += 1;
     }
@@ -878,38 +931,47 @@ function g2ml_sqlStatementKind(string $sql, bool $readExecutable = true): string
     // "CREATE TEMPORARY TABLE" and "CREATE UNIQUE INDEX" reduce to their object.
     $rest = preg_replace('/^(CREATE)\s+(?:OR\s+REPLACE\s+)?(?:DEFINER\s*=\s*(?:`[^`]*`|\'[^\']*\'|"[^"]*"|\S+)(?:\s*@\s*(?:`[^`]*`|\'[^\']*\'|"[^"]*"|\S+))?\s+)?/i', '$1 ', $rest);
 
+    // Give nothing when the start of the statement could not be read.
     if ($rest === null)
     {
         return '';
     }
 
+    // Give nothing when no word starts the statement.
     if (preg_match('/^([A-Za-z]+)(?:\s+([A-Za-z]+))?/', $rest, $matches) !== 1)
     {
         return '';
     }
 
+    // Take the first word, and the second word when there is one.
     $first  = strtoupper($matches[1]);
     $second = '';
 
+    // Take the second word when there is one.
     if (isset($matches[2]))
     {
         $second = strtoupper($matches[2]);
     }
 
+    // A word such as TEMPORARY or UNIQUE after CREATE is part of the kind, so find the object after it.
     if ($first === 'CREATE' && ($second === 'TEMPORARY' || $second === 'UNIQUE' || $second === 'FULLTEXT' || $second === 'SPATIAL'))
     {
         $object = '';
 
+        // Read the word that follows.
         if (preg_match('/^CREATE\s+' . $second . '\s+([A-Za-z]+)/i', $rest, $more) === 1)
         {
             $object = strtoupper($more[1]);
         }
 
+        // Give back the kind with its extra word and its object.
         return 'CREATE ' . $second . ' ' . $object;
     }
 
+    // The kinds that are a single word.
     $oneWord = array('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'SET', 'CALL', 'USE', 'TRUNCATE', 'GRANT', 'REVOKE', 'COMMIT', 'ROLLBACK', 'START', 'BEGIN', 'DO', 'LOAD', 'LOCK', 'UNLOCK', 'ANALYZE', 'OPTIMIZE', 'RENAME', 'SHOW', 'PREPARE', 'EXECUTE', 'DEALLOCATE');
 
+    // Give back the single word kind.
     if (in_array($first, $oneWord, true) && $first !== 'LOAD' && $first !== 'START')
     {
         return $first;
@@ -1012,6 +1074,7 @@ function g2ml_sqlPlainError(int $errorNumber): string
             return 'The table has more than one automatic column.';
     }
 
+    // An error number of zero means the database did not explain it.
     if ($errorNumber === 0)
     {
         return 'The statement failed for a reason the database did not explain.';
@@ -1039,23 +1102,28 @@ function g2ml_sqlPlainSessionSet(string $sql): bool
         return false;
     }
 
+    // Read the statement the way the server does, without comments.
     $text = trim(g2ml_sqlReadAsServer($sql));
 
+    // Only a SET statement can be a plain session setting.
     if (preg_match('/^SET\s/i', $text) !== 1)
     {
         return false;
     }
 
+    // A "SET NAMES" statement is plain.
     if (preg_match('/^SET\s+NAMES\s+(?:[A-Za-z0-9_]+|\'[^\']*\')(?:\s+COLLATE\s+(?:[A-Za-z0-9_]+|\'[^\']*\'))?\s*$/i', $text) === 1)
     {
         return true;
     }
 
+    // A "SET CHARACTER SET" statement is plain.
     if (preg_match('/^SET\s+CHARACTER\s+SET\s+(?:[A-Za-z0-9_]+|\'[^\']*\')\s*$/i', $text) === 1)
     {
         return true;
     }
 
+    // Describe a setting with a known name and a fixed value.
     $name   = '(?:SQL_MODE|TIME_ZONE|FOREIGN_KEY_CHECKS|UNIQUE_CHECKS|SQL_NOTES|SQL_SAFE_UPDATES|SQL_AUTO_IS_NULL|GROUP_CONCAT_MAX_LEN|MAX_SP_RECURSION_DEPTH|LOCK_WAIT_TIMEOUT|INNODB_LOCK_WAIT_TIMEOUT|WAIT_TIMEOUT|CHARACTER_SET_(?:CLIENT|CONNECTION|RESULTS|DATABASE|SERVER)|COLLATION_(?:CONNECTION|DATABASE|SERVER)|LC_TIME_NAMES|DIV_PRECISION_INCREMENT|OPTIMIZER_SWITCH|SQL_BIG_SELECTS|SQL_SELECT_LIMIT)';
     $const  = '(?:\'(?>[^\'\\\\]|\\\\.|\'\')*+\'|"(?>[^"\\\\]|\\\\.|"")*+"|[-+]?\d+(?:\.\d+)?|DEFAULT|ON|OFF|TRUE|FALSE)';
     $assign = '(?:(?:SESSION|LOCAL)\s+|@@(?:(?:SESSION|LOCAL)\.)?)?' . $name . '\s*(?::?=)\s*' . $const;
@@ -1081,6 +1149,7 @@ function g2ml_sqlStatefulReason(string $sql, bool $skipDatabaseSwitch = true): s
 {
     $kind = g2ml_sqlStatementKind($sql);
 
+    // An unrecognised kind of statement is treated as stateful.
     if ($kind === '')
     {
         return 'A statement of a kind the runner does not recognise.';
@@ -1089,6 +1158,7 @@ function g2ml_sqlStatefulReason(string $sql, bool $skipDatabaseSwitch = true): s
     // A server that ignores an executable comment it does not know reads the statement differently: if the kind changes, the statement is not predictable.
     $otherKind = g2ml_sqlStatementKind($sql, false);
 
+    // A different reading by another server version is treated as stateful.
     if ($otherKind !== '' && $otherKind !== $kind)
     {
         return 'A statement that a different server version would read as another kind (it uses an executable comment).';
@@ -1113,6 +1183,7 @@ function g2ml_sqlStatefulReason(string $sql, bool $skipDatabaseSwitch = true): s
         array($masked, '/\bSET\s+(?:GLOBAL|PERSIST(?:_ONLY)?)\b|@@(?:GLOBAL|PERSIST(?:_ONLY)?)\./', 'A statement that changes a global setting.'),
     );
 
+    // Look at each check in turn.
     foreach ($checks as $check)
     {
         $found = preg_match($check[1], $check[0]);
@@ -1122,6 +1193,7 @@ function g2ml_sqlStatefulReason(string $sql, bool $skipDatabaseSwitch = true): s
             return 'A check on the statement failed inside the engine, so it is treated as stateful.';
         }
 
+        // Give the reason for the first check that matches.
         if ($found === 1)
         {
             return $check[2];
@@ -1133,6 +1205,7 @@ function g2ml_sqlStatefulReason(string $sql, bool $skipDatabaseSwitch = true): s
         return 'A USE statement that will be run, which changes the connection\'s current database.';
     }
 
+    // A SET is stateless only when it is a plain session setting with a fixed value.
     if ($kind === 'SET')
     {
         if (g2ml_sqlPlainSessionSet($sql) === false)
@@ -1140,9 +1213,11 @@ function g2ml_sqlStatefulReason(string $sql, bool $skipDatabaseSwitch = true): s
             return 'A SET that is not a plain session setting with a fixed value.';
         }
 
+        // A plain session setting is stateless.
         return '';
     }
 
+    // The kinds of statement that are safe to cut between.
     $known = array(
         'CREATE TABLE', 'CREATE INDEX', 'CREATE UNIQUE INDEX', 'CREATE FULLTEXT INDEX', 'CREATE SPATIAL INDEX',
         'CREATE DATABASE', 'CREATE SCHEMA', 'CREATE PROCEDURE', 'CREATE FUNCTION', 'CREATE TRIGGER', 'CREATE VIEW', 'CREATE EVENT',
@@ -1151,6 +1226,7 @@ function g2ml_sqlStatefulReason(string $sql, bool $skipDatabaseSwitch = true): s
         'INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'SELECT', 'USE', 'TRUNCATE', 'RENAME',
     );
 
+    // A kind that is not on the list is treated as stateful.
     if (!in_array($kind, $known, true))
     {
         return 'A statement of a kind the runner does not treat as safe to cut (' . $kind . ').';
@@ -1176,6 +1252,7 @@ function g2ml_sqlClassify(array $statements, bool $skipDatabaseSwitch = true): a
     {
         $reason = g2ml_sqlStatefulReason($sql, $skipDatabaseSwitch);
 
+        // Stop at the first statement that is stateful.
         if ($reason !== '')
         {
             return array('stateful' => true, 'reason' => $reason, 'index' => $index);
@@ -1201,6 +1278,7 @@ function g2ml_sqlSessionReplay(array $statements, int $upTo): array
     $found      = array();
     $limit      = min($upTo, count($statements));
 
+    // Collect the plain session settings among the statements before this point.
     for ($index = 0; $index < $limit; $index = $index + 1)
     {
         if (g2ml_sqlPlainSessionSet($statements[$index]) === true)
@@ -1229,6 +1307,7 @@ function g2ml_sqlSafePoints(array $statements, bool $skipDatabaseSwitch = true):
     $stateful = g2ml_sqlClassify($statements, $skipDatabaseSwitch)['stateful'];
     $safe     = array();
 
+    // Mark each position the run can carry on from; every position is safe when nothing is stateful, and otherwise only the start and the end.
     for ($position = 0; $position <= $count; $position = $position + 1)
     {
         if ($stateful === false || $position === 0 || $position === $count)
@@ -1333,6 +1412,7 @@ function g2ml_sqlRunStatements(mysqli $db, array $statements, int $startIndex = 
     $savedMode  = $driver->report_mode;
     $driver->report_mode = MYSQLI_REPORT_OFF;
 
+    // Switch the database driver's own errors off while the statements run, and put the old mode back at the end.
     try
     {
         return g2ml_sqlRunInner($db, $statements, $startIndex, $options);
@@ -1358,18 +1438,22 @@ function g2ml_sqlRunOne(mysqli $db, string $sql): int
     {
         $outcome = mysqli_query($db, $sql);
 
+        // A failed query gives its error number.
         if ($outcome === false)
         {
             $number = mysqli_errno($db);
 
+            // Say "unknown" (minus one) when the error number is zero.
             if ($number === 0)
             {
                 return -1;
             }
 
+            // Give back the error number.
             return $number;
         }
 
+        // Free the result of a query that gave rows.
         if ($outcome instanceof mysqli_result)
         {
             mysqli_free_result($outcome);
@@ -1384,16 +1468,20 @@ function g2ml_sqlRunOne(mysqli $db, string $sql): int
             {
                 $number = mysqli_errno($db);
 
+                // A failed move to the next result gives its error number.
                 if ($number === 0)
                 {
                     return -1;
                 }
 
+                // Give back the error number.
                 return $number;
             }
 
+            // Fetch the next result, if there is one.
             $more = mysqli_store_result($db);
 
+            // Free the next result.
             if ($more instanceof mysqli_result)
             {
                 mysqli_free_result($more);
@@ -1410,11 +1498,13 @@ function g2ml_sqlRunOne(mysqli $db, string $sql): int
     {
         $number = (int) $exception->getCode();
 
+        // An error that carries no number is reported as unknown (minus one).
         if ($number === 0)
         {
             return -1;
         }
 
+        // Give back the error number.
         return $number;
     }
     catch (ValueError $exception)
@@ -1460,40 +1550,48 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
     $skipSwitch    = true;
     $stopOnError   = true;
 
+    // Use the limit for the number of statements when one is given.
     if (isset($options['maxStatements']))
     {
         $maxStatements = (int) $options['maxStatements'];
     }
 
+    // Use the limit for the time when one is given.
     if (isset($options['maxSeconds']))
     {
         $maxSeconds = (float) $options['maxSeconds'];
     }
 
+    // Use the cap for a stateful list when one is given.
     if (isset($options['hardCap']))
     {
         $hardCap = (int) $options['hardCap'];
     }
 
+    // Use the setting for skipping database switches when one is given.
     if (isset($options['skipDatabaseSwitch']))
     {
         $skipSwitch = (bool) $options['skipDatabaseSwitch'];
     }
 
+    // Use the setting for stopping on an error when one is given.
     if (isset($options['stopOnError']))
     {
         $stopOnError = (bool) $options['stopOnError'];
     }
 
+    // Count the statements and start at the position given.
     $statements = array_values($statements);
     $total      = count($statements);
     $index      = $startIndex;
 
+    // A start position below zero is the start.
     if ($index < 0)
     {
         $index = 0;
     }
 
+    // Find out whether the list is stateful.
     $classified = g2ml_sqlClassify($statements, $skipSwitch);
     $stateful   = $classified['stateful'];
 
@@ -1553,6 +1651,7 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
         return ($stateful === false || $position === 0 || $position === $total);
     };
 
+    // Start with no results and note the time.
     $results   = array();
     $ranCount  = 0;
     $failed    = false;
@@ -1567,6 +1666,7 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
         {
             $replayError = g2ml_sqlRunOne($db, $statements[$replayIndex]);
 
+            // A failed replay of an earlier session setting stops the run before it resumes.
             if ($replayError !== 0)
             {
                 if ($replayError < 0)
@@ -1574,6 +1674,7 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
                     $replayError = 0;
                 }
 
+                // Record the failed replay.
                 $results[] = array(
                     'index'       => $replayIndex,
                     'outcome'     => 'failed',
@@ -1582,13 +1683,16 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
                     'errorNumber' => $replayError,
                 );
 
+                // Find the largest safe position at or below where the run stands.
                 $lastSafe = 0;
 
+                // The position the run stands at is itself safe.
                 if ($isSafe($index) === true)
                 {
                     $lastSafe = $index;
                 }
 
+                // Give back the answer with the failure.
                 return array(
                     'results'              => $results,
                     'nextIndex'            => $index,
@@ -1605,6 +1709,7 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
                 );
             }
 
+            // Count this setting as replayed.
             $replayed = $replayed + 1;
         }
     }
@@ -1619,30 +1724,36 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
                 break;
             }
 
+            // Stop when the time allowed is used up.
             if ($maxSeconds > 0.0 && $ranCount > 0 && (microtime(true) - $startedAt) >= $maxSeconds)
             {
                 break;
             }
         }
 
+        // Take the next statement and its kind.
         $sql  = $statements[$index];
         $kind = g2ml_sqlStatementKind($sql);
 
+        // An empty statement is a failure.
         if (trim($sql) === '')
         {
             $failed    = true;
             $results[] = array('index' => $index, 'outcome' => 'failed', 'kind' => '', 'error' => 'The statement is empty, so there is nothing to run.', 'errorNumber' => 0);
             $ranCount  = $ranCount + 1;
 
+            // Stop on the empty statement, if the options say so.
             if ($stopOnError === true)
             {
                 break;
             }
 
+            // Go on to the next statement.
             $index = $index + 1;
             continue;
         }
 
+        // A statement that switches database is skipped.
         if ($skipSwitch === true && ($kind === 'USE' || $kind === 'CREATE DATABASE' || $kind === 'CREATE SCHEMA'))
         {
             $results[] = array('index' => $index, 'outcome' => 'skipped', 'kind' => $kind, 'error' => '', 'errorNumber' => 0);
@@ -1650,9 +1761,11 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
             continue;
         }
 
+        // Run the statement.
         $errorNumber = g2ml_sqlRunOne($db, $sql);
         $ranCount    = $ranCount + 1;
 
+        // A statement that ran without error is done.
         if ($errorNumber === 0)
         {
             $results[] = array('index' => $index, 'outcome' => 'done', 'kind' => $kind, 'error' => '', 'errorNumber' => 0);
@@ -1660,11 +1773,13 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
             continue;
         }
 
+        // An unknown error is recorded as zero.
         if ($errorNumber < 0)
         {
             $errorNumber = 0;
         }
 
+        // Record the failed statement and stop or go on.
         $failed    = true;
         $results[] = array(
             'index'       => $index,
@@ -1680,6 +1795,7 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
             break;
         }
 
+        // Go on to the next statement.
         $index = $index + 1;
     }
 
@@ -1690,8 +1806,10 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
         $index = 0;
     }
 
+    // Count what is left.
     $remaining = $total - $index;
 
+    // Never report a negative number left.
     if ($remaining < 0)
     {
         $remaining = 0;
@@ -1700,6 +1818,7 @@ function g2ml_sqlRunInner(mysqli $db, array $statements, int $startIndex, array 
     // The largest safe position at or below where the run ended.
     $lastSafe = 0;
 
+    // Note the position the run can carry on from.
     if ($isSafe($index) === true)
     {
         $lastSafe = $index;
@@ -1752,6 +1871,7 @@ function g2ml_sqlMaskLiterals(string $sql, bool $readExecutable = true): string
         // Copy the plain run up to the next character that needs a look.
         $run = strcspn($sql, $stops, $position);
 
+        // Copy the plain run up to the next character that needs a look.
         if ($run > 0)
         {
             $masked   .= substr($sql, $position, $run);
@@ -1759,12 +1879,15 @@ function g2ml_sqlMaskLiterals(string $sql, bool $readExecutable = true): string
             continue;
         }
 
+        // Look at the character found.
         $char = $sql[$position];
 
+        // A quote is masked whole.
         if ($char === "'" || $char === '"' || $char === '`')
         {
             $end = g2ml_sqlFindQuoteEnd($sql, $position, $length);
 
+            // An unfinished quote runs to the end of the text.
             if ($end === -1)
             {
                 $end = $length;
@@ -1776,28 +1899,34 @@ function g2ml_sqlMaskLiterals(string $sql, bool $readExecutable = true): string
             continue;
         }
 
+        // A comment that runs to the end of the line is dropped.
         if ($char === '#' || ($char === '-' && g2ml_sqlIsDashComment($sql, $position, $length)))
         {
             $newline = strpos($sql, "\n", $position);
 
+            // Stop when there is no end of the line.
             if ($newline === false)
             {
                 break;
             }
 
+            // Go on at the end of the line.
             $position = $newline;
             continue;
         }
 
+        // A block comment is dropped, or kept when the server would run it.
         if ($char === '/' && $position + 1 < $length && $sql[$position + 1] === '*')
         {
             $close = strpos($sql, '*/', $position + 2);
 
+            // Stop when the block comment is unfinished.
             if ($close === false)
             {
                 break;
             }
 
+            // Find out whether the comment is one the server runs.
             $prefix = g2ml_sqlKeptCommentPrefix($sql, $position, $length);
 
             if ($prefix > 0 && $readExecutable === true)
@@ -1806,16 +1935,19 @@ function g2ml_sqlMaskLiterals(string $sql, bool $readExecutable = true): string
                 // the opening version digits) so it is scanned like the rest.
                 $inside = substr($sql, $position + 2 + $prefix, $close - $position - 2 - $prefix);
 
+                // Remove the version digits from the comment's inside, except for a hint.
                 if ($sql[$position + 2] !== '+')
                 {
                     $inside = preg_replace('/^\d*/', '', $inside);
 
+                    // Use an empty text when the digits could not be removed.
                     if ($inside === null)
                     {
                         $inside = '';
                     }
                 }
 
+                // Add the inside of the comment, masked the same way.
                 $masked .= ' ' . g2ml_sqlMaskLiterals($inside, true) . ' ';
             }
             else
@@ -1823,6 +1955,7 @@ function g2ml_sqlMaskLiterals(string $sql, bool $readExecutable = true): string
                 $masked .= ' ';
             }
 
+            // Go on after the comment.
             $position = $close + 2;
             continue;
         }
@@ -1832,8 +1965,10 @@ function g2ml_sqlMaskLiterals(string $sql, bool $readExecutable = true): string
         $position += 1;
     }
 
+    // Make every run of blanks a single space.
     $collapsed = preg_replace('/\s+/', ' ', $masked);
 
+    // Keep the text as it is when that could not be done.
     if ($collapsed === null)
     {
         $collapsed = $masked;
@@ -1856,10 +1991,12 @@ function g2ml_sqlOutsideBrackets(string $masked): string
     $out      = '';
     $position = 0;
 
+    // Go through the text, keeping only what is outside brackets.
     while ($position < $length)
     {
         $run = strcspn($masked, '()', $position);
 
+        // Copy the plain run up to the next bracket, when outside brackets.
         if ($run > 0)
         {
             if ($depth === 0)
@@ -1867,10 +2004,12 @@ function g2ml_sqlOutsideBrackets(string $masked): string
                 $out .= substr($masked, $position, $run);
             }
 
+            // Go on after the run.
             $position += $run;
             continue;
         }
 
+        // An opening bracket goes one level deeper; a closing one goes one level up.
         if ($masked[$position] === '(')
         {
             if ($depth === 0)
@@ -1878,6 +2017,7 @@ function g2ml_sqlOutsideBrackets(string $masked): string
                 $out .= '(';
             }
 
+            // Count the new level.
             $depth = $depth + 1;
         }
         else
@@ -1887,12 +2027,14 @@ function g2ml_sqlOutsideBrackets(string $masked): string
                 $depth = $depth - 1;
             }
 
+            // Keep the closing bracket when back outside brackets.
             if ($depth === 0)
             {
                 $out .= ')';
             }
         }
 
+        // Go on to the next character.
         $position += 1;
     }
 
@@ -1913,10 +2055,12 @@ function g2ml_sqlSkipWith(string $masked): string
     $depth    = 0;
     $position = 4;
 
+    // Look for the word that starts the main statement, outside brackets.
     while ($position < $length)
     {
         $char = $masked[$position];
 
+        // Count the bracket level.
         if ($char === '(')
         {
             $depth = $depth + 1;
@@ -1936,6 +2080,7 @@ function g2ml_sqlSkipWith(string $masked): string
             }
         }
 
+        // Go on to the next character.
         $position = $position + 1;
     }
 
@@ -1958,34 +2103,41 @@ function g2ml_sqlStripPrefixes(string $masked): string
         {
             $at = strpos($masked, ' FOR ');
 
+            // A statement with no FOR to follow is given back as it is.
             if ($at === false)
             {
                 return $masked;
             }
 
+            // Skip over the prefix and look again.
             $masked = ltrim(substr($masked, $at + 5));
             continue;
         }
 
+        // Skip an ANALYZE or EXPLAIN ANALYZE prefix and look again.
         if (preg_match('/^(?:EXPLAIN\s+)?ANALYZE\s+(?:FORMAT\s*=\s*\w+\s+)?(?=(?:DELETE|UPDATE|INSERT|REPLACE|WITH|SELECT)\b)/', $masked, $found) === 1)
         {
             $masked = substr($masked, strlen($found[0]));
             continue;
         }
 
+        // Skip over a WITH clause to the main statement.
         if (preg_match('/^WITH\b/', $masked) === 1)
         {
             $main = g2ml_sqlSkipWith($masked);
 
+            // A WITH clause whose main statement was not found is given back as it is.
             if ($main === '')
             {
                 return $masked;
             }
 
+            // Look again at the main statement.
             $masked = $main;
             continue;
         }
 
+        // No prefix is left, so give back the statement.
         return $masked;
     }
 
@@ -2076,27 +2228,33 @@ function g2ml_sqlDropTarget(string $sql): ?array
     $inline  = ltrim(g2ml_sqlReadAsServer(substr(ltrim($sql), 0, 2000)));
     $pattern = g2ml_sqlObjectNamePattern();
 
+    // Read the name of a DROP of a routine, trigger or event.
     if (preg_match('/^DROP\s+(PROCEDURE|FUNCTION|TRIGGER|EVENT)\s+(IF\s+EXISTS\s+)?' . $pattern . '/i', $inline, $found) === 1)
     {
         $name = $found[3];
 
+        // Use the name after the schema, when the name has two parts.
         if (isset($found[4]) && $found[4] !== '')
         {
             $name = $found[4];
         }
 
+        // Give back the type, the name and whether IF EXISTS was given.
         return array('type' => strtoupper($found[1]), 'name' => strtolower($name), 'ifExists' => ($found[2] !== ''));
     }
 
+    // Read the name of a DROP of a temporary table.
     if (preg_match('/^DROP\s+TEMPORARY\s+TABLE\s+(IF\s+EXISTS\s+)?' . $pattern . '/i', $inline, $found) === 1)
     {
         $name = $found[2];
 
+        // Use the name after the schema, when the name has two parts.
         if (isset($found[3]) && $found[3] !== '')
         {
             $name = $found[3];
         }
 
+        // Give back the type, the name and whether IF EXISTS was given.
         return array('type' => 'TEMPORARY', 'name' => strtolower($name), 'ifExists' => ($found[1] !== ''));
     }
 
@@ -2115,24 +2273,29 @@ function g2ml_sqlCreatedObjects(array $statements): array
     $created = array();
     $pattern = g2ml_sqlObjectNamePattern();
 
+    // Look at each statement to find what it creates.
     foreach ($statements as $sql)
     {
         $kind = g2ml_sqlStatementKind($sql);
 
+        // A routine, trigger or event is noted by its type and its name.
         if ($kind === 'CREATE PROCEDURE' || $kind === 'CREATE FUNCTION' || $kind === 'CREATE TRIGGER' || $kind === 'CREATE EVENT')
         {
             $type   = substr($kind, 7);
             $inline = g2ml_sqlReadAsServer(substr(ltrim($sql), 0, 2000));
 
+            // Read the name of the routine.
             if (preg_match('/\b' . $type . '\s+(?:IF\s+NOT\s+EXISTS\s+)?' . $pattern . '/i', $inline, $found) === 1)
             {
                 $name = $found[1];
 
+                // Use the name after the schema, when the name has two parts.
                 if (isset($found[2]) && $found[2] !== '')
                 {
                     $name = $found[2];
                 }
 
+                // Note what was created.
                 $created[$type . ':' . strtolower($name)] = true;
             }
         }
@@ -2140,15 +2303,18 @@ function g2ml_sqlCreatedObjects(array $statements): array
         {
             $inline = g2ml_sqlReadAsServer(substr(ltrim($sql), 0, 2000));
 
+            // Read the name of the temporary table.
             if (preg_match('/\bTEMPORARY\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?' . $pattern . '/i', $inline, $found) === 1)
             {
                 $name = $found[1];
 
+                // Use the name after the schema, when the name has two parts.
                 if (isset($found[2]) && $found[2] !== '')
                 {
                     $name = $found[2];
                 }
 
+                // Note what was created.
                 $created['TEMPORARY:' . strtolower($name)] = true;
             }
         }
@@ -2217,6 +2383,7 @@ function g2ml_sqlSafetyScan(array $statements): array
     $statements = array_values($statements);
     $created    = g2ml_sqlCreatedObjects($statements);
 
+    // Look at each statement.
     foreach ($statements as $index => $sql)
     {
         $kind      = g2ml_sqlStatementKind($sql);
@@ -2225,11 +2392,13 @@ function g2ml_sqlSafetyScan(array $statements): array
         // A version-gated comment is read both ways.
         $readings = array(g2ml_sqlMaskLiterals($sql, true));
 
+        // A version-gated comment is read both ways.
         if (strpos($sql, '/*!') !== false || strpos($sql, '/*M!') !== false)
         {
             $readings[] = g2ml_sqlMaskLiterals($sql, false);
         }
 
+        // Collect the findings of this statement.
         $found      = array();
         $scanFailed = false;
 
@@ -2238,6 +2407,7 @@ function g2ml_sqlSafetyScan(array $statements): array
         {
             $result = preg_match($pattern, $subject);
 
+            // A pattern that could not be run marks the scan as failed.
             if ($result === false)
             {
                 $scanFailed = true;
@@ -2247,6 +2417,7 @@ function g2ml_sqlSafetyScan(array $statements): array
             return ($result === 1);
         };
 
+        // Look at each reading of the statement.
         foreach ($readings as $masked)
         {
             if ($masked === '')
@@ -2260,6 +2431,7 @@ function g2ml_sqlSafetyScan(array $statements): array
             $pieces = array($masked);
             $before = '^\s*';
 
+            // A routine is looked at piece by piece; any other statement is looked at as a whole after its prefixes.
             if ($isRoutine === true)
             {
                 $pieces = explode(';', $masked);
@@ -2270,15 +2442,18 @@ function g2ml_sqlSafetyScan(array $statements): array
                 $pieces = array(g2ml_sqlStripPrefixes($masked));
             }
 
+            // Look at each piece.
             foreach ($pieces as $piece)
             {
                 $piece = trim($piece);
 
+                // Skip an empty piece.
                 if ($piece === '')
                 {
                     continue;
                 }
 
+                // Apply each rule that has not already matched.
                 foreach ($rules as $ruleKind => $rule)
                 {
                     if (!isset($found[$ruleKind]) && $test('/' . $before . '(?:' . $rule[0] . ')/', $piece))
@@ -2296,27 +2471,32 @@ function g2ml_sqlSafetyScan(array $statements): array
                         $found['alter_drop'] = 'Removes a column, index, key, partition or constraint.';
                     }
 
+                    // A RENAME of a table.
                     if (!isset($found['rename_table']) && $test('/\bRENAME\s+(?!COLUMN\b|INDEX\b|KEY\b|CONSTRAINT\b)[`\w]/', $piece))
                     {
                         $found['rename_table'] = 'Renames a table, so code that uses the old name breaks.';
                     }
 
+                    // A change of the storage engine.
                     if (!isset($found['alter_engine']) && $test('/\bENGINE\s*=?\s*[`\w]/', $piece))
                     {
                         $found['alter_engine'] = 'Rebuilds a table with another storage engine.';
                     }
 
+                    // A TRUNCATE of a partition.
                     if (!isset($found['truncate_partition']) && $test('/\bTRUNCATE\s+PARTITION\b/', $piece))
                     {
                         $found['truncate_partition'] = 'Empties one or more partitions of a table.';
                     }
 
+                    // A DISCARD of a partition or tablespace.
                     if (!isset($found['discard_tablespace']) && $test('/\bDISCARD\s+(?:PARTITION|TABLESPACE)\b/', $piece))
                     {
                         $found['discard_tablespace'] = 'Discards a table\'s data file.';
                     }
                 }
 
+                // A DROP INDEX is a removal.
                 if (!isset($found['alter_drop']) && $test('/' . $before . 'DROP\s+INDEX\b/', $piece))
                 {
                     $found['alter_drop'] = 'Removes a column, index, key, partition or constraint.';
@@ -2340,11 +2520,13 @@ function g2ml_sqlSafetyScan(array $statements): array
                     $found['select_into_outfile'] = 'Writes query results to a file on the database server.';
                 }
 
+                // A call of LOAD_FILE reads a file on the server.
                 if (!isset($found['file_access']) && $test('/\bLOAD_FILE\s*\(/', $piece))
                 {
                     $found['file_access'] = 'Reads a file on the database server.';
                 }
 
+                // A setting at the server level.
                 if (!isset($found['set_global']) && $test('/@@(?:GLOBAL|PERSIST(?:_ONLY)?)\./', $piece))
                 {
                     $found['set_global'] = 'Changes a server-wide setting.';
@@ -2355,17 +2537,20 @@ function g2ml_sqlSafetyScan(array $statements): array
         // A DROP IF EXISTS of something this same list creates is not news.
         $target = g2ml_sqlDropTarget($sql);
 
+        // Leave out a DROP of something that this same list creates.
         if ($target !== null && $target['ifExists'] === true && isset($created[$target['type'] . ':' . $target['name']]))
         {
             $dropKinds = array('PROCEDURE' => 'drop_procedure', 'FUNCTION' => 'drop_function', 'TRIGGER' => 'drop_trigger', 'EVENT' => 'drop_event', 'TEMPORARY' => 'drop_table');
             unset($found[$dropKinds[$target['type']]]);
         }
 
+        // Say so when the scan could not read the statement.
         if ($scanFailed === true)
         {
             $found['scan_failed'] = 'The scan could not read this statement, so it must be checked by hand.';
         }
 
+        // Add each finding with the statement's position.
         foreach ($found as $foundKind => $message)
         {
             $findings[] = array('index' => $index, 'kind' => $foundKind, 'message' => $message);

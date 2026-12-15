@@ -138,6 +138,7 @@ function g2ml_oldSourceFitIsForbidden(string $table, string $column): bool
         return true;
     }
 
+    // A column name can also mark the column as one that is never copied.
     if ($column !== '')
     {
         if (in_array(strtolower($column), G2ML_OLD_FIT_NEVER_COLUMNS, true))
@@ -145,6 +146,7 @@ function g2ml_oldSourceFitIsForbidden(string $table, string $column): bool
             return true;
         }
 
+        // A column whose name suggests a password is never copied.
         if (preg_match(G2ML_OLD_FIT_SECRET_WORDS, $column) === 1)
         {
             return true;
@@ -170,36 +172,43 @@ function g2ml_oldSourceFitTypeAllowed(string $dataType, string $columnType): boo
     $dataType   = strtolower($dataType);
     $columnType = strtolower($columnType);
 
+    // A whole number column is allowed with an optional display width and "unsigned".
     if (in_array($dataType, ['tinyint', 'smallint', 'mediumint', 'int', 'bigint'], true))
     {
         return preg_match('/^' . $dataType . '(\(\d{1,3}\))?( unsigned)?$/D', $columnType) === 1;
     }
 
+    // A varchar column is allowed with a length of up to five digits.
     if ($dataType === 'varchar')
     {
         return preg_match('/^varchar\(\d{1,5}\)$/D', $columnType) === 1;
     }
 
+    // A char column is allowed with a length of up to three digits.
     if ($dataType === 'char')
     {
         return preg_match('/^char\(\d{1,3}\)$/D', $columnType) === 1;
     }
 
+    // A text column is allowed only as the plain type.
     if (in_array($dataType, ['tinytext', 'text', 'mediumtext', 'longtext'], true))
     {
         return $columnType === $dataType;
     }
 
+    // An enum column is allowed only with short, plain values.
     if ($dataType === 'enum')
     {
         return preg_match('/^enum\(\'[A-Za-z0-9_ .\-\/\[\]]{0,60}\'(,\'[A-Za-z0-9_ .\-\/\[\]]{0,60}\'){0,63}\)$/D', $columnType) === 1;
     }
 
+    // A timestamp or datetime column is allowed with an optional fraction digit.
     if ($dataType === 'timestamp' || $dataType === 'datetime')
     {
         return preg_match('/^' . $dataType . '(\(\d\))?$/D', $columnType) === 1;
     }
 
+    // A date column is allowed only as the plain type.
     if ($dataType === 'date')
     {
         return $columnType === 'date';
@@ -232,72 +241,93 @@ function g2ml_oldSourceFitReadList(?string $path = null): array
         $path = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, G2ML_OLD_FIT_LIST_FILE);
     }
 
+    // Start with the answer for a list that could not be used.
     $failure = ['ok' => false, 'problem' => '', 'columns' => []];
 
+    // Read the check file.
     $sql = @file_get_contents($path);
 
+    // Refuse when the file could not be read.
     if (!is_string($sql))
     {
         $failure['problem'] = 'The file that lists the old columns could not be read.';
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Refuse when the block that lists the old columns is not in the file.
     if (preg_match('/-- BEGIN LIST: old columns\R(.*?)\R-- END LIST: old columns/s', $sql, $block) !== 1)
     {
         $failure['problem'] = 'The list of old columns was not found in the check file.';
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Find each entry of the list: an old table, an old column and a kind.
     $found = preg_match_all('/\'([^\']*)\'(?:\s+AS\s+`oldTable`)?\s*,\s*\'([^\']*)\'(?:\s+AS\s+`oldColumn`)?\s*,\s*\'([^\']*)\'/', $block[1], $matches, PREG_SET_ORDER);
 
+    // Refuse when the list holds no entries.
     if ($found === false || $found === 0)
     {
         $failure['problem'] = 'The list of old columns is empty.';
 
+        // Give back the failure.
         return $failure;
     }
 
+    // The entries that pass every check, and the full names already seen.
     $columns = [];
     $seen    = [];
 
+    // Check each entry in turn.
     foreach ($matches as $match)
     {
         $table  = $match[1];
         $column = $match[2];
         $kind   = $match[3];
 
+        // Refuse a table or column name that is not a plain name.
         if (!g2ml_oldSourceFitValidName($table) || !g2ml_oldSourceFitValidName($column))
         {
             $failure['problem'] = 'The list of old columns holds a name that is not a plain name.';
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Refuse a kind that is not one of the known kinds.
         if (!in_array($kind, G2ML_OLD_FIT_KINDS, true))
         {
             $failure['problem'] = 'The list of old columns holds a kind of value that is not known.';
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Refuse a table or column that must never be copied.
         if (g2ml_oldSourceFitIsForbidden($table, $column))
         {
             $failure['problem'] = 'The list of old columns names a password column or a table that is never copied.';
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Work out the entry's full name, ignoring capitals.
         $key = strtolower($table . '.' . $column);
 
+        // Refuse the same column named twice.
         if (isset($seen[$key]))
         {
             $failure['problem'] = 'The list of old columns names the same column twice.';
 
+            // Give back the failure.
             return $failure;
         }
 
+        // Remember the name and keep the entry.
         $seen[$key] = true;
         $columns[]  = ['table' => $table, 'column' => $column, 'kind' => $kind];
     }
@@ -329,29 +359,36 @@ function g2ml_oldSourceFitBuildCatalogue(array $schemaRows, array $tableRows, ar
         'ignored_names'  => 0,
     ];
 
+    // Go through each table the old server reported.
     foreach ($tableRows as $row)
     {
         $name = '';
 
+        // Take the table name from the row when it has one.
         if (isset($row['tableName']))
         {
             $name = (string) $row['tableName'];
         }
 
+        // Skip a table whose name is not a plain name, and count it.
         if (!g2ml_oldSourceFitValidName($name))
         {
             $catalogue['ignored_names'] = $catalogue['ignored_names'] + 1;
 
+            // Go on to the next table.
             continue;
         }
 
+        // Start with no rough row count.
         $rough = 0;
 
+        // Take the rough row count from the row when it is a number.
         if (isset($row['roughRows']) && is_numeric($row['roughRows']))
         {
             $rough = (int) $row['roughRows'];
         }
 
+        // Keep the table's engine, collation and rough row count.
         $catalogue['tables'][$name] = [
             'engine'     => g2ml_oldSourceFitPlainText($row, 'engine'),
             'collation'  => g2ml_oldSourceFitPlainText($row, 'collation'),
@@ -359,47 +396,58 @@ function g2ml_oldSourceFitBuildCatalogue(array $schemaRows, array $tableRows, ar
         ];
     }
 
+    // Go through each column the old server reported.
     foreach ($columnRows as $row)
     {
         $table  = '';
         $column = '';
 
+        // Take the table name from the row when it has one.
         if (isset($row['tableName']))
         {
             $table = (string) $row['tableName'];
         }
 
+        // Take the column name from the row when it has one.
         if (isset($row['columnName']))
         {
             $column = (string) $row['columnName'];
         }
 
+        // Skip a column whose table or column name is not a plain name, and count it.
         if (!g2ml_oldSourceFitValidName($table) || !g2ml_oldSourceFitValidName($column))
         {
             $catalogue['ignored_names'] = $catalogue['ignored_names'] + 1;
 
+            // Go on to the next column.
             continue;
         }
 
+        // Start with no time precision.
         $precision = 0;
 
+        // Take the time precision from the row when it is a number.
         if (isset($row['precision']) && is_numeric($row['precision']))
         {
             $precision = (int) $row['precision'];
         }
 
+        // Start with no position.
         $position = 0;
 
+        // Take the column's position from the row when it is a number.
         if (isset($row['position']) && is_numeric($row['position']))
         {
             $position = (int) $row['position'];
         }
 
+        // Make room for this table's columns when it is the first one seen.
         if (!isset($catalogue['columns'][$table]))
         {
             $catalogue['columns'][$table] = [];
         }
 
+        // Keep the column's types, character set, collation, precision and position.
         $catalogue['columns'][$table][$column] = [
             'column_type'   => strtolower(g2ml_oldSourceFitText($row, 'columnType')),
             'data_type'     => strtolower(g2ml_oldSourceFitText($row, 'dataType')),
@@ -427,6 +475,7 @@ function g2ml_oldSourceFitText(array $row, string $key): string
         return '';
     }
 
+    // Give back an empty text when the value is not a single plain value.
     if (!is_scalar($row[$key]))
     {
         return '';
@@ -448,6 +497,7 @@ function g2ml_oldSourceFitPlainText(array $row, string $key): string
 {
     $text = g2ml_oldSourceFitText($row, $key);
 
+    // Give back an empty text when the text is not a plain name.
     if (preg_match('/^[A-Za-z0-9_]{1,64}$/D', $text) !== 1)
     {
         return '';
@@ -469,13 +519,16 @@ function g2ml_oldSourceFitReadCatalogue(mysqli $link, string $database): array
 {
     $failure = ['ok' => false, 'message' => '', 'catalogue' => []];
 
+    // Refuse when the database name is not a plain name.
     if (!g2ml_oldSourceCheckDatabaseName($database))
     {
         $failure['message'] = 'The old database name is not a plain name.';
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Read the old server's tables and columns in a read-only reading.
     $outcome = g2ml_oldSourceReadOnly($link, function (mysqli $readLink) use ($database): array
     {
         $schemas = g2ml_oldSourceQuery(
@@ -484,11 +537,13 @@ function g2ml_oldSourceFitReadCatalogue(mysqli $link, string $database): array
             [$database]
         );
 
+        // Give back the failure when the list of databases could not be read.
         if ($schemas['ok'] !== true)
         {
             return $schemas;
         }
 
+        // Read the tables of the old database.
         $tables = g2ml_oldSourceQuery(
             $readLink,
             'SELECT `TABLE_NAME` AS `tableName`, `ENGINE` AS `engine`, `TABLE_COLLATION` AS `collation`, `TABLE_ROWS` AS `roughRows` '
@@ -496,11 +551,13 @@ function g2ml_oldSourceFitReadCatalogue(mysqli $link, string $database): array
             [$database, 'BASE TABLE']
         );
 
+        // Give back the failure when the tables could not be read.
         if ($tables['ok'] !== true)
         {
             return $tables;
         }
 
+        // Read the columns of the old database.
         $columns = g2ml_oldSourceQuery(
             $readLink,
             'SELECT `TABLE_NAME` AS `tableName`, `COLUMN_NAME` AS `columnName`, `COLUMN_TYPE` AS `columnType`, `DATA_TYPE` AS `dataType`, '
@@ -509,6 +566,7 @@ function g2ml_oldSourceFitReadCatalogue(mysqli $link, string $database): array
             [$database]
         );
 
+        // Give back the failure when the columns could not be read.
         if ($columns['ok'] !== true)
         {
             return $columns;
@@ -522,17 +580,21 @@ function g2ml_oldSourceFitReadCatalogue(mysqli $link, string $database): array
         ];
     });
 
+    // Refuse when the old server would not start a read-only reading.
     if (!is_array($outcome))
     {
         $failure['message'] = 'The old server would not start a read-only reading, so nothing was read.';
 
+        // Give back the failure.
         return $failure;
     }
 
+    // Give back the failure when the reading itself failed.
     if ($outcome['ok'] !== true)
     {
         $failure['message'] = (string) $outcome['message'];
 
+        // Give back the failure with the reading's message.
         return $failure;
     }
 
@@ -564,36 +626,43 @@ function g2ml_oldSourceFitColumnStatus(string $kind, array $found): string
     $whole      = ['tinyint', 'smallint', 'mediumint', 'int', 'bigint'];
     $binary     = ['binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'bit', 'geometry', 'point', 'linestring', 'polygon'];
 
+    // A number or a flag must be a whole number column.
     if (($kind === 'number' || $kind === 'flag') && !in_array($dataType, $whole, true))
     {
         return 'WRONG TYPE: must be a whole number';
     }
 
+    // A date must be a date, datetime or timestamp column.
     if (($kind === 'date' || $kind === 'exact-date') && !in_array($dataType, ['date', 'datetime', 'timestamp'], true))
     {
         return 'WRONG TYPE: must be a date';
     }
 
+    // An exact date must have a time as well.
     if ($kind === 'exact-date' && !in_array($dataType, ['datetime', 'timestamp'], true))
     {
         return 'WRONG TYPE: must be a date and time';
     }
 
+    // An exact date must not hold fractions of a second, because they would be rounded.
     if ($kind === 'exact-date' && (int) $found['precision'] > 0)
     {
         return 'WRONG TYPE: fractions of a second would be rounded';
     }
 
+    // A key or text must not be a binary column.
     if (($kind === 'key' || $kind === 'text') && in_array($dataType, $binary, true))
     {
         return 'WRONG TYPE: binary, so it cannot be copied as text exactly';
     }
 
+    // Refuse a column type that the copy cannot handle.
     if (!g2ml_oldSourceFitTypeAllowed($dataType, $columnType))
     {
         return 'WRONG TYPE: the copy cannot handle this kind of column';
     }
 
+    // Refuse a character set name that is not a plain name.
     if ((string) $found['character_set'] !== '' && preg_match('/^[a-z0-9_]{1,32}$/D', (string) $found['character_set']) !== 1)
     {
         return 'WRONG TYPE: the character set name is not a plain name';
@@ -644,15 +713,19 @@ function g2ml_oldSourceFitCheck(array $catalogue, array $list, array $acceptedCo
         'sentences'       => [],
     ];
 
+    // Stop when the old database was not found on the server.
     if ($result['database_found'] !== true)
     {
         $result['sentences'][] = 'The old database cannot be found on that server, so nothing can be checked.';
 
+        // Give back the result.
         return $result;
     }
 
+    // Collect the columns the person has accepted, by lower-case name.
     $accepted = [];
 
+    // Note each accepted column.
     foreach ($acceptedColumns as $name)
     {
         $accepted[strtolower((string) $name)] = true;
@@ -661,6 +734,7 @@ function g2ml_oldSourceFitCheck(array $catalogue, array $list, array $acceptedCo
     // Columns of each table, found by lower-case name (the old server treats column names without regard to capitals).
     $byLower = [];
 
+    // Find the columns of each table by their lower-case names.
     foreach ($catalogue['columns'] as $table => $columns)
     {
         foreach ($columns as $column => $found)
@@ -669,18 +743,22 @@ function g2ml_oldSourceFitCheck(array $catalogue, array $list, array $acceptedCo
         }
     }
 
+    // The columns wanted, the tables that are read and the columns allowed to be copied.
     $wanted    = [];
     $readTable = [];
     $allow     = [];
 
+    // Check each wanted column against what the old server has.
     foreach ($list as $entry)
     {
         $table  = $entry['table'];
         $column = $entry['column'];
 
+        // Note that this table is read and this column is wanted.
         $readTable[$table]                   = true;
         $wanted[$table][strtolower($column)] = true;
 
+        // Note a table of the list that is missing from the old database.
         if (!isset($catalogue['tables'][$table]))
         {
             if (!in_array($table, $result['missing_tables'], true))
@@ -688,31 +766,39 @@ function g2ml_oldSourceFitCheck(array $catalogue, array $list, array $acceptedCo
                 $result['missing_tables'][] = $table;
             }
 
+            // Go on to the next entry.
             continue;
         }
 
+        // Note a column of the list that is missing from its table.
         if (!isset($byLower[$table][strtolower($column)]))
         {
             $result['missing_columns'][] = ['table' => $table, 'column' => $column];
 
+            // Go on to the next entry.
             continue;
         }
 
+        // Look at the old column and judge whether its type is right.
         $found  = $byLower[$table][strtolower($column)]['found'];
         $status = g2ml_oldSourceFitColumnStatus($entry['kind'], $found);
 
+        // Note a column whose type is wrong.
         if ($status !== 'ok')
         {
             $result['wrong_columns'][] = ['table' => $table, 'column' => $column, 'old_type' => (string) $found['column_type'], 'status' => $status];
 
+            // Go on to the next entry.
             continue;
         }
 
+        // Never allow a forbidden column.
         if (g2ml_oldSourceFitIsForbidden($table, $column))
         {
             continue;
         }
 
+        // Allow the column, with its old type details.
         $allow[$table][] = [
             'column'        => $column,
             'kind'          => $entry['kind'],
@@ -731,6 +817,7 @@ function g2ml_oldSourceFitCheck(array $catalogue, array $list, array $acceptedCo
             continue;
         }
 
+        // Look at the columns of this table that the list does not want.
         foreach ($columns as $column => $found)
         {
             if (isset($wanted[$table][strtolower((string) $column)]))
@@ -738,29 +825,36 @@ function g2ml_oldSourceFitCheck(array $catalogue, array $list, array $acceptedCo
                 continue;
             }
 
+            // Skip a column the list wants.
             $result['ignored_columns'][] = ['table' => (string) $table, 'column' => (string) $column, 'old_type' => (string) $found['column_type']];
 
+            // Only the tables that hold a switch are looked at further.
             if (!in_array((string) $table, G2ML_OLD_FIT_SWITCH_TABLES, true))
             {
                 continue;
             }
 
+            // Only a column whose name suggests a switch (off, deleted, confirmed) is looked at further.
             if (preg_match(G2ML_OLD_FIT_SWITCH_WORDS, strtolower((string) $column)) !== 1)
             {
                 continue;
             }
 
+            // Such a column is accepted only when the person has accepted it.
             $status = 'accepted';
 
+            // A column the person has not accepted is a problem.
             if (!isset($accepted[strtolower($table . '.' . $column)]))
             {
                 $status = 'PROBLEM: it may say a row is switched off, deleted or confirmed; look at it, then accept it';
             }
 
+            // Note the switch column and its status.
             $result['switch_columns'][] = ['table' => (string) $table, 'column' => (string) $column, 'old_type' => (string) $found['column_type'], 'status' => $status];
         }
     }
 
+    // Note each old table that is not read at all.
     foreach (array_keys($catalogue['tables']) as $table)
     {
         if (!isset($readTable[$table]))
@@ -769,8 +863,10 @@ function g2ml_oldSourceFitCheck(array $catalogue, array $list, array $acceptedCo
         }
     }
 
+    // Assume no problem until one is found.
     $problem = false;
 
+    // A switch column that has not been accepted is a problem.
     foreach ($result['switch_columns'] as $switch)
     {
         if ($switch['status'] !== 'accepted')
@@ -779,18 +875,22 @@ function g2ml_oldSourceFitCheck(array $catalogue, array $list, array $acceptedCo
         }
     }
 
+    // A missing table, a missing column or a wrong column is a problem.
     if (count($result['missing_tables']) > 0 || count($result['missing_columns']) > 0 || count($result['wrong_columns']) > 0)
     {
         $problem = true;
     }
 
+    // The old database fits when no problem was found.
     $result['ok'] = ($problem === false);
 
+    // Give the allow list only when everything fits.
     if ($result['ok'] === true)
     {
         $result['allow_list'] = $allow;
     }
 
+    // Write the sentences that explain the result.
     $result['sentences'] = g2ml_oldSourceFitSentences($result);
 
     return $result;
@@ -807,21 +907,25 @@ function g2ml_oldSourceFitSentences(array $result): array
 {
     $sentences = [];
 
+    // Say which old tables are missing.
     foreach ($result['missing_tables'] as $table)
     {
         $sentences[] = 'The old table ' . $table . ' is missing.';
     }
 
+    // Say which old columns are missing.
     foreach ($result['missing_columns'] as $missing)
     {
         $sentences[] = 'The old table ' . $missing['table'] . ' has no column ' . $missing['column'] . '.';
     }
 
+    // Say which old columns have the wrong type.
     foreach ($result['wrong_columns'] as $wrong)
     {
         $sentences[] = 'The old column ' . $wrong['table'] . '.' . $wrong['column'] . ' (' . g2ml_oldSourceFitShowType($wrong['old_type']) . ') cannot be used: ' . $wrong['status'] . '.';
     }
 
+    // Say which switch columns have not been accepted.
     foreach ($result['switch_columns'] as $switch)
     {
         if ($switch['status'] !== 'accepted')
@@ -830,28 +934,34 @@ function g2ml_oldSourceFitSentences(array $result): array
         }
     }
 
+    // Name the old columns that are not read and are left behind.
     if (count($result['ignored_columns']) > 0)
     {
         $names = [];
 
+        // Collect the full name of each ignored column.
         foreach ($result['ignored_columns'] as $ignored)
         {
             $names[] = $ignored['table'] . '.' . $ignored['column'];
         }
 
+        // Say which old columns are left behind.
         $sentences[] = 'These old columns are not read and are left behind: ' . implode(', ', $names) . '.';
     }
 
+    // Say which old tables are left behind.
     if (count($result['other_tables']) > 0)
     {
         $sentences[] = 'These old tables are not read and are left behind: ' . implode(', ', $result['other_tables']) . '.';
     }
 
+    // Say how many names were not plain names.
     if ($result['ignored_names'] > 0)
     {
         $sentences[] = 'The old server named ' . $result['ignored_names'] . ' table or column(s) in a way that is not a plain name; they were ignored.';
     }
 
+    // End with whether the old database fits.
     if ($result['ok'] === true)
     {
         $sentences[] = 'The old database fits: every table and column the move reads is there, of a suitable kind.';
@@ -894,13 +1004,16 @@ function g2ml_oldSourceFitRun(mysqli $link, string $database, array $acceptedCol
 {
     $list = g2ml_oldSourceFitReadList($listPath);
 
+    // Refuse when the list of columns could not be read.
     if ($list['ok'] !== true)
     {
         return ['ok' => false, 'message' => $list['problem'], 'check' => []];
     }
 
+    // Read the old database's tables and columns.
     $read = g2ml_oldSourceFitReadCatalogue($link, $database);
 
+    // Refuse when they could not be read.
     if ($read['ok'] !== true)
     {
         return ['ok' => false, 'message' => $read['message'], 'check' => []];
@@ -966,6 +1079,7 @@ function g2ml_oldSourceFitReadLengthList(?string $path = null): array
         // Say so plainly.
         $failure['problem'] = 'The file that lists the old columns to measure could not be read.';
 
+        // Give back the failure.
         return $failure;
     }
 
@@ -975,6 +1089,7 @@ function g2ml_oldSourceFitReadLengthList(?string $path = null): array
         // The block is not there.
         $failure['problem'] = 'The list of old columns to measure was not found in the check file.';
 
+        // Give back the failure.
         return $failure;
     }
 
@@ -989,6 +1104,7 @@ function g2ml_oldSourceFitReadLengthList(?string $path = null): array
         // An empty list would let anything through, so it is refused.
         $failure['problem'] = 'The list of old columns to measure is empty.';
 
+        // Give back the failure.
         return $failure;
     }
 
@@ -1004,6 +1120,7 @@ function g2ml_oldSourceFitReadLengthList(?string $path = null): array
             // Refuse the whole list.
             $failure['problem'] = 'The list of old columns to measure holds a name that is not a plain name.';
 
+            // Give back the failure.
             return $failure;
         }
 
@@ -1021,6 +1138,7 @@ function g2ml_oldSourceFitReadLengthList(?string $path = null): array
                 // Refuse rather than measure it wrongly.
                 $failure['problem'] = 'The list of old columns to measure has a column measured with text in front that this check does not know.';
 
+                // Give back the failure.
                 return $failure;
             }
 
@@ -1070,6 +1188,7 @@ function g2ml_oldSourceFitLengthCheck(array $entries, array $measured, array $li
             // Listed; it stops the move.
             $result['missing'][] = $newName;
 
+            // Go on to the next column.
             continue;
         }
 
@@ -1188,6 +1307,7 @@ function g2ml_oldSourceFitMeasureLengths(mysqli $link, string $database, array $
         // Say so plainly.
         $failure['message'] = 'The old database name is not a plain name.';
 
+        // Give back the failure.
         return $failure;
     }
 
@@ -1203,6 +1323,7 @@ function g2ml_oldSourceFitMeasureLengths(mysqli $link, string $database, array $
             // Refuse.
             $failure['message'] = 'A column to measure has a name that is not a plain name.';
 
+            // Give back the failure.
             return $failure;
         }
 
@@ -1212,6 +1333,7 @@ function g2ml_oldSourceFitMeasureLengths(mysqli $link, string $database, array $
             // Refuse.
             $failure['message'] = 'A column to measure is one that is never read.';
 
+            // Give back the failure.
             return $failure;
         }
 
@@ -1305,6 +1427,7 @@ function g2ml_oldSourceFitMeasureLengths(mysqli $link, string $database, array $
         // Say so plainly.
         $failure['message'] = 'The old server would not start a read-only reading, so nothing was measured.';
 
+        // Give back the failure.
         return $failure;
     }
 
@@ -1314,6 +1437,7 @@ function g2ml_oldSourceFitMeasureLengths(mysqli $link, string $database, array $
         // The library's own plain sentence.
         $failure['message'] = (string) $outcome['message'];
 
+        // Give back the failure.
         return $failure;
     }
 

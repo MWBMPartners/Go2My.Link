@@ -1162,10 +1162,12 @@ function g2ml_stepsOrderProblems(array $manifest): array
     {
         $answer = g2ml_stepsForMode($manifest, $mode);
 
+        // Only a mode whose steps could be put in order can be checked for a circle; report the one found.
         if ($answer['ok'] === true)
         {
             $loop = g2ml_stepsAfterCycle($answer['steps']);
 
+            // A non-empty answer is the path of the circle, so report it.
             if ($loop !== '')
             {
                 $errors[] = 'In the mode ' . $mode . ', the "after" lists go in a circle: ' . $loop . '.';
@@ -1200,6 +1202,7 @@ function g2ml_stepsAfterCycle(array $steps): string
 
     $edges = array(); // Identity => identities it comes after.
 
+    // Build the edges: for each step, the identities of the steps its "after" list names that run in this mode.
     foreach ($steps as $step)
     {
         $edges[$step['stepID']] = array();
@@ -1225,6 +1228,7 @@ function g2ml_stepsAfterCycle(array $steps): string
         $stack = array(array($start, 0)); // Pairs: identity, next edge to try.
         $path  = array();                 // The identities being followed.
 
+        // Work on the entry on top of the stack: reach it, finish it, or follow its next edge.
         while (count($stack) > 0)
         {
             $top  = count($stack) - 1;
@@ -1624,6 +1628,7 @@ function g2ml_stepsClassifyStatement(string $masked, string $raw, string $contex
                 $add('insert_plain');
             }
 
+            // An insert with no ON DUPLICATE KEY UPDATE has nothing more to classify.
             return;
         }
 
@@ -1637,6 +1642,7 @@ function g2ml_stepsClassifyStatement(string $masked, string $raw, string $contex
             }
         }
 
+        // An insert whose duplicate values are changed (or left alone) has nothing more to classify.
         return;
     }
 
@@ -1710,6 +1716,7 @@ function g2ml_stepsClassifyStatement(string $masked, string $raw, string $contex
             $add('create_table_unguarded');
         }
 
+        // A table creation is fully classified here.
         return;
     }
 
@@ -1724,6 +1731,7 @@ function g2ml_stepsClassifyStatement(string $masked, string $raw, string $contex
             $add('create_view_unguarded');
         }
 
+        // A view creation is fully classified here.
         return;
     }
 
@@ -1734,6 +1742,7 @@ function g2ml_stepsClassifyStatement(string $masked, string $raw, string $contex
             return;
         }
 
+        // An index creation that is not guarded is reported, and then it has nothing more to classify.
         $add('add_unguarded');
         return;
     }
@@ -1789,6 +1798,7 @@ function g2ml_stepsClassifyAlterTable(string $text, string $context, callable $a
             $add('add_unguarded');
         }
 
+        // Remember that something was recognised in this ALTER TABLE statement.
         $any = true;
     }
 
@@ -1960,6 +1970,7 @@ function g2ml_stepsTableRefs(string $references): array
                 $outside = $outside . '(';
             }
 
+            // Count one level deeper into brackets and go on to the next character.
             $depth = $depth + 1;
             continue;
         }
@@ -1973,6 +1984,7 @@ function g2ml_stepsTableRefs(string $references): array
                 $outside = $outside . ')';
             }
 
+            // Go on to the next character; the closing bracket itself has been handled.
             continue;
         }
 
@@ -2035,6 +2047,7 @@ function g2ml_stepsTablesInStatement(string $kept): array
             $answer['created'][] = $table;
         }
 
+        // Give back the name of the table the statement created.
         return $answer;
     }
 
@@ -2056,6 +2069,7 @@ function g2ml_stepsTablesInStatement(string $kept): array
                 $answer['changed'][] = $table;
             }
 
+            // Give back the table the statement named.
             return $answer;
         }
     }
@@ -2079,6 +2093,7 @@ function g2ml_stepsTablesInStatement(string $kept): array
             $answer['changed'] = g2ml_stepsTableRefs($matches[1]);
         }
 
+        // Give back the answer for a DROP TABLE statement.
         return $answer;
     }
 
@@ -2232,6 +2247,7 @@ function g2ml_stepsScanFile(string $path): array
                 $dropped[$name][] = $index; // Remember where.
             }
 
+            // This routine statement is fully handled, so go on to the next statement.
             continue;
         }
 
@@ -2352,6 +2368,7 @@ function g2ml_stepsScanFile(string $path): array
     sort($kept, SORT_STRING);
     sort($droppedOther, SORT_STRING);
 
+    // Fill in the answer with everything found.
     $answer['ok']                     = true;
     $answer['statements']             = count($statements);
     $answer['categories']             = $found;

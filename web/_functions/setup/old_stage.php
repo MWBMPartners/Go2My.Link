@@ -1150,6 +1150,7 @@ function g2ml_oldStageDoMove(array $context, mysqli $new, array $state): array
             return g2ml_oldStageAnswer(422, 'Choose the account that will own the old links that belong to no organisation, or to an organisation with no administrator.'); // Said.
         }
 
+        // Remember the chosen owner, start at the first file, clear the count of history rows still to move, and set the phase to "move".
         $state['links_owner'] = $owner;
         $state['move_index']  = 0;
         $state['history_left'] = null;
@@ -1245,6 +1246,7 @@ function g2ml_oldStageDoMove(array $context, mysqli $new, array $state): array
         }
     }
 
+    // All files are done, so record that the move has finished.
     $state['phase'] = 'moved';
 
     if (g2ml_oldStageSave($context, $state) !== true) // Not kept: the next press finds every file done and tries again.

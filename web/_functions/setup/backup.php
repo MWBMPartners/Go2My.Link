@@ -942,6 +942,7 @@ function g2ml_backupUnit(mysqli $db, string $folder, array &$state, int $at, arr
             $keyColumns[] = array('name' => $column, 'form' => $forms[$column]);
         }
 
+        // Read the row with the highest key, to find where the table ends.
         $newest = g2ml_backupRows($db, 'SELECT ' . g2ml_backupSelectList($keyColumns) . ' FROM ' . g2ml_backupName($name) . ' ORDER BY ' . implode(', ', $keyList) . ' LIMIT 1');
 
         if (count($newest) === 0) // An empty table.
@@ -1001,6 +1002,7 @@ function g2ml_backupUnit(mysqli $db, string $folder, array &$state, int $at, arr
         {
             $top = ''; // A later part needs its own top.
 
+            // A later part of a table file needs its own top; the first part (nothing written yet) gets the header.
             if ($table['partRaw'] === 0)
             {
                 $top = g2ml_backupHeader($name, $table['part']);
@@ -1014,6 +1016,7 @@ function g2ml_backupUnit(mysqli $db, string $folder, array &$state, int $at, arr
                 $table['after'][] = g2ml_backupLiteral($db, $batch['last'][$column], $forms[$column]);
             }
 
+            // Count the rows written in this piece.
             $table['rowsSaved'] += $batch['rows'];
 
             if ($table['partRaw'] >= $opts['partBytes']) // Full.
@@ -1094,6 +1097,7 @@ function g2ml_backupAnswer(string $status, string $message, ?array $state = null
         return $answer;
     }
 
+    // Copy the run's identity, warnings and timing into the answer.
     $answer['runID']       = $state['runID'];
     $answer['kind']        = $state['kind'];
     $answer['warnings']    = $state['warnings'];
@@ -1105,6 +1109,7 @@ function g2ml_backupAnswer(string $status, string $message, ?array $state = null
     {
         $answer['rowsSaved'] += $table['rowsSaved'];
 
+        // Count the table as done when its stage says so.
         if ($table['stage'] === 'done')
         {
             $answer['tablesDone']++;
@@ -1187,6 +1192,7 @@ function g2ml_backupOptions(array $options): array
         }
     }
 
+    // A test may supply a hook that stops the request part way; keep it only if it can be called.
     if (isset($options['faultHook']) && is_callable($options['faultHook']))
     {
         $clean['faultHook'] = $options['faultHook'];
@@ -1266,6 +1272,7 @@ function g2ml_backupStart(mysqli $db, string $copyRoot, string $kind, array $tab
                     }
                 }
 
+                // Add the tables that depend on the chosen ones to the list to save.
                 $wanted = g2ml_backupWithChildren($db, array_keys($chosen), $present);
             }
 
@@ -1284,11 +1291,13 @@ function g2ml_backupStart(mysqli $db, string $copyRoot, string $kind, array $tab
             $runID  = gmdate('Ymd-His') . '-' . bin2hex(random_bytes(6)); // Unguessable.
             $folder = g2ml_backupRunFolder($copyRoot, $runID);
 
+            // Stop with a failure when the folder for this backup cannot be made.
             if (g2ml_backupMakeFolder($folder) !== true)
             {
                 return g2ml_backupAnswer('failed', 'The backup folder could not be made. Check that _backups can be written to.');
             }
 
+            // The record of this backup, as it is at the start.
             $state = array(
                 'runID'       => $runID,
                 'kind'        => $kind,
@@ -1310,9 +1319,11 @@ function g2ml_backupStart(mysqli $db, string $copyRoot, string $kind, array $tab
                     return g2ml_backupAnswer('failed', 'A table has a name this tool cannot use in a file name. Export the database in phpMyAdmin instead.');
                 }
 
+                // Start a fresh record for this table, numbered from 1.
                 $state['tables'][] = g2ml_backupResetTable($folder, array('name' => $table, 'number' => $index + 1));
             }
 
+            // Write the record of the new backup to its folder.
             g2ml_backupSaveState($folder, $state);
 
             return g2ml_backupAnswer('running', 'The backup has started.', $state);
@@ -1322,6 +1333,7 @@ function g2ml_backupStart(mysqli $db, string $copyRoot, string $kind, array $tab
     {
         g2ml_serverLog('[Go2My.Link] backup could not start, code ' . (int) $problem->getCode()); // No text: it may quote data.
 
+        // Any failure above is reported without detail, because the text may quote data.
         return g2ml_backupAnswer('failed', 'The backup could not be started. Check the database connection and that _backups can be written to.');
     }
 }
@@ -1345,8 +1357,10 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
         return g2ml_backupAnswer('refused', 'Only the live site can make a backup of the live data.');
     }
 
+    // Find the folder of this run.
     $folder = g2ml_backupRunFolder($copyRoot, $runID);
 
+    // Refuse when the run has no folder.
     if ($folder === '' || !is_dir($folder))
     {
         return g2ml_backupAnswer('refused', 'There is no such backup.');
@@ -1354,14 +1368,17 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
 
     $lock = g2ml_backupLock($folder); // One request at a time.
 
+    // Say so when another request holds the lock on this backup.
     if ($lock === null)
     {
         return g2ml_backupAnswer('busy', 'Another request is working on this backup. Try again in a moment.', g2ml_backupReadState($folder));
     }
 
+    // Read the settings and the record of this backup.
     $opts  = g2ml_backupOptions($options);
     $state = g2ml_backupReadState($folder);
 
+    // Do the work under the lock, and report a failure as a failed backup.
     try
     {
         if ($state === null)
@@ -1390,6 +1407,7 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
             {
                 $at = -1; // The first table not finished.
 
+                // Find the first table that is not finished.
                 foreach ($state['tables'] as $index => $table)
                 {
                     if ($table['stage'] !== 'done')
@@ -1408,6 +1426,7 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
                             $path = $folder . DIRECTORY_SEPARATOR . $file['name'];
                             clearstatcache(true, $path);
 
+                            // A file that is missing or the wrong size means the backup cannot be trusted.
                             if (!is_file($path) || filesize($path) !== $file['bytes'])
                             {
                                 throw new RuntimeException('missing');
@@ -1424,12 +1443,14 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
                         }
                     }
 
+                    // Record the backup as complete.
                     $state['status']      = 'complete';
                     $state['message']     = 'The backup is complete. It is kept for seven days.';
                     $state['completedAt'] = time();
                     $state['updatedAt']   = time();
                     g2ml_backupSaveState($folder, $state);
 
+                    // Give back the finished answer.
                     return g2ml_backupAnswer('complete', $state['message'], $state);
                 }
 
@@ -1443,11 +1464,13 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
                 $state['updatedAt'] = time();
                 g2ml_backupSaveState($folder, $state);
 
+                // Give up when the same piece has been cut off more than six times.
                 if ($state['tries'] > 6)
                 {
                     throw new RuntimeException('stuck');
                 }
 
+                // Start from the normal batch sizes.
                 $unitOpts = $opts;
 
                 if ($state['tries'] > 1) // It was cut off last time: try a smaller batch.
@@ -1456,6 +1479,7 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
                     $unitOpts['chunkBytes'] = max(1, $opts['chunkBytes'] >> ($state['tries'] - 1));
                 }
 
+                // Do one piece of work on the table.
                 g2ml_backupUnit($db, $folder, $state, $at, $unitOpts);
 
                 if ($opts['faultHook'] !== null) // Tests stop the request here: work done, not yet recorded.
@@ -1465,6 +1489,7 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
 
                 $remove = ''; // An unfinished file that is no longer needed.
 
+                // Note any file that is no longer needed, and take it off the record.
                 if (isset($state['remove']))
                 {
                     $remove = $state['remove'];
@@ -1475,11 +1500,13 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
                 $state['updatedAt'] = time();
                 g2ml_backupSaveState($folder, $state);
 
+                // Delete the file that is no longer needed, now that the record is saved.
                 if ($remove !== '')
                 {
                     @unlink($remove);
                 }
 
+                // Count the piece as done.
                 $units++;
             }
         });
@@ -1501,6 +1528,7 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
             $state['status']  = 'failed';
             $state['message'] = $messages[$reason];
 
+            // Try to save the failed state; if that fails too, only say so in the server log.
             try
             {
                 g2ml_backupSaveState($folder, $state);
@@ -1510,6 +1538,7 @@ function g2ml_backupStep(mysqli $db, string $copyRoot, string $runID, array $opt
                 g2ml_serverLog('[Go2My.Link] backup failure could not be recorded');
             }
 
+            // Give back the failed answer.
             return g2ml_backupAnswer('failed', $state['message'], $state);
         }
 
@@ -1536,11 +1565,13 @@ function g2ml_backupStatus(string $copyRoot, string $runID): array
     $folder = g2ml_backupRunFolder($copyRoot, $runID);
     $state  = null;
 
+    // Read the record only when the run has a folder.
     if ($folder !== '')
     {
         $state = g2ml_backupReadState($folder);
     }
 
+    // Refuse when there is no record of this run.
     if ($state === null)
     {
         return g2ml_backupAnswer('refused', 'There is no such backup.');
@@ -1561,6 +1592,7 @@ function g2ml_backupList(string $copyRoot): array
     $list  = array();
     $found = glob(g2ml_backupBaseFolder($copyRoot) . DIRECTORY_SEPARATOR . '*', GLOB_ONLYDIR);
 
+    // Give back an empty list when the folder could not be listed.
     if (!is_array($found))
     {
         return $list;
@@ -1568,10 +1600,12 @@ function g2ml_backupList(string $copyRoot): array
 
     rsort($found, SORT_STRING); // The names start with the time.
 
+    // Look at each backup folder, newest first.
     foreach ($found as $folder)
     {
         $status = g2ml_backupStatus($copyRoot, basename($folder));
 
+        // Keep only backups that have a run number.
         if ($status['runID'] !== '')
         {
             $list[] = $status;
@@ -1597,6 +1631,7 @@ function g2ml_backupDownloadAllowed(mixed $grant, int $now): bool
         return false;
     }
 
+    // How many seconds ago the password was typed.
     $age = $now - (int) $grant['password_typed_at'];
 
     return ((int) $grant['password_typed_at'] > 0 && $age >= 0 && $age <= G2ML_BACKUP_PASSWORD_SECONDS);
@@ -1617,26 +1652,31 @@ function g2ml_backupDownloadFile(string $copyRoot, string $runID, string $name, 
     $answer = array('ok' => false, 'message' => 'That file cannot be downloaded.', 'path' => '', 'name' => '', 'bytes' => 0);
     $now    = time();
 
+    // Use the time given in the options, when there is one, in place of the real time.
     if (isset($options['now']) && is_int($options['now']))
     {
         $now = $options['now'];
     }
 
+    // Refuse on a site that is not the live one.
     if (g2ml_backupRefusedHere($options))
     {
         $answer['message'] = 'Only the live site can download a backup of the live data.';
         return $answer;
     }
 
+    // Refuse when the password was not typed recently enough.
     if (g2ml_backupDownloadAllowed($grant, $now) !== true)
     {
         $answer['message'] = 'Type your password again to download a backup.';
         return $answer;
     }
 
+    // Find the folder of this run and read its record when it has one.
     $folder = g2ml_backupRunFolder($copyRoot, $runID);
     $state  = null;
 
+    // Read the record only when the run has a folder.
     if ($folder !== '')
     {
         $state = g2ml_backupReadState($folder);
@@ -1700,9 +1740,11 @@ function g2ml_backupDeleteExpired(string $copyRoot, ?int $now = null): array
         $now = time();
     }
 
+    // Count what is removed and what could not be.
     $report = array('removed' => 0, 'failed' => 0);
     $found  = glob(g2ml_backupBaseFolder($copyRoot) . DIRECTORY_SEPARATOR . '*', GLOB_ONLYDIR);
 
+    // Nothing to remove when the backup folders could not be listed.
     if (!is_array($found))
     {
         return $report;
@@ -1715,6 +1757,7 @@ function g2ml_backupDeleteExpired(string $copyRoot, ?int $now = null): array
             continue;
         }
 
+        // Read the record of this backup.
         $state = g2ml_backupReadState($folder);
 
         if ($state !== null)
@@ -1726,6 +1769,7 @@ function g2ml_backupDeleteExpired(string $copyRoot, ?int $now = null): array
             $expires = (int) filemtime($folder) + G2ML_BACKUP_KEEP_SECONDS;
         }
 
+        // Leave the backup alone while it has not yet expired.
         if ($expires > $now)
         {
             continue;
@@ -1733,6 +1777,7 @@ function g2ml_backupDeleteExpired(string $copyRoot, ?int $now = null): array
 
         $lock = g2ml_backupLock($folder); // Never under a working request.
 
+        // Skip a backup that a working request is using.
         if ($lock === null)
         {
             continue;
@@ -1748,8 +1793,10 @@ function g2ml_backupDeleteExpired(string $copyRoot, ?int $now = null): array
             }
         }
 
+        // Release the lock before removing the folder.
         fclose($lock);
 
+        // Remove the empty folder and count whether it worked.
         if (@rmdir($folder))
         {
             $report['removed']++;

@@ -72,6 +72,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour are meant to be exactly the same; old and new handlers gave identical results for 2,774 test calls with
   missing, null, empty and wrong-typed fields, and the front controller's code (comments aside) is unchanged. The saved
   house-style list went down from 14,223 to 14,005.
+- 🔄 Piece 10a: eleven files in `web/_functions/setup/` (`backup.php`, `ledger.php`, `old_import_gate.php`,
+  `old_source_copy.php`, `old_source_fit.php`, `old_stage.php`, `old_stage_screens.php`, `plan_engine.php`,
+  `sql_runner.php`, `steps_manifest.php` and `upgrade_screens.php`) now follow the house style completely (D-053,
+  D-156): a comment on every group of lines (986 added; nothing else was wrong in them). Only comment lines were added,
+  and the code itself, every SQL statement and every message are unchanged (checked by comparing the code with the
+  comments left out, before and after). The saved house-style list went down from 14,223 to 13,237.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

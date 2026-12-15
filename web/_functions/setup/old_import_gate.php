@@ -143,11 +143,13 @@ function g2ml_oldImportDecide(array $facts): array
     // The lock file must be known for certain, either way.
     $lockState = '';
 
+    // Take the lock state from the facts when it is given as text.
     if (isset($facts['lock_state']) && is_string($facts['lock_state']))
     {
         $lockState = $facts['lock_state'];
     }
 
+    // Refuse when the lock state is neither "absent" nor "present", because the site cannot be told apart from an unfinished install.
     if ($lockState !== 'absent' && $lockState !== 'present')
     {
         $refused['reason'] = 'lock_unknown';
@@ -164,13 +166,16 @@ function g2ml_oldImportDecide(array $facts): array
     // The way the request came in: the command line, or the web (the default and stricter).
     $channel = 'web';
 
+    // Take the channel from the facts when it is given as text.
     if (isset($facts['channel']) && is_string($facts['channel']))
     {
         $channel = $facts['channel'];
     }
 
+    // Assume the request has not proved itself until a check below says it has.
     $channelOk = false;
 
+    // A command-line run counts as proved; a web run counts only with the install token, HTTPS and a live (not test) copy.
     if ($channel === 'command_line')
     {
         $channelOk = true;
@@ -196,6 +201,7 @@ function g2ml_oldImportDecide(array $facts): array
         return $refused;
     }
 
+    // The account that is asking.
     $user = $facts['user'];
 
     // Each of these must be exactly the safe value; a missing key is doubt.
@@ -205,45 +211,53 @@ function g2ml_oldImportDecide(array $facts): array
         return $refused;
     }
 
+    // Refuse an account that is erased (or whose state is not stated), because an erased account is only an empty shell.
     if (!isset($user['is_erased']) || $user['is_erased'] !== false)
     {
         $refused['reason'] = 'erased';
         return $refused;
     }
 
+    // Refuse an account that is not active (or whose state is not stated).
     if (!isset($user['is_active']) || $user['is_active'] !== true)
     {
         $refused['reason'] = 'inactive';
         return $refused;
     }
 
+    // Refuse an account that is suspended (or whose state is not stated).
     if (!isset($user['is_suspended']) || $user['is_suspended'] !== false)
     {
         $refused['reason'] = 'suspended';
         return $refused;
     }
 
+    // Refuse an account that is locked out (or whose state is not stated).
     if (!isset($user['is_locked_out']) || $user['is_locked_out'] !== false)
     {
         $refused['reason'] = 'locked_out';
         return $refused;
     }
 
+    // Start with no clock, no earlier step and no typed password, and the longest window allowed.
     $now        = 0;
     $reauthAt   = 0;
     $typedAt    = 0;
     $maxMinutes = G2ML_OLD_IMPORT_REAUTH_MINUTES;
 
+    // Take the time from the facts when it is a whole number.
     if (isset($facts['now']) && is_int($facts['now']))
     {
         $now = $facts['now'];
     }
 
+    // Take the time of the last step from the facts when it is a whole number.
     if (isset($facts['reauth_at']) && is_int($facts['reauth_at']))
     {
         $reauthAt = $facts['reauth_at'];
     }
 
+    // Take the time the password was typed from the facts when it is a whole number.
     if (isset($facts['typed_at']) && is_int($facts['typed_at']))
     {
         $typedAt = $facts['typed_at'];
@@ -262,6 +276,7 @@ function g2ml_oldImportDecide(array $facts): array
         return $refused;
     }
 
+    // Assume the password is not fresh until one of the two cases below shows it is.
     $fresh = false;
 
     if (isset($facts['password_ok']) && $facts['password_ok'] === true)
@@ -276,6 +291,7 @@ function g2ml_oldImportDecide(array $facts): array
         $fresh = true;
     }
 
+    // Refuse when the password is not fresh.
     if (!$fresh)
     {
         $refused['reason'] = 'password_not_fresh';
@@ -308,6 +324,7 @@ function g2ml_oldImportLockState(string $lockFile): string
     // Not there is believed only when its folder can be looked into.
     $folder = dirname($lockFile);
 
+    // Report "unknown" when the lock file's folder cannot be looked into.
     if (!is_dir($folder) || !is_readable($folder) || !is_executable($folder))
     {
         return 'unknown';
@@ -327,14 +344,17 @@ function g2ml_oldImportCount(mysqli $db, string $sql): ?int
 {
     $result = $db->query($sql);
 
+    // Report no number when the query did not give a result.
     if (!($result instanceof mysqli_result))
     {
         return null;
     }
 
+    // Read the single value of the answer, then free the result.
     $row = $result->fetch_row();
     $result->free();
 
+    // Report no number when no value came back.
     if (!is_array($row) || !isset($row[0]))
     {
         return null;
@@ -390,6 +410,7 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
     // The clock is the server's own. A 'now' in the request is not believed.
     $now = time();
 
+    // Start with the facts "unknown", so any fault later leaves the request refused.
     $facts = [
         'database_ok' => false,
         'lock_state'  => g2ml_oldImportLockState($lockFile),
@@ -403,6 +424,7 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
         'max_minutes' => G2ML_OLD_IMPORT_REAUTH_MINUTES,
     ];
 
+    // Take the yes/no proofs from the request, only when each is a real true or false.
     foreach (['install_token_ok', 'https', 'test_copy'] as $key)
     {
         if (isset($request[$key]) && is_bool($request[$key]))
@@ -411,11 +433,13 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
         }
     }
 
+    // Work out the channel from the request and the way PHP is running.
     if (isset($request['channel']) && is_string($request['channel']))
     {
         $facts['channel'] = g2ml_oldImportChannel($request['channel'], PHP_SAPI);
     }
 
+    // Take the time values from the request, only when each is a whole number.
     foreach (['reauth_at', 'typed_at', 'max_minutes'] as $key)
     {
         if (isset($request[$key]) && is_int($request[$key]))
@@ -429,18 +453,22 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
         // The connection must be on the site's own database.
         $siteDatabase = '';
 
+        // The name of the site's own database, as the request gave it.
         if (isset($request['site_database']) && is_string($request['site_database']))
         {
             $siteDatabase = $request['site_database'];
         }
 
+        // Ask the connection which database it is using.
         $current = $db->query('SELECT DATABASE()');
 
+        // Stop with the facts as they are when that question got no answer.
         if (!($current instanceof mysqli_result))
         {
             return $facts;
         }
 
+        // Read the database name and free the result.
         $currentRow = $current->fetch_row();
         $current->free();
 
@@ -449,11 +477,13 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
             return $facts; // database_ok stays false: refused.
         }
 
+        // The connection is on the site's own database, so it can be trusted.
         $facts['database_ok'] = true;
 
         // Is the import's own record table there? (None means no account came from the import.)
         $mapTables = g2ml_oldImportCount($db, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblLegacyImportMap'");
 
+        // Stop when the number of record tables could not be read.
         if ($mapTables === null)
         {
             return $facts;
@@ -469,8 +499,10 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
             $sql .= " AND NOT EXISTS (SELECT 1 FROM `tblLegacyImportMap` AS `m` WHERE `m`.`legacyTable` = 'tblCustomers' COLLATE utf8mb4_bin AND `m`.`newKey` = CAST(`u`.`userUID` AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin)";
         }
 
+        // Count the accounts that did not come from the import.
         $facts['other_rows'] = g2ml_oldImportCount($db, $sql);
 
+        // Stop when that count could not be read.
         if ($facts['other_rows'] === null)
         {
             return $facts;
@@ -481,25 +513,30 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
         {
             $channelOk = ($facts['channel'] === 'command_line');
 
+            // A first install may be allowed by the web proofs as well as by the command line.
             if (!$channelOk && isset($facts['install_token_ok'], $facts['https'], $facts['test_copy']) && $facts['install_token_ok'] === true && $facts['https'] === true && $facts['test_copy'] === false)
             {
                 $channelOk = true;
             }
 
+            // A first install that has proved itself needs no account, so stop here.
             if ($channelOk)
             {
                 return $facts;
             }
         }
 
+        // The account to look up, by number or by name.
         $userUID  = 0;
         $username = '';
 
+        // Take the account number from the request when it is a whole number.
         if (isset($request['user_uid']) && is_int($request['user_uid']))
         {
             $userUID = $request['user_uid'];
         }
 
+        // Take the user name from the request when it is text.
         if (isset($request['username']) && is_string($request['username']))
         {
             $username = $request['username'];
@@ -510,10 +547,12 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
             return $facts; // Nobody named: refused.
         }
 
+        // Build the query that reads the account and its state.
         $sql = 'SELECT `u`.`userUID`, `u`.`username`, `u`.`passwordHash`, `u`.`isActive`, `u`.`isSuspended`, '
             . g2ml_effectiveRoleSQL('u') . ' AS `effectiveRole`, (`u`.`lockedUntil` IS NOT NULL AND `u`.`lockedUntil` > NOW()) AS `lockedNow`'
             . ' FROM `tblUsers` AS `u` WHERE ';
 
+        // Look the account up by number when one was given, otherwise by name.
         if ($userUID > 0)
         {
             $sql .= '`u`.`userUID` = ? LIMIT 1';
@@ -523,13 +562,16 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
             $sql .= '`u`.`username` = ? LIMIT 1';
         }
 
+        // Prepare the query.
         $statement = $db->prepare($sql);
 
+        // Stop when the query could not be prepared.
         if (!($statement instanceof mysqli_stmt))
         {
             return $facts;
         }
 
+        // Bind the number or the name.
         if ($userUID > 0)
         {
             $statement->bind_param('i', $userUID);
@@ -539,24 +581,29 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
             $statement->bind_param('s', $username);
         }
 
+        // Run the query, and stop when it fails.
         if ($statement->execute() !== true)
         {
             $statement->close();
             return $facts;
         }
 
+        // Get the result.
         $found = $statement->get_result();
 
+        // Stop when there is no result.
         if (!($found instanceof mysqli_result))
         {
             $statement->close();
             return $facts;
         }
 
+        // Read the account and free what the query used.
         $account = $found->fetch_assoc();
         $found->free();
         $statement->close();
 
+        // Use a dummy hash unless a real account is found, so a missing account takes as long to check as a real one.
         $hash = G2ML_OLD_IMPORT_DUMMY_HASH;
 
         if (is_array($account))
@@ -564,6 +611,7 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
             // An erased account is an empty shell: no password and a "[erased-N]" name.
             $erased = ((string) $account['passwordHash'] === '' || str_starts_with((string) $account['username'], '[erased-'));
 
+            // Record what is known about the account.
             $facts['user'] = [
                 'is_global_admin' => ((string) $account['effectiveRole'] === 'GlobalAdmin'),
                 'is_active'       => ((int) $account['isActive'] === 1),
@@ -572,6 +620,7 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
                 'is_locked_out'   => ((int) $account['lockedNow'] === 1),
             ];
 
+            // Only an account that is not erased has a password hash to check against.
             if (!$erased)
             {
                 $hash = (string) $account['passwordHash'];
@@ -637,6 +686,7 @@ function g2ml_oldImportReauthenticate(mysqli $db, string $lockFile, string $site
     // The web channel with no first-install proof: only the global-administrator route can say yes.
     $decision = g2ml_oldImportAllowed($db, $lockFile, ['site_database' => $siteDatabase, 'channel' => 'web', 'user_uid' => $userUID, 'password' => $password]);
 
+    // Allow it only when the global-administrator route said yes.
     if ($decision['allowed'] === true && $decision['mode'] === 'global_admin')
     {
         return ['ok' => true, 'reauth_at' => $decision['reauth_at'], 'typed_at' => $decision['typed_at'], 'message' => ''];
