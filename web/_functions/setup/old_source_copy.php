@@ -1093,7 +1093,7 @@ function g2ml_oldCopyNewerFields(string $table, bool $isHistory, array $state): 
         'note'       => null,
     ];
 
-    // The history table also gets its changed key and cut-off time.
+    // The history table also clears its changed-rows place and gets a new cut-off time for changed rows.
     if ($isHistory)
     {
         $fields['changedKey']   = null;
@@ -1383,13 +1383,13 @@ function g2ml_oldCopyPrepareNewSide(mysqli $new): array
     {
         $before = g2ml_oldCopyNewQuery($new, 'SELECT @@session.time_zone AS `zoneNow`, @@session.sql_mode AS `modeNow`');
 
-        // Keep them only when they are plain values.
+        // Read them when the question was answered.
         if ($before['ok'] === true && count($before['rows']) > 0)
         {
             $zone = (string) $before['rows'][0]['zoneNow'];
             $mode = (string) $before['rows'][0]['modeNow'];
 
-            // Remember them for this connection.
+            // Remember them for this connection, only when they are plain values.
             if (preg_match('/^[A-Za-z0-9_\/+:\-]{1,64}$/D', $zone) === 1 && preg_match('/^[A-Z0-9_,]{0,500}$/D', $mode) === 1)
             {
                 $saved[$id] = ['time_zone' => $zone, 'sql_mode' => $mode];
@@ -1627,7 +1627,7 @@ function g2ml_oldCopyLoadStates(mysqli $new, string $tempDb): array
     {
         $sourceRows = null;
 
-        // Take the rough row count when it is known.
+        // Take the expected row count when it is known.
         if ($row['sourceRows'] !== null)
         {
             $sourceRows = (int) $row['sourceRows'];
@@ -2666,7 +2666,7 @@ function g2ml_oldCopyHistoryBatch(mysqli $old, mysqli $new, string $oldDb, strin
             return g2ml_oldCopyResult(false, false, $table, 0, 'A history number is too large for the changed-rows pass to step through. Copy the history again from the start.');
         }
 
-        // Read after the start of the range and up to its end.
+        // Read from the start of the range (inclusive) up to its end.
         $afterKey = $window['after'];
         $upTo     = $window['upTo'];
     }
@@ -3426,19 +3426,19 @@ function g2ml_oldCopyCompare(mysqli $old, mysqli $new, string $oldDb, string $te
             return $failure;
         }
 
-        // Work out how many rows are gone from the old database and how many are not yet copied.
+        // Work out, from the two row counts only, how many rows are gone from the old database and how many are not yet copied.
         $copyRows = (int) $copyNum['rows'][0]['rowCount'];
         $oldRows  = $oldNum['count'];
         $gone     = 0;
         $missing  = 0;
 
-        // Rows in the copy that are not in the old database are gone from it.
+        // When the copy holds more rows than the old table, the difference is counted as gone from the old database.
         if ($copyRows > $oldRows)
         {
             $gone = $copyRows - $oldRows;
         }
 
-        // Rows in the old database that are not in the copy are not yet copied.
+        // When the old table holds more rows than the copy, the difference is counted as not yet copied.
         if ($oldRows > $copyRows)
         {
             $missing = $oldRows - $copyRows;

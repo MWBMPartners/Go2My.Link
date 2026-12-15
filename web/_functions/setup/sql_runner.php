@@ -971,7 +971,7 @@ function g2ml_sqlStatementKind(string $sql, bool $readExecutable = true): string
     // The kinds that are a single word.
     $oneWord = array('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'SET', 'CALL', 'USE', 'TRUNCATE', 'GRANT', 'REVOKE', 'COMMIT', 'ROLLBACK', 'START', 'BEGIN', 'DO', 'LOAD', 'LOCK', 'UNLOCK', 'ANALYZE', 'OPTIMIZE', 'RENAME', 'SHOW', 'PREPARE', 'EXECUTE', 'DEALLOCATE');
 
-    // Give back the single word kind.
+    // Give back a one-word kind; LOAD and START are given with their second word below.
     if (in_array($first, $oneWord, true) && $first !== 'LOAD' && $first !== 'START')
     {
         return $first;
@@ -1468,7 +1468,7 @@ function g2ml_sqlRunOne(mysqli $db, string $sql): int
             {
                 $number = mysqli_errno($db);
 
-                // A failed move to the next result gives its error number.
+                // Say "unknown" (minus one) when the error number is zero.
                 if ($number === 0)
                 {
                     return -1;
@@ -2389,7 +2389,7 @@ function g2ml_sqlSafetyScan(array $statements): array
         $kind      = g2ml_sqlStatementKind($sql);
         $isRoutine = in_array($kind, array('CREATE PROCEDURE', 'CREATE FUNCTION', 'CREATE TRIGGER', 'CREATE EVENT', 'CREATE AGGREGATE', 'ALTER EVENT', 'ALTER PROCEDURE', 'ALTER FUNCTION'), true);
 
-        // A version-gated comment is read both ways.
+        // Read the statement as a server that runs its executable comments does.
         $readings = array(g2ml_sqlMaskLiterals($sql, true));
 
         // A version-gated comment is read both ways.

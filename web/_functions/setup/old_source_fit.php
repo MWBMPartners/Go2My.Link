@@ -825,7 +825,7 @@ function g2ml_oldSourceFitCheck(array $catalogue, array $list, array $acceptedCo
                 continue;
             }
 
-            // Skip a column the list wants.
+            // Note the column as not read and left behind.
             $result['ignored_columns'][] = ['table' => (string) $table, 'column' => (string) $column, 'old_type' => (string) $found['column_type']];
 
             // Only the tables that hold a switch are looked at further.

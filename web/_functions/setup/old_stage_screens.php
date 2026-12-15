@@ -371,7 +371,7 @@ function g2ml_oldStageReport(array $context, array $state): string
     {
         $fields = '';
 
-        // The old database user can write, so warn about it and ask for the person's agreement.
+        // The old database user may do more than read (or its rights could not be read), so warn about it and ask for the person's agreement.
         if ($report['can_write'] === true)
         {
             $html   .= '<div class="problem"><p>The old database user may do more than read (or its rights could not be read). The wizard only reads, but a user that may only read is safer.</p></div>';

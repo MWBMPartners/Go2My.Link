@@ -1002,7 +1002,7 @@ function g2ml_backupUnit(mysqli $db, string $folder, array &$state, int $at, arr
         {
             $top = ''; // A later part needs its own top.
 
-            // A later part of a table file needs its own top; the first part (nothing written yet) gets the header.
+            // Every part of a table file starts with its own header, written when nothing is in that part yet.
             if ($table['partRaw'] === 0)
             {
                 $top = g2ml_backupHeader($name, $table['part']);

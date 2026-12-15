@@ -499,7 +499,7 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
             $sql .= " AND NOT EXISTS (SELECT 1 FROM `tblLegacyImportMap` AS `m` WHERE `m`.`legacyTable` = 'tblCustomers' COLLATE utf8mb4_bin AND `m`.`newKey` = CAST(`u`.`userUID` AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin)";
         }
 
-        // Count the accounts that did not come from the import.
+        // Count the accounts that are neither global administrators nor brought in by the import.
         $facts['other_rows'] = g2ml_oldImportCount($db, $sql);
 
         // Stop when that count could not be read.
