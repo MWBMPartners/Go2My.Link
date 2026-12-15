@@ -51,7 +51,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -79,11 +88,13 @@ function g2ml_apiWantsXml(array $get, string $acceptHeader): bool
     // 1) An explicit "?format=xml" wins outright.
     $formatParameter = '';
 
+    // Take the format value only when it was given as text.
     if (isset($get['format']) && is_string($get['format']))
     {
         $formatParameter = strtolower(trim($get['format']));
     }
 
+    // An explicit request for XML is answered with XML.
     if ($formatParameter === 'xml')
     {
         return true;
@@ -92,11 +103,13 @@ function g2ml_apiWantsXml(array $get, string $acceptHeader): bool
     // 2) Otherwise honour an Accept header that names an XML media type.
     $normalisedAccept = strtolower($acceptHeader);
 
+    // An Accept header that names application/xml asks for XML.
     if (str_contains($normalisedAccept, 'application/xml'))
     {
         return true;
     }
 
+    // An Accept header that names text/xml asks for XML.
     if (str_contains($normalisedAccept, 'text/xml'))
     {
         return true;
@@ -145,8 +158,10 @@ function g2ml_apiCreateWantsStructured(bool $isAjax, array $get, string $acceptH
         return true;
     }
 
+    // Start from the Accept header as given.
     $acceptForXmlCheck = $acceptHeader;
 
+    // A browser-style Accept header that names HTML is ignored when looking for XML.
     if (g2ml_apiAcceptNamesHtml($acceptHeader))
     {
         $acceptForXmlCheck = '';
@@ -174,6 +189,7 @@ function g2ml_sanitiseXmlElementName(string $key): string
 {
     $sanitised = preg_replace('/[^A-Za-z0-9_.\-]/', '_', $key);
 
+    // A name that is empty after the replacement, or whose replacement failed, becomes a plain "item".
     if ($sanitised === null || $sanitised === '')
     {
         return 'item';
@@ -182,6 +198,7 @@ function g2ml_sanitiseXmlElementName(string $key): string
     // The name must not start with a digit, hyphen or full stop.
     $firstCharacter = substr($sanitised, 0, 1);
 
+    // Put an underscore in front when the first character is not a letter or an underscore.
     if (preg_match('/[A-Za-z_]/', $firstCharacter) !== 1)
     {
         $sanitised = '_' . $sanitised;
@@ -209,6 +226,7 @@ function g2ml_scalarToXmlText(mixed $value): string
         return '';
     }
 
+    // True and false are written as the words "true" and "false".
     if (is_bool($value))
     {
         if ($value === true)
@@ -216,9 +234,11 @@ function g2ml_scalarToXmlText(mixed $value): string
             return 'true';
         }
 
+        // Any boolean that is not true is false.
         return 'false';
     }
 
+    // Text is escaped so it cannot add markup.
     if (is_string($value))
     {
         return htmlspecialchars($value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
@@ -243,6 +263,7 @@ function g2ml_arrayToXml(array $data, int $indentLevel = 1): string
     $xml    = '';
     $indent = str_repeat('    ', $indentLevel);
 
+    // Write one element for every entry of the data.
     foreach ($data as $key => $value)
     {
         if (is_int($key))
@@ -254,6 +275,7 @@ function g2ml_arrayToXml(array $data, int $indentLevel = 1): string
             $elementName = g2ml_sanitiseXmlElementName((string) $key);
         }
 
+        // A nested list becomes a nested element; anything else becomes a text element.
         if (is_array($value))
         {
             $xml = $xml . $indent . '<' . $elementName . '>' . "\n";
@@ -314,11 +336,13 @@ function g2ml_apiRespond(array $data, int $statusCode = 200): never
 {
     $acceptHeader = '';
 
+    // Take the Accept header only when the server gave it as text.
     if (isset($_SERVER['HTTP_ACCEPT']) && is_string($_SERVER['HTTP_ACCEPT']))
     {
         $acceptHeader = $_SERVER['HTTP_ACCEPT'];
     }
 
+    // Answer in XML when it was asked for, otherwise in JSON.
     if (g2ml_apiWantsXml($_GET, $acceptHeader))
     {
         http_response_code($statusCode);
@@ -332,6 +356,7 @@ function g2ml_apiRespond(array $data, int $statusCode = 200): never
         echo json_encode($data);
     }
 
+    // Nothing more is sent after the answer.
     exit;
 }
 
@@ -365,6 +390,7 @@ function g2ml_apiEnvelope(mixed $data, array $meta = []): array
         'requestId' => g2ml_generateToken(8),
     ];
 
+    // The caller's meta values are added to, and can replace, the two standard ones.
     $mergedMeta = array_merge($baseMeta, $meta);
 
     return [
@@ -584,27 +610,34 @@ function g2ml_apiMatchParamRoute(string $httpMethod, string $sanitisedRoute, arr
 {
     $segments = explode('/', $sanitisedRoute);
 
+    // A route of this kind has exactly two parts: the prefix and the code.
     if (count($segments) !== 2)
     {
         return null;
     }
 
+    // The first part is the route prefix.
     $routePrefix = $segments[0];
 
+    // Only the listed prefixes have routes with a code.
     if (!in_array($routePrefix, g2ml_apiParamRoutePrefixes(), true))
     {
         return null;
     }
 
+    // The second part is the code the visitor gave.
     $candidateCode = $segments[1];
 
+    // A code is 1 to 50 letters, digits, underscores or hyphens.
     if (preg_match('/^[A-Za-z0-9_-]{1,50}$/', $candidateCode) !== 1)
     {
         return null;
     }
 
+    // The key a route with a code is registered under.
     $paramRouteKey = $httpMethod . ' ' . $routePrefix . '/{code}';
 
+    // A route that is not registered is no match.
     if (!isset($paramRouteTable[$paramRouteKey]))
     {
         return null;
@@ -633,11 +666,13 @@ function g2ml_apiSanitiseRoute(string $rawRoute): ?string
 {
     $trimmedRoute = trim($rawRoute, '/');
 
+    // A route with nothing left after trimming is the empty route, which is allowed.
     if ($trimmedRoute === '')
     {
         return '';
     }
 
+    // Only letters, digits, slashes, underscores and hyphens are allowed; anything else is refused with null.
     if (preg_match('/^[A-Za-z0-9\/_-]+$/', $trimmedRoute) !== 1)
     {
         return null;

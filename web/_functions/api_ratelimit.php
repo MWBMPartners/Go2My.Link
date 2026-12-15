@@ -44,7 +44,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -170,13 +179,16 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
 {
     $apiKeyUID = (int) $keyRow['apiKeyUID'];
 
+    // Without a usable organisation on the key, use the default organisation.
     $keyOrgHandle = '[default]';
 
+    // Use the key's own organisation when it holds a non-empty text value.
     if (isset($keyRow['orgHandle']) && is_string($keyRow['orgHandle']) && $keyRow['orgHandle'] !== '')
     {
         $keyOrgHandle = $keyRow['orgHandle'];
     }
 
+    // Assume the daily limit is shared across the organisation until the key proves it has its own.
     $dailyLimitIsPerKeyOverride = false;
 
     // isset() already excludes null, so a separate !== null check is redundant.
@@ -248,6 +260,7 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         );
     }
 
+    // Take the number of requests in the last day, or zero when no row came back or the database failed.
     if ($dailyRow !== null && $dailyRow !== false)
     {
         $dailyCount = (int) $dailyRow['cnt'];
@@ -264,6 +277,7 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         [$apiKeyUID]
     );
 
+    // Take the number of requests in the last 60 seconds, or zero when no row came back or the database failed.
     if ($burstRow !== null && $burstRow !== false)
     {
         $burstCount = (int) $burstRow['cnt'];
@@ -273,6 +287,7 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         $burstCount = 0;
     }
 
+    // Compare the counts with the limits.
     $dailyExceeded = $dailyCount >= $dailyLimit;
     $burstExceeded = $burstCount >= $burstLimit;
 
@@ -310,8 +325,10 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         ];
     }
 
+    // How many requests are left under the tighter of the two limits.
     $remaining = min($dailyLimit - $dailyCount, $burstLimit - $burstCount);
 
+    // Never report a negative number.
     if ($remaining < 0)
     {
         $remaining = 0;
@@ -365,6 +382,7 @@ function g2ml_apiCheckPreAuthBackoff(string $ipAddress): array
 {
     $failLimit = (int) getSetting('api.preauth_fail_per_minute', 20);
 
+    // A limit of zero or less switches the check off, so the request is allowed.
     if ($failLimit <= 0)
     {
         return [
@@ -373,6 +391,7 @@ function g2ml_apiCheckPreAuthBackoff(string $ipAddress): array
         ];
     }
 
+    // Count this address's failed sign-ins (401 answers) in the last 60 seconds.
     $failRow = dbSelectOne(
         'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
         . 'WHERE ipAddress = ? AND responseCode = 401 AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)',
@@ -380,6 +399,7 @@ function g2ml_apiCheckPreAuthBackoff(string $ipAddress): array
         [$ipAddress]
     );
 
+    // Use the count, or zero when no row came back or the database failed.
     if ($failRow !== null && $failRow !== false)
     {
         $failCount = (int) $failRow['cnt'];
@@ -393,6 +413,7 @@ function g2ml_apiCheckPreAuthBackoff(string $ipAddress): array
     {
         g2ml_testCopyNoteSettingRefusal('api.preauth_fail_per_minute', $failCount); // A test copy says when live refused (D-086).
 
+        // Refuse for the next 60 seconds.
         return [
             'allowed'    => false,
             'retryAfter' => 60,
@@ -427,19 +448,24 @@ function g2ml_apiRedactRequestBody(array $body): array
         'csrf', 'sessiontoken', 'session_token',
     ];
 
+    // The copy of the body that will be returned.
     $redacted = [];
 
+    // Go through every field of the body.
     foreach ($body as $key => $value)
     {
         $lowerKey = '';
 
+        // Only text keys can be matched against the list; any other key is not sensitive.
         if (is_string($key))
         {
             $lowerKey = strtolower($key);
         }
 
+        // Assume the field is harmless until its name matches a credential-shaped word.
         $isSensitive = false;
 
+        // Check the field name against each word in turn.
         foreach ($sensitiveNeedles as $needle)
         {
             if ($lowerKey !== '' && str_contains($lowerKey, $needle))
@@ -510,8 +536,10 @@ function g2ml_apiBoundLogValue(?string $value, int $maxLength): ?string
         return null;
     }
 
+    // Remove control characters, including line breaks.
     $stripped = preg_replace('/[\x00-\x1F\x7F]/', '', $value);
 
+    // If the removal itself failed (preg_replace gave null), use an empty string.
     if ($stripped === null)
     {
         $stripped = '';
@@ -546,6 +574,7 @@ function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMetho
 {
     $encodedBody = null;
 
+    // Only a request that has a body has anything to redact and encode.
     if ($requestBody !== null)
     {
         $redactedBody = g2ml_apiRedactRequestBody($requestBody);
@@ -570,6 +599,7 @@ function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMetho
     $boundedHttpMethod = g2ml_apiBoundLogValue($httpMethod, 10);
     $boundedIpAddress  = g2ml_apiBoundLogValue($ipAddress, 45);
 
+    // Write the audit row.
     dbInsert(
         'INSERT INTO tblAPIRequestLog '
         . '(apiKeyUID, endpoint, httpMethod, responseCode, responseTimeMs, ipAddress, userAgent, requestBody) '
@@ -587,6 +617,7 @@ function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMetho
         // The same limits as the Privacy Policy (#253).
         $retentionDays = g2ml_retentionApiLogDays(getSetting('api.request_log_retention_days', 30));
 
+        // Only delete anything when the retention period is a positive number of days.
         if ($retentionDays > 0)
         {
             dbDelete(

@@ -121,7 +121,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -210,6 +219,7 @@ function _g2ml_analyticsBucketFormat(string $bucket): string
         'month' => '%Y-%m',
     ];
 
+    // A bucket name in the list gives its own date format.
     if (isset($bucketFormats[$bucket]))
     {
         return $bucketFormats[$bucket];
@@ -236,6 +246,7 @@ function _g2ml_analyticsClampLimit(int $limit, int $default, int $max): int
         return $default;
     }
 
+    // A limit above the maximum is cut down to the maximum.
     if ($limit > $max)
     {
         return $max;
@@ -271,9 +282,11 @@ function _g2ml_analyticsClickWhere(string $orgHandle, ?string $shortCode, string
         '`createdAt` <= ?',
     ];
 
+    // Start with the organisation and the two dates, each bound as text.
     $types  = 'sss';
     $params = [$orgHandle, $from, $to];
 
+    // When a short code was given, narrow the clicks to that one link.
     if ($shortCode !== null && $shortCode !== '')
     {
         $conditions[] = '`shortCode` = ?';
@@ -324,9 +337,11 @@ function _g2ml_analyticsDailyWhere(string $orgHandle, ?string $shortCode, string
         '`statDate` <= DATE(?)',
     ];
 
+    // Start with the organisation and the two dates, each bound as text.
     $types  = 'sss';
     $params = [$orgHandle, $from, $to];
 
+    // When a short code was given, narrow the totals to that one link.
     if ($shortCode !== null && $shortCode !== '')
     {
         $conditions[] = '`shortCode` = ?';
@@ -395,6 +410,7 @@ function g2ml_analyticsCountUnloggedClick(?string $orgHandle, ?string $shortCode
         return false;
     }
 
+    // Add one to today's count for this link; the first click of the day creates the row.
     try
     {
         $affected = dbUpdate(
@@ -409,6 +425,7 @@ function g2ml_analyticsCountUnloggedClick(?string $orgHandle, ?string $shortCode
     {
         g2ml_serverLog('[Go2My.Link] ERROR: the daily click count could not be added (' . get_class($countError) . ').');
 
+        // The count was not added.
         return false;
     }
 
@@ -417,6 +434,7 @@ function g2ml_analyticsCountUnloggedClick(?string $orgHandle, ?string $shortCode
     {
         g2ml_serverLog('[Go2My.Link] ERROR: the daily click count could not be added; the visitor was still sent on.');
 
+        // The count was not added, and the visitor is still sent on.
         return false;
     }
 
@@ -443,6 +461,7 @@ function g2ml_analyticsClicksOverTime(string $orgHandle, ?string $shortCode, str
     $whereClause  = _g2ml_analyticsClickWhere($orgHandle, $shortCode, $from, $to, $createdByUserUID);
     $dailyWhere   = _g2ml_analyticsDailyWhere($orgHandle, $shortCode, $from, $to, $createdByUserUID);
 
+    // The query for the logged clicks, grouped by date bucket.
     $logSql = 'SELECT DATE_FORMAT(`createdAt`, ?) AS `bucketLabel`, COUNT(*) AS `clicks` '
         . 'FROM `tblActivityLog` '
         . 'WHERE ' . $whereClause['where'] . ' '
@@ -471,6 +490,7 @@ function g2ml_analyticsClicksOverTime(string $orgHandle, ?string $shortCode, str
         // Most likely the daily table is missing: the log rows alone.
         _g2ml_analyticsDailyReadFailed('g2ml_analyticsClicksOverTime');
 
+        // Read the logged rows alone.
         $rows = dbSelect(
             $logSql . ' ORDER BY `bucketLabel` ASC',
             's' . $whereClause['types'],
@@ -478,13 +498,16 @@ function g2ml_analyticsClicksOverTime(string $orgHandle, ?string $shortCode, str
         );
     }
 
+    // If that read failed as well, there is nothing to show.
     if ($rows === false)
     {
         return [];
     }
 
+    // The list of date buckets with their click counts.
     $series = [];
 
+    // Go through each bucket the database returned.
     foreach ($rows as $row)
     {
         if ((int) $row['clicks'] <= 0)
@@ -492,6 +515,7 @@ function g2ml_analyticsClicksOverTime(string $orgHandle, ?string $shortCode, str
             continue;
         }
 
+        // Keep the bucket and its click count.
         $series[] = [
             'bucket' => (string) $row['bucketLabel'],
             'clicks' => (int) $row['clicks'],
@@ -531,6 +555,7 @@ function g2ml_analyticsTotals(string $orgHandle, ?string $shortCode, string $fro
     $whereClause = _g2ml_analyticsClickWhere($orgHandle, $shortCode, $from, $to, $createdByUserUID);
     $dailyWhere  = _g2ml_analyticsDailyWhere($orgHandle, $shortCode, $from, $to, $createdByUserUID);
 
+    // The counts taken from the logged click rows: all clicks, distinct addresses, bots, humans and unknown.
     $logColumns = 'COUNT(*) AS `loggedClicks`, '
         . 'COUNT(DISTINCT `ipAddress`) AS `uniqueIPs`, '
         . 'SUM(CASE WHEN `isBot` = 1 THEN 1 ELSE 0 END) AS `botClicks`, '
@@ -555,6 +580,7 @@ function g2ml_analyticsTotals(string $orgHandle, ?string $shortCode, string $fro
         // Most likely the daily table is missing: the log rows alone.
         _g2ml_analyticsDailyReadFailed('g2ml_analyticsTotals');
 
+        // Read the logged rows alone, with no daily totals.
         $row = dbSelectOne(
             'SELECT 0 AS `totalOnlyClicks`, ' . $logColumns . ' FROM `tblActivityLog` WHERE ' . $whereClause['where'],
             $whereClause['types'],
@@ -562,6 +588,7 @@ function g2ml_analyticsTotals(string $orgHandle, ?string $shortCode, string $fro
         );
     }
 
+    // If no row came back or the database failed, report zero for everything.
     if ($row === null || $row === false)
     {
         return [
@@ -612,6 +639,7 @@ function g2ml_analyticsTopLinks(string $orgHandle, string $from, string $to, int
     $types        = 'sss';
     $params       = [$orgHandle, $from, $to];
 
+    // A positive user number limits the ranking to links that user owns.
     if ($createdByUserUID !== null && $createdByUserUID > 0)
     {
         $userScopeSql = 'AND `shortCode` IN (SELECT `shortCode` FROM `tblShortURLs` WHERE `orgHandle` = ? AND `createdByUserUID` = ?) ';
@@ -620,6 +648,7 @@ function g2ml_analyticsTopLinks(string $orgHandle, string $from, string $to, int
         $params[]     = $createdByUserUID;
     }
 
+    // The query for the logged clicks of each short code.
     $logSql = 'SELECT `shortCode`, COUNT(*) AS `clicks` '
         . 'FROM `tblActivityLog` '
         . "WHERE `logAction` = 'redirect' AND `logStatus` = 'success' "
@@ -633,6 +662,7 @@ function g2ml_analyticsTopLinks(string $orgHandle, string $from, string $to, int
     // by all its clicks. Both halves are grouped by short code, then added.
     $dailyWhere = _g2ml_analyticsDailyWhere($orgHandle, null, $from, $to, $createdByUserUID);
 
+    // Add the logged clicks to the daily totals for each short code, most clicks first, up to the limit.
     $combinedSql = 'SELECT `combined`.`shortCode`, SUM(`combined`.`clicks`) AS `clicks` FROM ('
         . $logSql
         . ' UNION ALL '
@@ -645,6 +675,7 @@ function g2ml_analyticsTopLinks(string $orgHandle, string $from, string $to, int
         . 'ORDER BY `clicks` DESC '
         . 'LIMIT ?';
 
+    // Run the combined query.
     $rows = dbSelect(
         $combinedSql,
         $types . $dailyWhere['types'] . 'i',
@@ -656,6 +687,7 @@ function g2ml_analyticsTopLinks(string $orgHandle, string $from, string $to, int
         // Most likely the daily table is missing: rank by the log alone.
         _g2ml_analyticsDailyReadFailed('g2ml_analyticsTopLinks');
 
+        // Rank by the logged rows alone.
         $rows = dbSelect(
             $logSql . ' ORDER BY `clicks` DESC LIMIT ?',
             $types . 'i',
@@ -663,13 +695,16 @@ function g2ml_analyticsTopLinks(string $orgHandle, string $from, string $to, int
         );
     }
 
+    // If that failed as well, there is no ranking.
     if ($rows === false)
     {
         return [];
     }
 
+    // The list of short codes with their click counts.
     $topLinks = [];
 
+    // Keep each short code with its click count.
     foreach ($rows as $row)
     {
         $topLinks[] = [
@@ -706,14 +741,17 @@ function g2ml_analyticsBreakdown(string $orgHandle, ?string $shortCode, string $
 {
     $column = _g2ml_analyticsDimensionColumn($dimension);
 
+    // A dimension that is not in the fixed list gives an empty result.
     if ($column === null)
     {
         return [];
     }
 
+    // Keep the limit between 1 and 100 and build the click filter.
     $clampedLimit = _g2ml_analyticsClampLimit($limit, 10, 100);
     $whereClause  = _g2ml_analyticsClickWhere($orgHandle, $shortCode, $from, $to, $createdByUserUID);
 
+    // The query for the chosen column; its name came from the fixed list, so it is safe in the query text.
     $sql = 'SELECT `' . $column . '` AS dimensionValue, COUNT(*) AS clicks '
         . 'FROM tblActivityLog '
         . 'WHERE ' . $whereClause['where'] . ' '
@@ -722,18 +760,23 @@ function g2ml_analyticsBreakdown(string $orgHandle, ?string $shortCode, string $
         . 'ORDER BY clicks DESC '
         . 'LIMIT ?';
 
+    // Bind the filter values and the limit.
     $types  = $whereClause['types'] . 'i';
     $params = array_merge($whereClause['params'], [$clampedLimit]);
 
+    // Run the query.
     $rows = dbSelect($sql, $types, $params);
 
+    // On a database failure there is nothing to show.
     if ($rows === false)
     {
         return [];
     }
 
+    // The list of values with their click counts.
     $breakdown = [];
 
+    // Keep each value with its click count.
     foreach ($rows as $row)
     {
         $breakdown[] = [
@@ -767,6 +810,7 @@ function g2ml_analyticsScanSources(string $orgHandle, ?string $shortCode, string
 {
     $whereClause = _g2ml_analyticsClickWhere($orgHandle, $shortCode, $from, $to, $createdByUserUID);
 
+    // The query for the scans of each scan source, most scans first.
     $sql = 'SELECT scanSource, COUNT(*) AS scans '
         . 'FROM tblActivityLog '
         . 'WHERE ' . $whereClause['where'] . ' '
@@ -774,15 +818,19 @@ function g2ml_analyticsScanSources(string $orgHandle, ?string $shortCode, string
         . 'GROUP BY scanSource '
         . 'ORDER BY scans DESC';
 
+    // Run the query.
     $rows = dbSelect($sql, $whereClause['types'], $whereClause['params']);
 
+    // On a database failure there is nothing to show.
     if ($rows === false)
     {
         return [];
     }
 
+    // The list of scan sources with their scan counts.
     $scanSources = [];
 
+    // Keep each scan source with its scan count.
     foreach ($rows as $row)
     {
         $scanSources[] = [
@@ -821,9 +869,11 @@ function g2ml_analyticsApiKeyUsage(string $orgHandle, ?int $apiKeyUID, string $f
         'r.createdAt <= ?',
     ];
 
+    // Start with the organisation and the two dates, each bound as text.
     $types  = 'sss';
     $params = [$orgHandle, $from, $to];
 
+    // When one key was given, narrow the counts to that key.
     if ($apiKeyUID !== null && $apiKeyUID > 0)
     {
         $conditions[] = 'k.apiKeyUID = ?';
@@ -831,8 +881,10 @@ function g2ml_analyticsApiKeyUsage(string $orgHandle, ?int $apiKeyUID, string $f
         $params[]     = $apiKeyUID;
     }
 
+    // Join the conditions with AND.
     $whereSQL = implode(' AND ', $conditions);
 
+    // The query counts each key's requests, successes (200 to 299) and errors (400 and above), busiest key first.
     $sql = 'SELECT k.apiKeyUID, k.keyName, k.apiKeyPrefix, '
         . 'COUNT(r.requestUID) AS requestCount, '
         . 'SUM(CASE WHEN r.responseCode >= 200 AND r.responseCode < 300 THEN 1 ELSE 0 END) AS successCount, '
@@ -843,15 +895,19 @@ function g2ml_analyticsApiKeyUsage(string $orgHandle, ?int $apiKeyUID, string $f
         . 'GROUP BY k.apiKeyUID, k.keyName, k.apiKeyPrefix '
         . 'ORDER BY requestCount DESC';
 
+    // Run the query.
     $rows = dbSelect($sql, $types, $params);
 
+    // On a database failure there is nothing to show.
     if ($rows === false)
     {
         return [];
     }
 
+    // The list of keys with their request counts.
     $usage = [];
 
+    // Keep each key with its counts.
     foreach ($rows as $row)
     {
         $usage[] = [
@@ -906,17 +962,21 @@ function _g2ml_analyticsDashboardParseDateOnly(?string $raw): ?string
         return null;
     }
 
+    // Remove spaces from either end.
     $trimmedValue = trim($raw);
 
+    // The text must be a year, month and day in the form YYYY-MM-DD.
     if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $trimmedValue, $matches) !== 1)
     {
         return null;
     }
 
+    // Split out the year, month and day as numbers.
     $year  = (int) $matches[1];
     $month = (int) $matches[2];
     $day   = (int) $matches[3];
 
+    // A date that does not exist, such as 30 February, is refused.
     if (!checkdate($month, $day, $year))
     {
         return null;
@@ -948,25 +1008,31 @@ function g2ml_analyticsDashboardResolveRange(?string $rangeParam, ?string $fromP
     $nowTimestamp = time();
     $to           = gmdate('Y-m-d H:i:s', $nowTimestamp);
 
+    // The two custom dates, when they are valid dates.
     $customFromDate = _g2ml_analyticsDashboardParseDateOnly($fromParam);
     $customToDate   = _g2ml_analyticsDashboardParseDateOnly($toParam);
 
+    // A custom range needs both dates.
     if ($customFromDate !== null && $customToDate !== null)
     {
         $customFromTimestamp = strtotime($customFromDate . ' 00:00:00');
         $customToTimestamp   = strtotime($customToDate . ' 23:59:59');
 
+        // Use the custom range only when both times were read and the start is not after the end.
         if ($customFromTimestamp !== false && $customToTimestamp !== false && $customFromTimestamp <= $customToTimestamp)
         {
             $maxSpanSeconds = 366 * 24 * 60 * 60;
 
+            // A range longer than 366 days is cut to 366 days, counting back from the end.
             if (($customToTimestamp - $customFromTimestamp) > $maxSpanSeconds)
             {
                 $customFromTimestamp = $customToTimestamp - $maxSpanSeconds;
             }
 
+            // The number of days the range covers, rounded up.
             $customRangeDays = (int) ceil(($customToTimestamp - $customFromTimestamp) / (24 * 60 * 60));
 
+            // Hand back the custom range.
             return [
                 'from'       => gmdate('Y-m-d H:i:s', $customFromTimestamp),
                 'to'         => gmdate('Y-m-d H:i:s', $customToTimestamp),
@@ -976,14 +1042,17 @@ function g2ml_analyticsDashboardResolveRange(?string $rangeParam, ?string $fromP
         }
     }
 
+    // Otherwise use a preset of 7, 30 or 90 days, with 30 as the default.
     $validPresets = ['7', '30', '90'];
     $preset       = '30';
 
+    // Take the requested preset only when it is one of the three.
     if ($rangeParam !== null && in_array($rangeParam, $validPresets, true))
     {
         $preset = $rangeParam;
     }
 
+    // The preset's number of days, counted back from now.
     $presetRangeDays = (int) $preset;
     $fromTimestamp   = $nowTimestamp - ($presetRangeDays * 24 * 60 * 60);
 
@@ -1014,6 +1083,7 @@ function g2ml_analyticsDashboardRangeProblems(?string $rangeParam, ?string $from
     $fromText = trim((string) $fromParam);
     $toText   = trim((string) $toParam);
 
+    // Custom dates are checked first, because they take priority over the preset.
     if ($fromText !== '' || $toText !== '')
     {
         $from = _g2ml_analyticsDashboardParseDateOnly($fromText);
@@ -1025,16 +1095,20 @@ function g2ml_analyticsDashboardRangeProblems(?string $rangeParam, ?string $from
             return ['dates_unusable'];
         }
 
+        // The number of seconds the custom range covers.
         $span = (int) strtotime($to . ' 23:59:59') - (int) strtotime($from . ' 00:00:00');
 
+        // A range over 366 days will be shortened.
         if ($span > 366 * 24 * 60 * 60)
         {
             return ['dates_shortened'];
         }
 
+        // The custom dates are usable as given.
         return [];
     }
 
+    // A preset that is not 7, 30 or 90 will be replaced by the default.
     if ($rangeParam !== null && !in_array($rangeParam, ['7', '30', '90'], true))
     {
         return ['preset_unknown'];
@@ -1060,6 +1134,7 @@ function g2ml_analyticsDashboardBucketForRangeDays(int $rangeDays): string
         return 'day';
     }
 
+    // Up to 180 days is shown by the week.
     if ($rangeDays <= 180)
     {
         return 'week';
@@ -1156,10 +1231,12 @@ function g2ml_analyticsWindowDays(string $orgHandle, ?int $viewerUserUID): ?int
         return null;
     }
 
+    // When the plan lookup is not loaded, say so in the server log and use the shortest window.
     if (!function_exists('g2ml_featureLimitOrFallback'))
     {
         g2ml_serverLog('[Go2My.Link] ERROR: statistics window — entitlements.php is not loaded, so the shortest window was used for org: ' . $orgHandle);
 
+        // Only the shortest window is shown.
         return G2ML_ANALYTICS_FAULT_WINDOW_DAYS;
     }
 
@@ -1184,10 +1261,12 @@ function g2ml_analyticsCountryAllowed(string $orgHandle, ?int $viewerUserUID): b
         return true;
     }
 
+    // When the plan lookup is not loaded, say so in the server log and hide country figures.
     if (!function_exists('g2ml_featureAllowed'))
     {
         g2ml_serverLog('[Go2My.Link] ERROR: country figures — entitlements.php is not loaded, so they were hidden for org: ' . $orgHandle);
 
+        // Country figures are hidden.
         return false;
     }
 
@@ -1226,6 +1305,7 @@ function _g2ml_analyticsIsDateTime(string $value): bool
 {
     $parsed = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new DateTimeZone('UTC'));
 
+    // A value that is not a date and time in exactly this form is refused.
     if ($parsed === false)
     {
         return false;
@@ -1252,6 +1332,7 @@ function g2ml_analyticsClampRangeToWindow(string $from, string $to, ?int $window
     $earliest = g2ml_analyticsEarliestAllowed($windowDays, $nowTimestamp);
     $clamped  = false;
 
+    // Only a plan with a limit changes the range.
     if ($earliest !== null)
     {
         if (!_g2ml_analyticsIsDateTime($from) || $from < $earliest)
@@ -1260,12 +1341,14 @@ function g2ml_analyticsClampRangeToWindow(string $from, string $to, ?int $window
             $clamped = true;
         }
 
+        // A "to" that is not a valid date and time becomes now.
         if (!_g2ml_analyticsIsDateTime($to))
         {
             $to      = gmdate('Y-m-d H:i:s', $nowTimestamp);
             $clamped = true;
         }
 
+        // A "to" before the earliest allowed date is moved up to it.
         if ($to < $earliest)
         {
             $to      = $earliest;
@@ -1295,11 +1378,13 @@ function g2ml_analyticsDashboardApplyWindow(array $range, ?int $windowDays, int 
 {
     $window = g2ml_analyticsClampRangeToWindow($range['from'], $range['to'], $windowDays, $nowTimestamp);
 
+    // Copy the cut dates and the flags into the range.
     $range['from']            = $window['from'];
     $range['to']              = $window['to'];
     $range['clamped']         = $window['clamped'];
     $range['earliestAllowed'] = $window['earliestAllowed'];
 
+    // When the range was cut, work out its new length in days.
     if ($window['clamped'] === true)
     {
         $spanSeconds         = (int) strtotime($window['to']) - (int) strtotime($window['from']);
@@ -1342,6 +1427,7 @@ function g2ml_analyticsLinkClicksSince(array $urlUIDs, string $since): ?array
         $placeholders = implode(', ', array_fill(0, count($batch), '?'));
         $idTypes      = str_repeat('i', count($batch));
 
+        // Read the click counts for this batch of links from the log and the daily totals together.
         $rows = dbSelect(
             'SELECT `combined`.`urlUID`, SUM(`combined`.`clicks`) AS `clicks` FROM ('
             . 'SELECT `s`.`urlUID`, COUNT(*) AS `clicks` '
@@ -1368,9 +1454,11 @@ function g2ml_analyticsLinkClicksSince(array $urlUIDs, string $since): ?array
             // Most likely the daily table is missing: the log rows alone.
             _g2ml_analyticsDailyReadFailed('g2ml_analyticsLinkClicksSince');
 
+            // Count from the log rows alone for the whole list.
             return _g2ml_analyticsLinkLogClicksSince($urlUIDs, $since);
         }
 
+        // Keep each link that has at least one click.
         foreach ($rows as $row)
         {
             if ((int) $row['clicks'] > 0)
@@ -1403,6 +1491,7 @@ function _g2ml_analyticsLinkLogClicksSince(array $urlUIDs, string $since): ?arra
         $types        = 's' . str_repeat('i', count($batch));
         $params       = array_merge([$since], $batch);
 
+        // Count the logged clicks for this batch of links.
         $rows = dbSelect(
             'SELECT `s`.`urlUID`, COUNT(*) AS `clicks` '
             . 'FROM `tblShortURLs` AS `s` '
@@ -1414,11 +1503,13 @@ function _g2ml_analyticsLinkLogClicksSince(array $urlUIDs, string $since): ?arra
             $params
         );
 
+        // A failed read gives no answer at all.
         if (!is_array($rows))
         {
             return null;
         }
 
+        // Keep the count for each link.
         foreach ($rows as $row)
         {
             $counts[(int) $row['urlUID']] = (int) $row['clicks'];
@@ -1461,9 +1552,11 @@ function g2ml_analyticsUserClicksSince(int $userUID, string $since): int
         // Most likely the daily table is missing: the log rows alone.
         _g2ml_analyticsDailyReadFailed('g2ml_analyticsUserClicksSince');
 
+        // Read the logged clicks alone.
         $row = dbSelectOne('SELECT (' . $logPart . ') AS `clicks`', 'is', [$userUID, $since]);
     }
 
+    // A failed read counts as zero clicks.
     if (!is_array($row))
     {
         return 0;

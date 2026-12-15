@@ -58,7 +58,16 @@
 // ============================================================================
 // Compares the real resolved paths, not just the file names (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -85,6 +94,7 @@ function g2ml_requestCarriesOneTimeToken(array $query): bool
         return true;
     }
 
+    // A token carried on to another page through the redirect address counts too.
     if (isset($query['redirect']) && is_string($query['redirect']))
     {
         if (strpos($query['redirect'], 'token=') !== false)
@@ -110,6 +120,7 @@ function g2ml_privatePageCacheHeaders(bool $isSignedIn, string $component, array
 {
     $isPrivate = false;
 
+    // A signed-in visitor, or any dashboard page, is private.
     if ($isSignedIn === true || $component === 'Admin')
     {
         $isPrivate = true;
@@ -125,6 +136,7 @@ function g2ml_privatePageCacheHeaders(bool $isSignedIn, string $component, array
         $isPrivate = true; // Do not store the page.
     }
 
+    // A public page needs no extra headers.
     if ($isPrivate === false)
     {
         return [];
@@ -148,8 +160,10 @@ function g2ml_sendPrivatePageCacheHeaders(): void
         return;
     }
 
+    // Start by assuming the visitor is not signed in.
     $isSignedIn = false;
 
+    // A positive user id in the session means a signed-in visitor.
     if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0)
     {
         $isSignedIn = true;
@@ -163,8 +177,10 @@ function g2ml_sendPrivatePageCacheHeaders(): void
         $isSignedIn = true; // Never stored.
     }
 
+    // Start with no component name.
     $component = '';
 
+    // The component constant, when defined, says which site this is.
     if (defined('G2ML_COMPONENT'))
     {
         $component = (string) G2ML_COMPONENT;
@@ -185,6 +201,7 @@ function g2ml_sendPrivatePageCacheHeaders(): void
         $showsPersonalChoice = g2ml_displayHasPersonalChoice(); // Cookie, session or account.
     }
 
+    // Send each header that stops this response being stored.
     foreach (g2ml_privatePageCacheHeaders($isSignedIn, $component, $_GET, $showsPersonalChoice) as $name => $value)
     {
         header($name . ': ' . $value);
