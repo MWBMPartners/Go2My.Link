@@ -1174,13 +1174,14 @@ reference. No migration is part of a new installation.
    `128_cuercode_staff_words.sql`,
    `129_privacy_direct_contact_words.sql`,
    `130_upgrade_notice_words.sql`,
-   `131_updates_screen_words.sql` and
+   `131_updates_screen_words.sql`,
+   `132_org_choice_unnamed_words.sql` and
    `134_erasure_and_contact_wording.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 91 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 92 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-15: 23 schema files, 2 stored procedures, 91 seeds,
+> 📝 Counts as at 2026-12-15: 23 schema files, 2 stored procedures, 92 seeds,
 > 42 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1370,10 +1371,11 @@ key names instead of words:
 | `129_privacy_direct_contact_words.sql` | D-152: the Privacy Policy sentence about who a browser contacts directly, without Redocly. New legal wording. No table change | Run before the new code is uploaded; if the rows are missing the page shows the translation key instead of the words |
 | `130_upgrade_notice_words.sql` | #383 (W9): the 3 strings of the dashboard banner for waiting upgrade steps. No table change | The banner shows the same words from the code |
 | `131_updates_screen_words.sql` | #384 (U8): the setting `updates.install_button` (0, off; added only when missing) and the words of the dashboard's Updates screen, its menu entry and its e-mails. No table change | The screen shows the same words from the code, and the install button stays off |
+| `132_org_choice_unnamed_words.sql` | #379: one sentence on the Delete Account page, `delete.org_not_stored_unnamed`, saying an organisation answer was not saved because the form did not say which organisation it asked about. No table change | The page shows the same words from the code |
 | `134_erasure_and_contact_wording.sql` | #356 and #373: 11 new strings (names ending `_v2`) for the Privacy Policy account data, activity log and contact messages rows of Section 7, the Delete Account page's two lists of what is kept, and the cookie banner's "refused" sentence. They say what the code does, not more. New legal wording; the older rows stay, unused. Plain `INSERT IGNORE`; apply it before the code is uploaded | Without the rows the pages show the translation keys instead of the words |
 
-All seventy are safe to run more than once and safe on a database that already has them.
-Fifty-seven are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All seventy-one are safe to run more than once and safe on a database that already has them.
+Fifty-eight are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -2450,7 +2452,11 @@ if they want the details removed (D-114) and the activity log gets an
 `org_choice_unconfirmed` record naming the request. A new database gets the
 columns from schemas `034_legal_compliance.sql` and `012_core_organisations.sql`.
 
-**Run it, and seed `122_org_choice_organisation_words.sql`, with the upload.**
+**Run it, and seeds `122_org_choice_organisation_words.sql` and
+`132_org_choice_unnamed_words.sql`, with the upload.** An answer that arrives
+without the organisation the page asked about (a page opened before the
+organisation was sent with it) is not saved, and the person is asked by e-mail
+at erasure instead.
 The code works without the columns, but then no organisation answer can be tied
 to its organisation, so no "remove" answer is carried out (the details stay,
 and the server's error log says once per run that the migration is missing).

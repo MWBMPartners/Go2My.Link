@@ -3583,6 +3583,34 @@
             "note": "The Updates screen (#384, U8): the install button's setting (off until switched on) and the words of the screen, its menu entry and its e-mails. Only adds missing rows."
         },
         {
+            "file": "seeds/132_org_choice_unnamed_words.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "delete.org_not_stored_unnamed"
+                }
+            ],
+            "probeBecause": "The wording check names the one thing this file adds; when it is there, the file has run.",
+            "touches": [
+                "tblTranslations"
+            ],
+            "after": [],
+            "note": "One Delete Account sentence (#379): an organisation answer sent without the organisation the page asked about is not saved. INSERT IGNORE only: never changes a row that is already there. Without it the page shows the same English from the code."
+        },
+        {
             "file": "seeds/134_erasure_and_contact_wording.sql",
             "kind": "seed",
             "when": "both",

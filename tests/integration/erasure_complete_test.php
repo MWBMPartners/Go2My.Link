@@ -337,7 +337,20 @@ function g2ml_erase247_sorted(array $values): array
  */
 function g2ml_erase247_erase(int $userUID, int $actorUID, string $linkChoice = 'off', ?string $orgChoice = null): bool
 {
-    $result = g2ml_requestDataDeletion($userUID, 'I am Salem874 and I am leaving', $linkChoice, $orgChoice);
+    // Like the Delete Account page, the answer is sent with the organisation it
+    // is about: one without it is not stored (#379).
+    $shown = g2ml_erase247_row(getDB(), 'SELECT `orgHandle` FROM `tblUsers` WHERE `userUID` = ?', [$userUID]);
+    // The person's organisation, as the page would show it.
+    $shownOrgHandle = null;
+
+    // The account is there.
+    if ($shown !== null)
+    {
+        // Its organisation.
+        $shownOrgHandle = (string) $shown['orgHandle'];
+    }
+
+    $result = g2ml_requestDataDeletion($userUID, 'I am Salem874 and I am leaving', $linkChoice, $orgChoice, $shownOrgHandle);
     assert_true($result['success'], 'The deletion request is accepted');
 
     return g2ml_processDataDeletion((int) $result['requestUID'], $actorUID);
@@ -1490,7 +1503,8 @@ test('organisation choice (#247, D-031): if somebody joined before erasure, the 
     {
         $solo = g2ml_erase247_solo($db, $world);
 
-        $request = g2ml_requestDataDeletion($solo['person'], null, 'off', 'remove');
+        // "Remove", sent with the organisation the page asked about, as the Delete Account page does (#379).
+        $request = g2ml_requestDataDeletion($solo['person'], null, 'off', 'remove', $solo['org']);
         assert_true($request['success'], 'The request is accepted');
 
         g2ml_erase247_user($db, $world, 'j', $solo['org']);

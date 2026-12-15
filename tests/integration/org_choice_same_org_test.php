@@ -774,6 +774,43 @@ test('org choice #379: an answer from a form that showed a different organisatio
     }
 });
 
+test('org choice #379: an answer from a form that does not say which organisation it asked about is not stored, so it can never be tied to the wrong one', function () use ($db): void
+{
+    // Fresh names.
+    $world = g2ml_oc379_world();
+
+    // Always cleaned up.
+    try
+    {
+        // The only member of First Org.
+        $set = g2ml_oc379_setup($db, $world);
+        // A form that sent "remove" but not the organisation it showed: a page opened before this
+        // change was put in place, or a hand-made request. It may have asked about another organisation.
+        $request = g2ml_requestDataDeletion($set['person'], null, 'off', 'remove', null);
+        // The request itself still goes in.
+        assert_true($request['success'], 'The request is accepted');
+        // And the page is told the answer was not saved.
+        assert_true($request['orgChoiceNotStored'], 'The page can say the answer was not saved');
+        // Nothing ties the answer to First Org.
+        $row = g2ml_oc379_request($db, (int) $request['requestUID']);
+        assert_same(null, $row['orgChoice'], 'No answer is stored');
+        assert_same(null, $row['orgChoiceOrgHandle'], 'And no organisation');
+        assert_same(null, $row['orgChoiceAnsweredAt'], 'And no answer time');
+
+        // The erasure asks about First Org by e-mail instead, and removes nothing yet (D-040).
+        g2ml_oc379_mailer(true);
+        assert_true(g2ml_processDataDeletion((int) $request['requestUID'], $set['actor']), 'Erased');
+        assert_same(1, count($GLOBALS['g2ml_oc379_mail']), 'One question is e-mailed');
+        assert_same('First Org', $GLOBALS['g2ml_oc379_mail'][0]['data']['orgName'], 'It names First Org');
+        assert_same('First Org', g2ml_oc379_name($db, $set['first']), 'Nothing is removed until the person answers');
+    }
+    finally
+    {
+        // Remove the rows.
+        g2ml_oc379_cleanup($db, $world);
+    }
+});
+
 // ============================================================================
 // (2) The e-mailed question and its link
 // ============================================================================

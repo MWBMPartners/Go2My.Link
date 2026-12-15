@@ -25,6 +25,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It must be applied before the new code is uploaded (marked so in `web/_sql/steps.json`, listed in `docs/DEPLOYMENT.md`).
   Every old and new sentence is in `docs/LEGAL_REVIEW.md` boxes 8, 13 and 17 for the owner's legal review (D-014).
   The erasure code is unchanged.
+### 🔒 An organisation answer sent without its organisation is not saved (#379)
+
+- 🐛 The Delete Account page sends the organisation it asked about with the answer "remove these details" or
+  "keep them". If a form arrived with the answer but WITHOUT the organisation (a page opened before that was
+  sent, or a hand-made request), the answer used to be saved as being about whatever organisation the person
+  was the only member of when the form arrived, which might not be the one they were shown. Such an answer is
+  now not saved, the same as one about a different organisation: nothing is removed on it, the person is asked
+  by e-mail at erasure (D-040), and the page tells them the answer was not saved. The rule is in one place,
+  `g2ml_orgChoiceFromForm()` in `web/_functions/data_rights.php`.
+- ✨ New seed `web/_sql/seeds/132_org_choice_unnamed_words.sql` (one sentence, `delete.org_not_stored_unnamed`),
+  listed in `web/_sql/steps.json`. Without it the page shows the same English from the code.
+- 🧪 Unit and database tests for both cases; the database tests that sent an answer without its organisation now
+  send it, as the real page does.
+- ⚠️ Not yet reviewed by a second reviewer or by Codex, and not tried in a browser.
 
 ### 📚 Documents for the updater and the live old-data import (#384 D1, #383 L9)
 

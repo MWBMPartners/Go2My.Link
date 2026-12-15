@@ -1163,12 +1163,14 @@ function g2ml_applyLinkChoiceOnErasure(mysqli $db, int $userUID, string $linkCho
  * asked by e-mail (D-040, g2ml_eraseOrganisation()).
  *
  * The answer is stored WITH the organisation it is about (#379,
- * orgChoiceOrgHandle), and is only ever used for that organisation. When the
- * page says which organisation it asked about ($shownOrgHandle) and the person
- * is now the only member of a different one, the answer is not stored at all:
- * it was not about this organisation, so they are asked by e-mail at erasure
- * instead. Before migration 059 the organisation cannot be stored, and the
- * answer is saved without it (see g2ml_orgChoiceAppliesTo()).
+ * orgChoiceOrgHandle), and is only ever used for that organisation. It is
+ * stored only when the page says which organisation it asked about
+ * ($shownOrgHandle) and that is the one the person is the only member of now
+ * (g2ml_orgChoiceFromForm()). When the page named a different one, or did not
+ * name one at all, the answer is not stored: it may not be about this
+ * organisation, so they are asked by e-mail at erasure instead. Before
+ * migration 059 the organisation cannot be stored, and the answer is saved
+ * without it (see g2ml_orgChoiceAppliesTo()).
  *
  * @param  int         $userUID         The user requesting deletion
  * @param  string|null $reason          Optional reason for the request
@@ -1227,21 +1229,20 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
             return ['success' => false, 'error' => 'Please choose what should happen to your organisation\'s details.'];
         }
 
-        // The page asked about a different organisation from the one they are the only member of now.
-        if ($shownOrgHandle !== null && !g2ml_orgHandlesMatch($shownOrgHandle, $soleOrganisation['orgHandle']))
+        // Stored only when the page named the organisation they are the only member of now.
+        $fromForm = g2ml_orgChoiceFromForm($orgChoice, $shownOrgHandle, (string) $soleOrganisation['orgHandle']);
+        // The answer to store, or null.
+        $storedOrgChoice = $fromForm['orgChoice'];
+        // With the organisation it is about, or null.
+        $storedOrgHandle = $fromForm['orgHandle'];
+        // Whether an answer was given but not stored.
+        $orgChoiceNotStored = $fromForm['notStored'];
+
+        // Not stored: they are asked about their organisation by e-mail at erasure (D-040).
+        if ($orgChoiceNotStored)
         {
-            // Not stored: they are asked about this one by e-mail at erasure (D-040).
-            $orgChoiceNotStored = true;
             // Said in the error log too.
-            g2ml_serverLog('[Go2My.Link] NOTICE: g2ml_requestDataDeletion did not store the organisation answer for user ' . $userUID . ', because the page asked about a different organisation from the one they are the only member of now (#379).');
-        }
-        // The answer is about this organisation.
-        else
-        {
-            // Store the answer.
-            $storedOrgChoice = $orgChoice;
-            // With the organisation it is about.
-            $storedOrgHandle = $soleOrganisation['orgHandle'];
+            g2ml_serverLog('[Go2My.Link] NOTICE: g2ml_requestDataDeletion did not store the organisation answer for user ' . $userUID . ', because the page asked about a different organisation from the one they are the only member of now, or did not say which organisation it asked about (#379).');
         }
     }
 
@@ -1465,6 +1466,59 @@ function g2ml_orgHandlesMatch(?string $first, ?string $second): bool
 
     // Lower case, trailing spaces ignored.
     return strtolower(rtrim($first, ' ')) === strtolower(rtrim($second, ' '));
+}
+
+/**
+ * PURE — what to store from the organisation question on the Delete Account
+ * form (#379). The form sends the answer and the organisation it showed. The
+ * answer is stored, tied to the organisation, only when the form names the
+ * organisation the person is the only member of now. Otherwise nothing is
+ * stored and the person is asked by e-mail at erasure (D-040):
+ *
+ *   - the form showed another organisation (the person has moved since the
+ *     page was opened);
+ *   - the form did not say which organisation it showed (a page opened before
+ *     the organisation was sent with it, or a hand-made request). It may have
+ *     been another one, so the answer cannot be tied to this one safely.
+ *
+ * The answer's own validity is checked by the caller first
+ * (g2ml_isValidOrgChoice()).
+ *
+ * @param  string|null $orgChoice         The answer sent, or null when none was.
+ * @param  string|null $shownOrgHandle    The organisation the form showed; null when the form did not say.
+ * @param  string|null $soleOrgHandle     The organisation the person is the only member of now; null when none.
+ * @return array{orgChoice: string|null, orgHandle: string|null, notStored: bool}
+ *         The answer and organisation to store (both null when nothing is stored), and
+ *         whether an answer was given but not stored, so the page can say so.
+ */
+function g2ml_orgChoiceFromForm(?string $orgChoice, ?string $shownOrgHandle, ?string $soleOrgHandle): array
+{
+    // Nothing to store unless shown otherwise below.
+    $result = ['orgChoice' => null, 'orgHandle' => null, 'notStored' => false];
+
+    // No answer sent, or the question does not apply (not the only member of an organisation).
+    if ($orgChoice === null || $soleOrgHandle === null)
+    {
+        // Nothing stored, nothing to say.
+        return $result;
+    }
+
+    // The form named the organisation the person is the only member of now (a missing name matches nothing).
+    if (g2ml_orgHandlesMatch($shownOrgHandle, $soleOrgHandle))
+    {
+        // The answer.
+        $result['orgChoice'] = $orgChoice;
+        // With the organisation it is about, as the database holds it.
+        $result['orgHandle'] = $soleOrgHandle;
+        // Stored.
+        return $result;
+    }
+
+    // Another organisation, or not named: not stored, and the page says so.
+    $result['notStored'] = true;
+
+    // Hand it back.
+    return $result;
 }
 
 /**

@@ -352,8 +352,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                     // The organisation answer was not stored (#379): say so.
                     if (isset($result['orgChoiceNotStored']) && $result['orgChoiceNotStored'] === true)
                     {
-                        // Added to the message.
-                        $actionSuccess = $actionSuccess . ' ' . g2ml_words('delete.org_not_stored', 'Your answer about the organisation was not saved, because the page asked about an organisation you are no longer the only member of. If you are the only member of an organisation when your account is erased, we e-mail you to ask about it.');
+                        // The form did not say which organisation it asked about (a page opened before that was sent with it).
+                        if ($postedOrgHandle === null)
+                        {
+                            // Added to the message.
+                            $actionSuccess = $actionSuccess . ' ' . g2ml_words('delete.org_not_stored_unnamed', 'Your answer about the organisation was not saved, because the page did not say which organisation it asked about. If you are the only member of an organisation when your account is erased, we e-mail you to ask about it.');
+                        }
+                        // The form asked about another organisation.
+                        else
+                        {
+                            // Added to the message.
+                            $actionSuccess = $actionSuccess . ' ' . g2ml_words('delete.org_not_stored', 'Your answer about the organisation was not saved, because the page asked about an organisation you are no longer the only member of. If you are the only member of an organisation when your account is erased, we e-mail you to ask about it.');
+                        }
                     }
                 }
                 else

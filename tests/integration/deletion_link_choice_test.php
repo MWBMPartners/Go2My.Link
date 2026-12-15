@@ -291,7 +291,20 @@ function g2ml_linkchoice_test_erase(mysqli $db, int $userUID, int $actorUID, str
 {
     // $orgChoice: the answer about an organisation the person is the only
     // member of (#247, D-031). Without one they would be e-mailed (D-040).
-    $result = g2ml_requestDataDeletion($userUID, null, $linkChoice, $orgChoice);
+    // Like the Delete Account page, the answer is sent with the organisation
+    // it is about: one without it is not stored (#379).
+    $shown = g2ml_linkchoice_test_row($db, 'SELECT `orgHandle` FROM `tblUsers` WHERE `userUID` = ?', [$userUID]);
+    // The person's organisation, as the page would show it.
+    $shownOrgHandle = null;
+
+    // The account is there.
+    if ($shown !== null)
+    {
+        // Its organisation.
+        $shownOrgHandle = (string) $shown['orgHandle'];
+    }
+
+    $result = g2ml_requestDataDeletion($userUID, null, $linkChoice, $orgChoice, $shownOrgHandle);
     assert_true($result['success'], 'The deletion request is accepted');
 
     assert_true(g2ml_processDataDeletion((int) $result['requestUID'], $actorUID), 'The erasure succeeds');

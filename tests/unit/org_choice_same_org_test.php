@@ -227,6 +227,71 @@ test('org choice #379: handles are compared as the database compares them', func
     assert_same('remove', g2ml_orgChoiceAppliesTo('remove', 'ACME', 'acme'), 'An answer about the same organisation applies');
 });
 
+test('org choice #379: an answer on the Delete Account form is stored only with the organisation the form showed, and only if that is still the person\'s', function (): void
+{
+    // The form showed the organisation they are the only member of: stored, tied to it.
+    assert_same(
+        ['orgChoice' => 'remove', 'orgHandle' => 'acme', 'notStored' => false],
+        g2ml_orgChoiceFromForm('remove', 'acme', 'acme'),
+        'Remove about their own organisation is stored with it'
+    );
+    // Compared as the database compares, and stored with the handle as the database holds it.
+    assert_same(
+        ['orgChoice' => 'keep', 'orgHandle' => 'acme', 'notStored' => false],
+        g2ml_orgChoiceFromForm('keep', 'ACME', 'acme'),
+        'Keep is stored the same way'
+    );
+    // The form showed another organisation: not stored, and the page is told.
+    assert_same(
+        ['orgChoice' => null, 'orgHandle' => null, 'notStored' => true],
+        g2ml_orgChoiceFromForm('remove', 'other', 'acme'),
+        'An answer about another organisation is not stored'
+    );
+    // The form did not say which organisation it showed (a page opened before this change, or a
+    // hand-made request): it may have been another one, so it is not stored either.
+    assert_same(
+        ['orgChoice' => null, 'orgHandle' => null, 'notStored' => true],
+        g2ml_orgChoiceFromForm('remove', null, 'acme'),
+        'Remove without the organisation is not stored'
+    );
+    assert_same(
+        ['orgChoice' => null, 'orgHandle' => null, 'notStored' => true],
+        g2ml_orgChoiceFromForm('keep', null, 'acme'),
+        'Keep without the organisation is not stored either'
+    );
+    // No answer given: nothing stored, and nothing to tell the page.
+    assert_same(
+        ['orgChoice' => null, 'orgHandle' => null, 'notStored' => false],
+        g2ml_orgChoiceFromForm(null, 'acme', 'acme'),
+        'No answer, nothing stored'
+    );
+    // Not the only member of an organisation: the question does not apply, nothing stored.
+    assert_same(
+        ['orgChoice' => null, 'orgHandle' => null, 'notStored' => false],
+        g2ml_orgChoiceFromForm('remove', 'acme', null),
+        'No organisation to ask about'
+    );
+
+    // The request uses this rule, rather than storing an answer whenever no organisation was sent.
+    $functions = g2ml_oc379UnitTest_read('web/_functions/data_rights.php');
+    assert_contains('g2ml_orgChoiceFromForm($orgChoice, $shownOrgHandle,', $functions, 'g2ml_requestDataDeletion() decides with the rule');
+    assert_false(str_contains($functions, '$shownOrgHandle !== null && !g2ml_orgHandlesMatch('), 'The old rule, which stored an answer sent without its organisation, is gone');
+
+    // Seed 132: the page's sentence for an answer sent without its organisation, the same English as the page.
+    $seed = g2ml_oc379UnitTest_read('web/_sql/seeds/132_org_choice_unnamed_words.sql');
+    // Safe to run twice.
+    assert_contains('INSERT IGNORE INTO `tblTranslations`', $seed, 'Seed 132 never changes a row already there');
+    // The row.
+    assert_true(preg_match("~\\('en-GB', 'delete\\.org_not_stored_unnamed', '((?:[^']|'')*)'~", $seed, $match) === 1, 'Seed 132 holds the sentence');
+    // As PHP source writes it.
+    $english = str_replace("'", "\\'", str_replace("''", "'", $match[1]));
+    // The page uses the same English as its fallback.
+    $delete = g2ml_oc379UnitTest_read('web/Go2My.Link/_admin/public_html/pages/privacy/delete/index.php');
+    assert_contains("g2ml_words('delete.org_not_stored_unnamed', '" . $english . "')", $delete, 'The page\'s English differs from seed 132');
+    // And seed 132 is a step of the upgrade.
+    assert_contains('"file": "seeds/132_org_choice_unnamed_words.sql"', g2ml_oc379UnitTest_read('web/_sql/steps.json'), 'Seed 132 is listed in steps.json');
+});
+
 test('org choice #379, D-113: the list of left organisations keeps each one once, newest answer winning, and survives bad text', function (): void
 {
     // Two organisations.
