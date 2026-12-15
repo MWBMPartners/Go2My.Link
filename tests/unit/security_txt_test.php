@@ -97,11 +97,13 @@ function _g2mlSecurityTxtExpiryProblem(string $value, DateTimeImmutable $now): s
         return 'not a date in the form 2027-10-31T00:00:00Z';
     }
 
+    // A date less than 60 days away (or already past) is too close to running out.
     if ($expires < $now->modify('+60 days'))
     {
         return 'less than 60 days away (or past): renew it in all four files';
     }
 
+    // A date more than a year ahead is also wrong, because the file should be renewed often.
     if ($expires > $now->modify('+1 year'))
     {
         return 'more than a year ahead';
@@ -120,6 +122,7 @@ function _g2mlSecurityTxtUploads(string $path): bool
 {
     require_once dirname(__DIR__, 2) . '/web/_functions/update_verify.php'; // Reads the list the upload reads.
 
+    // Start by allowing the path, then let each matching pattern change that answer.
     $allowed = true;
 
     // Excludes first, then includes: the order the script passes them to lftp.
@@ -140,38 +143,46 @@ function _g2mlSecurityTxtUploads(string $path): bool
     return $allowed;
 }
 
+// Check each site's file gives the contact, language and the right Canonical lines.
 test('security.txt: every site gives the contact, language and right Canonical lines (#339)', function (): void
 {
     foreach (_g2mlSecurityTxtSites() as $root => $hosts)
     {
         $fields = _g2mlSecurityTxtFields($root);
 
+        // The contact and language lines must be exactly the expected single values.
         assert_same(array('mailto:security@go2my.link'), $fields['Contact'], $root);
         assert_same(array('en'), $fields['Preferred-Languages'], $root);
 
         // Build the expected addresses, which may be none at all.
         $expected = array();
 
+        // Each listed host name becomes one expected Canonical address.
         foreach ($hosts as $host)
         {
             $expected[] = 'https://' . $host . '/.well-known/security.txt';
         }
 
+        // A site with no Canonical lines at all is read as an empty list.
         $given = array();
 
+        // Use the file's Canonical lines when it has any.
         if (isset($fields['Canonical']))
         {
             $given = $fields['Canonical'];
         }
 
+        // The lines found must match the expected ones exactly.
         assert_same($expected, $given, $root);
     }
 });
 
+// Check the Expires date of every site's file is neither too close nor too far away.
 test('security.txt: the Expires date is 60 days to one year away (#339)', function (): void
 {
     $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
 
+    // Look at the file of every site in turn.
     foreach (array_keys(_g2mlSecurityTxtSites()) as $root)
     {
         $fields = _g2mlSecurityTxtFields($root);
@@ -187,9 +198,11 @@ test('security.txt: the date check rejects near, past, far and badly written dat
     // A fixed "now" keeps these examples true for ever.
     $now = new DateTimeImmutable('2026-01-01T00:00:00Z');
 
+    // Dates exactly on the 60 day and one year limits are accepted.
     assert_same('', _g2mlSecurityTxtExpiryProblem('2026-03-02T00:00:00Z', $now), 'exactly 60 days');
     assert_same('', _g2mlSecurityTxtExpiryProblem('2027-01-01T00:00:00Z', $now), 'exactly one year');
 
+    // Dates that are too near, past, too far, impossible or not dates at all must each give a problem.
     foreach (array('2026-03-01T23:59:59Z', '2025-12-31T00:00:00Z', '2027-01-01T00:00:01Z', '2026-06-31T00:00:00Z', 'next year') as $bad)
     {
         assert_not_same('', _g2mlSecurityTxtExpiryProblem($bad, $now), $bad);
@@ -213,9 +226,11 @@ test('security.txt: the upload sends it and leaves the rest of .well-known alone
     $excludeAt = strpos($script, '--exclude \'${pattern}\'');
     $includeAt = strpos($script, '--include \'${pattern}\'');
 
+    // The script must name the include flags after the exclude flags.
     assert_true($excludeAt !== false && $includeAt !== false && $includeAt > $excludeAt, 'include flags must follow exclude flags');
 });
 
+// Check no web server rule hides the security file from visitors.
 test('security.txt: no web server rule blocks it (#339)', function (): void
 {
     foreach (array_keys(_g2mlSecurityTxtSites()) as $root)

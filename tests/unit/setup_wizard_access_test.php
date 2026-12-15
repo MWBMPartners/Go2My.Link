@@ -62,6 +62,7 @@ function g2ml_swa_facts(array $changes = array()): array
         'other_rows'    => 2,
     );
 
+    // Copy each change over the standard facts.
     foreach ($changes as $key => $value)
     {
         $facts[$key] = $value;
@@ -103,6 +104,7 @@ function g2ml_swa_account(array $changes = array()): array
         'must_change_password' => false,
     );
 
+    // Copy each change over the standard account.
     foreach ($changes as $key => $value)
     {
         $account[$key] = $value;
@@ -123,11 +125,13 @@ test('W7a access: a working site offers the sign-in, and a locked sign-in offers
     assert_same('signin', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'absent')))['mode']);
 });
 
+// Check that a new site offers the install code, and only when nothing of a working site is there.
 test('W7a access: a new site offers the install code, and only when nothing of a working site is there', function (): void
 {
     $new = g2ml_swa_facts(array('lock_state' => 'absent', 'database' => 'none', 'accounts' => null, 'admins_any' => null, 'admins_usable' => null, 'other_rows' => null));
     assert_same('install', g2ml_wizardAccessMode($new)['mode']);
 
+    // A site with empty tables and no accounts still counts as new.
     $half = g2ml_swa_facts(array('lock_state' => 'absent', 'accounts' => 0, 'admins_any' => 0, 'admins_usable' => 0, 'other_rows' => 0));
     assert_same('install', g2ml_wizardAccessMode($half)['mode']);
 
@@ -158,6 +162,7 @@ test('W7a access: recovery is offered only when signing in is impossible', funct
     assert_same('recovery', g2ml_wizardAccessMode(g2ml_swa_facts(array('lock_state' => 'absent', 'database' => 'unreadable')))['mode']);
 });
 
+// Check that any doubt makes the wizard refuse.
 test('W7a access: every doubt refuses (plain HTTP, unknown copy, lock or count)', function (): void
 {
     assert_same(array('mode' => 'refused', 'reason' => 'not_https'), g2ml_wizardAccessMode(g2ml_swa_facts(array('https' => false))));
@@ -169,6 +174,7 @@ test('W7a access: every doubt refuses (plain HTTP, unknown copy, lock or count)'
     assert_same('not_https', g2ml_wizardAccessMode(array())['reason']);
 });
 
+// Check that a test copy can only be signed in to, never installed or recovered.
 test('W7a access: a test copy is never installed or recovered, only signed in to (D-029)', function (): void
 {
     assert_same('signin', g2ml_wizardAccessMode(g2ml_swa_facts(array('test_copy' => true)))['mode']);
@@ -178,6 +184,7 @@ test('W7a access: a test copy is never installed or recovered, only signed in to
     assert_same('test_copy', g2ml_wizardAccessMode(g2ml_swa_facts(array('test_copy' => true, 'admins_usable' => 0)))['reason']);
 });
 
+// Check when a connection is believed to be HTTPS.
 test('W7a access: HTTPS is believed from the server, from a trusted proxy only, and plain HTTP only on this computer', function (): void
 {
     assert_true(g2ml_wizardIsHttps(array('HTTPS' => 'on'), false));
@@ -192,6 +199,7 @@ test('W7a access: HTTPS is believed from the server, from a trusted proxy only, 
     assert_false(g2ml_wizardIsHttps(array('HTTPS' => array('on')), false));
 });
 
+// Check which folders, markers and addresses make a test copy.
 test('W7a access: a test folder, marker or address makes a test copy, with no exception for a development server', function (): void
 {
     assert_true(g2ml_wizardIsTestCopy('alpha', 'admin.go2my.link'));
@@ -230,17 +238,20 @@ test('W7a sign-in: only a usable global administrator with the right password, n
 // The session
 // ============================================================================
 
+// Check that a session lasts 30 minutes from its last action and 8 hours at most.
 test('W7a session: lasts 30 minutes from the last action and 8 hours at most', function (): void
 {
     $now     = 1800000000;
     $session = array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now - 100, 'last_at' => $now - 100);
 
+    // A fresh session must pass, one at the idle limit must pass, and one just past a limit must be refused.
     assert_same('', g2ml_wizardSessionCheck($session, $now, 'signin'));
     assert_same('', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now - 1800, 'last_at' => $now - 1800), $now, 'signin'));
     assert_same('expired', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now - 1801, 'last_at' => $now - 1801), $now, 'signin'));
     assert_same('too_long', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now - (8 * 3600) - 1, 'last_at' => $now - 10), $now, 'signin'));
 });
 
+// Check that damaged, future-dated or out-of-place sessions are refused.
 test('W7a session: damaged, future-dated or out-of-place sessions are refused', function (): void
 {
     $now = 1800000000;
@@ -260,11 +271,13 @@ test('W7a session: damaged, future-dated or out-of-place sessions are refused', 
     assert_same('', g2ml_wizardSessionCheck(array('mode' => 'signin', 'user_uid' => 7, 'granted_at' => $now, 'last_at' => $now), $now, 'unlock'));
 });
 
+// Check that a session made by a recovery code keeps working through a lock and a new lock.
 test('W7a session: a recovery code typed while locked gives a session that outlasts the lock and any new one (D-137)', function (): void
 {
     $now     = 1800000000;
     $session = array('mode' => 'unlocked', 'user_uid' => 0, 'granted_at' => $now, 'last_at' => $now);
 
+    // It must pass for the signed-in and the locked modes but not for recovery or install.
     assert_same('', g2ml_wizardSessionCheck($session, $now, 'signin'), 'the lock has been lifted');
     assert_same('', g2ml_wizardSessionCheck($session, $now, 'unlock'), 'a stranger has locked it again');
     assert_same('mode_changed', g2ml_wizardSessionCheck($session, $now, 'recovery'));
@@ -273,10 +286,12 @@ test('W7a session: a recovery code typed while locked gives a session that outla
     assert_same('expired', g2ml_wizardSessionCheck($session, $now + 1801, 'signin'), 'the same time limits');
 });
 
+// Check that IPv6 addresses are counted by their /64 block, and IPv4-mapped ones as IPv4.
 test('W7a limits: IPv6 addresses are counted by their /64 block, IPv4-mapped ones as IPv4 (D-137)', function (): void
 {
     $key = str_repeat('e', 64);
 
+    // Addresses in the same block must give the same key and different blocks must not.
     assert_same(g2ml_wizardAddressKey($key, '2001:db8:1:2::1'), g2ml_wizardAddressKey($key, '2001:DB8:1:2:ffff:ffff:ffff:ffff'), 'one /64 block');
     assert_same(g2ml_wizardAddressKey($key, '2001:db8:1:2::1'), g2ml_wizardAddressKey($key, '2001:0db8:0001:0002:0000:0000:0000:0009'), 'written out in full');
     assert_not_same(g2ml_wizardAddressKey($key, '2001:db8:1:2::1'), g2ml_wizardAddressKey($key, '2001:db8:1:3::1'), 'the next block');
@@ -288,6 +303,7 @@ test('W7a limits: IPv6 addresses are counted by their /64 block, IPv4-mapped one
     assert_not_same(g2ml_wizardAddressKey($key, 'nonsense'), g2ml_wizardAddressKey($key, 'other'), 'an odd value is kept as it is');
 });
 
+// Check that a form from another site is refused by its Origin header.
 test('W7a session: a form from another site is refused by its Origin header', function (): void
 {
     assert_true(g2ml_wizardOriginOk(array('HTTP_HOST' => 'admin.go2my.link')));
@@ -302,6 +318,7 @@ test('W7a session: a form from another site is refused by its Origin header', fu
 // Counting wrong guesses
 // ============================================================================
 
+// Check that five wrong passwords stop a connection for 15 minutes, and ten wrong codes likewise.
 test('W7a limits: five wrong passwords stop a connection for 15 minutes, ten wrong codes likewise', function (): void
 {
     $now    = 1800000000;
@@ -309,48 +326,58 @@ test('W7a limits: five wrong passwords stop a connection for 15 minutes, ten wro
     $one    = g2ml_wizardAddressKey($record['key'], '203.0.113.1');
     $two    = g2ml_wizardAddressKey($record['key'], '203.0.113.2');
 
+    // The key must be short, must not contain the address, and must differ between connections.
     assert_same(32, strlen($one));
     assert_false(strpos($one, '203') !== false, 'the address itself is never kept');
     assert_not_same($one, $two);
 
+    // Record five wrong passwords, each allowed before it is recorded.
     for ($index = 0; $index < 5; $index++)
     {
         assert_same('ok', g2ml_wizardAttemptsAllow($record, $one, 'password', $now));
         $record = g2ml_wizardAttemptsFail($record, $one, 'password', $now);
     }
 
+    // The sixth must be stopped for that connection only, and be allowed again after 15 minutes.
     assert_same('address', g2ml_wizardAttemptsAllow($record, $one, 'password', $now));
     assert_same('ok', g2ml_wizardAttemptsAllow($record, $two, 'password', $now), 'another connection is not stopped');
     assert_same('ok', g2ml_wizardAttemptsAllow($record, $one, 'code', $now), 'passwords and codes are counted apart');
     assert_same('ok', g2ml_wizardAttemptsAllow($record, $one, 'password', $now + 901), 'free again after 15 minutes');
 
+    // Record ten wrong codes from the other connection.
     for ($index = 0; $index < 10; $index++)
     {
         $record = g2ml_wizardAttemptsFail($record, $two, 'code', $now);
     }
 
+    // The eleventh code must be stopped, but codes never lock the sign-in.
     assert_same('address', g2ml_wizardAttemptsAllow($record, $two, 'code', $now));
     assert_same(0, $record['lockdown'], 'codes never lock the sign-in');
 
+    // A success must forget that connection's wrong passwords and nobody else's.
     $record = g2ml_wizardAttemptsClear($record, $one, 'password');
     assert_same('ok', g2ml_wizardAttemptsAllow($record, $one, 'password', $now), 'a success forgets that connection\'s wrong passwords');
     assert_same('address', g2ml_wizardAttemptsAllow($record, $two, 'code', $now), 'and nobody else\'s');
 });
 
+// Check that twenty wrong passwords in an hour from anywhere lock the sign-in until a recovery code.
 test('W7a limits: twenty wrong passwords in an hour from anywhere lock the sign-in until a recovery code', function (): void
 {
     $now    = 1800000000;
     $record = g2ml_wizardAttemptsEmpty(str_repeat('b', 64));
 
+    // Record nineteen wrong passwords from nineteen different addresses.
     for ($index = 0; $index < 19; $index++)
     {
         $record = g2ml_wizardAttemptsFail($record, g2ml_wizardAddressKey($record['key'], '198.51.100.' . (string) $index), 'password', $now + $index);
     }
 
+    // The twentieth must set the lock.
     assert_same(0, $record['lockdown']);
     $record = g2ml_wizardAttemptsFail($record, g2ml_wizardAddressKey($record['key'], '198.51.100.99'), 'password', $now + 30);
     assert_same($now + 30, $record['lockdown']);
 
+    // A new address must be refused for passwords during the lock, but may still type a code.
     $fresh = g2ml_wizardAddressKey($record['key'], '192.0.2.200');
     assert_same('lockdown', g2ml_wizardAttemptsAllow($record, $fresh, 'password', $now + 40));
     assert_same('ok', g2ml_wizardAttemptsAllow($record, $fresh, 'code', $now + 40), 'a code can still be typed to lift it');
@@ -360,11 +387,13 @@ test('W7a limits: twenty wrong passwords in an hour from anywhere lock the sign-
     assert_same(0, count($later['failures']));
     assert_same('lockdown', g2ml_wizardAttemptsAllow($later, $fresh, 'password', $now + 7200));
 
+    // Lifting the lock must let passwords through again.
     $lifted = g2ml_wizardAttemptsLift($record);
     assert_same(0, $lifted['lockdown']);
     assert_same('ok', g2ml_wizardAttemptsAllow($lifted, $fresh, 'password', $now + 40));
 });
 
+// Check that old entries are forgotten, later-dated ones count as now, and a damaged record is not trusted.
 test('W7a limits: old entries are forgotten, later-dated ones count as now (#408); a damaged record is not trusted', function (): void
 {
     $now    = 1800000000;
@@ -375,6 +404,7 @@ test('W7a limits: old entries are forgotten, later-dated ones count as now (#408
         array('t' => $now - 10, 'a' => 'x', 'k' => 'password'),
     );
 
+    // Prune the record; only the old entry must go, and the later-dated entry must go an hour later.
     $pruned = g2ml_wizardAttemptsPrune($record, $now);
     assert_same(2, count($pruned['failures']), 'only the old entry is forgotten');
     assert_same($now, $pruned['failures'][0]['t'], 'a later-dated entry counts as made now, so it goes after the usual time (D-137)');
@@ -386,44 +416,53 @@ test('W7a limits: old entries are forgotten, later-dated ones count as now (#408
     assert_true(is_array(g2ml_wizardAttemptsShape(array('key' => str_repeat('d', 64), 'failures' => array(), 'lockdown' => 0))));
 });
 
+// Check that a guess is counted before it is checked, and that a damaged file locks the sign-in.
 test('W7a limits: the file counts a guess before it is checked, and a damaged file locks the sign-in', function (): void
 {
     $folder = g2ml_swa_folder();
     $file   = $folder . '/.setup_attempts';
     $now    = time();
 
+    // Make a new record and note the time.
     try
     {
         $record = g2ml_wizardAttemptsUpdate($file, null, $now);
         assert_true(is_array($record), 'a new record is made');
         assert_same(0600, fileperms($file) & 0777, 'the record is private');
 
+        // Make the key for one test address.
         $address = g2ml_wizardAddressKey($record['key'], '203.0.113.9');
 
+        // Reserve five guesses; each must be allowed.
         for ($index = 0; $index < 5; $index++)
         {
             assert_same('ok', g2ml_wizardAttemptsReserve($file, $address, 'password', $now));
         }
 
+        // The sixth must be refused and must not be counted again.
         assert_same('address', g2ml_wizardAttemptsReserve($file, $address, 'password', $now), 'the sixth is not even checked');
         assert_same(5, count(g2ml_wizardAttemptsUpdate($file, null, $now)['failures']), 'a refused guess is not counted again');
 
+        // Break the file; the sign-in must then be locked.
         file_put_contents($file, '{"broken":');
         $damaged = g2ml_wizardAttemptsUpdate($file, null, $now);
         assert_true(is_array($damaged));
         assert_true($damaged['lockdown'] > 0, 'nobody can tell what a damaged record held, so the sign-in is locked');
 
+        // Put a folder where the file belongs; both calls must refuse.
         unlink($file);
         mkdir($file);
         assert_same(null, g2ml_wizardAttemptsUpdate($file, null, $now), 'a folder in its place refuses');
         assert_same('error', g2ml_wizardAttemptsReserve($file, $address, 'code', $now));
         rmdir($file);
 
+        // Put a link where the file belongs; it must never be followed.
         symlink($folder . '/elsewhere', $file);
         assert_same(null, g2ml_wizardAttemptsUpdate($file, null, $now), 'a planted link is never followed');
         assert_false(file_exists($folder . '/elsewhere'));
         unlink($file);
 
+        // A missing folder must refuse.
         assert_same(null, g2ml_wizardAttemptsUpdate($folder . '/missing/.setup_attempts', null, $now), 'no folder refuses');
     }
     finally
@@ -449,6 +488,7 @@ function g2ml_swa_script(string $folder, string $code): string
     return $script;
 }
 
+// Check that a write that fails leaves the record as it was.
 test('W7a limits: a write that fails leaves the record as it was, never broken', function (): void
 {
     if (!g2ml_swh_available())
@@ -457,10 +497,12 @@ test('W7a limits: a write that fails leaves the record as it was, never broken',
         return;
     }
 
+    // Make a folder for the record and write a first record.
     $folder = g2ml_swa_folder();
     $file   = $folder . '/records/.setup_attempts';
     mkdir($folder . '/records', 0700);
 
+    // Run the failing write in a separate process.
     try
     {
         $record = g2ml_wizardAttemptsUpdate($file, null, time());
@@ -471,6 +513,7 @@ test('W7a limits: a write that fails leaves the record as it was, never broken',
         $command = "trap '' XFSZ; ulimit -f 0; exec " . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' ' . escapeshellarg($file);
         $output  = (string) shell_exec('sh -c ' . escapeshellarg($command) . ' 2>/dev/null');
 
+        // Nothing must be checked, and the record must be exactly as before with no part-written file left.
         assert_contains('verdict=error', $output, 'nothing is checked when the guess cannot be counted');
         clearstatcache();
         assert_same($before, (string) file_get_contents($file), 'the record is exactly as it was');
@@ -483,12 +526,14 @@ test('W7a limits: a write that fails leaves the record as it was, never broken',
     }
 });
 
+// Check that a change replaces the file whole and that only reading never rewrites it.
 test('W7a limits: a change replaces the file whole; only reading never rewrites it', function (): void
 {
     $folder = g2ml_swa_folder();
     $file   = $folder . '/.setup_attempts';
     $now    = time();
 
+    // Write an old record and note the file's identity.
     try
     {
         $old = array('key' => str_repeat('a', 64), 'failures' => array(array('t' => $now - 5000, 'a' => 'x', 'k' => 'code')), 'lockdown' => 0);
@@ -496,12 +541,14 @@ test('W7a limits: a change replaces the file whole; only reading never rewrites 
         clearstatcache();
         $inode = fileinode($file);
 
+        // Reading must not count the old entry and must not replace the file.
         $read = g2ml_wizardAttemptsUpdate($file, null, $now);
         assert_same(0, count($read['failures']), 'the old entry is not counted');
         clearstatcache();
         assert_same($inode, fileinode($file), 'reading does not replace the file');
         assert_same(json_encode($old), (string) file_get_contents($file), 'or change it');
 
+        // Hold the file open, then reserve a guess.
         $held = fopen($file, 'r');
         assert_same('ok', g2ml_wizardAttemptsReserve($file, 'y', 'code', $now));
         clearstatcache();
@@ -517,6 +564,7 @@ test('W7a limits: a change replaces the file whole; only reading never rewrites 
     }
 });
 
+// Check that a request that read the clock earlier never wipes out later guesses.
 test('W7a limits: a request that read the clock a second earlier never wipes out later guesses (#408)', function (): void
 {
     $folder  = g2ml_swa_folder();
@@ -543,13 +591,16 @@ test('W7a limits: a request that read the clock a second earlier never wipes out
             assert_same('ok', g2ml_wizardAttemptsReserve($file, $address, 'code', $now + 1));
         }
 
+        // Codes must be limited in the same way.
         assert_same('address', g2ml_wizardAttemptsReserve($file, $address, 'code', $now), 'codes too');
 
+        // Fifteen more addresses each use up a password guess.
         for ($index = 0; $index < 15; $index++)
         {
             assert_same('ok', g2ml_wizardAttemptsReserve($file, str_repeat('b', 31) . dechex($index), 'password', $now + 1));
         }
 
+        // The sign-in must now be locked and every guess must still be on record.
         $after = g2ml_wizardAttemptsUpdate($file, null, $now);
         assert_true($after['lockdown'] > 0, 'twenty wrong passwords lock the sign-in even when read by an earlier clock');
         assert_same(30, count($after['failures']), 'every guess is still on record');
@@ -560,6 +611,7 @@ test('W7a limits: a request that read the clock a second earlier never wipes out
     }
 });
 
+// Check that after the clock is put back, an address at its limit waits the usual time and no longer.
 test('W7a limits: after the clock is put back, an address at its limit waits the usual time and no longer (#408)', function (): void
 {
     $folder  = g2ml_swa_folder();
@@ -567,6 +619,7 @@ test('W7a limits: after the clock is put back, an address at its limit waits the
     $now     = time();
     $address = str_repeat('a', 32);
 
+    // Use up the limit, then go back an hour and check the wait is the usual one.
     try
     {
         for ($index = 0; $index < 5; $index++)
@@ -590,6 +643,7 @@ test('W7a limits: after the clock is put back, an address at its limit waits the
     }
 });
 
+// Check that forty guesses sent at the same moment get exactly five checks.
 test('W7a limits: forty guesses sent at the same moment get exactly five checks, even as the file is first made', function (): void
 {
     if (!function_exists('proc_open'))
@@ -598,9 +652,11 @@ test('W7a limits: forty guesses sent at the same moment get exactly five checks,
         return;
     }
 
+    // Make a folder and a file name for the shared record.
     $folder = g2ml_swa_folder();
     $file   = $folder . '/.setup_attempts';
 
+    // Start forty child processes three times over and count their answers.
     try
     {
         $script = g2ml_swa_script($folder, 'while (microtime(true) < (float) $argv[2]) { usleep(200); }' . "\n"
@@ -619,10 +675,12 @@ test('W7a limits: forty guesses sent at the same moment get exactly five checks,
                 unlink($file);
             }
 
+            // Choose a start moment a little ahead so all forty begin together.
             $start     = sprintf('%.6F', microtime(true) + 1.5);
             $processes = array();
             $outputs   = array();
 
+            // Start the forty processes.
             for ($index = 0; $index < 40; $index++)
             {
                 $pipes       = array();
@@ -630,8 +688,10 @@ test('W7a limits: forty guesses sent at the same moment get exactly five checks,
                 $outputs[]   = $pipes;
             }
 
+            // Count each kind of answer.
             $counts = array();
 
+            // Read each process's answer.
             foreach ($processes as $index => $process)
             {
                 $answer = (string) stream_get_contents($outputs[$index][1]);
@@ -639,14 +699,17 @@ test('W7a limits: forty guesses sent at the same moment get exactly five checks,
                 fclose($outputs[$index][2]);
                 proc_close($process);
 
+                // Start the count for a new kind of answer.
                 if (!isset($counts[$answer]))
                 {
                     $counts[$answer] = 0;
                 }
 
+                // Add this answer to the count.
                 $counts[$answer] = $counts[$answer] + 1;
             }
 
+            // There must be exactly five checks and thirty-five refusals every round.
             ksort($counts);
             assert_same(array('address' => 35, 'ok' => 5), $counts, 'round ' . (string) $round . ', answers ' . json_encode($counts));
         }
@@ -661,11 +724,13 @@ test('W7a limits: forty guesses sent at the same moment get exactly five checks,
 // Old session files
 // ============================================================================
 
+// Check that session files older than the idle time are deleted, and nothing else is.
 test('W7a session: session files older than the idle time are deleted, and nothing else is', function (): void
 {
     $folder = g2ml_swa_folder();
     $now    = time();
 
+    // Make files of different ages, then sweep.
     try
     {
         foreach (array('sess_old' => 1801, 'sess_mine' => 5000, 'sess_fresh' => 1700, 'keep.txt' => 5000, 'target' => 5000) as $name => $age)
@@ -674,11 +739,14 @@ test('W7a session: session files older than the idle time are deleted, and nothi
             touch($folder . '/' . $name, $now - $age);
         }
 
+        // Add a link that must be left alone.
         symlink($folder . '/target', $folder . '/sess_link');
 
+        // Sweep the folder for old files, except this request's own.
         g2ml_wizardSessionSweep($folder, $now, 'mine');
         clearstatcache();
 
+        // Only the old file must be gone.
         assert_false(file_exists($folder . '/sess_old'));
         assert_true(file_exists($folder . '/sess_mine'), 'this request\'s own file is left, so its end is reported');
         assert_true(file_exists($folder . '/sess_fresh'));
@@ -692,6 +760,7 @@ test('W7a session: session files older than the idle time are deleted, and nothi
     }
 });
 
+// Check that a visit to the page removes session files that have run out.
 test('W7a page: a visit removes session files that have run out', function (): void
 {
     if (!g2ml_swh_available())
@@ -700,8 +769,10 @@ test('W7a page: a visit removes session files that have run out', function (): v
         return;
     }
 
+    // Make a copy of the folder layout to run the page in.
     $copy = g2ml_swh_make();
 
+    // Visit once, age the session file, then visit again.
     try
     {
         $first    = g2ml_swh_request($copy);
@@ -710,6 +781,7 @@ test('W7a page: a visit removes session files that have run out', function (): v
         assert_true(is_file($stale), 'the session file is in the copy\'s own folder');
         touch($stale, time() - 7200);
 
+        // The second visit must delete the aged file.
         g2ml_swh_request($copy);
         clearstatcache();
         assert_false(file_exists($stale));
@@ -724,24 +796,29 @@ test('W7a page: a visit removes session files that have run out', function (): v
 // The install and recovery codes
 // ============================================================================
 
+// Check that the install code is made once, privately, and compared exactly.
 test('W7a codes: the install code is made once, privately, and compared exactly', function (): void
 {
     $folder = g2ml_swa_folder();
     $file   = $folder . '/.install_token';
 
+    // With no file, nothing matches and no file is made.
     try
     {
         assert_false(g2ml_wizardInstallTokenMatches($file, str_repeat('a', 64)), 'no file, no match (and no file is made)');
         assert_false(file_exists($file));
 
+        // Making the code must give a private file with a code of the right shape.
         assert_true(g2ml_wizardInstallTokenEnsure($file));
         assert_same(0600, fileperms($file) & 0777);
         $code = trim((string) file_get_contents($file));
         assert_true(g2ml_wizardCodeShapeOk($code));
 
+        // Making it again must not replace it.
         assert_true(g2ml_wizardInstallTokenEnsure($file));
         assert_same($code, trim((string) file_get_contents($file)), 'never replaced once made');
 
+        // The right code must match even with spaces and capitals, but short or empty ones must not.
         assert_true(g2ml_wizardInstallTokenMatches($file, $code));
         assert_true(g2ml_wizardInstallTokenMatches($file, '  ' . strtoupper($code) . "\n"), 'spaces and capitals are forgiven');
         assert_false(g2ml_wizardInstallTokenMatches($file, substr($code, 0, 63)));
@@ -749,11 +826,13 @@ test('W7a codes: the install code is made once, privately, and compared exactly'
         assert_false(g2ml_wizardInstallTokenMatches($file, array($code)));
         assert_false(g2ml_wizardInstallTokenMatches($file, str_repeat('0', 64)));
 
+        // A file that is not a code must never match.
         file_put_contents($file, 'short');
         assert_false(g2ml_wizardInstallTokenMatches($file, 'short'), 'a file that is not a code never matches');
         assert_false(g2ml_wizardInstallTokenEnsure($file));
         unlink($file);
 
+        // A planted link must never be written through.
         symlink($folder . '/target', $file);
         assert_false(g2ml_wizardInstallTokenEnsure($file), 'a planted link is never written through');
         assert_false(file_exists($folder . '/target'));
@@ -764,12 +843,14 @@ test('W7a codes: the install code is made once, privately, and compared exactly'
     }
 });
 
+// Check that a recovery code is made only when none is working, works once, and lasts 60 minutes.
 test('W7a codes: a recovery code is made only when none is working, works once, for 60 minutes', function (): void
 {
     $folder = g2ml_swa_folder();
     $file   = $folder . '/.setup_recovery_token';
     $now    = time();
 
+    // Make a code and check it is private.
     try
     {
         assert_same('made', g2ml_wizardRecoveryMake($file, $now));
@@ -777,19 +858,23 @@ test('W7a codes: a recovery code is made only when none is working, works once, 
         $first = g2ml_wizardRecoveryParse((string) file_get_contents($file));
         assert_true(is_array($first));
 
+        // Making another while one exists must not replace it.
         assert_same('exists', g2ml_wizardRecoveryMake($file, $now + 60), 'nobody can keep replacing it while the owner reads it');
         assert_same($first['code'], g2ml_wizardRecoveryParse((string) file_get_contents($file))['code']);
 
+        // A wrong guess must be refused without destroying the code.
         assert_false(g2ml_wizardRecoveryUse($file, str_repeat('f', 64), $now), 'a wrong guess is refused...');
         assert_true(file_exists($file), '...and does not destroy the code');
         assert_false(g2ml_wizardRecoveryUse($file, 'not a code', $now));
 
+        // A code that is too old must be refused; a good one works once and is gone.
         assert_false(g2ml_wizardRecoveryUse($file, $first['code'], $now + 3601), 'too old');
         assert_true(g2ml_wizardRecoveryUse($file, $first['code'], $now + 10));
         assert_false(file_exists($file), 'used once, gone');
         assert_false(g2ml_wizardRecoveryUse($file, $first['code'], $now + 11), 'never twice');
         assert_same(array(), glob($folder . '/.setup_recovery_token.used-*'), 'the claimed copy is removed too');
 
+        // After that, a new one can be made, and an old one is replaced.
         assert_same('made', g2ml_wizardRecoveryMake($file, $now));
         $second = g2ml_wizardRecoveryParse((string) file_get_contents($file));
         assert_same('made', g2ml_wizardRecoveryMake($file, $now + 3601), 'an old one is replaced');
@@ -800,6 +885,7 @@ test('W7a codes: a recovery code is made only when none is working, works once, 
         assert_false(g2ml_wizardRecoveryUse($file, str_repeat('e', 64), $now));
         assert_same('made', g2ml_wizardRecoveryMake($file, $now));
 
+        // A planted link must never be followed.
         unlink($file);
         symlink($folder . '/target', $file);
         assert_same('failed', g2ml_wizardRecoveryMake($file, $now), 'a planted link is never followed');
@@ -811,10 +897,12 @@ test('W7a codes: a recovery code is made only when none is working, works once, 
     }
 });
 
+// Check that a new private file is never written through something already there.
 test('W7a codes: a new private file is never written through something already there', function (): void
 {
     $folder = g2ml_swa_folder();
 
+    // A first write must work, a second must not, and missing folders or folders as files must fail.
     try
     {
         assert_true(g2ml_wizardWriteNewFile($folder . '/one', 'x'));
@@ -830,10 +918,12 @@ test('W7a codes: a new private file is never written through something already t
     }
 });
 
+// Check that a missing credentials file means nothing installed and that a link or folder in its place is unreadable.
 test('W7a database: no credentials file means nothing installed; a link or folder in its place is unreadable', function (): void
 {
     $folder = g2ml_swa_folder();
 
+    // With no file, the state must be none.
     try
     {
         assert_same('none', g2ml_wizardCredentials($folder . '/auth_creds.php')['state']);
@@ -855,10 +945,12 @@ test('W7a database: no credentials file means nothing installed; a link or folde
 // The page's source: what a child process cannot show (headers)
 // ============================================================================
 
+// Check that the page sends strict headers, uses no shorthand and shows nothing before the checks.
 test('W7a page: strict headers, no shorthand, and nothing on screen before the checks', function (): void
 {
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/Go2My.Link/_admin/public_html/setup/index.php');
 
+    // The page must hold each strict header.
     assert_contains("frame-ancestors 'none'", $source);
     assert_contains("default-src 'none'", $source);
     assert_contains("form-action 'self'", $source);
@@ -886,6 +978,7 @@ test('W7a page: strict headers, no shorthand, and nothing on screen before the c
     // The refusal comes before the session starts, so a refused request gets no cookie.
     assert_true(strpos($source, "if (\$g2mlSetupMode === 'refused')") < strpos($source, 'g2ml_wizardSessionStart('));
 
+    // Neither file may use the banned shorthand.
     foreach (array($source, (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/setup/wizard_access.php')) as $code)
     {
         assert_false(strpos($code, '??') !== false, 'no ?? (D-053)');
@@ -898,6 +991,7 @@ test('W7a page: strict headers, no shorthand, and nothing on screen before the c
 // The page, run as a browser would use it
 // ============================================================================
 
+// Check that plain HTTP, a test folder, a test address and an odd method are refused without a session.
 test('W7a page: plain HTTP, a test folder, a test address and an odd method are refused without a session', function (): void
 {
     if (!g2ml_swh_available())
@@ -906,8 +1000,10 @@ test('W7a page: plain HTTP, a test folder, a test address and an odd method are 
         return;
     }
 
+    // Make a copy of the folder layout to run the page in.
     $copy = g2ml_swh_make();
 
+    // Plain HTTP must be refused with a message that mentions https.
     try
     {
         $plain = g2ml_swh_request($copy, 'GET', array(), '', array('HTTPS' => 'off'));
@@ -917,12 +1013,14 @@ test('W7a page: plain HTTP, a test folder, a test address and an odd method are 
         assert_false(file_exists($copy['auth'] . '/.setup_attempts'), 'nothing is written over plain HTTP');
         assert_false(file_exists($copy['auth'] . '/.install_token'));
 
+        // A test address must be refused and no session must be made.
         $address = g2ml_swh_request($copy, 'GET', array(), '', array('HTTP_HOST' => 'admin.alpha.go2my.link'));
         assert_same(403, $address['status']);
         assert_contains('test copy', $address['body']);
         assert_same('', $address['session']);
         assert_false(file_exists($copy['auth'] . '/.install_token'), 'no install code is made on a test copy');
 
+        // An odd method must be refused with 405.
         $method = g2ml_swh_request($copy, 'PUT');
         assert_same(405, $method['status']);
     }
@@ -931,8 +1029,10 @@ test('W7a page: plain HTTP, a test folder, a test address and an odd method are 
         g2ml_swh_remove($copy['base']);
     }
 
+    // Make a copy that counts as a test copy.
     $alpha = g2ml_swh_make('alpha');
 
+    // A test copy must be refused and no install code made.
     try
     {
         $refused = g2ml_swh_request($alpha);
@@ -950,6 +1050,7 @@ test('W7a page: plain HTTP, a test folder, a test address and an odd method are 
     }
 });
 
+// Check that files the check cannot use refuse the whole wizard.
 test('W7a page: files the check cannot use refuse the whole wizard', function (): void
 {
     if (!g2ml_swh_available())
@@ -958,8 +1059,10 @@ test('W7a page: files the check cannot use refuse the whole wizard', function ()
         return;
     }
 
+    // Make a copy of the folder layout to run the page in.
     $copy = g2ml_swh_make();
 
+    // With a folder where the attempts file belongs, the page must refuse without naming any file.
     try
     {
         mkdir($copy['auth'] . '/.setup_attempts');
@@ -983,6 +1086,7 @@ test('W7a page: files the check cannot use refuse the whole wizard', function ()
     }
 });
 
+// Check that the install code lets a new site in and that wrong codes, missing form codes and too many tries do not.
 test('W7a page: the install code lets a new site in; a wrong code, a missing CSRF code and too many tries do not', function (): void
 {
     if (!g2ml_swh_available())
@@ -991,8 +1095,10 @@ test('W7a page: the install code lets a new site in; a wrong code, a missing CSR
         return;
     }
 
+    // Make a copy of the folder layout to run the page in.
     $copy = g2ml_swh_make();
 
+    // Open the page; it must offer the install form and make a private code that is never shown.
     try
     {
         $page = g2ml_swh_request($copy);
@@ -1004,18 +1110,23 @@ test('W7a page: the install code lets a new site in; a wrong code, a missing CSR
         $code = trim((string) file_get_contents($copy['auth'] . '/.install_token'));
         assert_false(strpos($page['body'], $code) !== false, 'the code is never shown');
 
+        // The right code without the form code must do nothing.
         $noCsrf = g2ml_swh_request($copy, 'POST', array('action' => 'install_code', 'code' => $code), $page['session']);
         assert_same(400, $noCsrf['status'], 'the right code without the CSRF code does nothing');
         assert_false(strpos($noCsrf['body'], 'You are in') !== false);
 
+        // A form from another site must do nothing.
         $foreign = g2ml_swh_request($copy, 'POST', array('action' => 'install_code', 'code' => $code, '_csrf' => g2ml_swh_csrf($page['body'])), $page['session'], array('HTTP_ORIGIN' => 'https://evil.example'));
         assert_same(400, $foreign['status'], 'a form from another site does nothing');
 
+        // The sign-in form must not exist on a new site.
         $wrongAction = g2ml_swh_submit($copy, $page['session'], array('action' => 'sign_in', 'login' => 'a', 'password' => 'b'));
         assert_same(400, $wrongAction['status'], 'a new site has no sign-in');
 
+        // Keep the session number for the guesses.
         $session = $page['session'];
 
+        // Ten wrong codes must each be refused.
         for ($index = 0; $index < 10; $index++)
         {
             $wrong = g2ml_swh_submit($copy, $session, array('action' => 'install_code', 'code' => str_repeat('0', 64)));
@@ -1023,18 +1134,22 @@ test('W7a page: the install code lets a new site in; a wrong code, a missing CSR
             $session = $wrong['session'];
         }
 
+        // After ten wrong codes, even the right one must wait.
         $limited = g2ml_swh_submit($copy, $session, array('action' => 'install_code', 'code' => $code));
         assert_same(429, $limited['status'], 'after ten wrong codes even the right one waits');
 
+        // Another connection must not be held up.
         $other = g2ml_swh_submit($copy, '', array('action' => 'install_code', 'code' => $code), array('REMOTE_ADDR' => '203.0.113.77'));
         assert_same(303, $other['status'], 'another connection is not held up');
         assert_not_same('', $other['session']);
 
+        // The new session must be inside the wizard.
         $inside = g2ml_swh_request($copy, 'GET', array(), $other['session'], array('REMOTE_ADDR' => '203.0.113.77'));
         assert_same(200, $inside['status']);
         assert_contains('You are in the setup wizard', $inside['body']);
         assert_contains('install code', $inside['body']);
 
+        // Sending the code again must do nothing.
         $twice = g2ml_swh_submit($copy, $other['session'], array('action' => 'install_code', 'code' => $code), array('REMOTE_ADDR' => '203.0.113.77'));
         assert_same(400, $twice['status'], 'already in');
 
@@ -1044,6 +1159,7 @@ test('W7a page: the install code lets a new site in; a wrong code, a missing CSR
         assert_contains('Your setup session has ended', $after['body']);
         assert_contains('Recover the setup wizard', $after['body']);
 
+        // On an installed site the install code must do nothing.
         $out = g2ml_swh_submit($copy, $other['session'], array('action' => 'install_code', 'code' => $code), array('REMOTE_ADDR' => '203.0.113.77'));
         assert_same(400, $out['status'], 'the install code does nothing on an installed site');
     }
@@ -1053,6 +1169,7 @@ test('W7a page: the install code lets a new site in; a wrong code, a missing CSR
     }
 });
 
+// Check that the session number changes when access is granted, and that signing out ends it.
 test('W7a page: the session number changes when access is granted, and signing out ends it', function (): void
 {
     if (!g2ml_swh_available())
@@ -1061,20 +1178,25 @@ test('W7a page: the session number changes when access is granted, and signing o
         return;
     }
 
+    // Make a copy of the folder layout to run the page in.
     $copy = g2ml_swh_make();
 
+    // Open the page and read the install code.
     try
     {
         $page = g2ml_swh_request($copy);
         $code = trim((string) file_get_contents($copy['auth'] . '/.install_token'));
         $in   = g2ml_swh_request($copy, 'POST', array('action' => 'install_code', 'code' => $code, '_csrf' => g2ml_swh_csrf($page['body'])), $page['session']);
 
+        // Entering the code must give a new session number.
         assert_same(303, $in['status']);
         assert_not_same($page['session'], $in['session'], 'a number planted before is worthless after (session fixation)');
 
+        // The old session number must give nothing.
         $old = g2ml_swh_request($copy, 'GET', array(), $page['session']);
         assert_false(strpos($old['body'], 'You are in') !== false, 'the old number gives nothing');
 
+        // Signing out must end the session and return to the install page.
         $out = g2ml_swh_submit($copy, $in['session'], array('action' => 'sign_out'));
         assert_same(303, $out['status']);
         $after = g2ml_swh_request($copy, 'GET', array(), $out['session']);
@@ -1087,6 +1209,7 @@ test('W7a page: the session number changes when access is granted, and signing o
     }
 });
 
+// Check that an installed site nobody can sign in to is recovered with a one-time code.
 test('W7a page: an installed site nobody can sign in to is recovered with a one-time code', function (): void
 {
     if (!g2ml_swh_available())
@@ -1095,44 +1218,54 @@ test('W7a page: an installed site nobody can sign in to is recovered with a one-
         return;
     }
 
+    // Make a copy of the folder layout to run the page in.
     $copy = g2ml_swh_make();
 
+    // Mark the site as installed, then open the page.
     try
     {
         file_put_contents($copy['auth'] . '/.installed', "installed\n");
 
+        // The page must offer recovery and make no install code.
         $page = g2ml_swh_request($copy);
         assert_same(200, $page['status']);
         assert_contains('<h1>Recover the setup wizard</h1>', $page['body']);
         assert_false(file_exists($copy['auth'] . '/.install_token'), 'an installed site never makes an install code');
         assert_false(file_exists($copy['auth'] . '/.setup_recovery_token'), 'no code until somebody asks');
 
+        // Making a recovery code without the form code must do nothing.
         $noCsrf = g2ml_swh_request($copy, 'POST', array('action' => 'recovery_make'), $page['session']);
         assert_same(400, $noCsrf['status']);
         assert_false(file_exists($copy['auth'] . '/.setup_recovery_token'), 'nothing is made without the CSRF code');
 
+        // Make a recovery code with the form code.
         $made = g2ml_swh_submit($copy, $page['session'], array('action' => 'recovery_make'));
         assert_same(303, $made['status']);
         $code = g2ml_wizardRecoveryParse((string) file_get_contents($copy['auth'] . '/.setup_recovery_token'))['code'];
 
+        // Asking again must not replace it, and the page must say it is waiting.
         $again = g2ml_swh_submit($copy, $made['session'], array('action' => 'recovery_make'));
         $shown = g2ml_swh_request($copy, 'GET', array(), $again['session']);
         assert_contains('still waiting on the server', $shown['body']);
         assert_same($code, g2ml_wizardRecoveryParse((string) file_get_contents($copy['auth'] . '/.setup_recovery_token'))['code']);
 
+        // The install form must do nothing here.
         $installCode = g2ml_swh_submit($copy, $again['session'], array('action' => 'install_code', 'code' => $code));
         assert_same(400, $installCode['status'], 'the install form does nothing here');
 
+        // A wrong recovery code must be refused and must not destroy the right one.
         $wrong = g2ml_swh_submit($copy, $again['session'], array('action' => 'recovery_use', 'code' => str_repeat('1', 64)));
         assert_same(401, $wrong['status']);
         assert_true(file_exists($copy['auth'] . '/.setup_recovery_token'), 'a wrong guess does not destroy the code');
 
+        // The right code must let the person in once.
         $in = g2ml_swh_submit($copy, $wrong['session'], array('action' => 'recovery_use', 'code' => $code));
         assert_same(303, $in['status']);
         assert_false(file_exists($copy['auth'] . '/.setup_recovery_token'), 'used once');
         $inside = g2ml_swh_request($copy, 'GET', array(), $in['session']);
         assert_contains('You came in with a recovery code', $inside['body']);
 
+        // The same code must never work a second time.
         $other = g2ml_swh_submit($copy, '', array('action' => 'recovery_use', 'code' => $code), array('REMOTE_ADDR' => '203.0.113.88'));
         assert_same(401, $other['status'], 'the same code never works twice');
     }

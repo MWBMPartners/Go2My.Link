@@ -35,11 +35,13 @@ function g2ml_test_env(string $name, string $default): string
 {
     $value = getenv($name);
 
+    // An unset variable means the default applies.
     if ($value === false)
     {
         return $default;
     }
 
+    // An empty value counts as unset, so the default applies here too.
     if ($value === '')
     {
         return $default;
@@ -63,11 +65,13 @@ function g2ml_test_connect(string|false $socket, string $host, int $port, string
 {
     $connection = @mysqli_init();
 
+    // If the connection object could not even be created, report no connection.
     if ($connection === false)
     {
         return null;
     }
 
+    // Connect through the socket file when one is given, otherwise over the network host and port.
     if ($socket !== false && $socket !== '')
     {
         $opened = @mysqli_real_connect($connection, null, $user, $password, $database, 0, $socket);
@@ -77,6 +81,7 @@ function g2ml_test_connect(string|false $socket, string $host, int $port, string
         $opened = @mysqli_real_connect($connection, $host, $user, $password, $database, $port);
     }
 
+    // If the connection attempt failed, report no connection instead of a broken object.
     if ($opened === false)
     {
         return null;

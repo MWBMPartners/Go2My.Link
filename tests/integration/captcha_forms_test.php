@@ -37,6 +37,7 @@
 
 declare(strict_types=1);
 
+// Without the database handle from the test runner there is nothing to register.
 if (!isset($db) || !($db instanceof mysqli))
 {
     return;
@@ -51,24 +52,36 @@ function g2mlCaptchaTest_run(mysqli $db, string $sql, array $values = array()): 
 {
     $statement = $db->prepare($sql);
 
+    // A statement the database cannot prepare is a fault in the test, so stop.
     if ($statement === false)
     {
         throw new RuntimeException('Could not prepare: ' . $db->error);
     }
 
+    // Pass the values in, all as text, only when there are any.
     if (count($values) > 0)
     {
         $statement->bind_param(str_repeat('s', count($values)), ...$values);
     }
 
+    // A statement that fails to run is a fault in the test, so stop with its message.
     if ($statement->execute() === false)
     {
         throw new RuntimeException('Could not run: ' . $statement->error);
     }
 
+    // Free the statement now it is done.
     $statement->close();
 }
 
+/**
+ * Count the rows a query finds for one value.
+ *
+ * @param  mysqli $db     Test database.
+ * @param  string $sql    A query that returns one number, with one placeholder.
+ * @param  string $value  The value for the placeholder.
+ * @return int
+ */
 function g2mlCaptchaTest_count(mysqli $db, string $sql, string $value): int
 {
     $statement = $db->prepare($sql);
@@ -89,10 +102,15 @@ function g2mlCaptchaTest_keys(mysqli $db, array $keys): void
 {
     foreach (array('turnstile_site_key', 'turnstile_secret_key', 'recaptcha_site_key', 'recaptcha_secret_key') as $name)
     {
+        $settingValue = ''; // A key not given is stored as empty.
+        if (isset($keys[$name])) // This key was given.
+        {
+            $settingValue = $keys[$name]; // Store the given value.
+        }
         g2mlCaptchaTest_run(
             $db,
             "UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = ? AND `settingScope` = 'System'",
-            array($keys[$name] ?? '', 'captcha.' . $name)
+            array($settingValue, 'captcha.' . $name)
         );
     }
 }
@@ -121,6 +139,7 @@ function g2mlCaptchaTest_asked(): array
 {
     $log = g2mlCaptchaTest_file('captcha_asked');
 
+    // No log file means the stub provider was never asked anything.
     if (!is_file($log))
     {
         return array();
@@ -140,11 +159,13 @@ function g2mlCaptchaTest_with(mysqli $db, array $keys, callable $body): void
     $site     = g2mlDebugTest_site();
     $database = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the standard local address if the environment names none.
     if ($database === false || $database === '')
     {
         $database = '127.0.0.1';
     }
 
+    // The stand-in provider: it notes every question asked, can pretend to be unreachable, and rejects one secret key.
     $stub = "\$GLOBALS['g2ml_captcha_transport'] = function (string \$url, string \$body) {\n"
         . "    parse_str(\$body, \$fields);\n"
         . "    file_put_contents(" . var_export(g2mlCaptchaTest_file('captcha_asked'), true) . ", \$url . \"\\t\" . \$fields['response'] . \"\\n\", FILE_APPEND);\n"
@@ -153,12 +174,14 @@ function g2mlCaptchaTest_with(mysqli $db, array $keys, callable $body): void
         . "    return json_encode(['success' => \$fields['response'] === 'good-answer']);\n"
         . "};\n";
 
+    // Run the test body with the stand-in provider and the keys in place.
     try
     {
         g2mlDebugTest_credentials($site['web'], $database, $stub);
         g2mlCaptchaTest_keys($db, $keys);
         g2mlCaptchaTest_forgetAttempts($db);
 
+        // Run the actual test.
         $body();
     }
     finally
@@ -171,6 +194,7 @@ function g2mlCaptchaTest_with(mysqli $db, array $keys, callable $body): void
             }
         }
 
+        // Take the keys away and forget attempts, so the next test starts clean.
         g2mlCaptchaTest_keys($db, array());
         g2mlCaptchaTest_forgetAttempts($db);
         g2mlDebugTest_credentials($site['web'], $database);
@@ -195,6 +219,7 @@ function g2mlCaptchaTest_submit(string $page, string $target, array $fields, boo
         $sessionID = $cookie[1];
     }
 
+    // The page must carry a form token, or nothing can be posted.
     if (preg_match('/name="_csrf_token" value="([^"]+)"/', $first['body'], $token) !== 1)
     {
         throw new RuntimeException('No form token on ' . $page);
@@ -210,22 +235,27 @@ function g2mlCaptchaTest_submit(string $page, string $target, array $fields, boo
     );
     $start = strpos($first['body'], $formAction[$page]);
 
+    // The token must be the one in the form the target uses.
     if ($start === false || preg_match('/name="_csrf_token" value="([^"]+)"/', $first['body'], $token, 0, $start) !== 1)
     {
         throw new RuntimeException('Could not find the form on ' . $page);
     }
 
+    // Send the form token with the other fields.
     $fields['_csrf_token'] = $token[1];
 
+    // Send the visitor's own session cookie so the token is accepted.
     $headers = "Host: go2my.link\r\n"
         . "Content-Type: application/x-www-form-urlencoded\r\n"
         . 'Cookie: ' . g2ml_sessionCookieName(g2ml_environmentForHost('go2my.link')) . '=' . $sessionID . "\r\n";
 
+    // A script-style request asks for an answer without a page around it.
     if ($script)
     {
         $headers .= "X-Requested-With: XMLHttpRequest\r\n";
     }
 
+    // Describe the POST request: no redirects followed and a 30 second limit.
     $context = stream_context_create(array('http' => array(
         'method'          => 'POST',
         'header'          => $headers,
@@ -235,6 +265,7 @@ function g2mlCaptchaTest_submit(string $page, string $target, array $fields, boo
         'timeout'         => 30,
     )));
 
+    // Send the request and read the status, headers and body.
     $stream = fopen('http://127.0.0.1:' . g2mlDebugTest_site()['ports']['main'] . $target, 'r', false, $context);
     $meta   = stream_get_meta_data($stream);
     $body   = (string) stream_get_contents($stream);
@@ -256,6 +287,7 @@ function g2mlCaptchaTest_user(mysqli $db): string
     $email  = $marker . '@captcha334.test';
     $hash   = password_hash('Right-Password-334!', PASSWORD_ARGON2ID);
 
+    // Add a user whose email is made up, so it can be found and removed later.
     g2mlCaptchaTest_run(
         $db,
         "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `emailVerified`, `termsAcceptedAt`) "
@@ -266,6 +298,12 @@ function g2mlCaptchaTest_user(mysqli $db): string
     return $email;
 }
 
+/**
+ * Remove every user this test made.
+ *
+ * @param  mysqli $db  Test database.
+ * @return void
+ */
 function g2mlCaptchaTest_removeUsers(mysqli $db): void
 {
     g2mlCaptchaTest_run($db, "DELETE FROM `tblUsers` WHERE `email` LIKE '%@captcha334.test'");
@@ -286,9 +324,11 @@ function g2mlCaptchaTest_failThreeTimes(string $email): void
     }
 }
 
+// The two sets of made-up keys, one for each provider.
 $g2mlCaptchaTurnstile = array('turnstile_site_key' => 'site-t', 'turnstile_secret_key' => 'secret-t');
 $g2mlCaptchaRecaptcha = array('recaptcha_site_key' => 'site-r', 'recaptcha_secret_key' => 'secret-r');
 
+// Run the same checks for each provider, using the form field name it uses.
 foreach (array('cf-turnstile-response' => $g2mlCaptchaTurnstile, 'g-recaptcha-response' => $g2mlCaptchaRecaptcha) as $field => $keys)
 {
     test('captcha (#334): sign-in after three failures needs a right answer (' . $field . ')', function () use ($db, $field, $keys): void
@@ -300,8 +340,10 @@ foreach (array('cf-turnstile-response' => $g2mlCaptchaTurnstile, 'g-recaptcha-re
                 $email = g2mlCaptchaTest_user($db);
                 g2mlCaptchaTest_failThreeTimes($email);
 
+                // The correct email and password, used for every attempt below.
                 $right = array('email' => $email, 'password' => 'Right-Password-334!');
 
+                // Without an answer, or with a wrong one, the sign-in must be refused.
                 foreach (array('no answer' => array(), 'wrong answer' => array($field => 'bad-answer')) as $label => $extra)
                 {
                     $response = g2mlCaptchaTest_submit('/index.php?route=login', '/index.php?route=login', $right + $extra);
@@ -309,12 +351,14 @@ foreach (array('cf-turnstile-response' => $g2mlCaptchaTurnstile, 'g-recaptcha-re
                     assert_contains('CAPTCHA verification failed', $response['body'], $label);
                 }
 
+                // When the provider cannot be reached the user must not be let in.
                 touch(g2mlCaptchaTest_file('captcha_down'));
                 $response = g2mlCaptchaTest_submit('/index.php?route=login', '/index.php?route=login', $right + array($field => 'good-answer'));
                 assert_contains('200', $response['status'], 'signed in while the provider was unreachable');
                 assert_contains('We could not check the CAPTCHA', $response['body']);
                 unlink(g2mlCaptchaTest_file('captcha_down'));
 
+                // With a right answer and the right password the sign-in goes through.
                 $response = g2mlCaptchaTest_submit('/index.php?route=login', '/index.php?route=login', $right + array($field => 'good-answer'));
                 assert_contains('302', $response['status'], 'a right answer and password must sign in');
             }
@@ -325,6 +369,7 @@ foreach (array('cf-turnstile-response' => $g2mlCaptchaTurnstile, 'g-recaptcha-re
         });
     });
 
+    // Check the forgot password form insists on a right answer.
     test('captcha (#334): forgot password needs a right answer (' . $field . ')', function () use ($db, $field, $keys): void
     {
         g2mlCaptchaTest_with($db, $keys, function () use ($field): void
@@ -332,22 +377,26 @@ foreach (array('cf-turnstile-response' => $g2mlCaptchaTurnstile, 'g-recaptcha-re
             $page = '/index.php?route=forgot-password';
             $base = array('email' => 'nobody@captcha334.test');
 
+            // Without an answer, or with a wrong one, the form must be refused.
             foreach (array('no answer' => array(), 'wrong answer' => array($field => 'bad-answer')) as $label => $extra)
             {
                 $response = g2mlCaptchaTest_submit($page, $page, $base + $extra);
                 assert_contains('CAPTCHA verification failed', $response['body'], $label);
             }
 
+            // When the provider cannot be reached the form must refuse.
             touch(g2mlCaptchaTest_file('captcha_down'));
             $response = g2mlCaptchaTest_submit($page, $page, $base + array($field => 'good-answer'));
             assert_contains('We could not check the CAPTCHA', $response['body']);
             unlink(g2mlCaptchaTest_file('captcha_down'));
 
+            // A right answer lets the form through.
             $response = g2mlCaptchaTest_submit($page, $page, $base + array($field => 'good-answer'));
             assert_contains('alert-success', $response['body']);
         });
     });
 
+    // Check the sign-up form insists on a right answer.
     test('captcha (#334): sign-up needs a right answer (' . $field . ')', function () use ($db, $field, $keys): void
     {
         g2mlCaptchaTest_with($db, $keys, function () use ($db, $field): void
@@ -367,18 +416,21 @@ foreach (array('cf-turnstile-response' => $g2mlCaptchaTurnstile, 'g-recaptcha-re
                 );
                 $sql = 'SELECT COUNT(*) FROM `tblUsers` WHERE `email` = ?';
 
+                // Without an answer, or with a wrong one, no account may be made.
                 foreach (array('no answer' => array(), 'wrong answer' => array($field => 'bad-answer')) as $label => $extra)
                 {
                     $response = g2mlCaptchaTest_submit($page, $page, $base + $extra);
                     assert_contains('CAPTCHA verification failed', $response['body'], $label);
                 }
 
+                // When the provider cannot be reached no account may be made.
                 touch(g2mlCaptchaTest_file('captcha_down'));
                 $response = g2mlCaptchaTest_submit($page, $page, $base + array($field => 'good-answer'));
                 assert_contains('We could not check the CAPTCHA', $response['body']);
                 unlink(g2mlCaptchaTest_file('captcha_down'));
                 assert_same(0, g2mlCaptchaTest_count($db, $sql, $email), 'an account was made');
 
+                // A right answer must make the account.
                 g2mlCaptchaTest_submit($page, $page, $base + array($field => 'good-answer'));
                 assert_same(1, g2mlCaptchaTest_count($db, $sql, $email), 'a right answer must sign up');
             }
@@ -398,17 +450,20 @@ foreach (array('cf-turnstile-response' => $g2mlCaptchaTurnstile, 'g-recaptcha-re
             // passes the CAPTCHA stops at "fill in all required fields".
             $base = array('contact_name' => 'Captcha', 'contact_email' => 'a@captcha334.test', 'contact_message' => '');
 
+            // Without an answer, or with a wrong one, the form must be refused.
             foreach (array('no answer' => array(), 'wrong answer' => array($field => 'bad-answer')) as $label => $extra)
             {
                 $response = g2mlCaptchaTest_submit($page, $page, $base + $extra);
                 assert_contains('CAPTCHA verification failed', $response['body'], $label);
             }
 
+            // When the provider cannot be reached the form must refuse.
             touch(g2mlCaptchaTest_file('captcha_down'));
             $response = g2mlCaptchaTest_submit($page, $page, $base + array($field => 'good-answer'));
             assert_contains('We could not check the CAPTCHA', $response['body']);
             unlink(g2mlCaptchaTest_file('captcha_down'));
 
+            // A right answer gets past the CAPTCHA and stops at the empty message.
             $response = g2mlCaptchaTest_submit($page, $page, $base + array($field => 'good-answer'));
             assert_contains('required fields', $response['body']);
         });
@@ -423,26 +478,31 @@ foreach (array('cf-turnstile-response' => $g2mlCaptchaTurnstile, 'g-recaptcha-re
             $page   = '/index.php?route=home';
             $target = '/api/create/index.php';
 
+            // With no answer the page's link request must be refused.
             $response = g2mlCaptchaTest_submit($page, $target, array('longURL' => ''), true);
             assert_contains('422', $response['status']);
             assert_contains('Please complete the CAPTCHA', $response['body']);
 
+            // A wrong answer must be refused as not allowed.
             $response = g2mlCaptchaTest_submit($page, $target, array('longURL' => '', $field => 'bad-answer'), true);
             assert_contains('403', $response['status']);
             assert_contains('CAPTCHA verification failed', $response['body']);
 
+            // When the provider cannot be reached the request must say the service is unavailable.
             touch(g2mlCaptchaTest_file('captcha_down'));
             $response = g2mlCaptchaTest_submit($page, $target, array('longURL' => '', $field => 'good-answer'), true);
             assert_contains('503', $response['status']);
             assert_contains('We could not check the CAPTCHA', $response['body']);
             unlink(g2mlCaptchaTest_file('captcha_down'));
 
+            // A right answer gets past the CAPTCHA and stops at the missing address.
             $response = g2mlCaptchaTest_submit($page, $target, array('longURL' => '', $field => 'good-answer'), true);
             assert_contains('Please enter a URL', $response['body']);
         });
     });
 }
 
+// Check a pair of keys with one half missing refuses everyone instead of letting them through.
 test('captcha (#334): a half-filled pair of keys refuses instead of letting everyone through', function () use ($db): void
 {
     foreach (array('turnstile_site_key', 'turnstile_secret_key', 'recaptcha_site_key', 'recaptcha_secret_key') as $only)
@@ -451,11 +511,13 @@ test('captcha (#334): a half-filled pair of keys refuses instead of letting ever
         {
             $field = 'cf-turnstile-response';
 
+            // Pick the form field that belongs to the provider whose key was given.
             if (strpos($only, 'recaptcha') === 0)
             {
                 $field = 'g-recaptcha-response';
             }
 
+            // Every form that has the CAPTCHA must refuse.
             foreach (array('forgot-password', 'register', 'contact') as $route)
             {
                 $page     = '/index.php?route=' . $route;
@@ -463,6 +525,7 @@ test('captcha (#334): a half-filled pair of keys refuses instead of letting ever
                 assert_contains('We could not check the CAPTCHA', $response['body'], $only . ' ' . $route);
             }
 
+            // The link request must also say the service is unavailable, and the provider must never be asked.
             $response = g2mlCaptchaTest_submit('/index.php?route=home', '/api/create/index.php', array('longURL' => '', $field => 'good-answer'), true);
             assert_contains('503', $response['status'], $only);
             assert_same(array(), g2mlCaptchaTest_asked(), 'the provider cannot be asked without both keys');
@@ -470,6 +533,7 @@ test('captcha (#334): a half-filled pair of keys refuses instead of letting ever
     }
 });
 
+// Check a secret key the provider rejects is logged as an error on our side.
 test('captcha (#334): a secret key the provider rejects is our fault, and is logged as an error', function () use ($db): void
 {
     g2mlCaptchaTest_with($db, array('turnstile_site_key' => 'site-t', 'turnstile_secret_key' => 'wrong-secret'), function () use ($db): void
@@ -478,6 +542,7 @@ test('captcha (#334): a secret key the provider rejects is our fault, and is log
         $title  = 'CAPTCHA secret key refused by the provider';
         $before = g2mlCaptchaTest_count($db, $sql, $title);
 
+        // The request is refused, and exactly one new error is logged.
         $response = g2mlCaptchaTest_submit('/index.php?route=home', '/api/create/index.php', array('longURL' => '', 'cf-turnstile-response' => 'good-answer'), true);
         assert_contains('503', $response['status']);
         assert_contains('We could not check the CAPTCHA', $response['body']);
@@ -485,6 +550,7 @@ test('captcha (#334): a secret key the provider rejects is our fault, and is log
     });
 });
 
+// Check that with no keys the forms work as normal and the provider is never asked.
 test('captcha (#334): with no keys the forms work without a CAPTCHA and nothing is asked', function () use ($db): void
 {
     g2mlCaptchaTest_with($db, array(), function (): void
@@ -493,12 +559,14 @@ test('captcha (#334): with no keys the forms work without a CAPTCHA and nothing 
         $response = g2mlCaptchaTest_submit($page, $page, array('email' => 'nobody@captcha334.test'));
         assert_contains('alert-success', $response['body']);
 
+        // The link request reaches its normal "Please enter a URL" answer.
         $response = g2mlCaptchaTest_submit('/index.php?route=home', '/api/create/index.php', array('longURL' => ''), true);
         assert_contains('Please enter a URL', $response['body']);
         assert_same(array(), g2mlCaptchaTest_asked());
     });
 });
 
+// Check that if the shared CAPTCHA file is missing, every form refuses.
 test('captcha (#334): if the CAPTCHA file is missing every form refuses', function () use ($db): void
 {
     g2mlCaptchaTest_with($db, array('turnstile_site_key' => 'site-t', 'turnstile_secret_key' => 'secret-t'), function (): void
@@ -507,6 +575,7 @@ test('captcha (#334): if the CAPTCHA file is missing every form refuses', functi
         assert_true(is_file($file), 'there is no shared CAPTCHA file');
         rename($file, $file . '.away');
 
+        // Always put the file back, even if a check fails.
         try
         {
             foreach (array('forgot-password', 'register', 'contact') as $route)
@@ -516,6 +585,7 @@ test('captcha (#334): if the CAPTCHA file is missing every form refuses', functi
                 assert_contains('We could not check the CAPTCHA', $response['body'], $route);
             }
 
+            // The link request must be refused too.
             $page     = '/index.php?route=login';
             $response = g2mlCaptchaTest_submit('/index.php?route=home', '/api/create/index.php', array('longURL' => ''), true);
             assert_contains('503', $response['status']);
@@ -527,6 +597,7 @@ test('captcha (#334): if the CAPTCHA file is missing every form refuses', functi
     });
 });
 
+// Check the security policy lists a provider only on pages that show the box.
 test('captcha (#334): the security policy names the provider only where the box is shown', function () use ($db, $g2mlCaptchaTurnstile, $g2mlCaptchaRecaptcha): void
 {
     $cases = array(
@@ -534,10 +605,12 @@ test('captcha (#334): the security policy names the provider only where the box 
         array($g2mlCaptchaRecaptcha, 'www.google.com/recaptcha/', 'challenges.cloudflare.com'),
     );
 
+    // Try each provider in turn.
     foreach ($cases as $case)
     {
         list($keys, $wanted, $unwanted) = $case;
 
+        // Set the keys of this provider and look at the policy on each page.
         g2mlCaptchaTest_with($db, $keys, function () use ($db, $wanted, $unwanted): void
         {
             foreach (array('home', 'register', 'forgot-password', 'contact') as $route)
@@ -550,12 +623,14 @@ test('captcha (#334): the security policy names the provider only where the box 
                 assert_false(strpos($policies[0], $unwanted) !== false, $route . ' allows the other provider');
             }
 
+            // Pages with no CAPTCHA box must send no policy at all.
             foreach (array('about', 'login') as $route)
             {
                 $response = g2mlDebugTest_get('main', 'go2my.link', '/index.php?route=' . $route);
                 assert_same(array(), g2mlCacheHttpTest_values($response, 'Content-Security-Policy'), $route . ' shows no box');
             }
 
+            // After failed sign-ins the sign-in page shows the box, so its policy must name the provider.
             try
             {
                 $email = g2mlCaptchaTest_user($db);
@@ -571,6 +646,7 @@ test('captcha (#334): the security policy names the provider only where the box 
         });
     }
 
+    // With no keys at all, the policy must not change.
     g2mlCaptchaTest_with($db, array(), function (): void
     {
         $response = g2mlDebugTest_get('main', 'go2my.link', '/index.php?route=register');

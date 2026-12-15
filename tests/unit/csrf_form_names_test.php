@@ -115,11 +115,13 @@ function g2ml_csrfFormNamesTest_collectPhpFiles(string $root): array
 {
     $collected = array();
 
+    // A folder that does not exist has no files, so give back the empty list.
     if (!is_dir($root))
     {
         return $collected;
     }
 
+    // Prepare a walk through every folder below the root.
     $iterator = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)
     );
@@ -132,14 +134,17 @@ function g2ml_csrfFormNamesTest_collectPhpFiles(string $root): array
             continue;
         }
 
+        // Skip anything that is not a PHP file.
         if (strtolower($fileInfo->getExtension()) !== 'php')
         {
             continue;
         }
 
+        // Keep the path of each PHP file.
         $collected[] = $fileInfo->getPathname();
     }
 
+    // Sort the paths so the results are the same on every run.
     sort($collected);
 
     return $collected;
@@ -160,6 +165,7 @@ function g2ml_csrfFormNamesTest_relativePath(string $webRoot, string $fullPath):
     $normalisedFull = str_replace(DIRECTORY_SEPARATOR, '/', $fullPath);
     $prefix         = $normalisedRoot . '/';
 
+    // If the path starts with the web folder, cut that part off.
     if (strncmp($normalisedFull, $prefix, strlen($prefix)) === 0)
     {
         return substr($normalisedFull, strlen($prefix));
@@ -190,6 +196,7 @@ function g2ml_csrfFormNamesTest_extractLiterals(string $contents): array
         $matches
     );
 
+    // If the pattern found nothing, there are no names to give back.
     if ($matchCount === false || $matchCount === 0)
     {
         return array();
@@ -239,25 +246,31 @@ function g2ml_csrfFormNamesTest_matchCallLiteral(array $tokens, int $startIndex)
 {
     $index = g2ml_csrfFormNamesTest_skipWhitespace($tokens, $startIndex);
 
+    // The next token must be an opening bracket, or this is not a call.
     if (!isset($tokens[$index]) || $tokens[$index] !== '(')
     {
         return null;
     }
 
+    // Move past the bracket and any spaces after it.
     $index = g2ml_csrfFormNamesTest_skipWhitespace($tokens, $index + 1);
 
+    // If the file ends here, there is no argument.
     if (!isset($tokens[$index]))
     {
         return null;
     }
 
+    // Take the token that should hold the form name.
     $stringToken = $tokens[$index];
 
+    // The argument must be a plain quoted string, not a variable or anything else.
     if (!is_array($stringToken) || $stringToken[0] !== T_CONSTANT_ENCAPSED_STRING)
     {
         return null;
     }
 
+    // Take the text of the string, including its quotes.
     $raw = $stringToken[1];
 
     if ($raw === '' || $raw[0] !== "'")
@@ -267,6 +280,7 @@ function g2ml_csrfFormNamesTest_matchCallLiteral(array $tokens, int $startIndex)
         return null;
     }
 
+    // Move past the string and any spaces after it.
     $index = g2ml_csrfFormNamesTest_skipWhitespace($tokens, $index + 1);
 
     if (!isset($tokens[$index]) || $tokens[$index] !== ')')
@@ -306,20 +320,24 @@ function g2ml_csrfFormNamesTest_extractLoopLiterals(string $contents): array
     $parenDepth        = 0;
     $seenParen         = false;
 
+    // Prepare the list of names found inside loops.
     $flagged = array();
 
+    // Walk through every token of the file in order.
     for ($i = 0; $i < $tokenCount; $i++)
     {
         $token = $tokens[$i];
         $id    = null;
         $text  = $token;
 
+        // Plain symbols come as text, and named tokens come as an id and text, so split them.
         if (is_array($token))
         {
             $id   = $token[0];
             $text = $token[1];
         }
 
+        // A loop keyword starts a wait for the opening brace of the loop body.
         if ($id === T_FOREACH || $id === T_FOR || $id === T_WHILE)
         {
             $awaitingLoopBrace = true;
@@ -328,6 +346,7 @@ function g2ml_csrfFormNamesTest_extractLoopLiterals(string $contents): array
             continue;
         }
 
+        // While waiting for the loop body, follow the brackets of the loop header.
         if ($awaitingLoopBrace)
         {
             if ($text === '(')
@@ -337,12 +356,14 @@ function g2ml_csrfFormNamesTest_extractLoopLiterals(string $contents): array
                 continue;
             }
 
+            // A closing bracket closes one level of the loop header.
             if ($text === ')')
             {
                 $parenDepth--;
                 continue;
             }
 
+            // The first brace after the header is balanced is the loop body.
             if ($text === '{' && $seenParen && $parenDepth === 0)
             {
                 $braceStack[]      = true;
@@ -360,25 +381,30 @@ function g2ml_csrfFormNamesTest_extractLoopLiterals(string $contents): array
                 continue;
             }
 
+            // Nothing else matters while we wait, so move on to the next token.
             continue;
         }
 
+        // Any other opening brace opens a block that is not a loop body.
         if ($text === '{')
         {
             $braceStack[] = false;
             continue;
         }
 
+        // A closing brace closes the most recent block.
         if ($text === '}')
         {
             array_pop($braceStack);
             continue;
         }
 
+        // When the form-field function is named, check what is passed to it.
         if ($id === T_STRING && $text === 'g2ml_csrfField')
         {
             $literal = g2ml_csrfFormNamesTest_matchCallLiteral($tokens, $i + 1);
 
+            // Record the name only when it is a plain quoted string and we are inside a loop.
             if ($literal !== null && in_array(true, $braceStack, true))
             {
                 $flagged[] = $literal;
@@ -393,37 +419,45 @@ function g2ml_csrfFormNamesTest_extractLoopLiterals(string $contents): array
 // (a) The real sweep over every shipping page.
 // ============================================================================
 
+// Go through every real page and refuse a form name written twice, unless it is on the allow-list.
 test('csrf form names: no page renders the same literal g2ml_csrfField() name twice, unless allow-listed (#147)', function (): void
 {
     $webRoot   = dirname(__DIR__, 2) . '/web';
     $allowList = g2ml_csrfFormNamesTest_allowList();
     $offenders = array();
 
+    // Prepare the list of all page files.
     $files = array();
 
+    // Gather the PHP files from each page folder.
     foreach (g2ml_csrfFormNamesTest_pageRoots() as $pageRoot)
     {
         $files = array_merge($files, g2ml_csrfFormNamesTest_collectPhpFiles($pageRoot));
     }
 
+    // Check each file in turn.
     foreach ($files as $filePath)
     {
         $contents = file_get_contents($filePath);
 
+        // Skip a file that cannot be read.
         if ($contents === false)
         {
             continue;
         }
 
+        // Work out the file's path inside the web folder, used for the allow-list and messages.
         $relativePath = g2ml_csrfFormNamesTest_relativePath($webRoot, $filePath);
 
         // Scan (1) — the same literal written twice or more in the file.
         $literals = g2ml_csrfFormNamesTest_extractLiterals($contents);
 
+        // Only a name that appears twice or more can be a repeat.
         if (count($literals) >= 2)
         {
             $counts = array_count_values($literals);
 
+            // Check how many times each name appears.
             foreach ($counts as $literal => $count)
             {
                 if ($count < 2)
@@ -431,13 +465,25 @@ test('csrf form names: no page renders the same literal g2ml_csrfField() name tw
                     continue;
                 }
 
-                $allowedReason = $allowList[$relativePath][$literal] ?? null;
+                // Look up why this name is allowed, or null when it is not on the allow-list.
+                if (isset($allowList[$relativePath][$literal]))
+                {
+                    // It is on the allow-list, so keep the written reason.
+                    $allowedReason = $allowList[$relativePath][$literal];
+                }
+                else
+                {
+                    // It is not on the allow-list, so there is no reason.
+                    $allowedReason = null;
+                }
 
+                // Skip a name that the allow-list excuses.
                 if ($allowedReason !== null)
                 {
                     continue;
                 }
 
+                // Record the page and name that break the rule.
                 $offenders[] = $relativePath . ": '" . $literal . "' rendered " . $count . ' times';
             }
         }
@@ -448,17 +494,30 @@ test('csrf form names: no page renders the same literal g2ml_csrfField() name tw
 
         foreach ($loopLiterals as $loopLiteral)
         {
-            $allowedReason = $allowList[$relativePath][$loopLiteral] ?? null;
+            // Look up why this name is allowed, or null when it is not on the allow-list.
+            if (isset($allowList[$relativePath][$loopLiteral]))
+            {
+                // It is on the allow-list, so keep the written reason.
+                $allowedReason = $allowList[$relativePath][$loopLiteral];
+            }
+            else
+            {
+                // It is not on the allow-list, so there is no reason.
+                $allowedReason = null;
+            }
 
+            // Skip a name that the allow-list excuses.
             if ($allowedReason !== null)
             {
                 continue;
             }
 
+            // Record the page and name that sit inside a loop.
             $offenders[] = $relativePath . ": '" . $loopLiteral . "' called once but sits inside a loop body";
         }
     }
 
+    // There must be no offenders at all.
     assert_true(
         count($offenders) === 0,
         'A literal CSRF form name is rendered more than once on one page — see #147: '
@@ -471,12 +530,14 @@ test('csrf form names: no page renders the same literal g2ml_csrfField() name tw
 // than passing (a) vacuously because nothing in the pattern ever matches.
 // ============================================================================
 
+// The scanner must catch a name written twice in one file.
 test('csrf form names: the scanner flags a literal g2ml_csrfField() call used twice in one file', function (): void
 {
     $literals = g2ml_csrfFormNamesTest_extractLiterals(
         "<?php\necho g2ml_csrfField('dup_name');\necho g2ml_csrfField('dup_name');\n"
     );
 
+    // Both calls must be found, so a real repeat would be caught.
     assert_same(
         array('dup_name', 'dup_name'),
         $literals,
@@ -489,12 +550,14 @@ test('csrf form names: the scanner flags a literal g2ml_csrfField() call used tw
 // no matter how many times that call site appears (see the file docblock).
 // ============================================================================
 
+// The scanner must not flag a name built from a per-row value.
 test('csrf form names: the scanner does not flag a concatenated (per-row) g2ml_csrfField() call', function (): void
 {
     $literals = g2ml_csrfFormNamesTest_extractLiterals(
         "<?php\necho g2ml_csrfField('delete_link_' . (int) \$urlUID);\necho g2ml_csrfField('delete_link_' . (int) \$urlUID);\n"
     );
 
+    // No plain names must be found, because both are built from a row value.
     assert_same(
         array(),
         $literals,
@@ -507,15 +570,18 @@ test('csrf form names: the scanner does not flag a concatenated (per-row) g2ml_c
 // pair it names, not the literal everywhere, or the file for every literal.
 // ============================================================================
 
+// The allow-list must excuse only the exact page and name it lists.
 test('csrf form names: the allow-list only covers the exact file and literal it names', function (): void
 {
     $allowList = g2ml_csrfFormNamesTest_allowList();
 
+    // The same name on a different page must not be excused.
     assert_true(
         !isset($allowList['some/other/file.php']['data_export']),
         'The allow-list must not silence data_export on a file other than privacy/export/index.php'
     );
 
+    // A different name on the listed page must not be excused.
     assert_true(
         !isset($allowList['Go2My.Link/_admin/public_html/pages/privacy/export/index.php']['some_other_name']),
         'The allow-list must not silence a different literal on privacy/export/index.php'
@@ -528,6 +594,7 @@ test('csrf form names: the allow-list only covers the exact file and literal it 
 // cannot see (the old links page's single 'delete_link' call, #147).
 // ============================================================================
 
+// The loop scanner must flag a plain name written inside a foreach loop.
 test('csrf form names: the loop scanner flags a literal g2ml_csrfField() call inside a foreach loop', function (): void
 {
     $loopLiterals = g2ml_csrfFormNamesTest_extractLoopLiterals(
@@ -536,6 +603,7 @@ test('csrf form names: the loop scanner flags a literal g2ml_csrfField() call in
             . '<?php } ?>'
     );
 
+    // The one name inside the loop must be found.
     assert_same(
         array('delete_link'),
         $loopLiterals,
@@ -548,12 +616,14 @@ test('csrf form names: the loop scanner flags a literal g2ml_csrfField() call in
 // it sits outside any loop, so it does not flag every literal call on a page.
 // ============================================================================
 
+// The loop scanner must leave a plain name alone when it is outside any loop.
 test('csrf form names: the loop scanner does not flag a literal g2ml_csrfField() call outside a loop', function (): void
 {
     $loopLiterals = g2ml_csrfFormNamesTest_extractLoopLiterals(
         "<?php\necho g2ml_csrfField('sessions_revoke_all_others');\n"
     );
 
+    // No names must be found, because the call is outside any loop.
     assert_same(
         array(),
         $loopLiterals,
@@ -567,6 +637,7 @@ test('csrf form names: the loop scanner does not flag a literal g2ml_csrfField()
 // scan (1) makes (see the file docblock).
 // ============================================================================
 
+// The loop scanner must leave a name built from a row value alone, even inside a loop.
 test('csrf form names: the loop scanner does not flag a concatenated call inside a loop', function (): void
 {
     $loopLiterals = g2ml_csrfFormNamesTest_extractLoopLiterals(
@@ -575,6 +646,7 @@ test('csrf form names: the loop scanner does not flag a concatenated call inside
             . '<?php } ?>'
     );
 
+    // No names must be found, because the name is built from a row value.
     assert_same(
         array(),
         $loopLiterals,

@@ -51,6 +51,7 @@ require_once dirname(__DIR__, 2) . '/web/_functions/api_auth.php';
 // 📄 Read the source files this test checks against, once, as plain text.
 // ============================================================================
 
+// Read the API front controller (the route table lives there) as plain text.
 $g2mlScopesTestIndexPath     = dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/api/v1/index.php';
 $g2mlScopesTestIndexContents = file_get_contents($g2mlScopesTestIndexPath);
 
@@ -61,19 +62,24 @@ if ($g2mlScopesTestIndexContents === false)
     throw new RuntimeException('Could not read ' . $g2mlScopesTestIndexPath);
 }
 
+// List every handler file in the handlers folder.
 $g2mlScopesTestHandlerPaths = glob(dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/api/v1/handlers/*.php');
 
+// If the folder could not be listed, carry on with no handler files.
 if ($g2mlScopesTestHandlerPaths === false)
 {
     $g2mlScopesTestHandlerPaths = [];
 }
 
+// Join all the handler files into one block of text, starting empty.
 $g2mlScopesTestHandlerContents = '';
 
+// Go through the handler files one at a time.
 foreach ($g2mlScopesTestHandlerPaths as $g2mlScopesTestHandlerPath)
 {
     $g2mlScopesTestOneHandlerContents = file_get_contents($g2mlScopesTestHandlerPath);
 
+    // Skip any handler file that could not be read.
     if ($g2mlScopesTestOneHandlerContents !== false)
     {
         $g2mlScopesTestHandlerContents = $g2mlScopesTestHandlerContents . "\n" . $g2mlScopesTestOneHandlerContents;
@@ -88,22 +94,27 @@ foreach ($g2mlScopesTestHandlerPaths as $g2mlScopesTestHandlerPath)
 // g2ml_apiKeyHasScope() call in the handler files passes its scope as a
 // literal string this way.
 
+// Find every scope named in the route table of the front controller.
 preg_match_all("/'scope'\\s*=>\\s*'([^']+)'/", $g2mlScopesTestIndexContents, $g2mlScopesTestRouteTableMatches);
 $g2mlScopesTestRouteTableScopes = array_values(array_unique($g2mlScopesTestRouteTableMatches[1]));
 
+// Find every scope passed to the key-scope check inside the handlers.
 preg_match_all("/g2ml_apiKeyHasScope\\([^,]+,\\s*'([^']+)'\\s*\\)/", $g2mlScopesTestHandlerContents, $g2mlScopesTestHandlerScopeMatches);
 $g2mlScopesTestHandlerScopes = array_values(array_unique($g2mlScopesTestHandlerScopeMatches[1]));
 
+// Combine both lists into every scope that is actually enforced somewhere.
 $g2mlScopesTestEnforcedScopes = array_values(array_unique(array_merge($g2mlScopesTestRouteTableScopes, $g2mlScopesTestHandlerScopes)));
 
 // ============================================================================
 // ✅ Every scope on the whitelist must be enforced somewhere
 // ============================================================================
 
+// Check that every scope on the whitelist is enforced by a route or a handler.
 test('apiScopesUsed: every scope in g2ml_apiValidScopesList() is enforced by a route or a handler', function () use ($g2mlScopesTestEnforcedScopes): void
 {
     $unusedScopes = [];
 
+    // Go through each scope on the whitelist.
     foreach (g2ml_apiValidScopesList() as $validScope)
     {
         if (!in_array($validScope, $g2mlScopesTestEnforcedScopes, true))
@@ -112,6 +123,7 @@ test('apiScopesUsed: every scope in g2ml_apiValidScopesList() is enforced by a r
         }
     }
 
+    // The list of unused scopes must be empty; if not, the message names them.
     assert_same(
         [],
         $unusedScopes,
@@ -123,11 +135,13 @@ test('apiScopesUsed: every scope in g2ml_apiValidScopesList() is enforced by a r
 // 🔁 The reverse: every route table scope must be on the whitelist
 // ============================================================================
 
+// Check that every scope the route table asks for is on the whitelist.
 test('apiScopesUsed: every scope the route table checks for is in g2ml_apiValidScopesList()', function () use ($g2mlScopesTestRouteTableScopes): void
 {
     $unlistedScopes = [];
     $validScopes    = g2ml_apiValidScopesList();
 
+    // Go through each scope the route table asks for.
     foreach ($g2mlScopesTestRouteTableScopes as $routeScope)
     {
         if (!in_array($routeScope, $validScopes, true))
@@ -136,6 +150,7 @@ test('apiScopesUsed: every scope the route table checks for is in g2ml_apiValidS
         }
     }
 
+    // The list of unlisted scopes must be empty; if not, the message names them.
     assert_same(
         [],
         $unlistedScopes,

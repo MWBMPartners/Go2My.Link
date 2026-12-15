@@ -25,8 +25,10 @@
 
 declare(strict_types=1);
 
+// Find the cache header helper file.
 $g2mlCacheHeadersFile = dirname(__DIR__, 2) . '/web/_functions/cache_headers.php';
 
+// Load it when it exists; if it is missing, the tests below fail instead of the whole run stopping.
 if (file_exists($g2mlCacheHeadersFile))
 {
     require_once $g2mlCacheHeadersFile;
@@ -40,6 +42,7 @@ function g2mlCacheTest_private(): array
     return array('Cache-Control' => 'no-store, private', 'Pragma' => 'no-cache');
 }
 
+// A signed-in visitor gets the private headers on every component, including an unknown one.
 test('cache headers (#213): a signed-in visitor is private on every component', function (): void
 {
     foreach (array('A', 'B', 'C', 'Admin', '') as $component)
@@ -48,11 +51,13 @@ test('cache headers (#213): a signed-in visitor is private on every component', 
     }
 });
 
+// The dashboard (Admin component) is private even for a signed-out visitor.
 test('cache headers (#213): the dashboard is private even when signed out', function (): void
 {
     assert_same(g2mlCacheTest_private(), g2ml_privatePageCacheHeaders(false, 'Admin'));
 });
 
+// A public page for a signed-out visitor gets no extra headers, even when the address carries look-alike words.
 test('cache headers (#213): a public page for a signed-out visitor is left alone', function (): void
 {
     foreach (array('A', 'B', 'C', '') as $component)
@@ -60,12 +65,14 @@ test('cache headers (#213): a public page for a signed-out visitor is left alone
         assert_same(array(), g2ml_privatePageCacheHeaders(false, $component), $component);
     }
 
+    // Addresses that merely mention a redirect or a code, but carry no real one-time token, are also left alone.
     foreach (array(array('route' => 'about'), array('redirect' => '/links'), array('redirect' => array('token=')), array('code' => 'abc')) as $query)
     {
         assert_same(array(), g2ml_privatePageCacheHeaders(false, 'A', $query), var_export($query, true));
     }
 });
 
+// An address that carries a one-time token or a forced-reset mark is private.
 test('cache headers (#213): an address carrying a one-time token is private', function (): void
 {
     $queries = array(
@@ -76,6 +83,7 @@ test('cache headers (#213): an address carrying a one-time token is private', fu
         array('route' => 'login', 'redirect' => '/invite?token=abc'),
     );
 
+    // Every one of those addresses must get the private headers.
     foreach ($queries as $query)
     {
         assert_same(g2mlCacheTest_private(), g2ml_privatePageCacheHeaders(false, 'A', $query), var_export($query, true));
@@ -88,10 +96,12 @@ test('cache headers (#213): no file under web/ sends a Cache-Control that lets a
     // on the short-link domain that show nothing about the visitor.
     $publicFiles = array('G2My.Link/public_html/favicon.php', 'G2My.Link/public_html/robots.php');
 
+    // Find every PHP file under web/, ready to read its Cache-Control headers.
     $web      = dirname(__DIR__, 2) . '/web';
     $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web, FilesystemIterator::SKIP_DOTS));
     $checked  = 0;
 
+    // Look at each PHP file in turn.
     foreach ($iterator as $file)
     {
         if ($file->getExtension() !== 'php')
@@ -99,14 +109,17 @@ test('cache headers (#213): no file under web/ sends a Cache-Control that lets a
             continue;
         }
 
+        // Work out the file's path inside web/, and find every Cache-Control header it sends.
         $relative = str_replace('\\', '/', substr($file->getPathname(), strlen($web) + 1));
         $found    = preg_match_all('/header\(\s*[\'"]Cache-Control:\s*([^\'"]*)[\'"]/i', (string) file_get_contents($file->getPathname()), $matches);
 
+        // Skip files that send no Cache-Control header at all.
         if ($found === false || $found === 0)
         {
             continue;
         }
 
+        // Check each header found: the two public files may be cached for a day, all others must be private.
         foreach ($matches[1] as $value)
         {
             if (in_array($relative, $publicFiles, true))
@@ -118,19 +131,23 @@ test('cache headers (#213): no file under web/ sends a Cache-Control that lets a
                 assert_same('no-store, private', $value, $relative);
             }
 
+            // Count each header checked.
             $checked++;
         }
     }
 
+    // Make sure enough headers were found, so the scan cannot pass by finding nothing.
     assert_true($checked >= 7, 'Expected to find the downloads, the API and the public files');
 });
 
+// Check that the page start-up file sends the cache headers only after the session has started.
 test('cache headers (#213): page_init sends them after session_start()', function (): void
 {
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_includes/page_init.php');
     $start  = strpos($source, "    session_start();");
     $send   = strpos($source, "    g2ml_sendPrivatePageCacheHeaders();");
 
+    // Both lines must exist, and the header call must come after session_start().
     assert_true($start !== false, 'session_start() not found');
     assert_true($send !== false, 'The headers are not sent');
     assert_true($send > $start, 'session_start() would replace the headers');

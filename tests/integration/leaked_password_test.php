@@ -135,6 +135,13 @@ function g2mlLeakIT_resetToken(mysqli $db, int $userUID): string
     return $token; // The secret.
 }
 
+/**
+ * Register the leaked-password checks that need a real database: the seeded
+ * setting, and the sign-up, change and reset paths refusing a known leaked password.
+ *
+ * @param  mysqli $db The database connection the checks use.
+ * @return void
+ */
 function g2ml_leakedPassword_register(mysqli $db): void
 {
     test('#351: the seeded setting exists once and is a yes/no value', function () use ($db): void

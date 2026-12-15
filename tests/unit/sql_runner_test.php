@@ -64,6 +64,7 @@ function g2mlSqlTest_allFiles(): array
     $found = array();
     $walk  = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
 
+    // Look at every file found under the folder.
     foreach ($walk as $file)
     {
         if ($file->isFile() && strtolower($file->getExtension()) === 'sql')
@@ -72,6 +73,7 @@ function g2mlSqlTest_allFiles(): array
         }
     }
 
+    // Sort the list so the order is the same on every machine.
     sort($found);
 
     return $found;
@@ -93,6 +95,7 @@ function g2mlSqlTest_reduce(string $text): string
         $text = substr($text, 3);
     }
 
+    // Treat every kind of line ending as a plain new line.
     $text = str_replace(array("\r\n", "\r"), "\n", $text);
 
     $pattern = '~'
@@ -106,16 +109,19 @@ function g2mlSqlTest_reduce(string $text): string
         . '|(^[ \t]*DELIMITER[ \t]+[^\n]*)'       // 8: DELIMITER line (dropped)
         . '~msiA';
 
+    // The cleaned text so far, its length and where the scan has reached.
     $out    = '';
     $length = strlen($text);
     $offset = 0;
 
+    // Walk through the text, piece by piece.
     while ($offset < $length)
     {
         if (preg_match($pattern, $text, $m, 0, $offset) === 1)
         {
             $kept = '';
 
+            // Keep a quoted piece, a backtick name or an executable comment, and drop the rest.
             if (isset($m[1]) && $m[1] !== '')
             {
                 $kept = $m[1];
@@ -133,17 +139,21 @@ function g2mlSqlTest_reduce(string $text): string
                 $kept = $m[4];
             }
 
+            // Add what was kept, and move on past the piece that matched.
             $out    = $out . $kept;
             $offset = $offset + strlen($m[0]);
             continue;
         }
 
+        // Text that matches none of the patterns is copied as it is.
         $out    = $out . $text[$offset];
         $offset = $offset + 1;
     }
 
+    // Remove all white space, so only the words that count are left.
     $reduced = preg_replace('/\s+/', '', $out);
 
+    // If the clean-up failed, give back the text before it.
     if ($reduced === null)
     {
         return $out;
@@ -156,11 +166,13 @@ function g2mlSqlTest_reduce(string $text): string
 // 1. Awkward inputs
 // ============================================================================
 
+// Two plain statements are read as two.
 test('sql reader: two plain statements', function ()
 {
     assert_same(array('SELECT 1', 'SELECT 2'), g2mlSqlTest_read("SELECT 1;\nSELECT 2;\n"));
 });
 
+// A missing final semicolon still gives the last statement, marked as not ended.
 test('sql reader: a missing final semicolon still gives the last statement', function ()
 {
     $parsed = g2ml_sqlParse("SELECT 1;\nSELECT 2");
@@ -170,6 +182,7 @@ test('sql reader: a missing final semicolon still gives the last statement', fun
     assert_same(true, $parsed['statements'][0]['terminated']);
 });
 
+// Empty statements and blank text give nothing.
 test('sql reader: empty statements and blank text give nothing', function ()
 {
     assert_same(array(), g2mlSqlTest_read(''));
@@ -178,6 +191,7 @@ test('sql reader: empty statements and blank text give nothing', function ()
     assert_same(array('SELECT 1'), g2mlSqlTest_read(";; SELECT 1 ;;"));
 });
 
+// A semicolon inside a quoted string does not end the statement.
 test('sql reader: a semicolon inside a string does not end the statement', function ()
 {
     $list = g2mlSqlTest_read("INSERT INTO `t` (`a`) VALUES ('one; two'), (\"three;four\");\nSELECT 1;");
@@ -185,6 +199,7 @@ test('sql reader: a semicolon inside a string does not end the statement', funct
     assert_same("INSERT INTO `t` (`a`) VALUES ('one; two'), (\"three;four\")", $list[0]);
 });
 
+// A backslash escape and a doubled quote stay inside the string.
 test('sql reader: a backslash escape and a doubled quote stay inside the string', function ()
 {
     $list = g2mlSqlTest_read("SELECT 'it\\'s; here', 'say ''hi''; now', \"a\\\"b;c\", \"d\"\"e;f\";\nSELECT 2;");
@@ -192,6 +207,7 @@ test('sql reader: a backslash escape and a doubled quote stay inside the string'
     assert_same("SELECT 'it\\'s; here', 'say ''hi''; now', \"a\\\"b;c\", \"d\"\"e;f\"", $list[0]);
 });
 
+// A backtick name may hold a semicolon and a doubled backtick.
 test('sql reader: a backtick name may hold a semicolon and a doubled backtick', function ()
 {
     $list = g2mlSqlTest_read("SELECT 1 AS `a;b`, 2 AS `c``;d`;\nSELECT 3;");
@@ -199,12 +215,14 @@ test('sql reader: a backtick name may hold a semicolon and a doubled backtick', 
     assert_same("SELECT 1 AS `a;b`, 2 AS `c``;d`", $list[0]);
 });
 
+// A backslash does not escape anything inside backticks.
 test('sql reader: a backslash does not escape inside backticks', function ()
 {
     $list = g2mlSqlTest_read("SELECT 1 AS `a\\`;\nSELECT 2;");
     assert_same(array("SELECT 1 AS `a\\`", 'SELECT 2'), $list);
 });
 
+// Comment signs inside strings are text, not comments.
 test('sql reader: comment markers inside strings are text, not comments', function ()
 {
     $list = g2mlSqlTest_read("INSERT INTO `t` VALUES ('# not a comment', '-- not either', '/* nor this */');\nSELECT 1;");
@@ -212,6 +230,7 @@ test('sql reader: comment markers inside strings are text, not comments', functi
     assert_same("INSERT INTO `t` VALUES ('# not a comment', '-- not either', '/* nor this */')", $list[0]);
 });
 
+// A line inside a string that begins with a hash or dashes is kept.
 test('sql reader: a string line that begins with a hash (the old splitter fault) is kept', function ()
 {
     $sql  = "INSERT INTO `t` (`a`) VALUES ('first line\n# second line starts with a hash\n-- and a dash line\nlast');\nSELECT 1;";
@@ -221,6 +240,7 @@ test('sql reader: a string line that begins with a hash (the old splitter fault)
     assert_contains("-- and a dash line", $list[0]);
 });
 
+// Comments before a statement are dropped, and ones inside it are kept.
 test('sql reader: comments before a statement are dropped and never start one; comments inside are kept', function ()
 {
     $sql  = "-- header\n# another\n/* block\n   comment; with semicolon */\nSELECT 1; -- trailing\n/* between */ SELECT /* inside */ 2; # end\n";
@@ -230,11 +250,13 @@ test('sql reader: comments before a statement are dropped and never start one; c
     assert_same('SELECT /* inside */ 2', $list[1]);
 });
 
+// A comment between two words is kept where it was.
 test('sql reader: a comment between two words is kept where it was', function ()
 {
     assert_same(array('SELECT/**/1'), g2mlSqlTest_read("SELECT/**/1;"));
 });
 
+// A line comment inside a statement is kept and its semicolon does not end the statement.
 test('sql reader: a line comment inside a statement is kept and its semicolon does not end the statement', function ()
 {
     $list = g2mlSqlTest_read("SELECT 1 -- note; here\n, 2;\nSELECT 3;");
@@ -242,17 +264,20 @@ test('sql reader: a line comment inside a statement is kept and its semicolon do
     assert_same("SELECT 1 -- note; here\n, 2", $list[0]);
 });
 
+// Two dashes with no space after them are not a comment.
 test('sql reader: two dashes with no space after are not a comment', function ()
 {
     $list = g2mlSqlTest_read("SELECT 5--3;\nSELECT 1;");
     assert_same(array('SELECT 5--3', 'SELECT 1'), $list);
 });
 
+// Two dashes at the very end of the text are a comment.
 test('sql reader: two dashes at the very end of the text are a comment', function ()
 {
     assert_same(array('SELECT 1'), g2mlSqlTest_read("SELECT 1; --"));
 });
 
+// Executable comments and hints are kept as statements.
 test('sql reader: executable comments and hints are kept as statements', function ()
 {
     $list = g2mlSqlTest_read("/*!40101 SET NAMES utf8mb4 */;\nSELECT /*+ NO_RANGE_OPTIMIZATION(t) */ 1;\n/*!50003 CREATE PROCEDURE `p`() SELECT 1; */;");
@@ -262,6 +287,7 @@ test('sql reader: executable comments and hints are kept as statements', functio
     assert_same('/*!50003 CREATE PROCEDURE `p`() SELECT 1; */', $list[2]);
 });
 
+// DELIMITER changes the end marker and is never returned as a statement.
 test('sql reader: DELIMITER changes the end marker and is never returned', function ()
 {
     $sql = "DROP PROCEDURE IF EXISTS `p`;\nDELIMITER //\nCREATE PROCEDURE `p`()\nBEGIN\n  SELECT 1;\n  SELECT ';' AS `x`;\nEND //\nDELIMITER ;\nSELECT 2;\n";
@@ -272,12 +298,14 @@ test('sql reader: DELIMITER changes the end marker and is never returned', funct
     assert_same('SELECT 2', $list[2]);
 });
 
+// DELIMITER is read in any letter case, with $$ and with a tab.
 test('sql reader: DELIMITER is read in any letter case, with $$ and with a tab', function ()
 {
     $list = g2mlSqlTest_read("delimiter \$\$\nCREATE PROCEDURE `q`() BEGIN SELECT 1; END\$\$\nDelimiter\t;\nSELECT 2;");
     assert_same(array('CREATE PROCEDURE `q`() BEGIN SELECT 1; END', 'SELECT 2'), $list);
 });
 
+// Comment lines inside a procedure are kept, and a semicolon in them does not matter.
 test('sql reader: comment lines in a procedure body are kept as the client sends them, a semicolon in them does not matter', function ()
 {
     $sql  = "DELIMITER //\nCREATE PROCEDURE `r`()\nBEGIN\n  -- a note; with semicolon\n  SELECT 1; # another; note\n  /* block; note */\n  SELECT 2;\nEND //\nDELIMITER ;\n";
@@ -288,12 +316,14 @@ test('sql reader: comment lines in a procedure body are kept as the client sends
     assert_contains('SELECT 2;', $list[0]);
 });
 
+// The word delimiter inside a statement is not a DELIMITER line.
 test('sql reader: the word delimiter inside a statement is not a DELIMITER line', function ()
 {
     $list = g2mlSqlTest_read("SELECT\ndelimiter_x FROM `t`;\nSELECT 'DELIMITER //';\nSELECT 2;");
     assert_same(3, count($list));
 });
 
+// Windows and old Mac line endings read the same as Unix ones.
 test('sql reader: Windows and old Mac line endings read the same as Unix ones', function ()
 {
     $unix = g2mlSqlTest_read("SELECT 1,\n 2;\nSELECT 'a\nb';");
@@ -304,6 +334,7 @@ test('sql reader: Windows and old Mac line endings read the same as Unix ones', 
     assert_false(str_contains($win[0], "\r"));
 });
 
+// A byte-order mark at the start of the text is dropped.
 test('sql reader: a byte-order mark at the start is dropped', function ()
 {
     $list = g2mlSqlTest_read("\xEF\xBB\xBFSELECT 1;\n");
@@ -312,6 +343,7 @@ test('sql reader: a byte-order mark at the start is dropped', function ()
     assert_same(array('SELECT 2'), $list);
 });
 
+// Text outside the quotes can hold characters from other languages.
 test('sql reader: text outside the quotes can hold multi-byte characters', function ()
 {
     $list = g2mlSqlTest_read("INSERT INTO `t` VALUES ('café; naïve 日本語'); -- é\nSELECT 'ü';");
@@ -319,6 +351,7 @@ test('sql reader: text outside the quotes can hold multi-byte characters', funct
     assert_same("INSERT INTO `t` VALUES ('café; naïve 日本語')", $list[0]);
 });
 
+// Line numbers count from 1 and point at the start of each statement.
 test('sql reader: line numbers count from 1 and point at the statement start', function ()
 {
     $parsed = g2ml_sqlParse("-- one\n\nSELECT 1;\n\n/* x\ny */\nSELECT 2;");
@@ -326,6 +359,7 @@ test('sql reader: line numbers count from 1 and point at the statement start', f
     assert_same(7, $parsed['statements'][1]['line']);
 });
 
+// An unclosed quote or comment is reported and never handed on as SQL.
 test('sql reader: an unclosed quote or comment is reported, never run as SQL by the helpers', function ()
 {
     $parsed = g2ml_sqlParse("SELECT 1;\nSELECT 'oops;\nSELECT 3;");
@@ -336,28 +370,33 @@ test('sql reader: an unclosed quote or comment is reported, never run as SQL by 
         g2ml_sqlReadStatements("SELECT 'oops;");
     }, InvalidArgumentException::class);
 
+    // An unclosed comment is reported too, and only the statements before it are kept.
     $parsed = g2ml_sqlParse("SELECT 1; /* never ends\nSELECT 2;");
     assert_true($parsed['problem'] !== '');
     assert_same(1, count($parsed['statements']));
 
+    // The helper that returns statements must throw when the text is unclosed.
     assert_throws(function ()
     {
         g2ml_sqlReadStatements("SELECT 1 /* open");
     }, InvalidArgumentException::class);
 });
 
+// A clean text has an empty problem.
 test('sql reader: a clean text has an empty problem', function ()
 {
     $parsed = g2ml_sqlParse("SELECT 1;\n");
     assert_same('', $parsed['problem']);
 });
 
+// A delimiter set for one block does not carry on after DELIMITER ; resets it.
 test('sql reader: a delimiter set for one block does not leak past DELIMITER ;', function ()
 {
     $list = g2mlSqlTest_read("DELIMITER //\nSELECT 1; SELECT 2 //\nDELIMITER ;\nSELECT 3; SELECT 4;");
     assert_same(array('SELECT 1; SELECT 2', 'SELECT 3', 'SELECT 4'), $list);
 });
 
+// Reading a file that is not there says so and returns nothing.
 test('sql reader: reading a file that is not there says so and returns nothing', function ()
 {
     $answer = g2ml_sqlReadFile(sys_get_temp_dir() . '/g2ml_no_such_file_' . bin2hex(random_bytes(4)) . '.sql');
@@ -366,6 +405,7 @@ test('sql reader: reading a file that is not there says so and returns nothing',
     assert_true($answer['error'] !== '');
 });
 
+// A file is read in the same way as its text.
 test('sql reader: a file is read the same as its text', function ()
 {
     $path = tempnam(sys_get_temp_dir(), 'g2mlsql');
@@ -380,22 +420,26 @@ test('sql reader: a file is read the same as its text', function ()
 // 2. Every .sql file under web/_sql
 // ============================================================================
 
+// Check there are SQL files in every folder of the SQL folder.
 test('sql reader: there are SQL files to check in every folder of web/_sql', function ()
 {
     $files   = g2mlSqlTest_allFiles();
     $folders = array();
 
+    // Note the folder name of each file.
     foreach ($files as $file)
     {
         $folders[basename(dirname($file))] = true;
     }
 
+    // Every expected folder must hold at least one file.
     foreach (array('schema', 'procedures', 'seeds', 'migrations', 'migrations_undo') as $folder)
     {
         assert_true(isset($folders[$folder]), 'No .sql files found in ' . $folder);
     }
 });
 
+// Check every SQL file in the project reads cleanly into at least one statement.
 test('sql reader: every repository .sql file reads cleanly into at least one statement', function ()
 {
     foreach (g2mlSqlTest_allFiles() as $file)
@@ -407,6 +451,7 @@ test('sql reader: every repository .sql file reads cleanly into at least one sta
     }
 });
 
+// Check no statement starts with a comment fragment or a DELIMITER word.
 test('sql reader: no statement in any repository .sql file starts with a comment fragment or a DELIMITER word', function ()
 {
     foreach (g2mlSqlTest_allFiles() as $file)
@@ -414,6 +459,7 @@ test('sql reader: no statement in any repository .sql file starts with a comment
         $parsed = g2ml_sqlParse((string) file_get_contents($file));
         $name   = substr($file, strlen(dirname(__DIR__, 2)) + 1);
 
+        // Look at each statement of the file.
         foreach ($parsed['statements'] as $number => $statement)
         {
             $sql = $statement['sql'];
@@ -427,6 +473,7 @@ test('sql reader: no statement in any repository .sql file starts with a comment
     }
 });
 
+// Check reading a file twice, or with Windows line endings or a byte-order mark, gives the same statements.
 test('sql reader: reading a repository .sql file twice, and with Windows line endings, gives the same statements', function ()
 {
     foreach (g2mlSqlTest_allFiles() as $file)
@@ -438,12 +485,14 @@ test('sql reader: reading a repository .sql file twice, and with Windows line en
         $win    = g2ml_sqlParse(str_replace("\n", "\r\n", $text));
         $bom    = g2ml_sqlParse("\xEF\xBB\xBF" . $text);
 
+        // All four readings must give the same statements.
         assert_same($first, $second, $name . ' reads differently the second time');
         assert_same($first['statements'], $win['statements'], $name . ' reads differently with Windows line endings');
         assert_same($first['statements'], $bom['statements'], $name . ' reads differently with a byte-order mark');
     }
 });
 
+// Check the statements of each file, put back together, hold the same words as the file.
 test('sql reader: the statements of every repository .sql file, put back together, hold the same words as the file', function ()
 {
     foreach (g2mlSqlTest_allFiles() as $file)
@@ -453,11 +502,13 @@ test('sql reader: the statements of every repository .sql file, put back togethe
         $parsed  = g2ml_sqlParse($text);
         $joined  = '';
 
+        // Join the statements back together with their end markers.
         foreach ($parsed['statements'] as $statement)
         {
             $joined = $joined . $statement['sql'] . $statement['delimiter'] . "\n";
         }
 
+        // Reduce the file and the joined statements to just their words.
         $expected = g2mlSqlTest_reduce($text);
         $actual   = g2mlSqlTest_reduce($joined);
 
@@ -467,21 +518,25 @@ test('sql reader: the statements of every repository .sql file, put back togethe
         $expected = str_replace(';;', ';', $expected);
         $actual   = str_replace(';;', ';', $actual);
 
+        // If the words differ, find where they first differ.
         if ($expected !== $actual)
         {
             $at = 0;
             $max = min(strlen($expected), strlen($actual));
 
+            // Walk along both texts until the first difference.
             while ($at < $max && $expected[$at] === $actual[$at])
             {
                 $at = $at + 1;
             }
 
+            // Fail with a short piece of both texts around the first difference.
             assert_true(false, $name . ' differs near: file "' . substr($expected, max(0, $at - 30), 70) . '" statements "' . substr($actual, max(0, $at - 30), 70) . '"');
         }
     }
 });
 
+// Check every statement can be read again on its own and stay one statement.
 test('sql reader: every statement of every repository .sql file survives a second reading on its own', function ()
 {
     foreach (g2mlSqlTest_allFiles() as $file)
@@ -494,11 +549,13 @@ test('sql reader: every statement of every repository .sql file survives a secon
             // Read alone, with a delimiter the text cannot hold, the statement is still one statement.
             $alone = g2ml_sqlParse("DELIMITER \$\$\n" . $statement['sql'] . "\n\$\$\n");
 
+            // A statement that holds the test's own end marker cannot be tried this way.
             if (str_contains($statement['sql'], '$$'))
             {
                 continue;
             }
 
+            // The statement must read again with no problem, as one statement, and unchanged.
             assert_same('', $alone['problem'], $name . ' statement ' . $number . ' re-read: ' . $alone['problem']);
             assert_same(1, count($alone['statements']), $name . ' statement ' . $number . ' re-reads as ' . count($alone['statements']) . ' statements');
             assert_same($statement['sql'], $alone['statements'][0]['sql'], $name . ' statement ' . $number . ' changed when re-read');
@@ -506,6 +563,7 @@ test('sql reader: every statement of every repository .sql file survives a secon
     }
 });
 
+// Check each stored procedure file gives one DROP and one CREATE PROCEDURE.
 test('sql reader: the stored procedure files give one DROP and one CREATE PROCEDURE each', function ()
 {
     foreach (glob(dirname(__DIR__, 2) . '/web/_sql/procedures/*.sql') as $file)
@@ -513,6 +571,7 @@ test('sql reader: the stored procedure files give one DROP and one CREATE PROCED
         $list    = g2ml_sqlReadFile($file);
         $creates = 0;
 
+        // Count the CREATE PROCEDURE statements in the file.
         foreach ($list['statements'] as $sql)
         {
             if (g2ml_sqlStatementKind($sql) === 'CREATE PROCEDURE')
@@ -523,6 +582,7 @@ test('sql reader: the stored procedure files give one DROP and one CREATE PROCED
             }
         }
 
+        // There must be exactly one procedure to create in each file.
         assert_same(1, $creates, basename($file) . ' should create exactly one procedure');
     }
 });
@@ -531,6 +591,7 @@ test('sql reader: the stored procedure files give one DROP and one CREATE PROCED
 // 3. Statement kinds, error sentences, safety scan
 // ============================================================================
 
+// Check the statement kind comes from the first words and never from a value.
 test('sql runner: the statement kind is read from the first words and never holds a value', function ()
 {
     assert_same('CREATE TABLE', g2ml_sqlStatementKind("CREATE TABLE IF NOT EXISTS `t` (`a` INT)"));
@@ -546,6 +607,7 @@ test('sql runner: the statement kind is read from the first words and never hold
     assert_same('', g2ml_sqlStatementKind(''));
 });
 
+// Check the plain error sentences hold no database text and no value.
 test('sql runner: plain error sentences hold no database text and no value', function ()
 {
     foreach (array(1050, 1060, 1061, 1062, 1064, 1146, 1054, 1091, 1044, 1045, 1205, 1213, 1451, 2006, 3819, 4025, 0, 9999) as $number)
@@ -556,9 +618,11 @@ test('sql runner: plain error sentences hold no database text and no value', fun
         assert_false(str_contains($sentence, 'Duplicate entry'));
     }
 
+    // An unknown error number must still name the number.
     assert_contains('9999', g2ml_sqlPlainError(9999));
 });
 
+// Check each kind of dangerous statement is found by the safety scan.
 test('sql safety scan: each dangerous kind is found', function ()
 {
     $cases = array(
@@ -581,6 +645,7 @@ test('sql safety scan: each dangerous kind is found', function ()
         array("SELECT 1 INTO DUMPFILE '/tmp/x'", 'select_into_outfile'),
     );
 
+    // Each statement must be flagged with its own kind.
     foreach ($cases as $case)
     {
         $found = g2ml_sqlSafetyScan(array($case[0]));
@@ -589,6 +654,7 @@ test('sql safety scan: each dangerous kind is found', function ()
     }
 });
 
+// Check ordinary statements are not flagged.
 test('sql safety scan: ordinary statements are not flagged', function ()
 {
     $statements = array(
@@ -606,19 +672,23 @@ test('sql safety scan: ordinary statements are not flagged', function ()
         'CREATE INDEX `i` ON `t` (`a`)',
     );
 
+    // None of the ordinary statements may be flagged.
     assert_same(array(), g2ml_sqlSafetyScan($statements));
 });
 
+// Check the scan looks inside a routine body, piece by piece.
 test('sql safety scan: a routine body is looked inside, piece by piece', function ()
 {
     $bad = "CREATE PROCEDURE `p`() BEGIN SELECT 1; DELETE FROM `t`; END";
     $ok  = "CREATE PROCEDURE `p`() BEGIN SELECT 1; DELETE FROM `t` WHERE `a` = 1; UPDATE `t` SET `a` = 2 WHERE `b` = 3; INSERT INTO `t` VALUES (1) ON DUPLICATE KEY UPDATE `a` = 1; END";
 
+    // Only the delete without a condition may be found.
     $kinds = array_column(g2ml_sqlSafetyScan(array($bad)), 'kind');
     assert_same(array('delete_without_where'), $kinds);
     assert_same(array(), g2ml_sqlSafetyScan(array($ok)));
 });
 
+// Check a DROP inside a routine body, as the undo files have, is found.
 test('sql safety scan: a DROP inside a routine body (as the undo files do) is found', function ()
 {
     $body  = "CREATE PROCEDURE `p`() BEGIN IF 1 = 1 THEN SELECT 1; ELSE DROP TABLE `t`; END IF; END";
@@ -626,6 +696,7 @@ test('sql safety scan: a DROP inside a routine body (as the undo files do) is fo
     assert_same(array('drop_table'), $kinds);
 });
 
+// Check a finding gives the position and a sentence with no statement text.
 test('sql safety scan: a finding carries the position and a sentence with no statement text', function ()
 {
     $found = g2ml_sqlSafetyScan(array('SELECT 1', "TRUNCATE TABLE `secret_table_name`"));
@@ -635,6 +706,7 @@ test('sql safety scan: a finding carries the position and a sentence with no sta
     assert_false(str_contains($found[0]['message'], 'secret_table_name'));
 });
 
+// Check the scan reads executable comments as real SQL.
 test('sql safety scan: it reads executable comments as real SQL', function ()
 {
     $found = g2ml_sqlSafetyScan(array('/*!50000 DROP TABLE `t` */'));
@@ -649,22 +721,26 @@ test('sql safety scan: reports how many repository files hold dangerous statemen
     $dropsInUndo = 0;
     $dropsInSeeds = 0;
 
+    // Look at every SQL file in the project.
     foreach (g2mlSqlTest_allFiles() as $file)
     {
         $list = g2ml_sqlReadFile($file);
         $kinds = array_column(g2ml_sqlSafetyScan($list['statements']), 'kind');
 
+        // Count the undo files that drop tables, which they are meant to do.
         if (str_contains($file, '/migrations_undo/') && (in_array('drop_table', $kinds, true) || in_array('drop_database', $kinds, true)))
         {
             $dropsInUndo = $dropsInUndo + 1;
         }
 
+        // Count the seed files that drop or empty tables, which they must never do.
         if (str_contains($file, '/seeds/') && (in_array('drop_table', $kinds, true) || in_array('drop_database', $kinds, true) || in_array('truncate', $kinds, true)))
         {
             $dropsInSeeds = $dropsInSeeds + 1;
         }
     }
 
+    // No seed file may drop or empty a table, and the undo files must be seen to drop some.
     assert_same(0, $dropsInSeeds, 'A seed file drops or empties a table');
     assert_true($dropsInUndo > 0, 'The undo files drop helper tables and tables the migrations made; the scan should see that');
 });
@@ -673,6 +749,7 @@ test('sql safety scan: reports how many repository files hold dangerous statemen
 // 4. Round two: MariaDB comments, speed, safe points, session replay, refusal
 // ============================================================================
 
+// Check a MariaDB executable comment is kept as a statement and read inside by the kind finder.
 test('sql reader: a statement that is wholly a MariaDB executable comment is kept, and read inside by the kind finder', function ()
 {
     $list = g2mlSqlTest_read("/*M!100100 SET @x = 1 */;\n/*!40000 USE `x` */;\nSELECT 1;");
@@ -685,28 +762,33 @@ test('sql reader: a statement that is wholly a MariaDB executable comment is kep
     assert_same('SELECT 1', g2ml_sqlUnwrapExecutableComment('SELECT 1'));
 });
 
+// Check a semicolon inside a MariaDB executable comment does not split it.
 test('sql reader: a semicolon inside a MariaDB executable comment does not split it', function ()
 {
     $list = g2mlSqlTest_read("/*M!100100 CREATE PROCEDURE `p`() BEGIN SELECT 1; END */;\nSELECT 2;");
     assert_same(2, count($list));
 });
 
+// Check a 5 MB statement is read and scanned in under 5 seconds.
 test('sql reader: a 5 MB statement is read, and scanned, in under 5 seconds', function ()
 {
     $row = "(1,'some text; with -- stuff # here',NULL,1234.5),\n";
     $sql = 'INSERT INTO `t` VALUES ' . str_repeat($row, (int) (5000000 / strlen($row))) . "(0,'x',NULL,0);\nSELECT 1;";
 
+    // Time the reading and the safety scan.
     $started = microtime(true);
     $parsed  = g2ml_sqlParse($sql);
     $scan    = g2ml_sqlSafetyScan(array($parsed['statements'][0]['sql']));
     $seconds = microtime(true) - $started;
 
+    // The big text must give two statements, no problem and no finding, in time.
     assert_same(2, count($parsed['statements']));
     assert_same('', $parsed['problem']);
     assert_same(array(), $scan);
     assert_true($seconds < 5.0, 'Took ' . round($seconds, 2) . ' seconds');
 });
 
+// Check a plain schema and seed list holds no state and every position is a safe place to stop.
 test('sql classify: a plain schema and seed list is stateless and every position is safe', function ()
 {
     $list = array(
@@ -726,6 +808,7 @@ test('sql classify: a plain schema and seed list is stateless and every position
     assert_same(array_fill(0, 11, true), g2ml_sqlSafePoints($list));
 });
 
+// Check every kind of state makes the whole list stateful, with a plain reason.
 test('sql classify: each kind of state makes the whole list stateful, with a plain reason', function ()
 {
     $cases = array(
@@ -780,6 +863,7 @@ test('sql classify: each kind of state makes the whole list stateful, with a pla
             continue;
         }
 
+        // Put each statement between two plain ones, and check the list is stateful at its position.
         $answer = g2ml_sqlClassify(array('CREATE TABLE `t` (`a` INT)', $sql, 'INSERT INTO `t` VALUES (1)'));
         assert_same(true, $answer['stateful'], '"' . $sql . '" should make a list stateful');
         assert_same(1, $answer['index']);
@@ -788,6 +872,7 @@ test('sql classify: each kind of state makes the whole list stateful, with a pla
     }
 });
 
+// Check quoted user variables and connection-scoped functions make a list stateful, but account names do not.
 test('sql classify: quoted user variables and connection-scoped functions make a list stateful, account names do not', function ()
 {
     $stateful = array(
@@ -807,6 +892,7 @@ test('sql classify: quoted user variables and connection-scoped functions make a
         'SELECT `LAST_INSERT_ID`()',
     );
 
+    // Each of these must make the list stateful at the second statement.
     foreach ($stateful as $sql)
     {
         $answer = g2ml_sqlClassify(array('CREATE TABLE `t` (`a` INT)', $sql));
@@ -825,6 +911,7 @@ test('sql classify: quoted user variables and connection-scoped functions make a
         'SELECT `last_insert_id_col` FROM `t`',
     );
 
+    // Account names must not make a list stateful.
     foreach ($stateless as $sql)
     {
         $answer = g2ml_sqlClassify(array($sql));
@@ -832,6 +919,7 @@ test('sql classify: quoted user variables and connection-scoped functions make a
     }
 });
 
+// Check lock and sleep functions written in backticks are caught.
 test('sql classify: lock and sleep functions written in backticks are caught', function ()
 {
     foreach (array("SELECT `GET_LOCK`('a', 1)", "SELECT `get_lock`('a', 1)", "DO `RELEASE_LOCK`('a')", 'DO `SLEEP`(1)', 'SELECT `RELEASE_ALL_LOCKS`()', "SELECT `IS_FREE_LOCK`('a')") as $sql)
@@ -840,6 +928,7 @@ test('sql classify: lock and sleep functions written in backticks are caught', f
     }
 });
 
+// Check an executable comment that another server would read differently is stateful.
 test('sql classify: an executable comment a different server would read another way is stateful', function ()
 {
     foreach (array('/*!99999 SELECT */ CALL `p`()', '/*!99999 SELECT */ HANDLER `t` OPEN', '/*M! SELECT */ CALL `p`()', '/*M!100000 SELECT */ HANDLER `t` OPEN', '/*!99999 SELECT */ DO GET_LOCK(1)') as $sql)
@@ -856,6 +945,7 @@ test('sql classify: an executable comment a different server would read another 
     assert_same('CALL', g2ml_sqlStatementKind('/*!99999 SELECT */ CALL `p`()', false));
 });
 
+// Check USE is stateful only when the runner will run it, and a failed pattern means stateful.
 test('sql classify: USE is stateful only when the runner will run it, and a failed pattern means stateful', function ()
 {
     assert_same(false, g2ml_sqlClassify(array('USE `x`'))['stateful']);
@@ -864,9 +954,11 @@ test('sql classify: USE is stateful only when the runner will run it, and a fail
     assert_same(true, g2ml_sqlSafePoints(array('SELECT 1', 'USE `x`', 'SELECT 2'), false)[1] === false);
     assert_same(true, g2ml_sqlSafePoints(array('SELECT 1', 'USE `x`', 'SELECT 2'))[1]);
 
+    // Remember the engine's own limits, to put them back afterwards.
     $oldLimit = ini_get('pcre.backtrack_limit');
     $oldJit   = ini_get('pcre.jit');
 
+    // Always put the limits back, even if a check fails.
     try
     {
         ini_set('pcre.jit', '0');
@@ -888,10 +980,12 @@ test('sql classify: USE is stateful only when the runner will run it, and a fail
     // Which sentence is given depends on where the engine gave up, so only "stateful" is checked (above).
 });
 
+// Check the library's header says what the sorting cannot see.
 test('sql classify: the header says what the sorting cannot see', function ()
 {
     $library = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/setup/sql_runner.php');
 
+    // The header must name the two things the sorting cannot see.
     assert_contains('CANNOT see inside a stored function', $library);
     assert_contains('on EVERY connection it opens', $library);
 });
@@ -901,10 +995,12 @@ test('sql classify: re-scanning every repository .sql file keeps the class the f
     // The files that are stateless today. A new pattern must not turn a real schema, procedure or seed file stateful by accident.
     $stateless = 0;
 
+    // Count the files that hold no state today.
     foreach (g2mlSqlTest_allFiles() as $file)
     {
         $read = g2ml_sqlReadFile($file);
 
+        // Count the file when nothing in it holds state.
         if (g2ml_sqlClassify($read['statements'])['stateful'] === false)
         {
             $stateless = $stateless + 1;
@@ -914,6 +1010,7 @@ test('sql classify: re-scanning every repository .sql file keeps the class the f
     assert_same(137, $stateless); // Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341) and 137 (#321) added.
 });
 
+// Check autocommit off, then commit, then more statements, is stateful and never cut.
 test('sql classify: autocommit off then commit then more statements is stateful and never cut', function ()
 {
     $list = array('CREATE TABLE `t` (`a` INT)', 'SET autocommit = 0', 'INSERT INTO `t` VALUES (1)', 'COMMIT', 'INSERT INTO `t` VALUES (2)');
@@ -921,6 +1018,7 @@ test('sql classify: autocommit off then commit then more statements is stateful 
     assert_same(array(0 => true, 1 => false, 2 => false, 3 => false, 4 => false, 5 => true), $safe);
 });
 
+// Check an XA file, a SET built with EXECUTE, and a file with variables are all stateful.
 test('sql classify: an XA file, a file that builds a SET with EXECUTE, and a file with @variables are stateful', function ()
 {
     assert_true(g2ml_sqlClassify(array("XA START 'a'", 'INSERT INTO `t` VALUES (1)', "XA END 'a'", "XA PREPARE 'a'", "XA COMMIT 'a'"))['stateful']);
@@ -930,9 +1028,11 @@ test('sql classify: an XA file, a file that builds a SET with EXECUTE, and a fil
     assert_true(g2ml_sqlClassify($built)['stateful']);
     assert_same(array(0 => true, 1 => false, 2 => false, 3 => false, 4 => false, 5 => true), g2ml_sqlSafePoints($built));
 
+    // A file with a variable set and then read is stateful too.
     assert_true(g2ml_sqlClassify(array('SET @a = 1', 'SELECT @a'))['stateful']);
 });
 
+// Check a SET is plain only with an allowed session variable and a fixed value.
 test('sql classify: a SET is plain only with an allowed session variable and a fixed value', function ()
 {
     foreach (array(
@@ -954,6 +1054,7 @@ test('sql classify: a SET is plain only with an allowed session variable and a f
         assert_true(g2ml_sqlPlainSessionSet($sql), $sql . ' should be plain');
     }
 
+    // These statements must not count as plain.
     foreach (array(
         'SET autocommit = 0',
         "SET GLOBAL sql_mode = ''",
@@ -974,10 +1075,12 @@ test('sql classify: a SET is plain only with an allowed session variable and a f
     }
 });
 
+// Check every repository file has a safe start and end, and the migration files are stateful.
 test('sql classify: every repository .sql file has a safe start and end, and the migration files are stateful', function ()
 {
     $sawUnsafe = false;
 
+    // Look at the safe points of every file.
     foreach (g2mlSqlTest_allFiles() as $file)
     {
         $read = g2ml_sqlReadFile($file);
@@ -986,15 +1089,18 @@ test('sql classify: every repository .sql file has a safe start and end, and the
         assert_same(true, $safe[0]);
         assert_same(true, $safe[$last]);
 
+        // Note whether any position in the file is unsafe.
         if (in_array(false, $safe, true))
         {
             $sawUnsafe = true;
         }
     }
 
+    // At least one repository file must be stateful.
     assert_true($sawUnsafe, 'No repository file is stateful, which is not credible: migrations 001 to 008 use transactions and variables');
 });
 
+// Check only plain constant session settings are replayed, in order, and only those before the position.
 test('sql session replay: only plain constant session settings come back, in order, and only those before the position', function ()
 {
     $list = array(
@@ -1019,21 +1125,25 @@ test('sql session replay: only plain constant session settings come back, in ord
     assert_same(array(0, 1, 2, 3, 6, 8), g2ml_sqlSessionReplay($list, 99));
 });
 
+// Check carrying on after a failure is refused unless the content is marked seeds-only.
 test('sql runner: carrying on after a failure is refused unless the content is marked seeds-only', function ()
 {
     $connection = mysqli_init();
 
+    // Asking to carry on without saying the content is seeds-only must throw.
     assert_throws(function () use ($connection)
     {
         g2ml_sqlRunStatements($connection, array('DO 1'), 0, array('stopOnError' => false));
     }, InvalidArgumentException::class);
 
+    // Saying the content is not seeds-only must throw too.
     assert_throws(function () use ($connection)
     {
         g2ml_sqlRunStatements($connection, array('DO 1'), 0, array('stopOnError' => false, 'seedsOnly' => false));
     }, InvalidArgumentException::class);
 });
 
+// Check a connection lost mid-statement says the statement may already have run.
 test('sql runner: a connection lost mid-statement says the statement may already have run', function ()
 {
     foreach (array(2006, 2013) as $number)
@@ -1043,9 +1153,11 @@ test('sql runner: a connection lost mid-statement says the statement may already
         assert_contains('twice', $sentence);
     }
 
+    // A different error must not say that.
     assert_false(str_contains(g2ml_sqlPlainError(2003), 'may already have run'));
 });
 
+// Check a WHERE only inside brackets does not count.
 test('sql safety scan: a WHERE only inside brackets does not count', function ()
 {
     $statements = array(
@@ -1061,6 +1173,7 @@ test('sql safety scan: a WHERE only inside brackets does not count', function ()
     }, $found));
 });
 
+// Check the safety scan copes with no space after a backticked name.
 test('sql safety scan: no space after a backticked name', function ()
 {
     $kinds = array_column(g2ml_sqlSafetyScan(array('UPDATE`t`SET`a`=1')), 'kind');
@@ -1070,6 +1183,7 @@ test('sql safety scan: no space after a backticked name', function ()
     assert_same(array(), g2ml_sqlSafetyScan(array('UPDATE`t`SET`a`=1 WHERE`b`=2', 'DELETE FROM`t`WHERE`b`=2')));
 });
 
+// Check DROP TABLES and the newer kinds are each found in their own words.
 test('sql safety scan: DROP TABLES, and the new kinds, each in its own words', function ()
 {
     $cases = array(
@@ -1102,6 +1216,7 @@ test('sql safety scan: DROP TABLES, and the new kinds, each in its own words', f
         array("EXECUTE IMMEDIATE 'SELECT 1'", 'dynamic_sql'),
     );
 
+    // Each statement must be flagged with its own kind.
     foreach ($cases as $case)
     {
         $kinds = array_column(g2ml_sqlSafetyScan(array($case[0])), 'kind');
@@ -1109,6 +1224,7 @@ test('sql safety scan: DROP TABLES, and the new kinds, each in its own words', f
     }
 });
 
+// Check harmless statements that look a little like the new kinds are not flagged.
 test('sql safety scan: harmless statements that look a little like the new kinds are not flagged', function ()
 {
     $statements = array(
@@ -1126,6 +1242,7 @@ test('sql safety scan: harmless statements that look a little like the new kinds
         'SELECT 1 FROM `t` WHERE `a` = 5--3',
     );
 
+    // None of these harmless statements may be flagged.
     assert_same(array(), g2ml_sqlSafetyScan($statements));
 });
 
@@ -1139,6 +1256,7 @@ test('sql safety scan: two dashes with no space after are not a comment, in the 
     assert_same(array('delete_without_where'), $kinds);
 });
 
+// Check MariaDB executable comments are read inside.
 test('sql safety scan: MariaDB executable comments are read inside', function ()
 {
     $kinds = array_column(g2ml_sqlSafetyScan(array('/*M!100100 DROP TABLE `t` */')), 'kind');
@@ -1147,6 +1265,7 @@ test('sql safety scan: MariaDB executable comments are read inside', function ()
     assert_same(array('truncate'), $kinds);
 });
 
+// Check a routine body is searched everywhere, not only after certain words.
 test('sql safety scan: a routine body is searched everywhere, not only after BEGIN, THEN, ELSE, DO or LOOP', function ()
 {
     $bodies = array(
@@ -1166,6 +1285,7 @@ test('sql safety scan: a routine body is searched everywhere, not only after BEG
         array('/*!50003 CREATE PROCEDURE `p`() BEGIN DROP TABLE `t`; END */', 'drop_table'),
     );
 
+    // Each routine body must be flagged with its own kind.
     foreach ($bodies as $case)
     {
         $kinds = array_column(g2ml_sqlSafetyScan(array($case[0])), 'kind');
@@ -1173,15 +1293,18 @@ test('sql safety scan: a routine body is searched everywhere, not only after BEG
     }
 });
 
+// Check a routine body with only safe statements is not flagged, and a kind is reported once per statement.
 test('sql safety scan: a routine body with only safe statements is not flagged, and a kind is reported once per statement', function ()
 {
     $safe = 'CREATE PROCEDURE `p`() BEGIN DECLARE v INT DEFAULT 0; SELECT TRUNCATE(1.5, 0); UPDATE `t` SET `a` = 1 WHERE `b` = 2; INSERT INTO `t` VALUES (1) ON DUPLICATE KEY UPDATE `a` = 2; END';
     assert_same(array(), g2ml_sqlSafetyScan(array($safe)));
 
+    // Two drops of the same kind in one statement are reported once.
     $twice = 'CREATE PROCEDURE `p`() BEGIN DROP TABLE `a`; DROP TABLE `b`; END';
     assert_same(1, count(g2ml_sqlSafetyScan(array($twice))));
 });
 
+// Check the list of kinds is the one the manifest builder is told about.
 test('sql safety scan: the list of kinds is the one the manifest builder is told about', function ()
 {
     $expected = array(
@@ -1210,6 +1333,7 @@ function g2mlSqlTest_kinds(array $list): array
     return array_column(g2ml_sqlSafetyScan($list), 'kind');
 }
 
+// Check each of the added kinds is found.
 test('sql safety scan: the added kinds are each found', function ()
 {
     $cases = array(
@@ -1244,6 +1368,7 @@ test('sql safety scan: the added kinds are each found', function ()
         array('DROP UNDO TABLESPACE `ts`', 'drop_tablespace'),
     );
 
+    // Each statement must be flagged with its own kind.
     foreach ($cases as $case)
     {
         $kinds = g2mlSqlTest_kinds(array($case[0]));
@@ -1251,19 +1376,23 @@ test('sql safety scan: the added kinds are each found', function ()
     }
 });
 
+// Check ALTER EVENT and the body of a split mysqldump-style CREATE are scanned.
 test('sql safety scan: ALTER EVENT and the body of a mysqldump-style split CREATE are scanned', function ()
 {
     assert_true(in_array('drop_table', g2mlSqlTest_kinds(array('ALTER EVENT `e` DO DROP TABLE `t`')), true));
     assert_true(in_array('truncate', g2mlSqlTest_kinds(array('ALTER EVENT `e` ON SCHEDULE EVERY 1 DAY DO TRUNCATE TABLE `t`')), true));
 
+    // The split CREATE PROCEDURE is read as one, and its DROP is found.
     $dump = 'CREATE /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 PROCEDURE `p`() BEGIN DROP TABLE `t`; END */';
     assert_true(in_array('drop_table', g2mlSqlTest_kinds(array($dump)), true));
     assert_same('CREATE PROCEDURE', g2ml_sqlStatementKind($dump));
 
+    // The split CREATE TRIGGER is read as one, and its DELETE without a condition is found.
     $trigger = 'CREATE /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER `g` BEFORE INSERT ON `t` FOR EACH ROW BEGIN DELETE FROM `u`; END */';
     assert_true(in_array('delete_without_where', g2mlSqlTest_kinds(array($trigger)), true));
 });
 
+// Check the kind finder reads executable comments as SQL.
 test('sql safety scan: the kind finder reads executable comments as SQL', function ()
 {
     assert_same('CREATE PROCEDURE', g2ml_sqlStatementKind('/*!50003 CREATE*/ /*!50020 DEFINER=`a`@`b`*/ /*!50003 PROCEDURE `p`() SELECT 1 */'));
@@ -1286,6 +1415,7 @@ test('sql safety scan: a version-gated comment is read both with and without its
     assert_same(array(), g2mlSqlTest_kinds(array('DELETE FROM `t` WHERE `a` = 1 /*!50000 AND `b` = 2 */')));
 });
 
+// Check WITH, SET STATEMENT, ANALYZE and EXPLAIN ANALYZE in front of a statement are looked past.
 test('sql safety scan: WITH, SET STATEMENT, ANALYZE and EXPLAIN ANALYZE in front of a statement are looked past', function ()
 {
     $bad = array(
@@ -1300,11 +1430,13 @@ test('sql safety scan: WITH, SET STATEMENT, ANALYZE and EXPLAIN ANALYZE in front
         'SET STATEMENT max_statement_time = 1 FOR DROP TABLE `t`',
     );
 
+    // Each of these must give at least one finding.
     foreach ($bad as $sql)
     {
         assert_true(count(g2ml_sqlSafetyScan(array($sql))) > 0, $sql . ' should be flagged');
     }
 
+    // These have a condition or do not run the statement, so they are fine.
     $fine = array(
         'WITH `c` AS (SELECT 1) DELETE FROM `t` WHERE `a` IN (SELECT `a` FROM `c`)',
         'SET STATEMENT max_statement_time = 1 FOR DELETE FROM `t` WHERE `a` = 1',
@@ -1320,6 +1452,7 @@ test('sql safety scan: WITH, SET STATEMENT, ANALYZE and EXPLAIN ANALYZE in front
     }
 });
 
+// Check a DROP IF EXISTS of something the same list creates is not flagged, but other drops are.
 test('sql safety scan: a DROP IF EXISTS of something the same list creates is not flagged, other drops are', function ()
 {
     $list = array(
@@ -1337,6 +1470,7 @@ test('sql safety scan: a DROP IF EXISTS of something the same list creates is no
         'CREATE PROCEDURE `db`.`q`() SELECT 1',
     );
 
+    // The list that creates what it drops must have no findings.
     assert_same(array(), g2ml_sqlSafetyScan($list));
 
     // Not created in the list, or no IF EXISTS: still reported.
@@ -1346,6 +1480,7 @@ test('sql safety scan: a DROP IF EXISTS of something the same list creates is no
     assert_same(array('drop_function'), g2mlSqlTest_kinds(array('DROP FUNCTION IF EXISTS `p`', 'CREATE PROCEDURE `p`() SELECT 1')));
 });
 
+// Check a 1 MB ALTER TABLE is scanned quickly and correctly.
 test('sql safety scan: a 1 MB ALTER TABLE is scanned quickly and correctly, with no scan_failed', function ()
 {
     $clauses = str_repeat(' ADD COLUMN `column_with_a_long_name` INT NULL DEFAULT NULL,', 20000);
@@ -1355,10 +1490,12 @@ test('sql safety scan: a 1 MB ALTER TABLE is scanned quickly and correctly, with
     $plain   = 'ALTER TABLE `t`' . $clauses . ' ADD COLUMN `y` INT';
     assert_true(strlen($drop) > 1000000);
 
+    // Time the four scans.
     $started = microtime(true);
     $kinds   = array(g2mlSqlTest_kinds(array($drop)), g2mlSqlTest_kinds(array($rename)), g2mlSqlTest_kinds(array($engine)), g2mlSqlTest_kinds(array($plain)));
     $seconds = microtime(true) - $started;
 
+    // Each long statement must give its own kind, and the plain one none, in time.
     assert_same(array('alter_drop'), $kinds[0]);
     assert_same(array('rename_table'), $kinds[1]);
     assert_same(array('alter_engine'), $kinds[2]);
@@ -1366,11 +1503,13 @@ test('sql safety scan: a 1 MB ALTER TABLE is scanned quickly and correctly, with
     assert_true($seconds < 5.0, 'Took ' . round($seconds, 2) . ' seconds');
 });
 
+// Check that when the pattern engine gives up, the statement is reported as failed, never as clean.
 test('sql safety scan: when the pattern engine gives up, the statement is reported as scan_failed, never as clean', function ()
 {
     $oldLimit = ini_get('pcre.backtrack_limit');
     $oldJit   = ini_get('pcre.jit');
 
+    // Always put the engine's limits back afterwards.
     try
     {
         ini_set('pcre.jit', '0');
@@ -1383,28 +1522,34 @@ test('sql safety scan: when the pattern engine gives up, the statement is report
         ini_set('pcre.jit', (string) $oldJit);
     }
 
+    // The result must say the scan failed.
     assert_true(in_array('scan_failed', $kinds, true), 'Got: ' . implode(',', $kinds));
 });
 
+// Check per-kind counts over the repository files, with no failed scan and nothing in the seeds that drops or empties.
 test('sql safety scan: per-kind counts over the repository files, and no scan_failed, no kind in the seeds that drops or empties', function ()
 {
     $perKind = array();
 
+    // Scan every SQL file of the project.
     foreach (g2mlSqlTest_allFiles() as $file)
     {
         $read     = g2ml_sqlReadFile($file);
         $folder   = basename(dirname($file));
         $findings = g2ml_sqlSafetyScan($read['statements']);
 
+        // Look at each finding of the file.
         foreach ($findings as $finding)
         {
             assert_true($finding['kind'] !== 'scan_failed', basename($file) . ' statement ' . $finding['index'] . ' could not be scanned');
 
+            // Seed files must not hold any statement that drops or empties.
             if ($folder === 'seeds')
             {
                 assert_false(in_array($finding['kind'], array('drop_database', 'drop_table', 'truncate', 'drop_procedure', 'drop_function', 'drop_trigger', 'drop_event', 'drop_view', 'alter_drop', 'rename_table', 'grant', 'revoke', 'set_global'), true), basename($file) . ' reports ' . $finding['kind']);
             }
 
+            // Remember which files reported each kind.
             $perKind[$finding['kind']][$folder . '/' . basename($file)] = true;
         }
     }
@@ -1412,6 +1557,11 @@ test('sql safety scan: per-kind counts over the repository files, and no scan_fa
     // Nothing in the repository's own files creates a user, a role, a plugin or a server.
     foreach (array('create_user', 'drop_user', 'alter_user', 'rename_user', 'set_password', 'create_role', 'drop_role', 'set_default_role', 'install_plugin', 'set_global', 'create_server', 'grant', 'revoke', 'file_access', 'load_data', 'select_into_outfile', 'drop_database') as $never)
     {
-        assert_false(isset($perKind[$never]), 'A repository file reports ' . $never . ': ' . implode(', ', array_keys($perKind[$never] ?? array())));
+        $neverFiles = array(); // No file names unless some file reported this kind.
+        if (isset($perKind[$never])) // A file did report this kind.
+        {
+            $neverFiles = $perKind[$never]; // Use its file names in the failure message.
+        }
+        assert_false(isset($perKind[$never]), 'A repository file reports ' . $never . ': ' . implode(', ', array_keys($neverFiles)));
     }
 });

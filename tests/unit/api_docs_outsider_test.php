@@ -51,6 +51,7 @@ function _g2mlApiDocsTestRead(string $relative): string
 {
     $full = dirname(__DIR__, 2) . '/' . $relative;
 
+    // Fail early with a clear message if the file we were asked to read is missing.
     assert_true(is_file($full), 'Expected file not found: ' . $relative);
 
     return (string) file_get_contents($full);
@@ -68,15 +69,18 @@ function _g2mlApiDocsTestCsp(string $htaccess, string $directive): array
 {
     $line = array();
 
+    // Give up with an empty list when the file has no Content-Security-Policy line at all.
     if (preg_match('/^\s*Header (?:set|setifempty) Content-Security-Policy "([^"]*)"/m', $htaccess, $line) !== 1)
     {
         return array();
     }
 
+    // Look through each directive in the policy for the one that was asked for.
     foreach (explode(';', $line[1]) as $part)
     {
         $words = preg_split('/\s+/', trim($part));
 
+        // Return the sources listed after the directive's name once we find it.
         if (is_array($words) && count($words) > 0 && $words[0] === $directive)
         {
             return array_slice($words, 1);
@@ -86,6 +90,7 @@ function _g2mlApiDocsTestCsp(string $htaccess, string $directive): array
     return array();
 }
 
+// Check that the public API description gives away nothing internal.
 test('API description: it names no source file, "Component A", table, hosting company or issue number (#285)', function (): void
 {
     $yaml = _g2mlApiDocsTestRead('web/Go2My.Link/public_html/api/openapi.yaml');
@@ -105,8 +110,10 @@ test('API description: it names no source file, "Component A", table, hosting co
         '~\brateLimitOverride\b|\burlUID\b|\blogAction\b|\blogStatus\b~' => 'an internal column name',
     );
 
+    // Collect every line that gives away something internal.
     $problems = array();
 
+    // Test each line of the file against each internal pattern.
     foreach (explode("\n", $yaml) as $number => $line)
     {
         foreach ($internal as $pattern => $meaning)
@@ -118,20 +125,25 @@ test('API description: it names no source file, "Component A", table, hosting co
         }
     }
 
+    // Fail, and list every offending line, if anything internal was found.
     assert_same(array(), $problems, 'openapi.yaml should read right to an outside reader:' . PHP_EOL . implode(PHP_EOL, $problems));
 });
 
+// Check that the production server entry only names its address.
 test('API description: the production server entry is named by its address only (#285)', function (): void
 {
     $yaml = _g2mlApiDocsTestRead('web/Go2My.Link/public_html/api/openapi.yaml');
 
+    // The description must name the address and nothing more.
     assert_contains('description: Production (go2my.link)', $yaml);
 });
 
+// Check that the Redoc page's policy allows no outside host.
 test('Redoc page: its policy allows no outside host, not even cdn.redoc.ly (#285, D-152)', function (): void
 {
     $htaccess = _g2mlApiDocsTestRead('web/Go2My.Link/public_html/api/docs/.htaccess');
 
+    // Images may only come from the page itself or from inline data.
     assert_same(array("'self'", 'data:'), _g2mlApiDocsTestCsp($htaccess, 'img-src'), 'The Redoc page\'s img-src is not exactly self and data:');
 
     // Everything else stays as narrow as before: no outside host anywhere else.
@@ -139,17 +151,21 @@ test('Redoc page: its policy allows no outside host, not even cdn.redoc.ly (#285
     {
         $sources = _g2mlApiDocsTestCsp($htaccess, $directive);
 
+        // Every other directive must be present in the policy.
         assert_true(count($sources) > 0, 'The Redoc page policy has no ' . $directive);
 
+        // None of the listed sources may be an outside host.
         foreach ($sources as $source)
         {
             assert_false(strpos($source, '://') !== false || strpos($source, '.') !== false, 'The Redoc page policy allows an outside host in ' . $directive . ': ' . $source);
         }
     }
 
+    // Scripts may only come from the page itself.
     assert_same(array("'self'"), _g2mlApiDocsTestCsp($htaccess, 'script-src'), 'script-src must stay \'self\' only');
 });
 
+// Check that no other policy allows the Redoc logo host.
 test('Redoc page: redoc.ly is not allowed by the site-wide policy, the dashboard, or the Swagger page (#285)', function (): void
 {
     foreach (array(
@@ -162,10 +178,13 @@ test('Redoc page: redoc.ly is not allowed by the site-wide policy, the dashboard
     {
         $csp = array();
 
+        // Read the policy file for this part of the site.
         $text = _g2mlApiDocsTestRead($file);
 
+        // Pull out every Content-Security-Policy line in the file.
         preg_match_all('/^\s*Header (?:set|setifempty) Content-Security-Policy "[^"]*"/m', $text, $csp);
 
+        // None of those lines may mention the Redoc logo host.
         foreach ($csp[0] as $line)
         {
             assert_false(strpos($line, 'redoc.ly') !== false, $file . ' allows redoc.ly');
@@ -173,9 +192,11 @@ test('Redoc page: redoc.ly is not allowed by the site-wide policy, the dashboard
     }
 });
 
+// Check that the page's own description says it makes no outside request.
 test('Redoc page: the docblock says it makes no outside request (#285, D-152)', function (): void
 {
     $page = _g2mlApiDocsTestRead('web/Go2My.Link/public_html/api/docs/index.php');
 
+    // The description in the page must keep saying so, so nobody adds the logo back.
     assert_contains('makes no outside request at all', $page, 'The page docblock should say there is no outside request');
 });

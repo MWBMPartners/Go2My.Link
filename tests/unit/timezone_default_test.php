@@ -104,10 +104,12 @@ function g2ml_timezoneTest_firstClockCallOffset(string $source): ?int
 {
     $earliest = null;
 
+    // Check every clock-reading pattern and remember the one that appears earliest.
     foreach (G2ML_TIMEZONE_TEST_CLOCK_PATTERNS as $pattern)
     {
         $offset = strpos($source, $pattern);
 
+        // Keep this hit only if it is the first one seen or sits before the best so far.
         if ($offset !== false && ($earliest === null || $offset < $earliest))
         {
             $earliest = $offset;
@@ -121,23 +123,30 @@ function g2ml_timezoneTest_firstClockCallOffset(string $source): ?int
 // (a) web/_includes/page_init.php
 // ============================================================================
 
+// Check that the shared page startup file sets UTC before anything reads the clock.
 test('timezone: page_init.php forces UTC before it reads the clock itself (#214)', function (): void
 {
     $path = dirname(__DIR__, 2) . '/web/_includes/page_init.php';
 
+    // The file has to exist before we can read it.
     assert_true(file_exists($path), 'page_init.php must exist at ' . $path);
 
+    // Read the whole file as plain text for the substring search.
     $source = file_get_contents($path);
 
+    // A failed read gives false, which would hide the real problem, so stop here.
     assert_true($source !== false, 'Could not read page_init.php');
 
+    // Find where the UTC call sits in the text.
     $callOffset = strpos($source, "date_default_timezone_set('UTC')");
 
+    // The UTC call must be there at all.
     assert_true(
         $callOffset !== false,
         "page_init.php must call date_default_timezone_set('UTC')"
     );
 
+    // Find where the file first reads the clock, if it ever does.
     $firstClockCallOffset = g2ml_timezoneTest_firstClockCallOffset($source);
 
     // No other clock read anywhere in the file is the trivially-safe case —
@@ -158,25 +167,33 @@ test('timezone: page_init.php forces UTC before it reads the clock itself (#214)
 // (b) web/Go2My.Link/_admin/public_html/setup/index.php
 // ============================================================================
 
+// Check that the setup wizard sets UTC by itself, since it does not load the shared startup file.
 test('timezone: the setup wizard forces UTC before it reads the clock itself, independently of page_init.php (#214)', function (): void
 {
     $path = dirname(__DIR__, 2) . '/web/Go2My.Link/_admin/public_html/setup/index.php';
 
+    // The file has to exist before we can read it.
     assert_true(file_exists($path), 'setup/index.php must exist at ' . $path);
 
+    // Read the whole file as plain text for the substring search.
     $source = file_get_contents($path);
 
+    // A failed read gives false, which would hide the real problem, so stop here.
     assert_true($source !== false, 'Could not read setup/index.php');
 
+    // Find where the UTC call sits in the text.
     $callOffset = strpos($source, "date_default_timezone_set('UTC')");
 
+    // The UTC call must be there at all.
     assert_true(
         $callOffset !== false,
         "setup/index.php must call date_default_timezone_set('UTC') — it does not load page_init.php"
     );
 
+    // Find where the file first reads the clock, if it ever does.
     $firstClockCallOffset = g2ml_timezoneTest_firstClockCallOffset($source);
 
+    // Only when the file reads the clock somewhere must the UTC call come before it.
     if ($firstClockCallOffset !== null)
     {
         assert_true(
@@ -194,18 +211,24 @@ test('timezone: the setup wizard forces UTC before it reads the clock itself, in
 //     tests/run_integration.php)
 // ============================================================================
 
+// Check that the test bootstrap file sets UTC before anything reads the clock.
 test('timezone: tests/bootstrap.php forces UTC before it reads the clock itself (#214)', function (): void
 {
     $path = dirname(__DIR__, 2) . '/tests/bootstrap.php';
 
+    // The file has to exist before we can read it.
     assert_true(file_exists($path), 'tests/bootstrap.php must exist at ' . $path);
 
+    // Read the whole file as plain text for the substring search.
     $source = file_get_contents($path);
 
+    // A failed read gives false, which would hide the real problem, so stop here.
     assert_true($source !== false, 'Could not read tests/bootstrap.php');
 
+    // Find where the UTC call sits in the text.
     $callOffset = strpos($source, "date_default_timezone_set('UTC')");
 
+    // The UTC call must be there at all, or the next test would pass for the wrong reason.
     assert_true(
         $callOffset !== false,
         "tests/bootstrap.php must call date_default_timezone_set('UTC') — without it, "
@@ -214,6 +237,7 @@ test('timezone: tests/bootstrap.php forces UTC before it reads the clock itself 
             . 'suite runs in'
     );
 
+    // Find where the file first reads the clock, if it ever does.
     $firstClockCallOffset = g2ml_timezoneTest_firstClockCallOffset($source);
 
     // No other clock read anywhere in the file is the trivially-safe case —
@@ -239,6 +263,7 @@ test('timezone: tests/bootstrap.php forces UTC before it reads the clock itself 
 //     actually notice that removal.
 // ============================================================================
 
+// Check the result: PHP is on UTC while the tests run.
 test('timezone: the default PHP timezone is UTC while the test suite runs (#214)', function (): void
 {
     assert_same(

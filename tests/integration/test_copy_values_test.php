@@ -178,6 +178,7 @@ test('#158: a test copy cannot save shared settings; organisation and personal o
             . "('alpha', 'setting', 'System|g2ml.test.tcv.secret', '{\"settingValue\":\"planted\"}')");
         $before = g2mlTcv_settingsRows($db); // Live before.
 
+        // Run code as a test copy named alpha, with settings the copy tried to override, and try to save to shared settings.
         $out = g2mlTcv_run('alpha', 'loadSettingsCache();
             $out["shared"] = getSetting("security.g2ml_test_tcv"); $out["secret"] = getSetting("g2ml.test.tcv.secret");
             foreach (["security.g2ml_test_tcv", "cron.g2ml_test_tcv", "retention.g2ml_test_tcv", "gdpr.g2ml_test_tcv",
@@ -214,6 +215,7 @@ test('#158: an unmarked copy reads live values and saves no site-wide setting, w
         g2mlTcv_run('alpha', '$out["ok"] = setSetting("g2ml.test.tcv.name", "alpha value");'); // Alpha has its own value.
         $before = g2mlTcv_settingsRows($db); // Live before.
 
+        // Run as a copy that is not marked as a test copy, though its address says alpha, and try every kind of save.
         $out = g2mlTcv_run('unknown', 'define("G2ML_ENVIRONMENT", "alpha"); $_SERVER["HTTP_HOST"] = "alpha.go2my.link";
             loadSettingsCache(); $out["name"] = getSetting("g2ml.test.tcv.name");
             $out["plain"] = setSetting("g2ml.test.tcv.name", "no"); $out["shared"] = setSetting("security.g2ml_test_tcv", "no");
@@ -247,6 +249,7 @@ test('#158 D-071: with the table gone, live reads the same, a test copy shows li
 
         assert_same($with, g2mlTcv_run('live', $all), 'live reads differently without the table'); // Live is the same.
 
+        // Run as alpha with the table missing and try every kind of save and removal.
         $out = g2mlTcv_run('alpha', 'loadSettingsCache(); $out["name"] = getSetting("g2ml.test.tcv.name");
             $out["broken"] = g2ml_testCopyValuesUnreadable();
             $out["set"] = setSetting("g2ml.test.tcv.name", "no"); $out["same"] = setSetting("g2ml.test.tcv.name", "live");

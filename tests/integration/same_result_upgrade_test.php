@@ -152,6 +152,7 @@ function g2ml_w10_create(string $name): void
 
     g2ml_w10_drop($name); // Start empty.
 
+    // Create the empty database, and stop with a clear message if the server refuses.
     if (mysqli_query($g2mlW10['admin'], 'CREATE DATABASE `' . $name . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci') === false)
     {
         throw new RuntimeException('Could not create the throwaway database ' . $name);
@@ -201,6 +202,7 @@ function g2ml_w10_rows(mysqli $connection, string $sql): array
             }
         }
 
+        // Add this row's text values to the answer.
         $rows[] = $line;
     }
 
@@ -258,6 +260,7 @@ function g2ml_w10_structure(mysqli $connection, string $name): array
     $quoted = "'" . mysqli_real_escape_string($connection, $name) . "'"; // The database name as a value.
     $print  = array();                                                    // The answer.
 
+    // Read each part of the structure from the server's own description tables.
     $print['tables']      = g2ml_w10_rows($connection, "SELECT `TABLE_NAME`, `TABLE_TYPE`, IFNULL(`ENGINE`, ''), IFNULL(`TABLE_COLLATION`, ''), IFNULL(`CREATE_OPTIONS`, '') FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = " . $quoted . " ORDER BY `TABLE_NAME`");
     $print['columns']     = g2ml_w10_rows($connection, "SELECT `TABLE_NAME`, `COLUMN_NAME`, `COLUMN_TYPE`, `IS_NULLABLE`, IFNULL(`COLUMN_DEFAULT`, '<null>'), `EXTRA`, IFNULL(`COLLATION_NAME`, ''), IFNULL(`GENERATION_EXPRESSION`, '') FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = " . $quoted . " ORDER BY `TABLE_NAME`, `COLUMN_NAME`");
     $print['indexes']     = g2ml_w10_rows($connection, "SELECT `TABLE_NAME`, `INDEX_NAME`, `SEQ_IN_INDEX`, IFNULL(`COLUMN_NAME`, ''), `NON_UNIQUE`, `INDEX_TYPE`, IFNULL(`SUB_PART`, '') FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = " . $quoted . " ORDER BY `TABLE_NAME`, `INDEX_NAME`, `SEQ_IN_INDEX`");
@@ -277,6 +280,7 @@ function g2ml_w10_structure(mysqli $connection, string $name): array
     // Each routine body by its words.
     $print['routineBodies'] = array();
 
+    // Reduce each routine body to its words, so layout and comments do not count.
     foreach ($bodies as $row)
     {
         $print['routineBodies'][] = array($row[0], g2ml_w10_bodyWords($row[1]));
@@ -319,6 +323,7 @@ function g2ml_w10_naturalKeys(mysqli $connection, string $name, array $counters)
     $quoted = "'" . mysqli_real_escape_string($connection, $name) . "'"; // The database name as a value.
     $info   = array();                                                    // Table => column => what it can hold.
 
+    // Note for each column whether it can hold NULL and how it is generated.
     foreach (g2ml_w10_rows($connection, "SELECT `TABLE_NAME`, `COLUMN_NAME`, `IS_NULLABLE`, IFNULL(`GENERATION_EXPRESSION`, '') FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = " . $quoted) as $row)
     {
         $info[$row[0]][$row[1]] = array('nullable' => ($row[2] === 'YES'), 'expression' => $row[3]);
@@ -342,6 +347,7 @@ function g2ml_w10_naturalKeys(mysqli $connection, string $name, array $counters)
 
         $usable = true; // Until a column that can hold NULL is found.
 
+        // A key is usable only if every one of its columns can never be NULL.
         foreach ($columns as $column)
         {
             if (!isset($info[$row[0]][$column]) || g2ml_w10_neverNull($info[$row[0]][$column]) === false)
@@ -350,6 +356,7 @@ function g2ml_w10_naturalKeys(mysqli $connection, string $name, array $counters)
             }
         }
 
+        // Keep the first usable key for this table.
         if ($usable === true)
         {
             $keys[$row[0]] = $columns;
@@ -378,6 +385,7 @@ function g2ml_w10_naturalRows(mysqli $connection, string $name, array $forceKeys
     $quoted   = "'" . mysqli_real_escape_string($connection, $name) . "'"; // The database name as a value.
     $counters = array();                                                    // Table => its counter column.
 
+    // Find the counter (automatic number) column of each table.
     foreach (g2ml_w10_rows($connection, "SELECT `TABLE_NAME`, `COLUMN_NAME` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = " . $quoted . " AND `EXTRA` LIKE '%auto_increment%'") as $row)
     {
         $counters[$row[0]] = $row[1];
@@ -402,6 +410,7 @@ function g2ml_w10_naturalRows(mysqli $connection, string $name, array $forceKeys
 
         $parts = array(); // The key columns, as text.
 
+        // Write each key column as text, with NULL made visible.
         foreach ($keys[$table] as $column)
         {
             $parts[] = "IFNULL(" . g2ml_w10_name($column) . ", '<null>')";
@@ -410,6 +419,7 @@ function g2ml_w10_naturalRows(mysqli $connection, string $name, array $forceKeys
         $meanings[$table] = array();
         $seen             = array(); // Meaning => true, to catch two rows with one meaning.
 
+        // Read every row's counter value with its natural key, to say what each number stands for.
         foreach (g2ml_w10_rows($connection, 'SELECT ' . g2ml_w10_name($counter) . ', CONCAT_WS(CHAR(31), ' . implode(', ', $parts) . ') FROM ' . g2ml_w10_name($name) . '.' . g2ml_w10_name($table)) as $row)
         {
             $meaning = $table . ':' . $row[1];
@@ -419,6 +429,7 @@ function g2ml_w10_naturalRows(mysqli $connection, string $name, array $forceKeys
                 throw new RuntimeException('Two rows of ' . $table . ' share the natural key "' . $row[1] . '", so its numbers cannot be translated.');
             }
 
+            // Remember this meaning, and what the counter value stands for.
             $seen[$meaning]             = true;
             $meanings[$table][$row[0]] = $meaning;
         }
@@ -427,6 +438,7 @@ function g2ml_w10_naturalRows(mysqli $connection, string $name, array $forceKeys
     // The columns that point at another table's counter.
     $pointers = array(); // Table => column => the table it points at.
 
+    // Find the columns that point at another table's counter.
     foreach (g2ml_w10_rows($connection, "SELECT `TABLE_NAME`, `COLUMN_NAME`, `REFERENCED_TABLE_NAME`, `REFERENCED_COLUMN_NAME` FROM `information_schema`.`KEY_COLUMN_USAGE` WHERE `TABLE_SCHEMA` = " . $quoted . " AND `REFERENCED_TABLE_NAME` IS NOT NULL") as $row)
     {
         if (isset($counters[$row[2]]) && $counters[$row[2]] === $row[3])
@@ -450,23 +462,28 @@ function g2ml_w10_naturalRows(mysqli $connection, string $name, array $forceKeys
                 continue;
             }
 
+            // Remember which columns hold dates or times.
             if (in_array($columnRow[1], array('timestamp', 'datetime', 'date', 'time'), true))
             {
                 $dateTimes[$columnRow[0]] = true;
             }
 
+            // Compare this column.
             $columns[] = $columnRow[0];
         }
 
         $key = array(); // This table's natural key (maybe none).
 
+        // Use the table's natural key when it has one.
         if (isset($keys[$table]))
         {
             $key = $keys[$table];
         }
 
+        // Read every row of the table.
         $result = mysqli_query($connection, 'SELECT * FROM ' . g2ml_w10_name($name) . '.' . g2ml_w10_name($table));
 
+        // A failed read must stop the comparison with a clear message.
         if ($result === false)
         {
             throw new RuntimeException('Could not read ' . $table . ': ' . mysqli_error($connection));
@@ -481,6 +498,7 @@ function g2ml_w10_naturalRows(mysqli $connection, string $name, array $forceKeys
             $count = $count + 1;
             $row   = array(); // Its compared values.
 
+            // Reduce each compared value to its natural form.
             foreach ($columns as $column)
             {
                 $value = $raw[$column];
@@ -494,6 +512,7 @@ function g2ml_w10_naturalRows(mysqli $connection, string $name, array $forceKeys
                     $value = $meanings[$pointers[$table][$column]][$value];
                 }
 
+                // Keep the reduced value.
                 $row[$column] = $value;
             }
 
@@ -527,6 +546,7 @@ function g2ml_w10_naturalRows(mysqli $connection, string $name, array $forceKeys
                     }
                 }
 
+                // The row's label is its key values joined together.
                 $label = implode('|', $parts);
 
                 if (isset($rows[$label])) // Two rows would hide each other.
@@ -535,12 +555,14 @@ function g2ml_w10_naturalRows(mysqli $connection, string $name, array $forceKeys
                 }
             }
 
+            // Store the row under its label.
             $rows[$label] = $row;
         }
 
         mysqli_free_result($result);
         ksort($rows); // In a fixed order.
 
+        // Record the table's key, columns, row count and rows.
         $answer[$table] = array('key' => $key, 'columns' => $columns, 'count' => $count, 'rows' => $rows);
     }
 
@@ -572,11 +594,13 @@ function g2ml_w10_differences(mysqli $fresh, string $freshName, mysqli $older, s
     // A routine on only one side is reported once (under "routines"), so only bodies on both sides are compared.
     $olderBodies = array(); // Routine => its words, in the upgraded database.
 
+    // Collect the routine bodies of the upgraded database by routine name.
     foreach ($olderPrint['routineBodies'] as $row)
     {
         $olderBodies[$row[0]] = $row[1];
     }
 
+    // Report each routine whose words differ between the two sides.
     foreach ($freshPrint['routineBodies'] as $row)
     {
         if (isset($olderBodies[$row[0]]) && $olderBodies[$row[0]] !== $row[1])
@@ -585,8 +609,10 @@ function g2ml_w10_differences(mysqli $fresh, string $freshName, mysqli $older, s
         }
     }
 
+    // The routine bodies are done with, so leave them out of the part-by-part comparison.
     unset($freshPrint['routineBodies'], $olderPrint['routineBodies']);
 
+    // Report each structure row found on only one side.
     foreach ($freshPrint as $part => $rows)
     {
         foreach (array_udiff($rows, $olderPrint[$part], $compare) as $row)
@@ -594,6 +620,7 @@ function g2ml_w10_differences(mysqli $fresh, string $freshName, mysqli $older, s
             $found[] = $part . ' only in the fresh install: ' . implode(' | ', $row);
         }
 
+        // Report each structure row found only in the upgraded database.
         foreach (array_udiff($olderPrint[$part], $rows, $compare) as $row)
         {
             $found[] = $part . ' only in the upgraded database: ' . implode(' | ', $row);
@@ -611,6 +638,7 @@ function g2ml_w10_differences(mysqli $fresh, string $freshName, mysqli $older, s
             continue;
         }
 
+        // Take this table's rows from the upgraded database.
         $olderTable = $olderRows[$table];
 
         if ($freshTable['count'] !== $olderTable['count']) // A plain count, whatever the keys say.
@@ -623,11 +651,13 @@ function g2ml_w10_differences(mysqli $fresh, string $freshName, mysqli $older, s
             $found[] = 'rows not told apart: ' . $table;
         }
 
+        // Report rows found only in the fresh install.
         foreach (array_keys(array_diff_key($freshTable['rows'], $olderTable['rows'])) as $label)
         {
             $found[] = 'row only in the fresh install: ' . $table . ' ' . $label;
         }
 
+        // Report rows found only in the upgraded database.
         foreach (array_keys(array_diff_key($olderTable['rows'], $freshTable['rows'])) as $label)
         {
             $found[] = 'row only in the upgraded database: ' . $table . ' ' . $label;
@@ -642,6 +672,7 @@ function g2ml_w10_differences(mysqli $fresh, string $freshName, mysqli $older, s
                 continue;
             }
 
+            // Note each column whose value differs, and in which row.
             foreach ($row as $column => $value)
             {
                 if (array_key_exists($column, $olderTable['rows'][$label]) && $olderTable['rows'][$label][$column] !== $value)
@@ -651,6 +682,7 @@ function g2ml_w10_differences(mysqli $fresh, string $freshName, mysqli $older, s
             }
         }
 
+        // Report each differing column once, listing its rows.
         foreach ($changed as $column => $labels)
         {
             sort($labels);
@@ -658,6 +690,7 @@ function g2ml_w10_differences(mysqli $fresh, string $freshName, mysqli $older, s
         }
     }
 
+    // Sort the sentences so they come out in the same order each time.
     sort($found);
 
     return $found;
@@ -698,6 +731,7 @@ function g2ml_w10_knownDifferences(): array
         'value differs: tblLinksPageTemplates.templateHTML in bold, default, minimal, modern, professional',
     );
 
+    // Sort the known differences so they can be compared with the found ones.
     sort($known);
 
     return $known;
@@ -727,6 +761,7 @@ function g2ml_w10_runAll(string $name, string $mode, array $options): array
         $answer  = g2ml_planRun($connection, $g2mlW10['root'], $mode, $carry + $options);
         $printed = ob_get_clean();
 
+        // The engine must print nothing at all.
         assert_same('', $printed, 'the engine printed something');
 
         if ($answer['status'] === 'phase-done') // Before-code done: the next call starts the next phase.
@@ -748,6 +783,7 @@ function g2ml_w10_runAll(string $name, string $mode, array $options): array
         }
     }
 
+    // Close the connection now the run has ended.
     mysqli_close($connection);
 
     return $answer;
@@ -763,6 +799,7 @@ function g2ml_w10_blocking(array $plan): array
 {
     $blocking = array();
 
+    // Collect the steps that need a person and block the run.
     foreach ($plan['summary']['needsPerson'] as $entry)
     {
         if ($entry['blocking'] === true)
@@ -771,6 +808,7 @@ function g2ml_w10_blocking(array $plan): array
         }
     }
 
+    // Sort the step IDs.
     sort($blocking);
 
     return $blocking;
@@ -802,6 +840,7 @@ function g2ml_w10_makeSelfTest(string $name, array $order, int $logRows, bool $t
         "CREATE TABLE `tblW10Log` (`note` VARCHAR(20) NOT NULL) ENGINE=InnoDB",
     );
 
+    // Create each of the three small tables.
     foreach ($statements as $sql)
     {
         assert_true(mysqli_query($connection, $sql), 'self-test table: ' . mysqli_error($connection));
@@ -811,25 +850,30 @@ function g2ml_w10_makeSelfTest(string $name, array $order, int $logRows, bool $t
     {
         $time = 'NULL';
 
+        // Feature "a" gets a set time only when asked.
         if ($slug === 'a' && $timeSet === true)
         {
             $time = "'2026-01-01 00:00:00'";
         }
 
+        // Add the feature with its time.
         assert_true(mysqli_query($connection, "INSERT INTO `tblW10Feature` (`legacyColumn`, `featureSlug`, `label`, `reviewedAt`) VALUES (NULL, '" . $slug . "', 'Feature " . $slug . "', " . $time . ")"), mysqli_error($connection));
     }
 
     // The free tier gets feature "b", by whatever number "b" has here.
     assert_true(mysqli_query($connection, "INSERT INTO `tblW10Grant` (`tierID`, `featureUID`) SELECT 'free', `featureUID` FROM `tblW10Feature` WHERE `featureSlug` = 'b'"), mysqli_error($connection));
 
+    // Add the asked-for number of identical rows to the table with no key.
     for ($row = 0; $row < $logRows; $row = $row + 1)
     {
         assert_true(mysqli_query($connection, "INSERT INTO `tblW10Log` (`note`) VALUES ('same')"), mysqli_error($connection));
     }
 
+    // Close the connection.
     mysqli_close($connection);
 }
 
+// Check that the comparison skips a key that may be NULL, refuses rows it cannot tell apart, and sees counts and unset times.
 test('same result (W10): the comparison skips a unique key that may be NULL, refuses rows it cannot tell apart, and sees counts and NULL times', function (): void
 {
     global $g2mlW10;
@@ -868,6 +912,7 @@ test('same result (W10): the comparison skips a unique key that may be NULL, ref
     assert_true(in_array('row only in the fresh install: tblW10Grant free|tblW10Feature:b', $found, true), 'a pointer to another feature is reported: ' . implode(' || ', $found));
 });
 
+// Check that the older database is built from the first installer's files, as that installer built it.
 test('same result (W10): the older database is made from the first installer\'s files, as that installer made it', function (): void
 {
     global $g2mlW10;
@@ -883,6 +928,7 @@ test('same result (W10): the older database is made from the first installer\'s 
         $files = glob($g2mlW10['fixture'] . '/' . $folder . '/*.sql');
         sort($files);
 
+        // Run each file of the folder, which must finish.
         foreach ($files as $file)
         {
             $read = g2ml_sqlReadFile($file);
@@ -893,6 +939,7 @@ test('same result (W10): the older database is made from the first installer\'s 
         }
     }
 
+    // The right number of files must have run, and the two later tables must not exist yet.
     assert_same(31, $count, 'the first installer had 15 schema files, 3 procedures and 13 seeds');
     assert_same('0', g2ml_w10_rows($older, "SELECT COUNT(*) FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblOrgInvitations' AND `COLUMN_NAME` = 'pendingKey'")[0][0], 'it really is older: migration 010 has not happened');
     assert_same('0', g2ml_w10_rows($older, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblFeatures'")[0][0], 'it really is older: the pricing tables (020) are not there');
@@ -905,21 +952,25 @@ test('same result (W10): the older database is made from the first installer\'s 
     assert_true(mysqli_query($older, "INSERT INTO `tblOrgInvitations` (`orgHandle`, `email`, `invitationToken`, `invitedByUserUID`, `expiresAt`) VALUES ('[default]', 'w10-invitee@example.invalid', 'w10-invented-token', " . $userUID . ", '2030-01-01 00:00:00')"), 'the made-up invitation was added: ' . mysqli_error($older));
 });
 
+// Check that the plan for the older database runs each missing step and asks a person only about pausing link-making.
 test('same result (W10): the plan for the older database runs every missing step and asks a person only to pause link-making for 044', function (): void
 {
     global $g2mlW10;
 
+    // Open the older database and read its state, which must be one that can be adopted for an upgrade.
     $older = g2ml_w10_connect($g2mlW10['older']);
     $state = g2ml_planDetectState($older, $g2mlW10['root']);
     assert_same('adoptable', $state['state'], $state['message']);
     assert_same('upgrade', $state['suggestedMode']);
 
+    // Build the upgrade plan, in which only the 044 steps may need a person.
     $plan = g2ml_planBuild($older, $g2mlW10['root'], 'upgrade');
     assert_true($plan['ok'], $plan['message']);
     assert_same(array('migration:044_shared_g2my_codes', 'migration:044_shared_g2my_codes:again-after-code'), g2ml_w10_blocking($plan), 'only 044 may need a person, and only for maintenance mode');
 
     $byID = array(); // The plan, by step.
 
+    // Index the plan's steps by their ID.
     foreach ($plan['items'] as $item)
     {
         $byID[$item['stepID']] = $item;
@@ -940,6 +991,7 @@ test('same result (W10): the plan for the older database runs every missing step
     assert_same(array(), g2ml_w10_blocking($confirmed));
 });
 
+// Check that the upgraded database matches a fresh install, apart from the known differences.
 test('same result (W10): the upgraded older database is the same as a fresh install, apart from the known differences', function (): void
 {
     global $g2mlW10;
@@ -953,6 +1005,7 @@ test('same result (W10): the upgraded older database is the same as a fresh inst
     $install = g2ml_w10_runAll($g2mlW10['fresh'], 'fresh', array('budgetSeconds' => 60));
     assert_same('finished', $install['status'], 'the install ended with: ' . $install['status'] . ' ' . $install['message']);
 
+    // Open both databases.
     $older = g2ml_w10_connect($g2mlW10['older']);
     $fresh = g2ml_w10_connect($g2mlW10['fresh']);
 
@@ -976,6 +1029,7 @@ test('same result (W10): the upgraded older database is the same as a fresh inst
     $new   = array_values(array_diff($found, $known));
     $gone  = array_values(array_diff($known, $found));
 
+    // Nothing new must differ, and no known difference may have disappeared.
     assert_same(array(), $new, 'differences that are not on the known list: ' . substr(implode(' || ', $new), 0, 3000));
     assert_same(array(), $gone, 'known differences that are no longer there (take them off the list): ' . implode(' || ', $gone));
 
@@ -994,6 +1048,7 @@ test('same result (W10): the upgraded older database is the same as a fresh inst
     }
 });
 
+// Check that the record is complete after the upgrade and a second run has nothing to do.
 test('same result (W10): after the upgrade the record is complete and a second run has nothing to do', function (): void
 {
     global $g2mlW10;
@@ -1001,23 +1056,28 @@ test('same result (W10): after the upgrade the record is complete and a second r
     $older  = g2ml_w10_connect($g2mlW10['older']);
     $record = array(); // Step => status.
 
+    // Read the status of each recorded step.
     foreach (g2ml_w10_rows($older, 'SELECT `stepID`, `stepStatus` FROM `tblUpgradeLedger` ORDER BY `stepID`') as $row)
     {
         $record[$row[0]] = $row[1];
     }
 
+    // Load the list of steps.
     $loaded = g2ml_stepsLoad();
     assert_true($loaded['ok'], implode(' ', $loaded['errors']));
 
+    // Every upgrade step must be recorded as done or adopted.
     foreach (g2ml_stepsForMode($loaded['manifest'], 'upgrade')['steps'] as $step)
     {
         assert_true(isset($record[$step['stepID']]), $step['stepID'] . ' has no record');
         assert_true(in_array($record[$step['stepID']], array('done', 'adopted'), true), $step['stepID'] . ' is ' . $record[$step['stepID']] . ', not done or adopted');
     }
 
+    // Migrations 010 and 019 must have run.
     assert_same('done', $record['migration:010_org_invite_pending_key'], 'migration 010 ran');
     assert_same('done', $record['migration:019_settings_scope_dedupe'], 'migration 019 ran');
 
+    // Run again, which must find nothing to do.
     $again = g2ml_planRun($older, $g2mlW10['root'], 'upgrade', array('maintenanceConfirmed' => true));
     assert_same('nothing-to-do', $again['status'], $again['message']);
     assert_same(array(), $again['stepsRun']);

@@ -592,6 +592,7 @@ test('#368: the new code uses no shorthand', function (): void
     $session = g2mlSignInTest_read('web/_functions/session.php'); // The code.
     $section = substr($session, (int) strpos($session, '// 🍪 "Keep me signed in" (#368')); // The new section.
 
+    // Each piece of new code to be checked for shorthand, labelled by where it comes from.
     $parts = [
         'session.php #368 section' => '<?php ' . $section,
         'createUserSession'        => '<?php ' . g2mlSignInTest_function($session, 'createUserSession'),

@@ -91,6 +91,7 @@ function g2ml_testLnksPageCspPolicy()
     $htaccessPath = dirname(__DIR__, 2) . '/web/Lnks.page/public_html/.htaccess';
     $htaccessContent = file_get_contents($htaccessPath);
 
+    // If the file cannot be read there is no policy to check.
     if ($htaccessContent === false)
     {
         return ['error' => 'file_unreadable'];
@@ -112,11 +113,13 @@ function g2ml_testLnksPageCspPolicy()
         $allCspMatches
     );
 
+    // A regex failure is reported as an error, not as a missing policy.
     if ($allCspCount === false)
     {
         return ['error' => 'regex_error'];
     }
 
+    // No Content-Security-Policy header at all is its own failure.
     if ($allCspCount === 0)
     {
         return ['error' => 'regex_no_match'];
@@ -126,16 +129,19 @@ function g2ml_testLnksPageCspPolicy()
     $cspMatches = [];
     $matchCount = preg_match('/^\s*Header\s+setifempty\s+Content-Security-Policy\s+"([^"]+)"/m', $htaccessContent, $cspMatches);
 
+    // A regex failure while reading the policy value is reported as an error.
     if ($matchCount === false)
     {
         return ['error' => 'regex_error'];
     }
 
+    // The policy must be set with the setifempty verb, so a missing line is a failure.
     if ($matchCount === 0)
     {
         return ['error' => 'no_setifempty_line'];
     }
 
+    // The policy text is the part inside the quotes.
     $cspPolicy = $cspMatches[1];
 
     // Split the policy into directives (separated by semicolons)
@@ -171,16 +177,26 @@ function g2ml_testLnksPageCspPolicy()
 test('.htaccess file can be read', function (): void
 {
     $result = g2ml_testLnksPageCspPolicy();
+    $readErrorText = 'unknown error'; // The wording used when the helper gave no error text.
+    if (isset($result['error'])) // The helper reported an error.
+    {
+        $readErrorText = $result['error']; // Use the helper's own words.
+    }
     assert_true(
         !isset($result['error']),
-        'Could not read .htaccess file: ' . ($result['error'] ?? 'unknown error')
+        'Could not read .htaccess file: ' . $readErrorText
     );
 });
 
 test('Exactly one CSP Header directive exists', function (): void
 {
     $result = g2ml_testLnksPageCspPolicy();
-    assert_true(!isset($result['error']), 'Helper error: ' . ($result['error'] ?? 'unknown'));
+    $helperErrorText = 'unknown'; // The wording used when the helper gave no error text.
+    if (isset($result['error'])) // The helper reported an error.
+    {
+        $helperErrorText = $result['error']; // Use the helper's own words.
+    }
+    assert_true(!isset($result['error']), 'Helper error: ' . $helperErrorText);
     assert_same(
         1,
         $result['cspCount'],
@@ -207,6 +223,7 @@ test('Regex detects all Header directive variants (set, setifempty, unset, add, 
     // proves the pattern actually does what the title says.
     $pattern = g2ml_testLnksPageCspHeaderDirectiveRegex();
 
+    // Make a list of header lines, one for each verb, that the pattern must catch.
     $linesThatMustMatch = [
         'set'         => 'Header set Content-Security-Policy "default-src \'self\'"',
         'always set'  => 'Header always set Content-Security-Policy "default-src \'self\'"',
@@ -219,6 +236,7 @@ test('Regex detects all Header directive variants (set, setifempty, unset, add, 
         'edit*'       => 'Header edit* Content-Security-Policy "(.*)" "$1"',
     ];
 
+    // Every one of those lines must be caught by the shared pattern.
     foreach ($linesThatMustMatch as $variantName => $line)
     {
         assert_true(
@@ -242,6 +260,7 @@ test('Regex detects all Header directive variants (set, setifempty, unset, add, 
     $htaccessContent = file_get_contents($htaccessPath);
     assert_true($htaccessContent !== false, 'Could not read .htaccess file');
 
+    // Count the policy headers in the real file with the same pattern.
     $allCspMatches = [];
     $allCspCount = preg_match_all($pattern, $htaccessContent, $allCspMatches);
     assert_same(1, $allCspCount, 'The real .htaccess must contain exactly one CSP Header directive');
@@ -265,10 +284,15 @@ test('CSP uses Header setifempty (not Header set)', function (): void
     // owner-supplied custom HTML sets in PHP — Component C.6) is what
     // .htaccess uses.
     $result = g2ml_testLnksPageCspPolicy();
+    $reportedErrorText = 'no error'; // The wording used when the helper reported nothing.
+    if (isset($result['error'])) // The helper reported an error.
+    {
+        $reportedErrorText = $result['error']; // Use the helper's own words.
+    }
     assert_true(
         !isset($result['error']),
         'The CSP header must use setifempty, not plain set, so custom HTML policies (Component C.6) can override it — helper reported: '
-            . ($result['error'] ?? 'no error')
+            . $reportedErrorText
     );
 });
 
@@ -279,9 +303,18 @@ test('CSP uses Header setifempty (not Header set)', function (): void
 test('CSP allows images from https URLs', function (): void
 {
     $result = g2ml_testLnksPageCspPolicy();
-    assert_true(!isset($result['error']), 'Helper error: ' . ($result['error'] ?? 'unknown'));
+    $helperErrorText = 'unknown'; // The wording used when the helper gave no error text.
+    if (isset($result['error'])) // The helper reported an error.
+    {
+        $helperErrorText = $result['error']; // Use the helper's own words.
+    }
+    assert_true(!isset($result['error']), 'Helper error: ' . $helperErrorText);
     $directiveMap = $result['directiveMap'];
-    $imgSrcValue = $directiveMap['img-src'] ?? '';
+    $imgSrcValue = ''; // An empty value when the directive is missing.
+    if (isset($directiveMap['img-src'])) // The policy has this directive.
+    {
+        $imgSrcValue = $directiveMap['img-src']; // Use its value.
+    }
     $imgSrcTokens = preg_split('/\s+/', trim($imgSrcValue));
     assert_true(
         in_array('https:', $imgSrcTokens, true),
@@ -292,9 +325,18 @@ test('CSP allows images from https URLs', function (): void
 test('CSP allows data URIs for images', function (): void
 {
     $result = g2ml_testLnksPageCspPolicy();
-    assert_true(!isset($result['error']), 'Helper error: ' . ($result['error'] ?? 'unknown'));
+    $helperErrorText = 'unknown'; // The wording used when the helper gave no error text.
+    if (isset($result['error'])) // The helper reported an error.
+    {
+        $helperErrorText = $result['error']; // Use the helper's own words.
+    }
+    assert_true(!isset($result['error']), 'Helper error: ' . $helperErrorText);
     $directiveMap = $result['directiveMap'];
-    $imgSrcValue = $directiveMap['img-src'] ?? '';
+    $imgSrcValue = ''; // An empty value when the directive is missing.
+    if (isset($directiveMap['img-src'])) // The policy has this directive.
+    {
+        $imgSrcValue = $directiveMap['img-src']; // Use its value.
+    }
     $imgSrcTokens = preg_split('/\s+/', trim($imgSrcValue));
     assert_true(
         in_array('data:', $imgSrcTokens, true),
@@ -305,7 +347,12 @@ test('CSP allows data URIs for images', function (): void
 test('CSP img-src is exactly self, https and data', function (): void
 {
     $result = g2ml_testLnksPageCspPolicy();
-    assert_true(!isset($result['error']), 'Helper error: ' . ($result['error'] ?? 'unknown'));
+    $helperErrorText = 'unknown'; // The wording used when the helper gave no error text.
+    if (isset($result['error'])) // The helper reported an error.
+    {
+        $helperErrorText = $result['error']; // Use the helper's own words.
+    }
+    assert_true(!isset($result['error']), 'Helper error: ' . $helperErrorText);
     $cspPolicy = $result['policy'];
     $foundImgSrc = false;
     foreach (explode(';', $cspPolicy) as $directive)
@@ -331,9 +378,18 @@ test('CSP img-src is exactly self, https and data', function (): void
 test('CSP script-src does not allow unsafe-inline scripts', function (): void
 {
     $result = g2ml_testLnksPageCspPolicy();
-    assert_true(!isset($result['error']), 'Helper error: ' . ($result['error'] ?? 'unknown'));
+    $helperErrorText = 'unknown'; // The wording used when the helper gave no error text.
+    if (isset($result['error'])) // The helper reported an error.
+    {
+        $helperErrorText = $result['error']; // Use the helper's own words.
+    }
+    assert_true(!isset($result['error']), 'Helper error: ' . $helperErrorText);
     $directiveMap = $result['directiveMap'];
-    $scriptSrcValue = $directiveMap['script-src'] ?? '';
+    $scriptSrcValue = ''; // An empty value when the directive is missing.
+    if (isset($directiveMap['script-src'])) // The policy has this directive.
+    {
+        $scriptSrcValue = $directiveMap['script-src']; // Use its value.
+    }
     assert_true(
         strpos($scriptSrcValue, "'unsafe-inline'") === false,
         'The script-src directive must not contain unsafe-inline (found: ' . $scriptSrcValue . ')'
@@ -343,9 +399,18 @@ test('CSP script-src does not allow unsafe-inline scripts', function (): void
 test('CSP script-src only allows self', function (): void
 {
     $result = g2ml_testLnksPageCspPolicy();
-    assert_true(!isset($result['error']), 'Helper error: ' . ($result['error'] ?? 'unknown'));
+    $helperErrorText = 'unknown'; // The wording used when the helper gave no error text.
+    if (isset($result['error'])) // The helper reported an error.
+    {
+        $helperErrorText = $result['error']; // Use the helper's own words.
+    }
+    assert_true(!isset($result['error']), 'Helper error: ' . $helperErrorText);
     $directiveMap = $result['directiveMap'];
-    $scriptSrcValue = $directiveMap['script-src'] ?? '';
+    $scriptSrcValue = ''; // An empty value when the directive is missing.
+    if (isset($directiveMap['script-src'])) // The policy has this directive.
+    {
+        $scriptSrcValue = $directiveMap['script-src']; // Use its value.
+    }
     assert_same(
         "'self'",
         trim($scriptSrcValue),
@@ -360,9 +425,18 @@ test('CSP script-src only allows self', function (): void
 test('CSP disables plugins and embedded content', function (): void
 {
     $result = g2ml_testLnksPageCspPolicy();
-    assert_true(!isset($result['error']), 'Helper error: ' . ($result['error'] ?? 'unknown'));
+    $helperErrorText = 'unknown'; // The wording used when the helper gave no error text.
+    if (isset($result['error'])) // The helper reported an error.
+    {
+        $helperErrorText = $result['error']; // Use the helper's own words.
+    }
+    assert_true(!isset($result['error']), 'Helper error: ' . $helperErrorText);
     $directiveMap = $result['directiveMap'];
-    $objectSrcValue = $directiveMap['object-src'] ?? '';
+    $objectSrcValue = ''; // An empty value when the directive is missing.
+    if (isset($directiveMap['object-src'])) // The policy has this directive.
+    {
+        $objectSrcValue = $directiveMap['object-src']; // Use its value.
+    }
     assert_same(
         "'none'",
         trim($objectSrcValue),

@@ -51,17 +51,21 @@ require_once dirname(__DIR__, 2) . '/web/_functions/session.php';
 // Production — the four real G2ML_COMPONENT_DOMAIN values in use today.
 // ----------------------------------------------------------------------------
 
+// Component A in production keeps the wide cookie shared with the admin site.
 test('session cookie domain: production + go2my.link (Component A) shares the cookie', function (): void
 {
     $result = g2ml_sessionCookieDomain('production', 'go2my.link');
 
+    // The result must be the wide cookie, as it has always been.
     assert_same('.go2my.link', $result, 'The main site keeps the wide cookie it has always had');
 });
 
+// Admin in production also keeps the wide cookie.
 test('session cookie domain: production + admin.go2my.link (Admin) shares the cookie', function (): void
 {
     $result = g2ml_sessionCookieDomain('production', 'admin.go2my.link');
 
+    // The result must be the wide cookie, so the login is shared with the main site.
     assert_same('.go2my.link', $result, 'Admin must keep sharing the login cookie with the main site');
 });
 
@@ -72,6 +76,7 @@ test('session cookie domain: production + g2my.link (Component B) is host-only',
     // be refused by the browser outright.
     $result = g2ml_sessionCookieDomain('production', 'g2my.link');
 
+    // The result must be empty, meaning a host-only cookie.
     assert_same('', $result, 'g2my.link must get a host-only cookie, not one scoped to go2my.link');
 });
 
@@ -82,6 +87,7 @@ test('session cookie domain: production + lnks.page (Component C) is host-only',
     // CSRF check and looped the confirmation page forever.
     $result = g2ml_sessionCookieDomain('production', 'lnks.page');
 
+    // The result must be empty, meaning a host-only cookie.
     assert_same('', $result, 'lnks.page must get a host-only cookie so the browser actually keeps it');
 });
 
@@ -96,13 +102,16 @@ test('session cookie domain: development + go2my.link is host-only', function ()
     // environment check is checked first, not the domain.
     $result = g2ml_sessionCookieDomain('development', 'go2my.link');
 
+    // The result must be empty, meaning a host-only cookie.
     assert_same('', $result, 'Non-production must never widen the cookie, even for go2my.link itself');
 });
 
+// Outside production, even a short-link-page domain gets a host-only cookie.
 test('session cookie domain: alpha + lnks.page is host-only', function (): void
 {
     $result = g2ml_sessionCookieDomain('alpha', 'lnks.page');
 
+    // The result must be empty, meaning a host-only cookie.
     assert_same('', $result, 'Alpha must stay host-only, matching every component today');
 });
 
@@ -117,6 +126,7 @@ test('session cookie domain: production + uppercase/padded "GO2MY.LINK " still s
     // proves the normalisation (strtolower + trim) actually runs.
     $result = g2ml_sessionCookieDomain('production', 'GO2MY.LINK ');
 
+    // The result must still be the wide cookie after case and spaces are ignored.
     assert_same('.go2my.link', $result, 'Case and whitespace must not change a domain that IS under go2my.link');
 });
 
@@ -126,5 +136,6 @@ test('session cookie domain: production + an unrelated domain is host-only, not 
     // narrower, host-only cookie rather than widening it or throwing.
     $result = g2ml_sessionCookieDomain('production', 'example.com');
 
+    // The result must be empty, meaning a host-only cookie.
     assert_same('', $result, 'An unrecognised domain must fall through to the safe, host-only default');
 });

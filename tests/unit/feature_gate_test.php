@@ -109,13 +109,16 @@ function g2ml_fg_unit_run(callable $body): void
     $hadPreviousOverride = array_key_exists('g2ml_pricing_setting_override', $GLOBALS);
     $previousOverride    = null;
 
+    // Keep the override that was installed before, so it can be put back.
     if ($hadPreviousOverride === true)
     {
         $previousOverride = $GLOBALS['g2ml_pricing_setting_override'];
     }
 
+    // Start from a clean state.
     g2ml_fg_unit_reset();
 
+    // Install this file's own settings reader, which looks in the test's fake settings first.
     $GLOBALS['g2ml_pricing_setting_override'] = function (string $settingID, mixed $default): mixed
     {
         if (isset($GLOBALS['g2ml_fg_unit_settings'])
@@ -128,6 +131,7 @@ function g2ml_fg_unit_run(callable $body): void
         return $default;
     };
 
+    // Run the test body and always tidy up afterwards.
     try
     {
         $body();
@@ -136,6 +140,7 @@ function g2ml_fg_unit_run(callable $body): void
     {
         g2ml_fg_unit_reset();
 
+        // Put the earlier override back, or remove ours if there was none.
         if ($hadPreviousOverride === true)
         {
             $GLOBALS['g2ml_pricing_setting_override'] = $previousOverride;
@@ -161,8 +166,10 @@ function g2ml_fg_unit_set_switch(mixed $rawValue): void
         $GLOBALS['g2ml_fg_unit_settings'] = [];
     }
 
+    // Store the raw switch value in the fake settings.
     $GLOBALS['g2ml_fg_unit_settings']['billing.pricing_engine_enabled'] = $rawValue;
 
+    // Forget the cached switch answer and the cached plans, so the next check reads the new value.
     unset($GLOBALS['g2ml_pricing_engine_enabled_cache']);
     g2ml_clearOrgTierCache();
 }
@@ -280,6 +287,7 @@ function g2ml_fg_unit_tier_features(string $tierID): array
         g2ml_fg_unit_tier_feature_row($tierID, 6, ['valueBoolean' => 1]),
     ];
 
+    // The free plan has the extra rows for both LinksPage features, switched off and at 30 days.
     if ($tierID === 'free')
     {
         return array_merge($legacyRows, [
@@ -288,6 +296,7 @@ function g2ml_fg_unit_tier_features(string $tierID): array
         ]);
     }
 
+    // The basic plan has the feature on and a 90 day limit.
     if ($tierID === 'basic')
     {
         return array_merge($legacyRows, [
@@ -296,6 +305,7 @@ function g2ml_fg_unit_tier_features(string $tierID): array
         ]);
     }
 
+    // The enterprise plan has the feature on and no limit.
     if ($tierID === 'enterprise')
     {
         return array_merge($legacyRows, [
@@ -347,16 +357,19 @@ function g2ml_fg_unit_install_fixture(string $tierID, array $orgOverrideRows = [
         return g2ml_fg_unit_legacy_tier_row($tierID);
     };
 
+    // Make the feature list come from the fixture.
     $GLOBALS['g2ml_pricing_features_override'] = function (): array
     {
         return g2ml_fg_unit_features();
     };
 
+    // Make the plan's feature rows come from the fixture.
     $GLOBALS['g2ml_pricing_tier_features_override'] = function (string $requestedTierID): array
     {
         return g2ml_fg_unit_tier_features($requestedTierID);
     };
 
+    // Make the organisation's own overrides come from the list given.
     $GLOBALS['g2ml_pricing_org_overrides_override'] = function (string $orgHandle) use ($orgOverrideRows): array
     {
         return $orgOverrideRows;
@@ -400,20 +413,25 @@ function g2ml_fg_unit_capture_log(callable $body): array
 {
     $logFile = tempnam(sys_get_temp_dir(), 'g2ml_fg_');
 
+    // Stop with a message if the temporary file cannot be made.
     if ($logFile === false)
     {
         throw new RuntimeException('Could not create a temporary file to capture error_log output.');
     }
 
+    // Remember where errors were being logged, so it can be put back.
     $previousLogSetting = ini_get('error_log');
 
+    // When there was no setting, put back an empty text.
     if ($previousLogSetting === false)
     {
         $previousLogSetting = '';
     }
 
+    // Send the error log to the temporary file.
     ini_set('error_log', $logFile);
 
+    // Run the code under test, then always put the log setting back.
     try
     {
         $body();
@@ -423,16 +441,20 @@ function g2ml_fg_unit_capture_log(callable $body): array
         ini_set('error_log', $previousLogSetting);
     }
 
+    // Read what was logged, then delete the temporary file.
     $contents = file_get_contents($logFile);
     unlink($logFile);
 
+    // Collect the log lines that are not empty.
     $lines = [];
 
+    // If the file could not be read, there are no lines.
     if ($contents === false)
     {
         return $lines;
     }
 
+    // Keep every line that is not empty.
     foreach (explode("\n", $contents) as $line)
     {
         if (trim($line) !== '')
@@ -455,6 +477,7 @@ function g2ml_fg_unit_count_lines_containing(array $lines, string $needle): int
 {
     $count = 0;
 
+    // Count the lines that hold the given text.
     foreach ($lines as $line)
     {
         if (str_contains($line, $needle))
@@ -470,6 +493,7 @@ function g2ml_fg_unit_count_lines_containing(array $lines, string $needle): int
 // 🟰 The central claim — identical answers with the switch off and on
 // ============================================================================
 
+// Check that a plan that has the feature gets the same answers whatever the switch looks like.
 test('feature gate: a plan that HAS the feature gets identical answers with the switch \'0\', \'1\', false and true', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -479,11 +503,14 @@ test('feature gate: a plan that HAS the feature gets identical answers with the 
             g2ml_fg_unit_install_fixture('basic');
             g2ml_fg_unit_set_switch($mode['value']);
 
+            // Check the answer came by the route the switch value should give.
             $tier = g2ml_getOrgTier('fg-unit-org');
             assert_same($mode['expectedSource'], $tier['source'], $mode['label'] . ': precondition — g2ml_getOrgTier() took the expected route');
 
+            // Basic has the feature.
             assert_true(g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding'), $mode['label'] . ': Basic has hide_branding');
 
+            // A count of zero must be within the limit, with the whole limit left.
             $limit = g2ml_featureLimit('fg-unit-org', 'linkspage.analytics_retention_days', 0);
             assert_true($limit['allowed'], $mode['label'] . ': a count of 0 is within the limit');
             assert_same(90, $limit['limit'], $mode['label'] . ': Basic retention is 90 days');
@@ -492,6 +519,7 @@ test('feature gate: a plan that HAS the feature gets identical answers with the 
     });
 });
 
+// Check that a plan without the feature gets the same answers whatever the switch looks like.
 test('feature gate: a plan WITHOUT the feature gets identical answers with the switch \'0\', \'1\', false and true', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -501,26 +529,32 @@ test('feature gate: a plan WITHOUT the feature gets identical answers with the s
             g2ml_fg_unit_install_fixture('free');
             g2ml_fg_unit_set_switch($mode['value']);
 
+            // Check the answer came by the route the switch value should give.
             $tier = g2ml_getOrgTier('fg-unit-org');
             assert_same($mode['expectedSource'], $tier['source'], $mode['label'] . ': precondition — g2ml_getOrgTier() took the expected route');
 
+            // Free does not have the feature.
             assert_false(g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding'), $mode['label'] . ': Free does not have hide_branding');
 
+            // Ten is under the free limit of thirty.
             $under = g2ml_featureLimit('fg-unit-org', 'linkspage.analytics_retention_days', 10);
             assert_true($under['allowed'], $mode['label'] . ': 10 is under the Free limit of 30');
             assert_same(30, $under['limit'], $mode['label'] . ': Free retention is 30 days');
             assert_same(20, $under['remaining'], $mode['label'] . ': 20 remaining');
 
+            // A count equal to the limit must not be allowed.
             $atLimit = g2ml_featureLimit('fg-unit-org', 'linkspage.analytics_retention_days', 30);
             assert_false($atLimit['allowed'], $mode['label'] . ': a count equal to the limit is not allowed (same rule as g2ml_checkLimit())');
             assert_same(0, $atLimit['remaining'], $mode['label'] . ': nothing remaining at the limit');
 
+            // A negative count must be treated as zero.
             $negative = g2ml_featureLimit('fg-unit-org', 'linkspage.analytics_retention_days', -5);
             assert_same(30, $negative['remaining'], $mode['label'] . ': a negative count is treated as 0');
         }
     });
 });
 
+// Check that an unlimited plan gives a null limit whatever the switch looks like.
 test('feature gate: an unlimited limit (isUnlimited = 1) reports null in every switch mode', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -530,8 +564,10 @@ test('feature gate: an unlimited limit (isUnlimited = 1) reports null in every s
             g2ml_fg_unit_install_fixture('enterprise');
             g2ml_fg_unit_set_switch($mode['value']);
 
+            // Ask for the limit with a very large count.
             $limit = g2ml_featureLimit('fg-unit-org', 'linkspage.analytics_retention_days', 999999);
 
+            // Unlimited must always allow, with no limit and nothing remaining.
             assert_true($limit['allowed'], $mode['label'] . ': unlimited always allows');
             assert_same(null, $limit['limit'], $mode['label'] . ': unlimited is reported as a null limit');
             assert_same(null, $limit['remaining'], $mode['label'] . ': and a null remaining');
@@ -544,6 +580,7 @@ test('feature gate: an unlimited limit (isUnlimited = 1) reports null in every s
 // 🏠 Never gated — '[default]' and GlobalAdmin
 // ============================================================================
 
+// Check that the default organisation is always allowed and never limited.
 test('feature gate: the [default] org is always allowed and unlimited, with no lookup at all', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -555,8 +592,10 @@ test('feature gate: the [default] org is always allowed and unlimited, with no l
             // dbSelect(), which is not loaded here, and the case would fail.
             g2ml_fg_unit_set_switch($mode['value']);
 
+            // The default organisation must be allowed the feature.
             assert_true(g2ml_featureAllowed('[default]', 'linkspage.hide_branding'), $mode['label'] . ': [default] is allowed');
 
+            // The default organisation must never be limited.
             $limit = g2ml_featureLimit('[default]', 'linkspage.analytics_retention_days', 999999);
             assert_true($limit['allowed'], $mode['label'] . ': [default] is never limited');
             assert_same(null, $limit['limit'], $mode['label'] . ': [default] has no limit');
@@ -564,6 +603,7 @@ test('feature gate: the [default] org is always allowed and unlimited, with no l
     });
 });
 
+// Check that a global administrator is always allowed and never limited.
 test('feature gate: a GlobalAdmin acting context is always allowed and unlimited, even for an org whose plan denies', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -579,8 +619,10 @@ test('feature gate: a GlobalAdmin acting context is always allowed and unlimited
             // for one (the integration test logs in a real GlobalAdmin).
             $GLOBALS['g2ml_entitlements_org_tier_cache']['fg-unit-org'] = _g2ml_entitlementsUnlimitedTier('globaladmin');
 
+            // The global administrator must be allowed the feature.
             assert_true(g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding'), $mode['label'] . ': GlobalAdmin is allowed');
 
+            // The global administrator must never be limited.
             $limit = g2ml_featureLimit('fg-unit-org', 'linkspage.analytics_retention_days', 999999);
             assert_true($limit['allowed'], $mode['label'] . ': GlobalAdmin is never limited');
             assert_same(null, $limit['limit'], $mode['label'] . ': GlobalAdmin has no limit');
@@ -592,6 +634,7 @@ test('feature gate: a GlobalAdmin acting context is always allowed and unlimited
 // 🛡️ Fail-safe rules — closed for yes/no, open for limits
 // ============================================================================
 
+// Check that a system error denies a yes/no feature but allows a limit.
 test('feature gate: a system error denies a yes/no feature (one log line naming it) but allows a limit, in every switch mode', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -606,19 +649,24 @@ test('feature gate: a system error denies a yes/no feature (one log line naming 
                 return false;
             };
 
+            // Apply the switch value for this round.
             g2ml_fg_unit_set_switch($mode['value']);
 
+            // Start with no answer.
             $allowed = null;
 
+            // Ask for the feature while logging to a file, so the log lines can be counted.
             $logLines = g2ml_fg_unit_capture_log(function () use (&$allowed): void
             {
                 $allowed = g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding');
             });
 
+            // The feature must be denied, with exactly one log line from the right function.
             assert_false($allowed, $mode['label'] . ': a system error denies (fail closed) even though Basic would allow it');
             assert_same(1, g2ml_fg_unit_count_lines_containing($logLines, 'linkspage.hide_branding'), $mode['label'] . ': exactly one log line names the feature');
             assert_same(1, g2ml_fg_unit_count_lines_containing($logLines, 'g2ml_featureAllowed()'), $mode['label'] . ': and it comes from g2ml_featureAllowed()');
 
+            // A limit must be allowed and reported as unlimited.
             $limit = g2ml_featureLimit('fg-unit-org', 'linkspage.analytics_retention_days', 999999);
             assert_true($limit['allowed'], $mode['label'] . ': a system error allows a limit (fail open, like g2ml_checkLimit())');
             assert_same(null, $limit['limit'], $mode['label'] . ': and reports it as unlimited');
@@ -630,6 +678,7 @@ test('feature gate: a system error denies a yes/no feature (one log line naming 
     });
 });
 
+// Check that a failure to read the feature list denies a yes/no feature and allows a limit.
 test('feature gate: a registry read failure denies a yes/no feature and allows a limit, in every switch mode', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -647,10 +696,13 @@ test('feature gate: a registry read failure denies a yes/no feature and allows a
                 return false;
             };
 
+            // Apply the switch value for this round.
             g2ml_fg_unit_set_switch($mode['value']);
 
+            // The feature must be denied.
             assert_false(g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding'), $mode['label'] . ': denied');
 
+            // The limit must be allowed and unlimited.
             $limit = g2ml_featureLimit('fg-unit-org', 'linkspage.analytics_retention_days', 999999);
             assert_true($limit['allowed'], $mode['label'] . ': limit allowed');
             assert_same(null, $limit['limit'], $mode['label'] . ': limit unlimited');
@@ -658,6 +710,7 @@ test('feature gate: a registry read failure denies a yes/no feature and allows a
     });
 });
 
+// Check that an unknown feature name is denied and logged, and an unknown limit name is unlimited.
 test('feature gate: an unknown feature name denies (with one log line naming it) and a limit with an unknown name is unlimited', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -667,16 +720,20 @@ test('feature gate: an unknown feature name denies (with one log line naming it)
             g2ml_fg_unit_install_fixture('enterprise');
             g2ml_fg_unit_set_switch($mode['value']);
 
+            // Start with no answer.
             $allowed = null;
 
+            // Ask for the misspelt feature while logging to a file.
             $logLines = g2ml_fg_unit_capture_log(function () use (&$allowed): void
             {
                 $allowed = g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_brandng');
             });
 
+            // The misspelt name must be denied, with one log line naming it.
             assert_false($allowed, $mode['label'] . ': a misspelt name is denied even on the top plan');
             assert_same(1, g2ml_fg_unit_count_lines_containing($logLines, 'linkspage.hide_brandng'), $mode['label'] . ': exactly one log line names the misspelt feature');
 
+            // An unknown limit name must be allowed and unlimited.
             $limit = g2ml_featureLimit('fg-unit-org', 'linkspage.not_a_limit', 999999);
             assert_true($limit['allowed'], $mode['label'] . ': an unknown limit name fails open');
             assert_same(null, $limit['limit'], $mode['label'] . ': and is reported as unlimited');
@@ -684,6 +741,7 @@ test('feature gate: an unknown feature name denies (with one log line naming it)
     });
 });
 
+// Check that a plan with no row for a feature uses the default from the feature list, without logging.
 test('feature gate: a plan with no row for a feature falls back to the registry default, silently', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -693,15 +751,18 @@ test('feature gate: a plan with no row for a feature falls back to the registry 
             g2ml_fg_unit_install_fixture('bare');
             g2ml_fg_unit_set_switch($mode['value']);
 
+            // Start with no answers.
             $allowed = null;
             $limit   = null;
 
+            // Ask for both answers while logging to a file.
             $logLines = g2ml_fg_unit_capture_log(function () use (&$allowed, &$limit): void
             {
                 $allowed = g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding');
                 $limit   = g2ml_featureLimit('fg-unit-org', 'linkspage.analytics_retention_days', 0);
             });
 
+            // The defaults must apply and nothing must be logged.
             assert_false($allowed, $mode['label'] . ': no plan row means the registry default (off)');
             assert_same(30, $limit['limit'], $mode['label'] . ': no plan row means the registry default (30 days)');
             assert_same(0, g2ml_fg_unit_count_lines_containing($logLines, 'linkspage.'), $mode['label'] . ': an ordinary "not on your plan" writes no log line');
@@ -709,6 +770,7 @@ test('feature gate: a plan with no row for a feature falls back to the registry 
     });
 });
 
+// Check that a feature name of the wrong kind is refused.
 test('feature gate: a name of the wrong type is refused — a limit name denies, a yes/no name is unlimited', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -718,8 +780,10 @@ test('feature gate: a name of the wrong type is refused — a limit name denies,
             g2ml_fg_unit_install_fixture('basic');
             g2ml_fg_unit_set_switch($mode['value']);
 
+            // A limit name must never be read as a yes.
             assert_false(g2ml_featureAllowed('fg-unit-org', 'linkspage.analytics_retention_days'), $mode['label'] . ': a limit is never read as a yes');
 
+            // A yes/no feature must never be read as a number.
             $limit = g2ml_featureLimit('fg-unit-org', 'linkspage.hide_branding', 5);
             assert_true($limit['allowed'], $mode['label'] . ': a yes/no feature is never read as a number');
             assert_same(null, $limit['limit'], $mode['label'] . ': and is reported as unlimited');
@@ -731,6 +795,7 @@ test('feature gate: a name of the wrong type is refused — a limit name denies,
 // 🏢 Per-org overrides win in both modes
 // ============================================================================
 
+// Check that a per-organisation deny and grant each beat the plan.
 test('feature gate: a per-org deny beats the plan, and a per-org grant beats the plan, in every switch mode', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -740,11 +805,14 @@ test('feature gate: a per-org deny beats the plan, and a per-org grant beats the
             g2ml_fg_unit_install_fixture('basic', [g2ml_fg_unit_org_override_row(1, 20, 'deny')]);
             g2ml_fg_unit_set_switch($mode['value']);
 
+            // A deny must remove a feature the plan includes.
             assert_false(g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding'), $mode['label'] . ': a deny override removes a feature the plan includes');
 
+            // Move to the free plan with a grant, and clear what was cached.
             g2ml_fg_unit_install_fixture('free', [g2ml_fg_unit_org_override_row(2, 20, 'grant')]);
             g2ml_clearOrgTierCache();
 
+            // The grant must add a feature the plan lacks.
             assert_true(g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding'), $mode['label'] . ': a grant override adds a feature the plan lacks');
         }
     });
@@ -754,6 +822,7 @@ test('feature gate: a per-org deny beats the plan, and a per-org grant beats the
 // 🗃️ The request cache
 // ============================================================================
 
+// Check that answers are kept per organisation and that clearing the cache works.
 test('feature gate: answers are cached per org, and g2ml_clearOrgTierCache() clears that cache', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -761,6 +830,7 @@ test('feature gate: answers are cached per org, and g2ml_clearOrgTierCache() cle
         g2ml_fg_unit_set_switch('0');
         g2ml_fg_unit_install_fixture('basic');
 
+        // The first answer must be allowed and must be kept in the cache.
         assert_true(g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding'), 'Basic: allowed');
         assert_true(isset($GLOBALS['g2ml_feature_values_cache']['fg-unit-org']), 'The answer is now in the feature-values cache');
 
@@ -783,12 +853,14 @@ test('feature gate: answers are cached per org, and g2ml_clearOrgTierCache() cle
         g2ml_clearOrgTierCache();
         assert_same([], $GLOBALS['g2ml_feature_values_cache'], 'g2ml_clearOrgTierCache() with no org empties the feature-values cache');
 
+        // Ask again, then clear through the pricing cache; that must empty it too.
         g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding');
         g2ml_clearPricingCache();
         assert_same([], $GLOBALS['g2ml_feature_values_cache'], 'g2ml_clearPricingCache() empties it too (it calls g2ml_clearOrgTierCache())');
     });
 });
 
+// Check that a cached system error is cleared so that a recovered lookup is seen.
 test('feature gate: a cached system error is cleared by g2ml_clearOrgTierCache() so a recovered lookup is seen', function (): void
 {
     g2ml_fg_unit_run(function (): void
@@ -796,17 +868,21 @@ test('feature gate: a cached system error is cleared by g2ml_clearOrgTierCache()
         g2ml_fg_unit_set_switch('0');
         g2ml_fg_unit_install_fixture('basic');
 
+        // Make the plan lookup fail, as in a database outage.
         $GLOBALS['g2ml_entitlements_tier_lookup_override'] = function (string $orgHandle): bool
         {
             return false;
         };
 
+        // The feature must be denied and the error itself kept in the cache.
         assert_false(g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding'), 'Denied during the outage');
         assert_same(false, $GLOBALS['g2ml_feature_values_cache']['fg-unit-org'], 'The system error itself is cached (false) for the rest of the request');
 
+        // Bring the lookup back and clear that organisation's cache.
         g2ml_fg_unit_install_fixture('basic');
         g2ml_clearOrgTierCache('fg-unit-org');
 
+        // The real answer must now come through.
         assert_true(g2ml_featureAllowed('fg-unit-org', 'linkspage.hide_branding'), 'After clearing, the recovered lookup gives the real answer');
     });
 });

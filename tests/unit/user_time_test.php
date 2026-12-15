@@ -162,7 +162,14 @@ test('user time: today, and the zone a form was drawn with (#353)', function ():
     assert_same('2026-11-30', g2ml_userToday('UTC', $moment));
 
     // Remember the session so the test leaves it as it was.
-    $saved    = $_SESSION ?? null;
+    if (isset($_SESSION))
+    {
+        $saved = $_SESSION; // A session exists, so keep it as it stands.
+    }
+    else
+    {
+        $saved = null; // No session exists yet, so remember there was none.
+    }
     $_SESSION = ['user_timezone' => 'Asia/Tokyo'];
 
     try
@@ -209,11 +216,13 @@ test('user time: e-mails that give a time name the zone (#353)', function (): vo
     }
 });
 
+// Check that seed 100 holds every new translation key, with the same English as the code uses.
 test('user time: seed 100 holds every new key with the same English as the code (#353)', function (): void
 {
     $root = dirname(__DIR__, 2) . '/web/';
     $seed = (string) file_get_contents($root . '_sql/seeds/100_user_time_zone_translations.sql');
 
+    // The seed must insert into the translations table, and must hold exactly 20 sentences.
     assert_contains('INSERT IGNORE INTO `tblTranslations`', $seed);
     preg_match_all("/\\('en-GB', '([^']+)', '((?:[^']|'')*)'/", $seed, $matches, PREG_SET_ORDER);
     assert_same(20, count($matches), 'Seed 100 holds 20 sentences');
@@ -221,11 +230,13 @@ test('user time: seed 100 holds every new key with the same English as the code 
     // All the source that may use them.
     $source = '';
 
+    // Add the text of the files that use these keys, starting with four named files.
     foreach (['Go2My.Link/_admin/public_html/analytics-export.php', 'Go2My.Link/public_html/pages/info/index.php', 'Go2My.Link/public_html/pages/help/short-links/index.php', 'Go2My.Link/public_html/pages/help/analytics/index.php'] as $file)
     {
         $source .= (string) file_get_contents($root . $file);
     }
 
+    // Then add the text of every file under the dashboard pages.
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . 'Go2My.Link/_admin/public_html/pages', FilesystemIterator::SKIP_DOTS)) as $file)
     {
         $source .= (string) file_get_contents($file->getPathname());

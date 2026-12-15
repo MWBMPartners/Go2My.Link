@@ -55,6 +55,7 @@ if (!defined('ENCRYPTION_SALT'))
     define('ENCRYPTION_SALT', str_repeat('a1b2c3d4', 8));
 }
 
+// Same for the secondary encryption key: define a throwaway value only if nothing has defined it.
 if (!defined('ENCRYPTION_KEY_SECONDARY'))
 {
     define('ENCRYPTION_KEY_SECONDARY', str_repeat('9f8e7d6c', 8));
@@ -72,24 +73,29 @@ $_SESSION = array();
 // ============================================================================
 require_once __DIR__ . '/bootstrap.php';
 
+// Work out where the unit test files live and list them.
 $unitDirectory = __DIR__ . '/unit';
 $pattern       = $unitDirectory . '/*.php';
 $testFiles     = glob($pattern);
 
+// Stop with an error if the test folder could not be read.
 if ($testFiles === false)
 {
     echo 'ERROR: could not read the unit test directory: ' . $unitDirectory . PHP_EOL;
     exit(1);
 }
 
+// Run the tests in a steady, alphabetical order.
 sort($testFiles);
 
+// Nothing to run: say so and finish successfully.
 if (count($testFiles) === 0)
 {
     echo 'No unit tests found in ' . $unitDirectory . PHP_EOL;
     exit(0);
 }
 
+// Load every unit test file so each registers its tests.
 foreach ($testFiles as $testFile)
 {
     require_once $testFile;
@@ -100,9 +106,11 @@ foreach ($testFiles as $testFile)
 // ============================================================================
 $failureCount = g2ml_test_run_all();
 
+// Tell the shell the run failed when any test failed.
 if ($failureCount > 0)
 {
     exit(1);
 }
 
+// Every test passed, so finish successfully.
 exit(0);
