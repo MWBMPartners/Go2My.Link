@@ -470,8 +470,9 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
                         <tr>
                             <td><?php echo g2ml_sanitiseOutput($inv['email']); ?></td>
                             <td><span class="badge bg-secondary"><?php echo g2ml_sanitiseOutput($inv['role']); ?></span></td>
-                            <?php
+                            <td><?php
                             // Show who sent the invitation, or "Unknown" when that is not known.
+                            // The code sits inside the cell so the page's spacing stays as it was.
                             if (isset($inv['inviterName']))
                             {
                                 $inviterShown = $inv['inviterName']; // The sender's name.
@@ -480,8 +481,8 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
                             {
                                 $inviterShown = 'Unknown'; // No name on record.
                             }
-                            ?>
-                            <td><?php echo g2ml_sanitiseOutput($inviterShown); // Safe to put on the page. ?></td>
+                            echo g2ml_sanitiseOutput($inviterShown); // Safe to put on the page.
+                            ?></td>
                             <td>
                                 <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($inv['expiresAt'])); // UTC, marked as UTC. ?>">
                                     <?php echo g2ml_sanitiseOutput(g2ml_userDate($inv['expiresAt'])); // In the person's time zone (#353). ?>

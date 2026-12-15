@@ -262,7 +262,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     $selectedLinksPageUID = (int) $linksPageRaw;
                 }
 
-                // Save the designation; the page number is checked again on the server.
+                // Save the designation; setShortDomainLinksPage() checks again that the page is a published one of this organisation.
                 $result = setShortDomainLinksPage($domainUID, $orgHandle, $selectedLinksPageUID);
 
                 // Show a success message, or the reason the save was refused.
