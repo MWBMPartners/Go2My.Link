@@ -23,6 +23,7 @@
  * ============================================================================
  */
 
+// The page title and description: the translated text, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('help.short_links.title');
 } else {
@@ -41,7 +42,7 @@ if (function_exists('__')) {
 <section class="page-header text-center" aria-labelledby="shortlinks-heading">
     <div class="container">
         <h1 id="shortlinks-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('help.short_links.heading'); } else { echo 'Creating and Managing Short Links'; } ?>
+            <?php if (function_exists('__')) { echo __('help.short_links.heading'); } else { echo 'Creating and Managing Short Links'; } // Shows the text for translation key "help.short_links.heading", or built-in English wording when the translation function is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('help.short_links.subtitle'); } else { echo 'How to turn a long web address into a short one, choose your own ending, and manage it afterwards.'; } ?>
@@ -66,7 +67,7 @@ if (function_exists('__')) {
                         <div class="card-body">
                             <h2 class="h6 fw-bold mb-3">
                                 <i class="fas fa-list" aria-hidden="true"></i>
-                                <?php if (function_exists('__')) { echo __('help.short_links.toc_heading'); } else { echo 'On this page'; } ?>
+                                <?php if (function_exists('__')) { echo __('help.short_links.toc_heading'); } else { echo 'On this page'; } // Shows the text for translation key "help.short_links.toc_heading", or built-in English wording when the translation function is not loaded. ?>
                             </h2>
                             <ol class="mb-0">
                                 <li><a href="#shortlinks-s1"><?php if (function_exists('__')) { echo __('help.short_links.s1_title'); } else { echo 'Shortening a link without signing in'; } ?></a></li>
@@ -88,23 +89,23 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="shortlinks-s1">
                     <h2 id="shortlinks-s1" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.short_links.s1_heading'); } else { echo '1. Shortening a link without signing in'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s1_heading'); } else { echo '1. Shortening a link without signing in'; } // Shows the text for translation key "help.short_links.s1_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s1_p1'); } else { echo 'Go to the Go2My.Link homepage. There is one box on the page: paste your long web address into it and press Shorten URL.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s1_p1'); } else { echo 'Go to the Go2My.Link homepage. There is one box on the page: paste your long web address into it and press Shorten URL.'; } // Shows the text for translation key "help.short_links.s1_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s1_p2'); } else { echo 'You get back a short web address on the g2my.link domain, made of a random mix of upper and lower-case letters and numbers, seven characters long — for example https://g2my.link/aB3xQ9z. Anyone who visits that address is sent straight to the web address you pasted in.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s1_p2'); } else { echo 'You get back a short web address on the g2my.link domain, made of a random mix of upper and lower-case letters and numbers, seven characters long — for example https://g2my.link/aB3xQ9z. Anyone who visits that address is sent straight to the web address you pasted in.'; } // Shows the text for translation key "help.short_links.s1_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s1_p3'); } else { echo 'This quick way of shortening a link does not need an account, but it comes with a few limits: you cannot choose your own ending, you cannot set a start or end date, and you cannot add a title, notes, or tags. A link made this way is also not attached to any account, so there is no way to go back and change its destination afterwards. To lift these limits, create a free account and shorten the link from your dashboard instead — see the next section.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s1_p3'); } else { echo 'This quick way of shortening a link does not need an account, but it comes with a few limits: you cannot choose your own ending, you cannot set a start or end date, and you cannot add a title, notes, or tags. A link made this way is also not attached to any account, so there is no way to go back and change its destination afterwards. To lift these limits, create a free account and shorten the link from your dashboard instead — see the next section.'; } // Shows the text for translation key "help.short_links.s1_p3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s1_p4'); } else { echo 'To stop the homepage box being used to send spam, there is also a limit on how many links one connection can create this way: currently 10 in any hour and 50 in any day. If you reach that limit, wait a while and try again, or sign in and use your dashboard instead, which does not have this limit.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s1_p4'); } else { echo 'To stop the homepage box being used to send spam, there is also a limit on how many links one connection can create this way: currently 10 in any hour and 50 in any day. If you reach that limit, wait a while and try again, or sign in and use your dashboard instead, which does not have this limit.'; } // Shows the text for translation key "help.short_links.s1_p4", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -113,16 +114,16 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="shortlinks-s2">
                     <h2 id="shortlinks-s2" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.short_links.s2_heading'); } else { echo '2. Shortening a link once you are signed in'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s2_heading'); } else { echo '2. Shortening a link once you are signed in'; } // Shows the text for translation key "help.short_links.s2_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s2_p1'); } else { echo 'Once you have an account, sign in and open Links in your dashboard, then choose Create a New Link. The form gives you more control than the homepage box:'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s2_p1'); } else { echo 'Once you have an account, sign in and open Links in your dashboard, then choose Create a New Link. The form gives you more control than the homepage box:'; } // Shows the text for translation key "help.short_links.s2_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <ul>
                         <li>
-                            <?php if (function_exists('__')) { echo __('help.short_links.s2_field_destination'); } else { echo '<strong>Destination web address</strong> (required) — the long address you want to shorten. It must start with http:// or https://.'; } ?>
+                            <?php if (function_exists('__')) { echo __('help.short_links.s2_field_destination'); } else { echo '<strong>Destination web address</strong> (required) — the long address you want to shorten. It must start with http:// or https://.'; } // Shows the text for translation key "help.short_links.s2_field_destination", or built-in English wording when the translation function is not loaded. ?>
                         </li>
                         <li>
                             <?php if (function_exists('__')) { echo __('help.short_links.s2_field_title'); } else { echo '<strong>Title</strong> (optional) — a name for the link, purely for your own reference. It is never shown to anyone who clicks the link.'; } ?>
@@ -148,7 +149,7 @@ if (function_exists('__')) {
                     </ul>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s2_p2'); } else { echo 'When you press Create Short Link, you get back your new short address straight away, ready to copy and share.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s2_p2'); } else { echo 'When you press Create Short Link, you get back your new short address straight away, ready to copy and share.'; } // Shows the text for translation key "help.short_links.s2_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -157,27 +158,27 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="shortlinks-s3">
                     <h2 id="shortlinks-s3" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.short_links.s3_heading'); } else { echo '3. Choosing your own ending instead of random letters'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s3_heading'); } else { echo '3. Choosing your own ending instead of random letters'; } // Shows the text for translation key "help.short_links.s3_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s3_p1'); } else { echo 'When you are signed in, the Custom alias field on the create form lets you choose the part after the slash yourself, instead of letting Go2My.Link pick one at random. It must be between 3 and 50 characters long, and can only contain letters, numbers, hyphens (-), and underscores (_) — no spaces or other punctuation.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s3_p1'); } else { echo 'When you are signed in, the Custom alias field on the create form lets you choose the part after the slash yourself, instead of letting Go2My.Link pick one at random. It must be between 3 and 50 characters long, and can only contain letters, numbers, hyphens (-), and underscores (_) — no spaces or other punctuation.'; } // Shows the text for translation key "help.short_links.s3_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s3_p2'); } else { echo 'If somebody has already used the ending you want, you will see a message telling you it is already taken, and you will need to choose a different one. A small number of endings are also reserved by Go2My.Link itself, because they are already used for other pages on the service — for example api, admin, and robots — so those cannot be chosen either.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s3_p2'); } else { echo 'If somebody has already used the ending you want, you will see a message telling you it is already taken, and you will need to choose a different one. A small number of endings are also reserved by Go2My.Link itself, because they are already used for other pages on the service — for example api, admin, and robots — so those cannot be chosen either.'; } // Shows the text for translation key "help.short_links.s3_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s3_shared_codes'); } else { echo 'Each ending on g2my.link can be used only once, by anybody. That includes links made by members of an organisation: if your organisation does not have a short web address of its own, your links are g2my.link links like everybody else\'s, and your organisation still sees them and their click statistics. If your organisation does have its own verified short web address, the links made there have their own separate set of endings, so an ending that is taken on g2my.link may still be free on your address.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s3_shared_codes'); } else { echo 'Each ending on g2my.link can be used only once, by anybody. That includes links made by members of an organisation: if your organisation does not have a short web address of its own, your links are g2my.link links like everybody else\'s, and your organisation still sees them and their click statistics. If your organisation does have its own verified short web address, the links made there have their own separate set of endings, so an ending that is taken on g2my.link may still be free on your address.'; } // Shows the text for translation key "help.short_links.s3_shared_codes", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s3_p3'); } else { echo 'Leave the Custom alias field blank to get a random ending instead, exactly like the homepage box gives you.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s3_p3'); } else { echo 'Leave the Custom alias field blank to get a random ending instead, exactly like the homepage box gives you.'; } // Shows the text for translation key "help.short_links.s3_p3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s3_p4'); } else { echo 'Once a link has been created, its ending cannot be changed — see Editing a link later below. Choose it carefully before you create the link, especially if you plan to print it or share it somewhere it will be hard to update.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s3_p4'); } else { echo 'Once a link has been created, its ending cannot be changed — see Editing a link later below. Choose it carefully before you create the link, especially if you plan to print it or share it somewhere it will be hard to update.'; } // Shows the text for translation key "help.short_links.s3_p4", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -186,19 +187,19 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="shortlinks-s4">
                     <h2 id="shortlinks-s4" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.short_links.s4_heading'); } else { echo '4. Start and end dates'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s4_heading'); } else { echo '4. Start and end dates'; } // Shows the text for translation key "help.short_links.s4_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s4_p1'); } else { echo 'When you are signed in, you can optionally give a link a Start Date, an End Date, or both, when you create or edit it. These are only available to signed-in users; the homepage box does not offer them.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s4_p1'); } else { echo 'When you are signed in, you can optionally give a link a Start Date, an End Date, or both, when you create or edit it. These are only available to signed-in users; the homepage box does not offer them.'; } // Shows the text for translation key "help.short_links.s4_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s4_p2'); } else { echo 'A start date means the link will not work until that date and time arrive. An end date means the link will stop working once that date and time have passed. Leaving either one blank means there is no limit on that side — a link with no dates at all works for as long as you like.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s4_p2'); } else { echo 'A start date means the link will not work until that date and time arrive. An end date means the link will stop working once that date and time have passed. Leaving either one blank means there is no limit on that side — a link with no dates at all works for as long as you like.'; } // Shows the text for translation key "help.short_links.s4_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s4_p3_v2'); } else { echo 'If somebody clicks the link before its start date, or after its end date, they do not reach your destination address. Instead they see a page saying the link is not yet active, or has expired, with a link to the Go2My.Link homepage. If your organisation has set its own fallback address, they are sent there instead.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s4_p3_v2'); } else { echo 'If somebody clicks the link before its start date, or after its end date, they do not reach your destination address. Instead they see a page saying the link is not yet active, or has expired, with a link to the Go2My.Link homepage. If your organisation has set its own fallback address, they are sent there instead.'; } // Shows the text for translation key "help.short_links.s4_p3_v2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
@@ -211,19 +212,19 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="shortlinks-s5">
                     <h2 id="shortlinks-s5" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.short_links.s5_heading'); } else { echo '5. Editing a link later'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s5_heading'); } else { echo '5. Editing a link later'; } // Shows the text for translation key "help.short_links.s5_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s5_p1'); } else { echo 'Open Links in your dashboard and press the pencil icon next to any link you created to edit it. You can change its destination web address, title, notes, category, start date, end date, and whether it is active. You can also see, but not change, its short address and how many times it has been clicked so far.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s5_p1'); } else { echo 'Open Links in your dashboard and press the pencil icon next to any link you created to edit it. You can change its destination web address, title, notes, category, start date, end date, and whether it is active. You can also see, but not change, its short address and how many times it has been clicked so far.'; } // Shows the text for translation key "help.short_links.s5_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s5_p2'); } else { echo 'The important part: the short address itself never changes when you edit a link. Only the destination behind it does. That means a short link you have already printed on a flyer, put in an email footer, or posted on social media keeps working exactly as before — it will simply take people to the new destination address from now on, instead of the old one.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s5_p2'); } else { echo 'The important part: the short address itself never changes when you edit a link. Only the destination behind it does. That means a short link you have already printed on a flyer, put in an email footer, or posted on social media keeps working exactly as before — it will simply take people to the new destination address from now on, instead of the old one.'; } // Shows the text for translation key "help.short_links.s5_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s5_p3'); } else { echo 'You can only edit a link you created while signed in. A link made from the homepage without signing in has no owner and cannot be edited afterwards.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s5_p3'); } else { echo 'You can only edit a link you created while signed in. A link made from the homepage without signing in has no owner and cannot be edited afterwards.'; } // Shows the text for translation key "help.short_links.s5_p3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -232,19 +233,19 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="shortlinks-s6">
                     <h2 id="shortlinks-s6" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.short_links.s6_heading'); } else { echo '6. Tags'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s6_heading'); } else { echo '6. Tags'; } // Shows the text for translation key "help.short_links.s6_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s6_p1'); } else { echo 'Tags are short labels you can attach to a link to help you find and group it later — for example marketing or q3. Type them into the Tags field on the create form, separated by commas, such as marketing, q3. You can add up to 10 tags to a single link.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s6_p1'); } else { echo 'Tags are short labels you can attach to a link to help you find and group it later — for example marketing or q3. Type them into the Tags field on the create form, separated by commas, such as marketing, q3. You can add up to 10 tags to a single link.'; } // Shows the text for translation key "help.short_links.s6_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s6_p2'); } else { echo 'Tags you have added appear as small labelled badges next to the link in your Links list, so you can see at a glance what each link is for.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s6_p2'); } else { echo 'Tags you have added appear as small labelled badges next to the link in your Links list, so you can see at a glance what each link is for.'; } // Shows the text for translation key "help.short_links.s6_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s6_p3'); } else { echo 'Tags can only be added when you first create a link. There is currently no way to add or change a link\'s tags from the edit page afterwards, so decide on them at creation time.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s6_p3'); } else { echo 'Tags can only be added when you first create a link. There is currently no way to add or change a link\'s tags from the edit page afterwards, so decide on them at creation time.'; } // Shows the text for translation key "help.short_links.s6_p3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -253,19 +254,19 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="shortlinks-s7">
                     <h2 id="shortlinks-s7" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.short_links.s7_heading'); } else { echo '7. Turning a link off'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s7_heading'); } else { echo '7. Turning a link off'; } // Shows the text for translation key "help.short_links.s7_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s7_p1'); } else { echo 'You do not have to delete a link to stop it working. On the Links list, press the bin icon next to a link and confirm Deactivate this link? — this switches the link off without removing it or its click history. You can also turn a link off, or back on, from its edit page using the Active switch.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s7_p1'); } else { echo 'You do not have to delete a link to stop it working. On the Links list, press the bin icon next to a link and confirm Deactivate this link? — this switches the link off without removing it or its click history. You can also turn a link off, or back on, from its edit page using the Active switch.'; } // Shows the text for translation key "help.short_links.s7_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s7_p2_v3'); } else { echo 'While a link is switched off, anyone who visits its short address sees a page saying so. This is a different message from the one shown for a link that has not started yet or has already ended (see Start and end dates above). If your organisation has set its own fallback address, visitors are sent there instead. Go2My.Link staff can also switch a link off. If they do, your dashboard says so, visitors are not sent anywhere else, and you cannot switch it back on. If staff remove the block, the link goes back to how it was before, so a link you had switched off stays off.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s7_p2_v3'); } else { echo 'While a link is switched off, anyone who visits its short address sees a page saying so. This is a different message from the one shown for a link that has not started yet or has already ended (see Start and end dates above). If your organisation has set its own fallback address, visitors are sent there instead. Go2My.Link staff can also switch a link off. If they do, your dashboard says so, visitors are not sent anywhere else, and you cannot switch it back on. If staff remove the block, the link goes back to how it was before, so a link you had switched off stays off.'; } // Shows the text for translation key "help.short_links.s7_p2_v3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s7_p3_v2'); } else { echo 'To turn a link back on, open it from the Links list and switch Active back on in the edit page. If you have reached your link limit (see Things that can go wrong below), your other changes are saved but the link stays off.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s7_p3_v2'); } else { echo 'To turn a link back on, open it from the Links list and switch Active back on in the edit page. If you have reached your link limit (see Things that can go wrong below), your other changes are saved but the link stays off.'; } // Shows the text for translation key "help.short_links.s7_p3_v2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -274,19 +275,19 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="shortlinks-s8">
                     <h2 id="shortlinks-s8" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.short_links.s8_heading'); } else { echo '8. Checking where a link goes before clicking it'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s8_heading'); } else { echo '8. Checking where a link goes before clicking it'; } // Shows the text for translation key "help.short_links.s8_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s8_p1'); } else { echo 'If you are ever unsure where a Go2My.Link short address will take you, go to go2my.link/info and paste the full short address, or just its code, into the box, then press Look Up.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s8_p1'); } else { echo 'If you are ever unsure where a Go2My.Link short address will take you, go to go2my.link/info and paste the full short address, or just its code, into the box, then press Look Up.'; } // Shows the text for translation key "help.short_links.s8_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s8_p2'); } else { echo 'You will see the full short address, its current status (Active, Inactive, Scheduled, or Expired), and where it leads. If you are not signed in, only the destination\'s domain is shown, with the rest of the address hidden, along with a link to sign in and see the whole thing; if you are signed in, the complete destination address is shown. If the link has a title, category, or start and end dates, those are shown too.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s8_p2'); } else { echo 'You will see the full short address, its current status (Active, Inactive, Scheduled, or Expired), and where it leads. If you are not signed in, only the destination\'s domain is shown, with the rest of the address hidden, along with a link to sign in and see the whole thing; if you are signed in, the complete destination address is shown. If the link has a title, category, or start and end dates, those are shown too.'; } // Shows the text for translation key "help.short_links.s8_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s8_p3'); } else { echo 'This lookup currently only finds links made from the Go2My.Link homepage without signing in. A link you created in your own signed-in dashboard does not currently appear in this lookup.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s8_p3'); } else { echo 'This lookup currently only finds links made from the Go2My.Link homepage without signing in. A link you created in your own signed-in dashboard does not currently appear in this lookup.'; } // Shows the text for translation key "help.short_links.s8_p3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -295,16 +296,16 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-4" aria-labelledby="shortlinks-s9">
                     <h2 id="shortlinks-s9" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.short_links.s9_heading'); } else { echo '9. Things that can go wrong'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s9_heading'); } else { echo '9. Things that can go wrong'; } // Shows the text for translation key "help.short_links.s9_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s9_intro'); } else { echo 'A few messages you might see, and what they mean:'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s9_intro'); } else { echo 'A few messages you might see, and what they mean:'; } // Shows the text for translation key "help.short_links.s9_intro", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <ul>
                         <li>
-                            <?php if (function_exists('__')) { echo __('help.short_links.s9_item1'); } else { echo '<strong>"Invalid URL format"</strong> — the web address you entered must start with http:// or https://. Check for typos and try again.'; } ?>
+                            <?php if (function_exists('__')) { echo __('help.short_links.s9_item1'); } else { echo '<strong>"Invalid URL format"</strong> — the web address you entered must start with http:// or https://. Check for typos and try again.'; } // Shows the text for translation key "help.short_links.s9_item1", or built-in English wording when the translation function is not loaded. ?>
                         </li>
                         <li>
                             <?php if (function_exists('__')) { echo __('help.short_links.s9_item2'); } else { echo '<strong>"Cannot shorten URLs that point to this service"</strong> — you cannot shorten a g2my.link, go2my.link, or lnks.page address, or your own custom short domain, because that would send visitors round in a loop.'; } ?>
@@ -336,13 +337,13 @@ if (function_exists('__')) {
                 <hr class="my-5">
 
                 <h2 class="h6 fw-bold text-center mb-3">
-                    <?php if (function_exists('__')) { echo __('help.short_links.related_heading'); } else { echo 'Related guides'; } ?>
+                    <?php if (function_exists('__')) { echo __('help.short_links.related_heading'); } else { echo 'Related guides'; } // Shows the text for translation key "help.short_links.related_heading", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <div class="d-flex flex-wrap justify-content-center gap-2">
                     <a href="/help" class="btn btn-outline-secondary">
                         <i class="fas fa-life-ring" aria-hidden="true"></i>
-                        <?php if (function_exists('__')) { echo __('help.short_links.link_help_home'); } else { echo 'Help home'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.link_help_home'); } else { echo 'Help home'; } // Shows the text for translation key "help.short_links.link_help_home", or built-in English wording when the translation function is not loaded. ?>
                     </a>
                     <a href="/help/analytics" class="btn btn-outline-secondary">
                         <i class="fas fa-chart-bar" aria-hidden="true"></i>

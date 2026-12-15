@@ -22,6 +22,7 @@
  * ============================================================================
  */
 
+// The page title and description: the translated text, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('legal.aup_title');
 } else {
@@ -65,7 +66,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
 <section class="page-header text-center" aria-labelledby="aup-heading">
     <div class="container">
         <h1 id="aup-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('legal.aup_heading'); } else { echo 'Acceptable Use Policy'; } ?>
+            <?php if (function_exists('__')) { echo __('legal.aup_heading'); } else { echo 'Acceptable Use Policy'; } // Shows the text for translation key "legal.aup_heading", or built-in English wording when the translation function is not loaded. ?>
         </h1>
         <p class="text-body-secondary mt-3 mb-1">
             <span class="badge bg-secondary">
@@ -98,7 +99,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                         <div class="card-body">
                             <h2 class="card-title h5 mb-3">
                                 <i class="fas fa-list" aria-hidden="true"></i>
-                                <?php if (function_exists('__')) { echo __('legal.toc_heading'); } else { echo 'Table of Contents'; } ?>
+                                <?php if (function_exists('__')) { echo __('legal.toc_heading'); } else { echo 'Table of Contents'; } // Shows the text for translation key "legal.toc_heading", or built-in English wording when the translation function is not loaded. ?>
                             </h2>
                             <ol class="mb-0">
                                 <li><a href="#aup-s1"><?php if (function_exists('__')) { echo __('legal.aup_s1_title'); } else { echo 'Purpose'; } ?></a></li>
@@ -120,19 +121,19 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="aup-s1">
                     <h2 id="aup-s1" class="h4 mb-3">
-                        1. <?php if (function_exists('__')) { echo __('legal.aup_s1_title'); } else { echo 'Purpose'; } ?>
+                        1. <?php if (function_exists('__')) { echo __('legal.aup_s1_title'); } else { echo 'Purpose'; } // Shows the text for translation key "legal.aup_s1_title", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s1_p1'); } else { echo 'This Acceptable Use Policy ("AUP") governs your use of all services provided by <strong>MWBM Partners Ltd</strong>, trading as <strong>MWservices</strong>, through the <strong>go2my.link</strong>, <strong>g2my.link</strong>, and <strong>lnks.page</strong> domains (collectively, the "Service"). This AUP applies to all users, including those using the Service without an account.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s1_p1'); } else { echo 'This Acceptable Use Policy ("AUP") governs your use of all services provided by <strong>MWBM Partners Ltd</strong>, trading as <strong>MWservices</strong>, through the <strong>go2my.link</strong>, <strong>g2my.link</strong>, and <strong>lnks.page</strong> domains (collectively, the "Service"). This AUP applies to all users, including those using the Service without an account.'; } // Shows the text for translation key "legal.aup_s1_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s1_p2'); } else { echo 'This policy supplements our <a href="/legal/terms">Terms of Use</a> and is incorporated by reference into those Terms. In the event of any conflict between this AUP and the Terms of Use, the Terms of Use shall prevail unless this AUP explicitly states otherwise.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s1_p2'); } else { echo 'This policy supplements our <a href="/legal/terms">Terms of Use</a> and is incorporated by reference into those Terms. In the event of any conflict between this AUP and the Terms of Use, the Terms of Use shall prevail unless this AUP explicitly states otherwise.'; } // Shows the text for translation key "legal.aup_s1_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s1_p3'); } else { echo 'By using the Service, you agree to comply with this AUP. Failure to comply may result in the suspension or termination of your access to the Service.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s1_p3'); } else { echo 'By using the Service, you agree to comply with this AUP. Failure to comply may result in the suspension or termination of your access to the Service.'; } // Shows the text for translation key "legal.aup_s1_p3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -141,17 +142,17 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="aup-s2">
                     <h2 id="aup-s2" class="h4 mb-3">
-                        2. <?php if (function_exists('__')) { echo __('legal.aup_s2_title'); } else { echo 'Prohibited Content'; } ?>
+                        2. <?php if (function_exists('__')) { echo __('legal.aup_s2_title'); } else { echo 'Prohibited Content'; } // Shows the text for translation key "legal.aup_s2_title", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s2_p1'); } else { echo 'All URLs shortened through the Service, LinksPage profile content, custom aliases, and any other content submitted to the Service must not link to, host, promote, or contain any of the following:'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s2_p1'); } else { echo 'All URLs shortened through the Service, LinksPage profile content, custom aliases, and any other content submitted to the Service must not link to, host, promote, or contain any of the following:'; } // Shows the text for translation key "legal.aup_s2_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <div class="alert alert-danger" role="alert">
                         <h3 class="h6 alert-heading mb-3">
                             <i class="fas fa-ban me-2" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('legal.aup_s2_alert_heading'); } else { echo 'The following content is strictly prohibited:'; } ?>
+                            <?php if (function_exists('__')) { echo __('legal.aup_s2_alert_heading'); } else { echo 'The following content is strictly prohibited:'; } // Shows the text for translation key "legal.aup_s2_alert_heading", or built-in English wording when the translation function is not loaded. ?>
                         </h3>
                         <ul class="mb-0">
                             <li>
@@ -182,7 +183,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </div>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s2_p2'); } else { echo 'This list is not exhaustive. We reserve the right to determine, at our sole discretion, whether any content violates this policy.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s2_p2'); } else { echo 'This list is not exhaustive. We reserve the right to determine, at our sole discretion, whether any content violates this policy.'; } // Shows the text for translation key "legal.aup_s2_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -191,16 +192,16 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="aup-s3">
                     <h2 id="aup-s3" class="h4 mb-3">
-                        3. <?php if (function_exists('__')) { echo __('legal.aup_s3_title'); } else { echo 'Prohibited Activities'; } ?>
+                        3. <?php if (function_exists('__')) { echo __('legal.aup_s3_title'); } else { echo 'Prohibited Activities'; } // Shows the text for translation key "legal.aup_s3_title", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s3_p1'); } else { echo 'When using the Service, you must not engage in any of the following activities:'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s3_p1'); } else { echo 'When using the Service, you must not engage in any of the following activities:'; } // Shows the text for translation key "legal.aup_s3_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <ul>
                         <li>
-                            <?php if (function_exists('__')) { echo __('legal.aup_s3_li1'); } else { echo '<strong>Spam and unsolicited messages</strong> &mdash; Using the Service to send, facilitate, or distribute spam, unsolicited bulk messages, or unsolicited commercial communications.'; } ?>
+                            <?php if (function_exists('__')) { echo __('legal.aup_s3_li1'); } else { echo '<strong>Spam and unsolicited messages</strong> &mdash; Using the Service to send, facilitate, or distribute spam, unsolicited bulk messages, or unsolicited commercial communications.'; } // Shows the text for translation key "legal.aup_s3_li1", or built-in English wording when the translation function is not loaded. ?>
                         </li>
                         <li>
                             <?php if (function_exists('__')) { echo __('legal.aup_s3_li2'); } else { echo '<strong>Bulk URL creation for spam</strong> &mdash; Creating short URLs in bulk for the purpose of spam distribution, link manipulation, or artificially inflating click counts.'; } ?>
@@ -234,32 +235,32 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="aup-s4">
                     <h2 id="aup-s4" class="h4 mb-3">
-                        4. <?php if (function_exists('__')) { echo __('legal.aup_s4_title'); } else { echo 'URL &amp; Link Policies'; } ?>
+                        4. <?php if (function_exists('__')) { echo __('legal.aup_s4_title'); } else { echo 'URL &amp; Link Policies'; } // Shows the text for translation key "legal.aup_s4_title", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s4_sub1'); } else { echo 'URL Deactivation'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s4_sub1'); } else { echo 'URL Deactivation'; } // Shows the text for translation key "legal.aup_s4_sub1", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s4_p1'); } else { echo 'Short URLs that are found to violate this Acceptable Use Policy may be disabled, deactivated, or removed without prior notice. We are under no obligation to notify the URL creator before or after taking such action.'; } ?>
                     </p>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s4_sub2'); } else { echo 'Custom Aliases'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s4_sub2'); } else { echo 'Custom Aliases'; } // Shows the text for translation key "legal.aup_s4_sub2", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s4_p2'); } else { echo 'Custom short URL aliases (vanity URLs) must not impersonate or be confusingly similar to the names, brands, trademarks, or identities of other individuals, companies, or organisations. We reserve the right to reclaim or reject any custom alias at our sole discretion.'; } ?>
                     </p>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s4_sub3'); } else { echo 'Adult Content'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s4_sub3'); } else { echo 'Adult Content'; } // Shows the text for translation key "legal.aup_s4_sub3", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s4_p3'); } else { echo 'URLs linking to legal adult content must be flagged appropriately using the content classification tools provided by the Service. Failure to flag adult content may result in URL deactivation and account sanctions.'; } ?>
                     </p>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s4_sub4'); } else { echo 'Redirect Chains'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s4_sub4'); } else { echo 'Redirect Chains'; } // Shows the text for translation key "legal.aup_s4_sub4", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s4_p4'); } else { echo 'Redirect chains consisting of more than three (3) hops may be blocked or flagged for review. This includes chains where multiple URL shortening services are used in sequence to obscure the final destination.'; } ?>
@@ -271,15 +272,15 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="aup-s5">
                     <h2 id="aup-s5" class="h4 mb-3">
-                        5. <?php if (function_exists('__')) { echo __('legal.aup_s5_title'); } else { echo 'Reporting Violations'; } ?>
+                        5. <?php if (function_exists('__')) { echo __('legal.aup_s5_title'); } else { echo 'Reporting Violations'; } // Shows the text for translation key "legal.aup_s5_title", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s5_p1'); } else { echo 'If you believe that a short URL, LinksPage profile, or any other content on the Service violates this Acceptable Use Policy, we encourage you to report it to us promptly.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s5_p1'); } else { echo 'If you believe that a short URL, LinksPage profile, or any other content on the Service violates this Acceptable Use Policy, we encourage you to report it to us promptly.'; } // Shows the text for translation key "legal.aup_s5_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s5_sub1'); } else { echo 'How to Report'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s5_sub1'); } else { echo 'How to Report'; } // Shows the text for translation key "legal.aup_s5_sub1", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s5_p2'); } else { echo 'Please send violation reports to:'; } ?>
@@ -289,7 +290,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </p>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s5_sub2'); } else { echo 'What to Include'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s5_sub2'); } else { echo 'What to Include'; } // Shows the text for translation key "legal.aup_s5_sub2", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s5_p3'); } else { echo 'To help us investigate your report efficiently, please include the following information:'; } ?>
@@ -302,7 +303,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </ul>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s5_sub3'); } else { echo 'Investigation Timeline'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s5_sub3'); } else { echo 'Investigation Timeline'; } // Shows the text for translation key "legal.aup_s5_sub3", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s5_p4'); } else { echo 'We aim to acknowledge all violation reports within 24 hours and to complete our investigation within 48 hours of receipt. In cases involving illegal content or imminent harm, we will take immediate action where possible.'; } ?>
@@ -314,18 +315,18 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="aup-s6">
                     <h2 id="aup-s6" class="h4 mb-3">
-                        6. <?php if (function_exists('__')) { echo __('legal.aup_s6_title'); } else { echo 'Enforcement'; } ?>
+                        6. <?php if (function_exists('__')) { echo __('legal.aup_s6_title'); } else { echo 'Enforcement'; } // Shows the text for translation key "legal.aup_s6_title", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s6_p1'); } else { echo 'Violations of this Acceptable Use Policy will be addressed in proportion to their severity. The following table outlines our general enforcement approach:'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s6_p1'); } else { echo 'Violations of this Acceptable Use Policy will be addressed in proportion to their severity. The following table outlines our general enforcement approach:'; } // Shows the text for translation key "legal.aup_s6_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <div class="table-responsive">
                         <table class="table table-bordered">
                             <thead class="table-light">
                                 <tr>
-                                    <th scope="col"><?php if (function_exists('__')) { echo __('legal.aup_s6_th_severity'); } else { echo 'Severity'; } ?></th>
+                                    <th scope="col"><?php if (function_exists('__')) { echo __('legal.aup_s6_th_severity'); } else { echo 'Severity'; } // Shows the text for translation key "legal.aup_s6_th_severity", or built-in English wording when the translation function is not loaded. ?></th>
                                     <th scope="col"><?php if (function_exists('__')) { echo __('legal.aup_s6_th_action'); } else { echo 'Action'; } ?></th>
                                     <th scope="col"><?php if (function_exists('__')) { echo __('legal.aup_s6_th_example'); } else { echo 'Example'; } ?></th>
                                 </tr>
@@ -356,10 +357,10 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </div>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s6_p2'); } else { echo 'We may report any content we believe to be illegal to the appropriate law enforcement authorities, including but not limited to the National Crime Agency (NCA), the Internet Watch Foundation (IWF), and Action Fraud. We will cooperate fully with law enforcement investigations.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s6_p2'); } else { echo 'We may report any content we believe to be illegal to the appropriate law enforcement authorities, including but not limited to the National Crime Agency (NCA), the Internet Watch Foundation (IWF), and Action Fraud. We will cooperate fully with law enforcement investigations.'; } // Shows the text for translation key "legal.aup_s6_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
-                    <?php if (!$hideReviewPlaceholders) { ?>
+                    <?php if (!$hideReviewPlaceholders) { // Show the legal-review notice unless the settings ask to hide it. ?>
                     <div class="alert alert-warning" role="alert">
                         <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>
                         <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
@@ -375,32 +376,32 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="aup-s7">
                     <h2 id="aup-s7" class="h4 mb-3">
-                        7. <?php if (function_exists('__')) { echo __('legal.aup_s7_title'); } else { echo 'API Usage Limits'; } ?>
+                        7. <?php if (function_exists('__')) { echo __('legal.aup_s7_title'); } else { echo 'API Usage Limits'; } // Shows the text for translation key "legal.aup_s7_title", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s7_sub1'); } else { echo 'Fair Use'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s7_sub1'); } else { echo 'Fair Use'; } // Shows the text for translation key "legal.aup_s7_sub1", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s7_p1'); } else { echo 'API access is provided on a fair-use basis. You must use the API in a manner that is consistent with its intended purpose of URL shortening, link management, and analytics. Usage that places an unreasonable or disproportionate burden on our infrastructure may be restricted.'; } ?>
                     </p>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s7_sub2'); } else { echo 'Rate Limits'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s7_sub2'); } else { echo 'Rate Limits'; } // Shows the text for translation key "legal.aup_s7_sub2", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s7_p2'); } else { echo 'Rate limits are enforced on all API endpoints. The specific limits applicable to your account are determined by your subscription plan. Exceeding these limits may result in temporary blocking of your API requests. Persistent or intentional abuse of rate limits may result in revocation of your API key.'; } ?>
                     </p>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s7_sub3'); } else { echo 'Automated URL Creation'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s7_sub3'); } else { echo 'Automated URL Creation'; } // Shows the text for translation key "legal.aup_s7_sub3", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s7_p3'); } else { echo 'Automated creation of URLs via the API must comply with all provisions of this Acceptable Use Policy and our <a href="/legal/terms">Terms of Use</a>. You are responsible for ensuring that all URLs created programmatically through your API key comply with our policies, regardless of whether those URLs were created directly by you or by an automated system operating on your behalf.'; } ?>
                     </p>
 
                     <h3 class="h5 mt-4 mb-2">
-                        <?php if (function_exists('__')) { echo __('legal.aup_s7_sub4'); } else { echo 'Excessive Use'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s7_sub4'); } else { echo 'Excessive Use'; } // Shows the text for translation key "legal.aup_s7_sub4", or built-in English wording when the translation function is not loaded. ?>
                     </h3>
                     <p>
                         <?php if (function_exists('__')) { echo __('legal.aup_s7_p4'); } else { echo 'If your API usage is deemed excessive or places an undue strain on the Service, we may contact you to discuss your usage patterns. If the issue is not resolved, we reserve the right to temporarily or permanently revoke your API access.'; } ?>
@@ -412,19 +413,19 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="aup-s8">
                     <h2 id="aup-s8" class="h4 mb-3">
-                        8. <?php if (function_exists('__')) { echo __('legal.aup_s8_title'); } else { echo 'Changes to This Policy'; } ?>
+                        8. <?php if (function_exists('__')) { echo __('legal.aup_s8_title'); } else { echo 'Changes to This Policy'; } // Shows the text for translation key "legal.aup_s8_title", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s8_p1'); } else { echo 'We reserve the right to update or modify this Acceptable Use Policy at any time. When we make changes, we will update the "Last Updated" date at the top of this page and increment the version number.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s8_p1'); } else { echo 'We reserve the right to update or modify this Acceptable Use Policy at any time. When we make changes, we will update the "Last Updated" date at the top of this page and increment the version number.'; } // Shows the text for translation key "legal.aup_s8_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s8_p2'); } else { echo 'Your continued use of the Service after any changes to this AUP constitutes your acceptance of the revised policy. If you do not agree with the updated AUP, you must stop using the Service.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s8_p2'); } else { echo 'Your continued use of the Service after any changes to this AUP constitutes your acceptance of the revised policy. If you do not agree with the updated AUP, you must stop using the Service.'; } // Shows the text for translation key "legal.aup_s8_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s8_p3'); } else { echo 'For material changes that significantly affect what is considered acceptable use, we will make reasonable efforts to notify you in advance by sending an email to the address associated with your account or by displaying a prominent notice within the Service.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s8_p3'); } else { echo 'For material changes that significantly affect what is considered acceptable use, we will make reasonable efforts to notify you in advance by sending an email to the address associated with your account or by displaying a prominent notice within the Service.'; } // Shows the text for translation key "legal.aup_s8_p3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -433,17 +434,17 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="aup-s9">
                     <h2 id="aup-s9" class="h4 mb-3">
-                        9. <?php if (function_exists('__')) { echo __('legal.aup_s9_title'); } else { echo 'Contact'; } ?>
+                        9. <?php if (function_exists('__')) { echo __('legal.aup_s9_title'); } else { echo 'Contact'; } // Shows the text for translation key "legal.aup_s9_title", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s9_p1'); } else { echo 'If you have any questions about this Acceptable Use Policy or wish to report a violation, please contact us:'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s9_p1'); } else { echo 'If you have any questions about this Acceptable Use Policy or wish to report a violation, please contact us:'; } // Shows the text for translation key "legal.aup_s9_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <ul class="list-unstyled ms-3">
                         <li class="mb-2">
                             <i class="fas fa-envelope text-body-secondary me-2" aria-hidden="true"></i>
-                            <strong><?php if (function_exists('__')) { echo __('legal.email_label'); } else { echo 'Email'; } ?>:</strong>
+                            <strong><?php if (function_exists('__')) { echo __('legal.email_label'); } else { echo 'Email'; } // Shows the text for translation key "legal.email_label", or built-in English wording when the translation function is not loaded. ?>:</strong>
                             <a href="mailto:<?php echo htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8'); ?>">
                                 <?php echo htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8'); ?>
                             </a>
@@ -466,7 +467,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </ul>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.aup_s9_p2'); } else { echo 'This Acceptable Use Policy should be read in conjunction with our <a href="/legal/terms">Terms of Use</a>, <a href="/legal/privacy">Privacy Policy</a>, and <a href="/legal/cookies">Cookie Policy</a>.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.aup_s9_p2'); } else { echo 'This Acceptable Use Policy should be read in conjunction with our <a href="/legal/terms">Terms of Use</a>, <a href="/legal/privacy">Privacy Policy</a>, and <a href="/legal/cookies">Cookie Policy</a>.'; } // Shows the text for translation key "legal.aup_s9_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -476,7 +477,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <div class="mt-5 pt-4 border-top text-center">
                     <a href="/legal" class="btn btn-outline-secondary me-2">
                         <i class="fas fa-arrow-left" aria-hidden="true"></i>
-                        <?php if (function_exists('__')) { echo __('legal.back_to_legal'); } else { echo 'Back to Legal'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.back_to_legal'); } else { echo 'Back to Legal'; } // Shows the text for translation key "legal.back_to_legal", or built-in English wording when the translation function is not loaded. ?>
                     </a>
                     <a href="/contact" class="btn btn-outline-primary">
                         <i class="fas fa-envelope" aria-hidden="true"></i>

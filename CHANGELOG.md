@@ -60,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `api/consent/index.php` and `api/create/index.php` now follow the house style completely (D-053, D-156): no `??`
   (30 gone), a comment block above every function (11 added) and a comment on every group of lines (178 added). The
   behaviour is meant to be exactly the same. The saved house-style list went down from 14,783 to 14,564.
+- 🔄 Piece 9a: the legal pages (`legal/index.php`, `acceptable-use`, `cookies`, `copyright`, `privacy`, `terms`) and the
+  help pages (`help/index.php`, `analytics`, `api`, `custom-domains`, `short-links`) now follow the house style
+  completely (D-053, D-156): a comment on every group of lines (448 added; the accessibility page already had them).
+  No wording a visitor reads was changed. The pages were rendered before and after in 72 situations with identical
+  output, apart from line numbers in an error message the test setup itself produces on one page. The saved house-style
+  list went down from 14,223 to 13,775.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

@@ -24,6 +24,7 @@
  * ============================================================================
  */
 
+// The page title and description: the translated text, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('legal.hub_title');
 } else {
@@ -39,7 +40,7 @@ if (function_exists('__')) {
 <section class="page-header text-center" aria-labelledby="legal-heading">
     <div class="container">
         <h1 id="legal-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('legal.hub_title'); } else { echo 'Legal'; } ?>
+            <?php if (function_exists('__')) { echo __('legal.hub_title'); } else { echo 'Legal'; } // Shows the text for translation key "legal.hub_title", or built-in English wording when the translation function is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary mb-0">
             <?php if (function_exists('__')) { echo __('legal.hub_intro'); } else { echo 'The rules for using Go2My.Link, and how we look after your information.'; } ?>

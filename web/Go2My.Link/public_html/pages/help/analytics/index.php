@@ -35,6 +35,7 @@
  * ============================================================================
  */
 
+// The page title and description: the translated text, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('help.analytics.title');
 } else {
@@ -53,7 +54,7 @@ if (function_exists('__')) {
 <section class="page-header text-center" aria-labelledby="help-analytics-heading">
     <div class="container">
         <h1 id="help-analytics-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('help.analytics.heading'); } else { echo 'Understanding your click statistics'; } ?>
+            <?php if (function_exists('__')) { echo __('help.analytics.heading'); } else { echo 'Understanding your click statistics'; } // Shows the text for translation key "help.analytics.heading", or built-in English wording when the translation function is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('help.analytics.subtitle'); } else { echo 'What a click means, what we record, and how to read the numbers on your dashboard.'; } ?>
@@ -71,7 +72,7 @@ if (function_exists('__')) {
                 <h2 id="help-analytics-content-heading" class="visually-hidden">Help Content</h2>
 
                 <p class="text-body-secondary">
-                    <?php if (function_exists('__')) { echo __('help.analytics.intro'); } else { echo 'Every short link you create has its own set of statistics, and your account also has a combined view across all of your links. This page explains what counts as a click, what we store about it, and how to make sense of the charts and figures you will see when you sign in.'; } ?>
+                    <?php if (function_exists('__')) { echo __('help.analytics.intro'); } else { echo 'Every short link you create has its own set of statistics, and your account also has a combined view across all of your links. This page explains what counts as a click, what we store about it, and how to make sense of the charts and figures you will see when you sign in.'; } // Shows the text for translation key "help.analytics.intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <!-- ============================================================ -->
@@ -82,7 +83,7 @@ if (function_exists('__')) {
                         <div class="card-body">
                             <h2 class="h6 fw-bold mb-3">
                                 <i class="fas fa-list" aria-hidden="true"></i>
-                                <?php if (function_exists('__')) { echo __('help.analytics.toc_heading'); } else { echo 'On this page'; } ?>
+                                <?php if (function_exists('__')) { echo __('help.analytics.toc_heading'); } else { echo 'On this page'; } // Shows the text for translation key "help.analytics.toc_heading", or built-in English wording when the translation function is not loaded. ?>
                             </h2>
                             <ol class="mb-0">
                                 <li><a href="#help-analytics-s1"><?php if (function_exists('__')) { echo __('help.analytics.s1_title'); } else { echo 'What counts as a click'; } ?></a></li>
@@ -103,15 +104,15 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="help-analytics-s1">
                     <h2 id="help-analytics-s1" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.analytics.s1_heading'); } else { echo '1. What counts as a click'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s1_heading'); } else { echo '1. What counts as a click'; } // Shows the text for translation key "help.analytics.s1_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s1_p1'); } else { echo 'A click is counted when someone follows your short link and we successfully send their browser on to your destination web address. That is the only thing that counts — nothing is added to your figures until the visitor has actually been redirected.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s1_p1'); } else { echo 'A click is counted when someone follows your short link and we successfully send their browser on to your destination web address. That is the only thing that counts — nothing is added to your figures until the visitor has actually been redirected.'; } // Shows the text for translation key "help.analytics.s1_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s1_p2_v2'); } else { echo 'If a short link does not exist, has been switched off, has expired, or has not started yet, following it does not add to your click count. The visitor sees a page saying why, or is sent to your organisation\'s fallback address if it has set one. Either way they never reach your destination, so there is nothing to count.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s1_p2_v2'); } else { echo 'If a short link does not exist, has been switched off, has expired, or has not started yet, following it does not add to your click count. The visitor sees a page saying why, or is sent to your organisation\'s fallback address if it has set one. Either way they never reach your destination, so there is nothing to count.'; } // Shows the text for translation key "help.analytics.s1_p2_v2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -120,16 +121,16 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="help-analytics-s2">
                     <h2 id="help-analytics-s2" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.analytics.s2_heading'); } else { echo '2. What we record about each click'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s2_heading'); } else { echo '2. What we record about each click'; } // Shows the text for translation key "help.analytics.s2_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s2_intro_v2'); } else { echo 'When a click is recorded in detail, we store the following about that one visit. A click from a visitor who asked not to be tracked is only added to that day\'s total for the link (see section 3):'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s2_intro_v2'); } else { echo 'When a click is recorded in detail, we store the following about that one visit. A click from a visitor who asked not to be tracked is only added to that day\'s total for the link (see section 3):'; } // Shows the text for translation key "help.analytics.s2_intro_v2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <ul>
                         <li>
-                            <strong><?php if (function_exists('__')) { echo __('help.analytics.s2_item_when_label'); } else { echo 'When it happened'; } ?></strong> —
+                            <strong><?php if (function_exists('__')) { echo __('help.analytics.s2_item_when_label'); } else { echo 'When it happened'; } // Shows the text for translation key "help.analytics.s2_item_when_label", or built-in English wording when the translation function is not loaded. ?></strong> —
                             <?php if (function_exists('__')) { echo __('help.analytics.s2_item_when_desc'); } else { echo 'the exact date and time of the click.'; } ?>
                         </li>
                         <li>
@@ -159,7 +160,7 @@ if (function_exists('__')) {
                     </ul>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s2_geo_note'); } else { echo 'One thing is deliberately not always recorded: the visitor\'s country. This is only worked out from their IP address, and only when the site operator has specifically switched that feature on. Where it has not been switched on, that part of your statistics simply stays empty — it is off by default.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s2_geo_note'); } else { echo 'One thing is deliberately not always recorded: the visitor\'s country. This is only worked out from their IP address, and only when the site operator has specifically switched that feature on. Where it has not been switched on, that part of your statistics simply stays empty — it is off by default.'; } // Shows the text for translation key "help.analytics.s2_geo_note", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -168,15 +169,15 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="help-analytics-s3">
                     <h2 id="help-analytics-s3" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.analytics.s3_heading'); } else { echo '3. Do Not Track, Global Privacy Control, and cookies'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s3_heading'); } else { echo '3. Do Not Track, Global Privacy Control, and cookies'; } // Shows the text for translation key "help.analytics.s3_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s3_p1_v2'); } else { echo 'Some browsers send a "Do Not Track" signal, or the newer "Global Privacy Control" signal, to say the visitor does not want to be tracked. When this feature is switched on for the site (it is switched on by default), a click from a visitor sending either signal is counted, but only as one more click on that link for that day. Nothing else about the visitor is kept: not their IP address, location, browser, device or the page they came from, and their location is not looked up. So these clicks are in your click counts and in the chart of clicks over time, but not in the human and bot figures, the visitor figure or the breakdowns. The link works the same either way.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s3_p1_v2'); } else { echo 'Some browsers send a "Do Not Track" signal, or the newer "Global Privacy Control" signal, to say the visitor does not want to be tracked. When this feature is switched on for the site (it is switched on by default), a click from a visitor sending either signal is counted, but only as one more click on that link for that day. Nothing else about the visitor is kept: not their IP address, location, browser, device or the page they came from, and their location is not looked up. So these clicks are in your click counts and in the chart of clicks over time, but not in the human and bot figures, the visitor figure or the breakdowns. The link works the same either way.'; } // Shows the text for translation key "help.analytics.s3_p1_v2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s3_p2_v2'); } else { echo 'Declining analytics cookies in the cookie banner is a different thing, and it is worth being clear about the difference: a cookie banner controls what is stored in a visitor\'s own browser, not what is written to your statistics on our server. This service does not currently set any analytics cookies at all, so, right now, declining them makes no difference to your figures. Whether a click is recorded in detail, or only added to the day\'s total, is decided by the Do Not Track / Global Privacy Control setting described above. Either way the click is counted.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s3_p2_v2'); } else { echo 'Declining analytics cookies in the cookie banner is a different thing, and it is worth being clear about the difference: a cookie banner controls what is stored in a visitor\'s own browser, not what is written to your statistics on our server. This service does not currently set any analytics cookies at all, so, right now, declining them makes no difference to your figures. Whether a click is recorded in detail, or only added to the day\'s total, is decided by the Do Not Track / Global Privacy Control setting described above. Either way the click is counted.'; } // Shows the text for translation key "help.analytics.s3_p2_v2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -185,23 +186,23 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="help-analytics-s4">
                     <h2 id="help-analytics-s4" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.analytics.s4_heading'); } else { echo '4. Choosing a date range'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s4_heading'); } else { echo '4. Choosing a date range'; } // Shows the text for translation key "help.analytics.s4_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s4_p1_v2'); } else { echo 'At the top of the Analytics page you can pick a quick range: the last 7 days, the last 30 days (the one shown by default), or the last 90 days. Choices longer than your plan shows are not offered.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s4_p1_v2'); } else { echo 'At the top of the Analytics page you can pick a quick range: the last 7 days, the last 30 days (the one shown by default), or the last 90 days. Choices longer than your plan shows are not offered.'; } // Shows the text for translation key "help.analytics.s4_p1_v2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s4_window_v2'); } else { echo 'How far back you can look depends on your plan. The Free plan, which includes accounts without an organisation, shows the last 30 days, counted from midnight UTC. This covers the Analytics page, CSV downloads, the click counts on your dashboard and links, and the click counts in your data download. Those counts include clicks from visitors who asked not to be tracked, and clicks made while the site operator had detailed records switched off, which are kept as a total for each day. Before this was added, such clicks had no date, so they appear only in a link\'s all-time count. Asking for older dates shortens the range, and the Analytics page says so. If your plan cannot be checked, the last 30 days are shown. The limit only changes what you can see: it does not delete anything. Paid plans are coming and cannot be bought yet.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s4_window_v2'); } else { echo 'How far back you can look depends on your plan. The Free plan, which includes accounts without an organisation, shows the last 30 days, counted from midnight UTC. This covers the Analytics page, CSV downloads, the click counts on your dashboard and links, and the click counts in your data download. Those counts include clicks from visitors who asked not to be tracked, and clicks made while the site operator had detailed records switched off, which are kept as a total for each day. Before this was added, such clicks had no date, so they appear only in a link\'s all-time count. Asking for older dates shortens the range, and the Analytics page says so. If your plan cannot be checked, the last 30 days are shown. The limit only changes what you can see: it does not delete anything. Paid plans are coming and cannot be bought yet.'; } // Shows the text for translation key "help.analytics.s4_window_v2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s4_p2'); } else { echo 'If you need a specific period instead, open "Custom range" and enter your own start ("From") and end ("To") dates. There is one limit worth knowing: a custom range cannot cover more than 366 days. If you pick a wider span, it is automatically trimmed back to the most recent 366 days ending on your chosen end date. If your start date is after your end date, or the dates are not filled in properly, your custom range is ignored and the page falls back to the last 30 days instead.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s4_p2'); } else { echo 'If you need a specific period instead, open "Custom range" and enter your own start ("From") and end ("To") dates. There is one limit worth knowing: a custom range cannot cover more than 366 days. If you pick a wider span, it is automatically trimmed back to the most recent 366 days ending on your chosen end date. If your start date is after your end date, or the dates are not filled in properly, your custom range is ignored and the page falls back to the last 30 days instead.'; } // Shows the text for translation key "help.analytics.s4_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s4_p3'); } else { echo 'The "Clicks Over Time" chart automatically groups your figures to keep the line readable: by day for a range of up to 45 days, by week for a range of up to 180 days, and by month for anything longer. This grouping is chosen for you based on the range you picked — there is no separate setting for it.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s4_p3'); } else { echo 'The "Clicks Over Time" chart automatically groups your figures to keep the line readable: by day for a range of up to 45 days, by week for a range of up to 180 days, and by month for anything longer. This grouping is chosen for you based on the range you picked — there is no separate setting for it.'; } // Shows the text for translation key "help.analytics.s4_p3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
@@ -214,16 +215,16 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="help-analytics-s5">
                     <h2 id="help-analytics-s5" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.analytics.s5_heading'); } else { echo '5. The charts and figures on your dashboard'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s5_heading'); } else { echo '5. The charts and figures on your dashboard'; } // Shows the text for translation key "help.analytics.s5_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s5_intro'); } else { echo 'For the date range you have chosen, the Analytics page shows:'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s5_intro'); } else { echo 'For the date range you have chosen, the Analytics page shows:'; } // Shows the text for translation key "help.analytics.s5_intro", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <ul>
                         <li>
-                            <strong><?php if (function_exists('__')) { echo __('help.analytics.s5_item_totals_label'); } else { echo 'Total clicks, human clicks and bot clicks'; } ?></strong> —
+                            <strong><?php if (function_exists('__')) { echo __('help.analytics.s5_item_totals_label'); } else { echo 'Total clicks, human clicks and bot clicks'; } // Shows the text for translation key "help.analytics.s5_item_totals_label", or built-in English wording when the translation function is not loaded. ?></strong> —
                             <?php if (function_exists('__')) { echo __('help.analytics.s5_item_totals_desc'); } else { echo 'four summary figures at the top of the page: the total number of clicks, how many looked human (with a percentage), how many looked automated (also with a percentage), and an approximate number of unique visitors.'; } ?>
                         </li>
                         <li>
@@ -257,7 +258,7 @@ if (function_exists('__')) {
                     </ul>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s5_table_note'); } else { echo 'Underneath every chart is a "View data table" option, which shows exactly the same figures written out as plain numbers — useful if you would rather read the numbers directly than interpret a chart.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s5_table_note'); } else { echo 'Underneath every chart is a "View data table" option, which shows exactly the same figures written out as plain numbers — useful if you would rather read the numbers directly than interpret a chart.'; } // Shows the text for translation key "help.analytics.s5_table_note", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -266,15 +267,15 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="help-analytics-s6">
                     <h2 id="help-analytics-s6" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.analytics.s6_heading'); } else { echo '6. Looking at a single link'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s6_heading'); } else { echo '6. Looking at a single link'; } // Shows the text for translation key "help.analytics.s6_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s6_p1'); } else { echo 'By default, the Analytics page shows combined figures across every one of your short links. To see just one link\'s own figures instead, click "View" next to it in the Top Links table.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s6_p1'); } else { echo 'By default, the Analytics page shows combined figures across every one of your short links. To see just one link\'s own figures instead, click "View" next to it in the Top Links table.'; } // Shows the text for translation key "help.analytics.s6_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s6_p2'); } else { echo 'When you are looking at a single link, the date range you had selected stays applied, and there is a link back to the combined view at the top of the page. The Top Links ranking itself is not shown while you are viewing one link, because ranking a link against itself would not mean anything.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s6_p2'); } else { echo 'When you are looking at a single link, the date range you had selected stays applied, and there is a link back to the combined view at the top of the page. The Top Links ranking itself is not shown while you are viewing one link, because ranking a link against itself would not mean anything.'; } // Shows the text for translation key "help.analytics.s6_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -283,19 +284,19 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-5" aria-labelledby="help-analytics-s7">
                     <h2 id="help-analytics-s7" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.analytics.s7_heading'); } else { echo '7. Downloading your figures as a CSV file'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s7_heading'); } else { echo '7. Downloading your figures as a CSV file'; } // Shows the text for translation key "help.analytics.s7_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s7_p1'); } else { echo 'Underneath most charts and tables on the Analytics page, you will find a "Download CSV" button. A CSV file (short for "comma-separated values") is simply a plain text file that lists rows of data with a comma between each value — it is one of the most widely supported ways of moving figures between different pieces of software.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s7_p1'); } else { echo 'Underneath most charts and tables on the Analytics page, you will find a "Download CSV" button. A CSV file (short for "comma-separated values") is simply a plain text file that lists rows of data with a comma between each value — it is one of the most widely supported ways of moving figures between different pieces of software.'; } // Shows the text for translation key "help.analytics.s7_p1", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s7_p2'); } else { echo 'If you open it with a spreadsheet program, such as Microsoft Excel or Google Sheets, it will automatically split each row into columns for you, so it looks and behaves like an ordinary spreadsheet rather than a block of text. From there, you can sort it, chart it yourself, or keep it as a record for your own reporting.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s7_p2'); } else { echo 'If you open it with a spreadsheet program, such as Microsoft Excel or Google Sheets, it will automatically split each row into columns for you, so it looks and behaves like an ordinary spreadsheet rather than a block of text. From there, you can sort it, chart it yourself, or keep it as a record for your own reporting.'; } // Shows the text for translation key "help.analytics.s7_p2", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s7_p3'); } else { echo 'Each download reflects exactly what you are currently looking at — the same date range, and, if you are viewing a single link, that link only.'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s7_p3'); } else { echo 'Each download reflects exactly what you are currently looking at — the same date range, and, if you are viewing a single link, that link only.'; } // Shows the text for translation key "help.analytics.s7_p3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -304,16 +305,16 @@ if (function_exists('__')) {
                 <!-- ============================================================ -->
                 <section class="mb-4" aria-labelledby="help-analytics-s8">
                     <h2 id="help-analytics-s8" class="h4 fw-bold mb-3">
-                        <?php if (function_exists('__')) { echo __('help.analytics.s8_heading'); } else { echo '8. Why do my numbers look wrong?'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s8_heading'); } else { echo '8. Why do my numbers look wrong?'; } // Shows the text for translation key "help.analytics.s8_heading", or built-in English wording when the translation function is not loaded. ?>
                     </h2>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.analytics.s8_intro'); } else { echo 'It is common for click counts to look lower, or different, than you expected. A few honest reasons why:'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.s8_intro'); } else { echo 'It is common for click counts to look lower, or different, than you expected. A few honest reasons why:'; } // Shows the text for translation key "help.analytics.s8_intro", or built-in English wording when the translation function is not loaded. ?>
                     </p>
 
                     <ul>
                         <li>
-                            <strong><?php if (function_exists('__')) { echo __('help.analytics.s8_item_caching_label'); } else { echo 'Caching and automatic previews'; } ?></strong> —
+                            <strong><?php if (function_exists('__')) { echo __('help.analytics.s8_item_caching_label'); } else { echo 'Caching and automatic previews'; } // Shows the text for translation key "help.analytics.s8_item_caching_label", or built-in English wording when the translation function is not loaded. ?></strong> —
                             <?php if (function_exists('__')) { echo __('help.analytics.s8_item_caching_desc'); } else { echo 'when a link is shared in a messaging app or on social media, that app often fetches the link automatically to generate a preview, before any person has actually clicked it. That automatic fetch can be recorded as a click, even though a human has not seen your destination page yet.'; } ?>
                         </li>
                         <li>
@@ -339,7 +340,7 @@ if (function_exists('__')) {
                 <div class="d-flex flex-wrap justify-content-center gap-2">
                     <a href="/help" class="btn btn-outline-secondary">
                         <i class="fas fa-arrow-left" aria-hidden="true"></i>
-                        <?php if (function_exists('__')) { echo __('help.analytics.link_help_home'); } else { echo 'Back to Help'; } ?>
+                        <?php if (function_exists('__')) { echo __('help.analytics.link_help_home'); } else { echo 'Back to Help'; } // Shows the text for translation key "help.analytics.link_help_home", or built-in English wording when the translation function is not loaded. ?>
                     </a>
                     <a href="/help/short-links" class="btn btn-outline-secondary">
                         <i class="fas fa-link" aria-hidden="true"></i>
