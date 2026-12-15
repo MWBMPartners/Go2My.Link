@@ -98,6 +98,7 @@ call the folder `go2mylink`.
 ├── .g2ml-service-folder       <- marker file you create once; uploads stop without it
 ├── live/                      <- branch main (the live site)
 │   ├── .g2ml-channel          <- one word naming the copy, written by the upload
+│   ├── .g2ml-build            <- commit, branch and time, written after a complete upload
 │   ├── _auth_keys/            <- this copy's credentials and install lock (server only)
 │   ├── _functions/  _includes/  _libraries/  _schemas/  _sql/  assets/
 │   ├── _uploads/  _logs/      <- made by the application when needed (server only)
@@ -954,6 +955,7 @@ Never uploaded and never removed, in every copy:
 | `error_log`, `php_errors.log` | Server error logs |
 | `.g2ml-service-folder` | The marker file |
 | `.g2ml-channel` | Names the copy; the upload writes it separately and never removes it |
+| `.g2ml-build` | What arrived: commit, branch and time. The upload removes it first and writes it last, so it is missing after a partly finished upload. The setup wizard shows it (#383) |
 | `.g2ml-static-pass` | A test copy's hidden-pass code (#357); the upload writes a new one for test copies only, before any code, and never removes it |
 | `*.mmdb` | The country database is uploaded on its own, with no removals, and only when a run downloaded it |
 | `.git/`, `.github/`, `.vscode/`, `.idea/`, `.gitignore`, `.gitkeep`, `.gitattributes`, `README.md`, `DEV_NOTES.md`, `CLAUDE.md`, `.DS_Store`, `Thumbs.db` | Repository clutter |
@@ -1104,9 +1106,10 @@ reference. No migration is part of a new installation.
    `126_expiry_and_signout_words.sql`,
    `127_maintenance_mode.sql`,
    `128_cuercode_staff_words.sql`,
-   `129_privacy_direct_contact_words.sql` (see the table below for
+   `129_privacy_direct_contact_words.sql`,
+   `130_upgrade_notice_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 88 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 89 without needing to
    know about the gaps in the numbers.
 
 > 📝 Counts as at 2026-12-01: 23 schema files, 2 stored procedures, 87 seeds,
@@ -1297,9 +1300,10 @@ key names instead of words:
 | `127_maintenance_mode.sql` | #383 (maintenance mode): the setting `maintenance.until` (0, no end time; added only when missing) and 7 strings for the maintenance page and the e-mail sent when an upgrade pause runs out. No table change | The page and the e-mail show the English written in the code, or for the e-mail the key names |
 | `128_cuercode_staff_words.sql` | #359 and #362: the words of the staff page for one API key's per-minute limit, its menu entry, and two words of the find-a-link page. No table change | Those places show the English written in the code, or the key name in the menu |
 | `129_privacy_direct_contact_words.sql` | D-152: the Privacy Policy sentence about who a browser contacts directly, without Redocly. New legal wording. No table change | The page shows the same words from the code |
+| `130_upgrade_notice_words.sql` | #383 (W9): the 3 strings of the dashboard banner for waiting upgrade steps. No table change | The banner shows the same words from the code |
 
-All sixty-seven are safe to run more than once and safe on a database that already has them.
-Fifty-four are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All sixty-eight are safe to run more than once and safe on a database that already has them.
+Fifty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -1902,6 +1906,20 @@ installs already have the wider columns (`web/_sql/schema/030_analytics.sql`). I
 `128_cuercode_staff_words.sql` with it. Until then every key uses `api.default_per_minute` and the
 staff page `/staff/api-key-limits` says the migration is needed. Fresh installs already have the
 column. Running it again changes nothing. Its undo file refuses while any key has its own number.
+
+#### 🔔 Being told that upgrade steps are waiting (#383, W9)
+
+Database changes never run by themselves after an upload, not even ones that only add things (D-129).
+Instead:
+
+- A **global administrator sees a banner** at the top of every dashboard page, with the number of steps
+  waiting and a link to the setup wizard (`/setup/`).
+- **One row a day, for each copy, goes into the error log** (`tblErrorLog`, severity "warning") while steps
+  wait. It is written on the first ordinary page request of the day, and again checked after an upload. The
+  copy notes the last check in `_auth_keys/.upgrade_check`. If that folder cannot be written to, no row is
+  written (the banner still works).
+- The wizard's upgrade screen says which version and build is on the copy and, from `.g2ml-build`, when the
+  last complete GitHub upload arrived.
 
 #### ⚙️ The plan engine — how the coming wizard will run the SQL steps (#383, W4)
 

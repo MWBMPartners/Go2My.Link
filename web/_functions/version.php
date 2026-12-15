@@ -475,3 +475,44 @@ function g2ml_releaseMayBeOffered(string $copyChannel, string $version, mixed $b
 
     return ''; // May be offered.
 }
+
+// ============================================================================
+// 📤 What the last upload said arrived
+// ============================================================================
+
+/**
+ * Read the copy's .g2ml-build file, which the GitHub upload
+ * (scripts/sftp-deploy.sh) writes after a complete upload (#383 W9): three
+ * lines, "commit=", "branch=" and "uploaded=". Anything that does not have the
+ * expected shape is left out, so nothing odd in the file can reach a page.
+ *
+ * @param  string $copyRoot The copy's top folder.
+ * @return array<string, string> Keys 'commit', 'branch' and 'uploaded' ('' when not told).
+ */
+function g2ml_buildStampRead(string $copyRoot): array
+{
+    $answer = array('commit' => '', 'branch' => '', 'uploaded' => ''); // Nothing known yet.
+    $file   = $copyRoot . DIRECTORY_SEPARATOR . '.g2ml-build'; // Where the upload writes it.
+
+    if (!is_file($file) || !is_readable($file)) // No file.
+    {
+        return $answer; // Nothing known.
+    }
+
+    $text = (string) file_get_contents($file, false, null, 0, 500); // The file is tiny.
+    $shapes = array( // What each value may look like.
+        'commit'   => '/^commit=([0-9a-f]{7,40})$/m',
+        'branch'   => '/^branch=([A-Za-z0-9._\/-]{1,100})$/m',
+        'uploaded' => '/^uploaded=([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$/m',
+    );
+
+    foreach ($shapes as $key => $shape) // Each value.
+    {
+        if (preg_match($shape, $text, $found) === 1) // Well formed.
+        {
+            $answer[$key] = $found[1]; // Keep it.
+        }
+    }
+
+    return $answer; // What was read.
+}

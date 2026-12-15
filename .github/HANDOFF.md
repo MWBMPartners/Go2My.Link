@@ -59,7 +59,9 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## Next, in order
 
-1. W9, U4 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
+0. W9 (upgrade-step banner, daily error-log row, `.g2ml-build`, seed 130) is committed locally and
+   **not yet reviewed**; not pushed.
+1. U4 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
 2. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.

@@ -3522,6 +3522,34 @@
             "note": "The Privacy Policy sentence about direct contacts, without Redocly (D-152). Only adds a missing row. New legal wording."
         },
         {
+            "file": "seeds/130_upgrade_notice_words.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "upgrade_notice.title"
+                }
+            ],
+            "probeBecause": "The wording checks name things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblTranslations"
+            ],
+            "after": [],
+            "note": "The words of the dashboard banner for waiting upgrade steps (#383, W9). Only adds missing rows."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",

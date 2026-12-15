@@ -759,6 +759,20 @@ if (function_exists('g2ml_cronReportUnknownCopy'))
     g2ml_cronReportUnknownCopy(g2ml_getEnvironment(), g2ml_currentCopyChannel());
 }
 
+// Database upgrade steps waiting after an upload: one error-log row a day
+// (#383 W9). Main site and dashboard only, never for the programming interface,
+// and not while maintenance is running an upgrade. Guarded: on a partly
+// deployed tree missing the file the page still loads, with no notice.
+if (file_exists(G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'upgrade_notice.php')) // Present.
+{
+    require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'upgrade_notice.php'; // The notice (also the dashboard banner).
+
+    if (in_array(g2ml_getComponent(), array('A', 'Admin'), true) && !defined('G2ML_NO_LONG_SESSION') && !g2ml_maintenanceSkipsBackgroundWork()) // An ordinary page.
+    {
+        g2ml_upgradeReportWaiting(getDB(), G2ML_ROOT, g2ml_getEnvironment(), time()); // Almost always only reads a small file.
+    }
+}
+
 // ============================================================================
 // 🌍 Step 9: Detect and Set Locale
 // ============================================================================

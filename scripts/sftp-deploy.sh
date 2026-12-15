@@ -380,6 +380,23 @@ write_header "${WORK}/deploy.lftp"
 printf '%s\n' "${CHANNEL}" > "${WORK}/channel"
 chmod 644 "${WORK}/channel"
 
+# What arrived: the commit, the branch and the time, for the setup wizard to show
+# (#383 W9). GitHub Actions sets GITHUB_SHA; elsewhere git is asked.
+COMMIT="${GITHUB_SHA:-}"
+if [[ -z "${COMMIT}" ]]
+then
+    if ! COMMIT="$(git rev-parse HEAD 2> /dev/null)"
+    then
+        COMMIT="unknown"
+    fi
+fi
+{
+    printf 'commit=%s\n' "${COMMIT}"
+    printf 'branch=%s\n' "${DEPLOY_REF#refs/heads/}"
+    printf 'uploaded=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+} > "${WORK}/build"
+chmod 644 "${WORK}/build"
+
 {
     if [[ -z "${DRY}" ]]
     then
@@ -393,6 +410,10 @@ chmod 644 "${WORK}/channel"
         then
             echo "put \"${PASS_FILE}\" -o \"${TARGET}/.g2ml-static-pass\""
         fi
+
+        # Removed first and written last, so a partly finished upload never
+        # leaves a note naming a commit that did not all arrive.
+        echo "rm -f \"${TARGET}/.g2ml-build\""
     fi
 
     # Step 1: add and update everything under web/. Removes nothing.
@@ -411,12 +432,20 @@ chmod 644 "${WORK}/channel"
         echo "mirror --reverse --verbose ${DRY} --no-empty-dirs \"web/_libraries/maxminddb/\" \"${TARGET}/_libraries/maxminddb\""
     fi
 
+    # What arrived (#383 W9). Last: cmd:fail-exit means it is only reached
+    # when everything before it worked.
+    if [[ -z "${DRY}" ]]
+    then
+        echo "put \"${WORK}/build\" -o \"${TARGET}/.g2ml-build\""
+    fi
+
     echo "bye"
 } >> "${WORK}/deploy.lftp"
 
 if [[ -n "${DRY}" ]]
 then
     echo "A real run also writes ${CHANNEL}/.g2ml-channel containing '${CHANNEL}'."
+    echo "A real run also writes ${CHANNEL}/.g2ml-build (commit, branch and time) after the upload."
 
     if [[ -n "${PASS_FILE}" ]]
     then

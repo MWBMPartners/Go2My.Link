@@ -32,6 +32,8 @@
 # Which copy of the site this folder is (#158). Written by the upload or the
 # setup wizard; never committed.
 web/.g2ml-channel
+web/.g2ml-build
+**/_auth_keys/.upgrade_check
 
 # Installer runtime artefacts (server-local; never commit)
 # The shared server-wide credentials dir stays "_auth_keys/"; each

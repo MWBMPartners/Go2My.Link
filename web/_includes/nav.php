@@ -451,3 +451,11 @@ if (function_exists('g2ml_termsPending'))
 
 <?php // Main content area (target for skip-to-content link) ?>
 <main id="main-content" tabindex="-1">
+<?php
+// Database upgrade steps waiting: said at the top of every dashboard page, to
+// global administrators only (#383 W9).
+if ($component === 'Admin' && function_exists('g2ml_upgradeNoticeBanner')) // The dashboard.
+{
+    echo g2ml_upgradeNoticeBanner(); // Empty for everyone else, and when nothing waits.
+}
+?>

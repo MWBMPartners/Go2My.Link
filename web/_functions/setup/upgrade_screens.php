@@ -70,6 +70,7 @@ unset($g2mlGuardScriptPath); // Not needed again.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'install_screens.php'; // The kept run, the private-file writer and the plan engine.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'backup.php'; // Backups (W6).
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'test_gate.php'; // Which test copy an address names.
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'version.php'; // This code's version, and what the upload said.
 
 // Seconds one request may spend starting upgrade steps or backup pieces.
 if (!defined('G2ML_UPGRADE_BUDGET_SECONDS')) // Unless a test set it first.
@@ -94,6 +95,26 @@ if (!defined('G2ML_UPGRADE_MAX_BACKUP_UNITS')) // Unless a test set it first.
 function g2ml_upgradeText(string $key, string $english, array $replacements = array()): string
 {
     return g2ml_wizardText('setup.upgrade_' . $key, $english, $replacements); // A translation when one is loaded.
+}
+
+/**
+ * Say which code is on this copy: its version and build number, and, when the
+ * GitHub upload left a note, when that upload arrived and from where (W9).
+ *
+ * @param  string $copyRoot The copy's top folder.
+ * @return string           HTML.
+ */
+function g2ml_upgradeCodeArrived(string $copyRoot): string
+{
+    $html  = g2ml_upgradeP(g2ml_upgradeText('code_version', 'Code on this copy: version {version}, build {build}.', array('version' => g2ml_currentVersion(), 'build' => (string) g2ml_currentBuild()))); // From the code itself.
+    $stamp = g2ml_buildStampRead($copyRoot); // From the upload's note.
+
+    if ($stamp['commit'] !== '' && $stamp['branch'] !== '' && $stamp['uploaded'] !== '') // All three are told.
+    {
+        $html .= g2ml_upgradeP(g2ml_upgradeText('code_uploaded', 'Last complete upload from GitHub: {time}, branch {branch}, commit {commit}.', array('time' => str_replace(array('T', 'Z'), array(' ', ' UTC'), $stamp['uploaded']), 'branch' => $stamp['branch'], 'commit' => substr($stamp['commit'], 0, 12)))); // Said.
+    }
+
+    return $html; // One or two lines.
 }
 
 /**
@@ -1082,6 +1103,7 @@ function g2ml_upgradeSafetyPart(array $context, array $note, array $look): array
 function g2ml_upgradeBody(array $context, array $grant): string
 {
     $html    = '<h2>' . g2ml_setupE(g2ml_upgradeText('title', 'Upgrade the database')) . '</h2>'; // The heading.
+    $html   .= g2ml_upgradeCodeArrived($context['copyRoot']); // Which code is here (W9).
     $refusal = g2ml_upgradeRefusal($context); // Whether it can be upgraded.
 
     if ($refusal !== '') // No.

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔔 Being told that upgrade steps are waiting (#383, W9, D-129)
+
+- ✨ Global administrators see a banner on the dashboard while database upgrade steps are waiting, with a
+  link to the setup wizard. Nothing runs by itself.
+- ✨ While steps wait, one warning a day for each copy goes into the error log.
+- ✨ The GitHub upload writes `.g2ml-build` (commit, branch, time) after a complete upload, and the wizard's
+  upgrade screen shows it with the version and build number.
+- 🗄️ New seed `130_upgrade_notice_words.sql` (the banner's words).
+- ⚠️ Not yet reviewed.
+
 ### 📖 API reference manual rebuilt on Redoc 3.3.0 (#421, D-151)
 
 - 🔒 The reference manual at `/api/docs/` now uses Redoc 3.3.0, kept on this site as before. Redoc 2.5.3
