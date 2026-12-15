@@ -30,8 +30,8 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 - **Security automation is on `main`** and all four branches have their library lists and merge rules (#418,
   #422 to #426, merged 2026-12-14 with approval; D-148, D-150). Still to do: the owner saves the access key
   (D-149, steps in `docs/SECURITY_AUTOMATION.md`); until then nothing merges itself reliably. The weekly scan
-  keeps failing until newer code reaches those branches (#417, #420). Also open: #419, and #421 (DOMPurify
-  faults in the API documentation viewers, fix before launch). Worktrees `automation-main`, `beta-lint`,
+  keeps failing until newer code reaches those branches (#417, #420). Also open: #419, and #421 (fixed on the
+  working branch: manual on Redoc 3, console on Swagger UI 5.36.0; D-151, D-152). Worktrees `automation-main`, `beta-lint`,
   `main-beta` in the session scratchpad and their merged branches can go, with the owner's approval.
 - **A 30-day trial of GitHub's paid security features is on** (D-145, from 2026-12-14): CodeQL default setup,
   secret scanning, push protection. What happens at the end is not decided.
@@ -64,7 +64,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
 
-**Next free numbers:** decision D-152, migration 063.
+**Next free numbers:** decision D-153, migration 063.
 
 ## Not tested anywhere
 
