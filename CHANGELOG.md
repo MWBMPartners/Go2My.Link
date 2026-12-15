@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔄 House style: pieces of #336
+
+- 🔄 Piece 2: `settings.php`, `json_validator.php`, `error_handler.php` and `activity_logger.php` now follow the house
+  style completely (D-053, D-156): no `??` (36 gone), no `match` (6 gone), no `fn` arrow (1 gone), a comment above every
+  function, and a comment on every group of lines (119 added). The behaviour is meant to be exactly the same. The saved
+  house-style list went down from 18,328 to 18,167.
+- Not yet reviewed.
+
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)
 
 - ✨ Three new kinds are counted per file, so they can only go down: a file with no copyright header, a named function or

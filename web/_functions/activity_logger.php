@@ -43,7 +43,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -437,8 +446,10 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
         }
     }
 
+    // Get the database connection; without one the activity cannot be recorded.
     $db = getDB();
 
+    // Without a database, note it in the server log and report that nothing was saved.
     if ($db === null)
     {
         g2ml_serverLog('[Go2My.Link] WARNING: logActivity failed — no database connection.');
@@ -446,14 +457,60 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
     }
 
     // Extract context values with defaults
-    $orgHandle      = $context['orgHandle'] ?? null;
-    $userUID        = $context['userUID'] ?? ($_SESSION['user_uid'] ?? null);
-    $shortCode      = $context['shortCode'] ?? null;
-    $destinationURL = $context['destinationURL'] ?? null;
-    $apiKeyUID      = $context['apiKeyUID'] ?? null;
+    if (isset($context['orgHandle'])) // An organisation was given.
+    {
+        $orgHandle = $context['orgHandle']; // Use it.
+    }
+    else // Not given.
+    {
+        $orgHandle = null; // Use the default.
+    }
+
+    if (isset($context['userUID'])) // The caller named the user.
+    {
+        $userUID = $context['userUID']; // Use it.
+    }
+    elseif (isset($_SESSION['user_uid'])) // Otherwise the signed-in user.
+    {
+        $userUID = $_SESSION['user_uid']; // Use the session's user.
+    }
+    else // Nobody known.
+    {
+        $userUID = null; // No user.
+    }
+
+    if (isset($context['shortCode'])) // A short code was given.
+    {
+        $shortCode = $context['shortCode']; // Use it.
+    }
+    else // Not given.
+    {
+        $shortCode = null; // Use the default.
+    }
+
+    if (isset($context['destinationURL'])) // A destination address was given.
+    {
+        $destinationURL = $context['destinationURL']; // Use it.
+    }
+    else // Not given.
+    {
+        $destinationURL = null; // Use the default.
+    }
+
+    if (isset($context['apiKeyUID'])) // An API key was given.
+    {
+        $apiKeyUID = $context['apiKeyUID']; // Use it.
+    }
+    else // Not given.
+    {
+        $apiKeyUID = null; // Use the default.
+    }
+
+    // Clean the extra log data of secrets and store it as valid JSON text, or as nothing.
     if (isset($context['logData'])) {
         $safeLogData = $context['logData'];
 
+        // Arrays are cleaned value by value and text is cleaned as a whole.
         if (is_array($safeLogData))
         {
             $safeLogData = g2ml_redactLogData($safeLogData);
@@ -481,9 +538,25 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
     // verified the scan-source param against the operator-configured
     // expected value AND looked qrCodeExternalID up from the STORED short
     // URL row — logActivity() itself just binds whatever it is given.
-    $scanSource       = $context['scanSource'] ?? null;
-    $qrCodeExternalID = $context['qrCodeExternalID'] ?? null;
+    if (isset($context['scanSource'])) // A scan source was given.
+    {
+        $scanSource = $context['scanSource']; // Use it.
+    }
+    else // Not given.
+    {
+        $scanSource = null; // Use the default.
+    }
 
+    if (isset($context['qrCodeExternalID'])) // A QR code reference was given.
+    {
+        $qrCodeExternalID = $context['qrCodeExternalID']; // Use it.
+    }
+    else // Not given.
+    {
+        $qrCodeExternalID = null; // Use the default.
+    }
+
+    // A QR code reference must be a whole number when it is present.
     if ($qrCodeExternalID !== null)
     {
         $qrCodeExternalID = (int) $qrCodeExternalID;
@@ -495,18 +568,94 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
     // passing a value here after g2ml_geolocationAvailable() confirmed
     // geolocation is enabled and a database is present — logActivity()
     // itself just binds whatever it is given, with no lookup of its own.
-    $countryCode = $context['countryCode'] ?? null;
-    $regionCode  = $context['regionCode'] ?? null;
-    $cityName    = $context['cityName'] ?? null;
+    if (isset($context['countryCode'])) // A country code was given.
+    {
+        $countryCode = $context['countryCode']; // Use it.
+    }
+    else // Not given.
+    {
+        $countryCode = null; // Use the default.
+    }
+
+    if (isset($context['regionCode'])) // A region code was given.
+    {
+        $regionCode = $context['regionCode']; // Use it.
+    }
+    else // Not given.
+    {
+        $regionCode = null; // Use the default.
+    }
+
+    if (isset($context['cityName'])) // A city name was given.
+    {
+        $cityName = $context['cityName']; // Use it.
+    }
+    else // Not given.
+    {
+        $cityName = null; // Use the default.
+    }
 
     // Gather request metadata
-    $requestDomain  = $_SERVER['HTTP_HOST'] ?? null;
+    if (isset($_SERVER['HTTP_HOST'])) // The server reported the host name.
+    {
+        $requestDomain = $_SERVER['HTTP_HOST']; // Use it.
+    }
+    else // Not reported.
+    {
+        $requestDomain = null; // Leave it empty.
+    }
+
     // Both addresses are cleaned of tokens and other secrets (#323)
-    $requestPath    = g2ml_redactLogURL($_SERVER['REQUEST_URI'] ?? null);
-    $requestMethod  = $_SERVER['REQUEST_METHOD'] ?? null;
-    $requestReferer = g2ml_redactLogURL($_SERVER['HTTP_REFERER'] ?? null);
-    $requestUA      = $_SERVER['HTTP_USER_AGENT'] ?? null;
-    $ipAddress = g2ml_clientIpOrDefault($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    if (isset($_SERVER['REQUEST_URI'])) // The server reported the address asked for.
+    {
+        $rawRequestURI = $_SERVER['REQUEST_URI']; // Use it.
+    }
+    else // Not reported.
+    {
+        $rawRequestURI = null; // Nothing to clean.
+    }
+
+    $requestPath = g2ml_redactLogURL($rawRequestURI); // Clean it before it is stored.
+
+    if (isset($_SERVER['REQUEST_METHOD'])) // The server reported the HTTP method.
+    {
+        $requestMethod = $_SERVER['REQUEST_METHOD']; // Use it.
+    }
+    else // Not reported.
+    {
+        $requestMethod = null; // Leave it empty.
+    }
+
+    if (isset($_SERVER['HTTP_REFERER'])) // The browser said which page sent the visitor.
+    {
+        $rawReferer = $_SERVER['HTTP_REFERER']; // Use it.
+    }
+    else // Not sent.
+    {
+        $rawReferer = null; // Nothing to clean.
+    }
+
+    $requestReferer = g2ml_redactLogURL($rawReferer); // Clean it before it is stored.
+
+    if (isset($_SERVER['HTTP_USER_AGENT'])) // The browser identified itself.
+    {
+        $requestUA = $_SERVER['HTTP_USER_AGENT']; // Use it.
+    }
+    else // Not sent.
+    {
+        $requestUA = null; // Leave it empty.
+    }
+
+    if (isset($_SERVER['REMOTE_ADDR'])) // The server reported the visitor's address.
+    {
+        $rawRemoteAddress = $_SERVER['REMOTE_ADDR']; // Use it.
+    }
+    else // Not reported.
+    {
+        $rawRemoteAddress = '0.0.0.0'; // The same placeholder the client-address helper uses.
+    }
+
+    $ipAddress = g2ml_clientIpOrDefault($rawRemoteAddress); // Uses the proxy-aware client address when that helper is loaded, else the value given.
 
     // A cut-down record (see $keepMinimum above) holds no
     // referring page, no browser details and no query part of the address.
@@ -580,6 +729,7 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
     $uaParsed['osVersion']      = g2ml_fitCharacters($uaParsed['osVersion'], 50);
     $uaParsed['deviceType']     = g2ml_fitCharacters($uaParsed['deviceType'], 50);
 
+    // Save the row; any failure is caught below so logging never breaks the page.
     try
     {
         $sql = "INSERT INTO tblActivityLog (
@@ -604,8 +754,10 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
                     ?, ?, ?
                 )";
 
+        // Prepare the insert, so the values are sent separately from the SQL text.
         $stmt = $db->prepare($sql);
 
+        // If the statement cannot be prepared, log why and report that nothing was saved.
         if ($stmt === false)
         {
             g2ml_serverLog('[Go2My.Link] ERROR: logActivity prepare failed: ' . $db->error);
@@ -672,6 +824,7 @@ function logActivity(string $action, ?string $status = null, ?int $statusCode = 
             $cityName
         );
 
+        // Run the insert and release the statement.
         $stmt->execute();
         $stmt->close();
 
@@ -714,6 +867,7 @@ function _g2ml_parseUserAgent(?string $userAgent): array
         'isBot'          => null,
     ];
 
+    // With no browser text there is nothing to work out, so return the empty result.
     if ($userAgent === null || $userAgent === '')
     {
         return $result;
@@ -744,6 +898,7 @@ function _g2ml_parseUserAgent(?string $userAgent): array
     );
     $botRegex = '/' . implode('|', $quotedBotPatterns) . '/i';
 
+    // A bot or tool is recognised by its name in the browser text.
     if (preg_match($botRegex, $userAgent))
     {
         $result['isBot']       = 1;
@@ -756,9 +911,11 @@ function _g2ml_parseUserAgent(?string $userAgent): array
             $result['browserName'] = $matches[1];
         }
 
+        // Bots need no further browser or system detection.
         return $result;
     }
 
+    // Anything that did not match a bot pattern counts as a person.
     $result['isBot'] = 0;
 
     // ========================================================================
@@ -784,6 +941,7 @@ function _g2ml_parseUserAgent(?string $userAgent): array
         ['pattern' => '/Trident.*rv:(\d+[\.\d]*)/',        'name' => 'Internet Explorer'],
     ];
 
+    // Try each known browser pattern in order and stop at the first match.
     foreach ($browsers as $browser)
     {
         if (preg_match($browser['pattern'], $userAgent, $matches))
@@ -797,6 +955,7 @@ function _g2ml_parseUserAgent(?string $userAgent): array
                 $result['browserVersion'] = $versionMatches[1];
             }
 
+            // Stop at the first browser that matches.
             break;
         }
     }
@@ -809,14 +968,26 @@ function _g2ml_parseUserAgent(?string $userAgent): array
         $result['osName'] = 'Windows';
 
         // Map Windows NT versions to marketing names
-        $result['osVersion'] = match ($matches[1])
+        if ($matches[1] === '10.0') // Windows 10 and 11 share NT 10.0.
         {
-            '10.0' => '10/11', // Windows 10 and 11 share NT 10.0
-            '6.3'  => '8.1',
-            '6.2'  => '8',
-            '6.1'  => '7',
-            default => $matches[1],
-        };
+            $result['osVersion'] = '10/11'; // Both names.
+        }
+        elseif ($matches[1] === '6.3') // NT 6.3.
+        {
+            $result['osVersion'] = '8.1'; // Windows 8.1.
+        }
+        elseif ($matches[1] === '6.2') // NT 6.2.
+        {
+            $result['osVersion'] = '8'; // Windows 8.
+        }
+        elseif ($matches[1] === '6.1') // NT 6.1.
+        {
+            $result['osVersion'] = '7'; // Windows 7.
+        }
+        else // An NT version we have no name for.
+        {
+            $result['osVersion'] = $matches[1]; // Keep the raw number.
+        }
     }
     elseif (preg_match('/Mac OS X (\d+[._]\d+[._]?\d*)/', $userAgent, $matches))
     {
@@ -874,5 +1045,6 @@ function _g2ml_parseUserAgent(?string $userAgent): array
         $result['deviceType'] = 'desktop';
     }
 
+    // Return everything that was worked out.
     return $result;
 }

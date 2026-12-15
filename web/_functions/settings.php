@@ -51,7 +51,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -75,6 +84,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 // The '_loaded' key tracks which scopes have been loaded from DB.
 // ============================================================================
 
+// Start with empty caches; the loaders below fill them and record which scopes are done.
 $GLOBALS['_g2ml_settings_cache'] = [];
 $GLOBALS['_g2ml_settings_loaded'] = [];
 
@@ -98,6 +108,7 @@ function loadSettingsCache(): void
         []
     );
 
+    // When the query fails, log it and leave the cache empty so callers use their defaults.
     if ($rows === false)
     {
         g2ml_serverLog('[Go2My.Link] WARNING: Failed to load settings cache from database.');
@@ -117,13 +128,21 @@ function loadSettingsCache(): void
     foreach ($rows as $row)
     {
         $cacheKey = $row['settingScope'];
-        $value    = $row['settingValue'] ?? $row['settingDefault'];
+        if (isset($row['settingValue'])) // This setting has its own saved value.
+        {
+            $value = $row['settingValue']; // Use it.
+        }
+        else // Nothing saved for it.
+        {
+            $value = $row['settingDefault']; // Fall back to the default.
+        }
 
         // Decrypt sensitive values
         if ((int) $row['isSensitive'] === 1 && $value !== null && $value !== '')
         {
             $decrypted = g2ml_decrypt($value);
 
+            // Use the decrypted text, or log which setting could not be decrypted and keep the stored text.
             if ($decrypted !== false)
             {
                 $value = $decrypted;
@@ -137,9 +156,11 @@ function loadSettingsCache(): void
         // Cast the value to the appropriate PHP type
         $value = _g2ml_castSettingValue($value, $row['settingDataType']);
 
+        // Store the finished value under its scope and setting name.
         $GLOBALS['_g2ml_settings_cache'][$cacheKey][$row['settingID']] = $value;
     }
 
+    // Remember that both site-wide scopes are now loaded.
     $GLOBALS['_g2ml_settings_loaded']['Default'] = true;
     $GLOBALS['_g2ml_settings_loaded']['System']  = true;
 }
@@ -238,6 +259,7 @@ function _g2ml_loadOrgSettings(string $orgHandle): void
         return; // Already loaded
     }
 
+    // Read every setting that belongs to this organisation.
     $rows = dbSelect(
         "SELECT settingID, settingValue, settingDefault, settingDataType, isSensitive
          FROM tblSettings
@@ -246,6 +268,7 @@ function _g2ml_loadOrgSettings(string $orgHandle): void
         [$orgHandle]
     );
 
+    // On a database error load nothing; getSetting will fall through to the wider scopes.
     if ($rows === false)
     {
         return;
@@ -253,23 +276,35 @@ function _g2ml_loadOrgSettings(string $orgHandle): void
 
     foreach ($rows as $row)
     {
-        $value = $row['settingValue'] ?? $row['settingDefault'];
+        if (isset($row['settingValue'])) // This setting has its own saved value.
+        {
+            $value = $row['settingValue']; // Use it.
+        }
+        else // Nothing saved for it.
+        {
+            $value = $row['settingDefault']; // Fall back to the default.
+        }
 
+        // A secret value is stored encrypted, so decrypt it before use.
         if ((int) $row['isSensitive'] === 1 && $value !== null && $value !== '')
         {
             $decrypted = g2ml_decrypt($value);
 
+            // Use the decrypted text; if decryption fails the stored text is kept.
             if ($decrypted !== false)
             {
                 $value = $decrypted;
             }
         }
 
+        // Turn the stored text into the type the setting declares.
         $value = _g2ml_castSettingValue($value, $row['settingDataType']);
 
+        // Store the finished value under this organisation and setting name.
         $GLOBALS['_g2ml_settings_cache'][$cacheKey][$row['settingID']] = $value;
     }
 
+    // Remember this organisation's settings are loaded so the query is not repeated.
     $GLOBALS['_g2ml_settings_loaded'][$cacheKey] = true;
 }
 
@@ -290,6 +325,7 @@ function _g2ml_loadUserSettings(int $userUID): void
         return; // Already loaded
     }
 
+    // Read every setting that belongs to this user.
     $rows = dbSelect(
         "SELECT settingID, settingValue, settingDefault, settingDataType, isSensitive
          FROM tblSettings
@@ -298,6 +334,7 @@ function _g2ml_loadUserSettings(int $userUID): void
         [(string) $userUID]
     );
 
+    // On a database error load nothing; getSetting will fall through to the wider scopes.
     if ($rows === false)
     {
         return;
@@ -305,23 +342,35 @@ function _g2ml_loadUserSettings(int $userUID): void
 
     foreach ($rows as $row)
     {
-        $value = $row['settingValue'] ?? $row['settingDefault'];
+        if (isset($row['settingValue'])) // This setting has its own saved value.
+        {
+            $value = $row['settingValue']; // Use it.
+        }
+        else // Nothing saved for it.
+        {
+            $value = $row['settingDefault']; // Fall back to the default.
+        }
 
+        // A secret value is stored encrypted, so decrypt it before use.
         if ((int) $row['isSensitive'] === 1 && $value !== null && $value !== '')
         {
             $decrypted = g2ml_decrypt($value);
 
+            // Use the decrypted text; if decryption fails the stored text is kept.
             if ($decrypted !== false)
             {
                 $value = $decrypted;
             }
         }
 
+        // Turn the stored text into the type the setting declares.
         $value = _g2ml_castSettingValue($value, $row['settingDataType']);
 
+        // Store the finished value under this user and setting name.
         $GLOBALS['_g2ml_settings_cache'][$cacheKey][$row['settingID']] = $value;
     }
 
+    // Remember this user's settings are loaded so the query is not repeated.
     $GLOBALS['_g2ml_settings_loaded'][$cacheKey] = true;
 }
 
@@ -366,6 +415,7 @@ function getSetting(string $settingID, mixed $default = null, ?string $orgHandle
         _g2ml_loadUserSettings($userUID);
         $cacheKey = 'User:' . $userUID;
 
+        // The user has their own value for this setting, so it wins.
         if (isset($GLOBALS['_g2ml_settings_cache'][$cacheKey][$settingID]))
         {
             return $GLOBALS['_g2ml_settings_cache'][$cacheKey][$settingID];
@@ -378,6 +428,7 @@ function getSetting(string $settingID, mixed $default = null, ?string $orgHandle
         _g2ml_loadOrgSettings($orgHandle);
         $cacheKey = 'Organisation:' . $orgHandle;
 
+        // The organisation has its own value for this setting, so it wins.
         if (isset($GLOBALS['_g2ml_settings_cache'][$cacheKey][$settingID]))
         {
             return $GLOBALS['_g2ml_settings_cache'][$cacheKey][$settingID];
@@ -458,6 +509,7 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
     // Validate scope
     $validScopes = ['Default', 'System', 'Organisation', 'User'];
 
+    // Refuse a scope name that does not exist, so a typo cannot create stray rows.
     if (!in_array($scope, $validScopes, true))
     {
         g2ml_serverLog('[Go2My.Link] ERROR: setSetting called with invalid scope: ' . $scope);
@@ -521,15 +573,18 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
     {
         $encrypted = g2ml_encrypt($stringValue);
 
+        // If encryption fails, save nothing rather than store a secret in plain text.
         if ($encrypted === false)
         {
             g2ml_serverLog('[Go2My.Link] ERROR: Failed to encrypt setting: ' . $settingID);
             return false;
         }
 
+        // From here on the encrypted text is what gets saved.
         $stringValue = $encrypted;
     }
 
+    // The database column holds the sensitivity as 1 or 0.
     if ($effectiveIsSensitive)
     {
         $isSensitiveInt = 1;
@@ -587,6 +642,7 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
         }
     }
 
+    // A failed write means the cache must not be changed either.
     if ($result === false)
     {
         return false;
@@ -595,6 +651,7 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
     // Update the cache with the unencrypted value
     $cacheKey = $scope;
 
+    // Organisation and user settings are cached under a name that includes who they belong to.
     if ($scope === 'Organisation' && $scopeRef !== null)
     {
         $cacheKey = 'Organisation:' . $scopeRef;
@@ -604,8 +661,10 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
         $cacheKey = 'User:' . $scopeRef;
     }
 
+    // Keep the cache in step with what was just saved, so later reads see it at once.
     $GLOBALS['_g2ml_settings_cache'][$cacheKey][$settingID] = $value;
 
+    // Tell the caller the setting was saved.
     return true;
 }
 
@@ -706,14 +765,26 @@ function _g2ml_castSettingValue(mixed $value, ?string $dataType): mixed
         return null;
     }
 
-    return match ($dataType)
+    if ($dataType === 'integer') // A whole number.
     {
-        'integer' => (int) $value,
-        'float'   => (float) $value,
-        'boolean' => in_array(strtolower((string) $value), ['1', 'true', 'yes', 'on'], true),
-        'json'    => json_decode((string) $value, true),
-        default   => (string) $value, // string, url, email — all stored as strings
-    };
+        return (int) $value; // Cast to int.
+    }
+    elseif ($dataType === 'float') // A decimal number.
+    {
+        return (float) $value; // Cast to float.
+    }
+    elseif ($dataType === 'boolean') // A yes/no switch.
+    {
+        return in_array(strtolower((string) $value), ['1', 'true', 'yes', 'on'], true); // These words mean true.
+    }
+    elseif ($dataType === 'json') // Structured data stored as text.
+    {
+        return json_decode((string) $value, true); // Decode into an array.
+    }
+    else // string, url, email, or any unknown type: all stored as strings.
+    {
+        return (string) $value; // Plain text.
+    }
 }
 
 /**
@@ -729,6 +800,7 @@ function _g2ml_settingToString(mixed $value): ?string
         return null;
     }
 
+    // Booleans are stored as 1 and 0.
     if (is_bool($value))
     {
         if ($value) {
@@ -738,11 +810,13 @@ function _g2ml_settingToString(mixed $value): ?string
         }
     }
 
+    // Lists and objects are stored as JSON text.
     if (is_array($value) || is_object($value))
     {
         return json_encode($value);
     }
 
+    // Everything else (numbers and text) is stored as its text form.
     return (string) $value;
 }
 
@@ -757,6 +831,7 @@ function getAllSettings(string $scope = 'Default', ?string $scopeRef = null): ar
 {
     $cacheKey = $scope;
 
+    // Organisation and user scopes are cached under a name that includes who they belong to, and loaded on first use.
     if ($scope === 'Organisation' && $scopeRef !== null)
     {
         $cacheKey = 'Organisation:' . $scopeRef;
@@ -768,5 +843,14 @@ function getAllSettings(string $scope = 'Default', ?string $scopeRef = null): ar
         _g2ml_loadUserSettings((int) $scopeRef);
     }
 
-    return $GLOBALS['_g2ml_settings_cache'][$cacheKey] ?? [];
+    if (isset($GLOBALS['_g2ml_settings_cache'][$cacheKey])) // Settings were loaded for this scope.
+    {
+        $cachedSettings = $GLOBALS['_g2ml_settings_cache'][$cacheKey]; // Take them.
+    }
+    else // Nothing cached for this scope.
+    {
+        $cachedSettings = []; // Return an empty list.
+    }
+
+    return $cachedSettings; // The settings for the scope.
 }
