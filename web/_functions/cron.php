@@ -1483,7 +1483,7 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
             break;
         }
 
-        // Purge that day; null means a step failed and nothing was deleted.
+        // Purge that day; null means a step failed or the day had no rows, and nothing was deleted.
         $dayReport = g2ml_retentionPurgeActivityLogDay((string) $oldest['purgeDay']);
 
         if ($dayReport === null)

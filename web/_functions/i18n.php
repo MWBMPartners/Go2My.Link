@@ -386,7 +386,7 @@ function __(string $key, array $replacements = [], ?string $locale = null): stri
         }
         else // Not found in the default locale.
         {
-            $value = null; // Leave it unset; the key itself is returned below.
+            $value = null; // No text yet; the key itself is returned below.
         }
     }
 

@@ -464,11 +464,11 @@ function g2ml_recordConsent(string $type, bool $given, string $method = 'banner'
     }
     if (isset($_SERVER['REMOTE_ADDR'])) // The web server reported the visitor's address.
     {
-        $reportedAddress = $_SERVER['REMOTE_ADDR']; // Use it.
+        $reportedAddress = $_SERVER['REMOTE_ADDR']; // Only used if g2ml_getClientIP() is not loaded.
     }
     else // Not reported.
     {
-        $reportedAddress = null; // The helper below then falls back to its default.
+        $reportedAddress = null; // Passed on as null on purpose; if g2ml_getClientIP() is not loaded, null is then stored.
     }
     $ipAddress      = g2ml_clientIpOrDefault($reportedAddress);
     if (isset($_SERVER['HTTP_USER_AGENT'])) // The browser sent its name.

@@ -602,7 +602,7 @@ function updateOrganisation(string $orgHandle, array $data): array
         return ['success' => false, 'error' => 'You do not have permission to manage this organisation.'];
     }
 
-    // The fields anyone may change, and who is signed in.
+    // The fields anyone who may manage the organisation can change (global administrators get more below), and who is signed in.
     $allowedFields = ['orgName', 'orgURL', 'orgDescription', 'orgFallbackURL'];
     $currentUser   = getCurrentUser();
 
@@ -1065,7 +1065,7 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
         [$orgHandle, $email]
     );
 
-    // Refuse when a pending invitation for this address already exists.
+    // Refuse when a pending invitation (one that has not expired) for this address already exists.
     if ($existingInvite !== null && $existingInvite !== false)
     {
         return ['success' => false, 'error' => 'A pending invitation already exists for this email address.'];
@@ -1323,7 +1323,7 @@ function acceptInvitation(string $token): array
         [$tokenHash]
     );
 
-    // Refuse when no pending invitation matches this token.
+    // Refuse when no pending invitation (one that has not expired) matches this token.
     if ($invitation === null || $invitation === false)
     {
         return ['success' => false, 'error' => $invalidError];
@@ -1979,7 +1979,7 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
             g2ml_testCopyNoteTierRefusal($orgTier, 'maxCustomDomains', $existingDomainCount); // A test copy says when live refused (D-086).
         }
 
-        // Refuse, saying how many short domains the plan allows.
+        // Refuse, saying how many short domains are allowed (from the plan or the org.max_short_domains setting).
         return ['success' => false, 'error' => "Your plan allows a maximum of {$effectiveMaxCustomDomains} short domains." . g2ml_testCopyLiveNote('maxCustomDomains')];
     }
 

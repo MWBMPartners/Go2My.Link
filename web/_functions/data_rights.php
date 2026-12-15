@@ -366,7 +366,7 @@ function g2ml_requestDataExport(int $userUID): array
                 return ['success' => false, 'error' => __('export.error_write')];
             }
 
-            // Report that the export file could not be saved, using the translated words when the translator is loaded.
+            // Report that the export file could not be saved, using the plain-English fallback because the translator is not loaded.
             return ['success' => false, 'error' => 'Your export file could not be saved, so it is not ready. Please try again. If this keeps happening, please contact us.'];
         }
 
@@ -1168,7 +1168,7 @@ function g2ml_applyLinkChoiceOnErasure(mysqli $db, int $userUID, string $linkCho
     // Start with no statement to run.
     $sql = null;
 
-    // For a timed choice, give each of the person's own live links an end date that many days or years from now, unless it ends sooner already.
+    // For a timed choice, give each of the person's own live links (including ones a staff member switched off that were live before) an end date that many days or years from now, unless it ends sooner already.
     if (isset($periods[$linkChoice]))
     {
         $newEnd = 'DATE_ADD(UTC_TIMESTAMP(), ' . $periods[$linkChoice] . ')';
@@ -1429,7 +1429,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
             ]);
         }
 
-        // Report success with the request number, the waiting days and whether the organisation answer was kept. Any unexpected error is logged and reported without showing the cause.
+        // Report success with the request number, the waiting days and whether the organisation answer was kept.
         return ['success' => true, 'requestUID' => $requestUID, 'graceDays' => $graceDays, 'orgChoiceNotStored' => $orgChoiceNotStored];
     }
     catch (\Throwable $e)
@@ -2201,7 +2201,7 @@ function g2ml_erasureCharacterKind(int $byte, bool $writtenAsItself, string $mod
         return 'other';
     }
 
-    // In ordinary text these characters are name characters.
+    // In ordinary text these characters (and, in web and encoded mode, their %XX-decoded forms) are name characters.
     if (strpos('!#$%&*+/=?^_`{|}~.-', $character) !== false)
     {
         return 'name';
@@ -2380,7 +2380,7 @@ function g2ml_erasureScrubText(string $text, array $searchTerms, bool $isWebAddr
         $copiedUpTo  = 0;
         $searchFrom  = 0;
 
-        // Look for each match in turn, from where the last one ended.
+        // Look for each match in turn: after a replacement from where it ended, after a rejected match from one character on.
         while (true)
         {
             $found = strpos($lowerText, $searchTerm, $searchFrom);

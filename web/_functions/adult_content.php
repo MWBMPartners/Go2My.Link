@@ -226,7 +226,7 @@ function g2ml_isAdultDomain(?string $url): bool
         return false;
     }
 
-    // Remove spaces from either end of the address.
+    // Remove blank characters (spaces, tabs, line breaks) from either end of the address.
     $trimmedURL = trim($url);
 
     // An empty address cannot match anything.
@@ -364,7 +364,7 @@ function g2ml_ageGateVerifyToken(?string $token): bool
         return false;
     }
 
-    // Remove spaces from either end of the token.
+    // Remove blank characters (spaces, tabs, line breaks) from either end of the token.
     $trimmedToken = trim($token);
 
     // An empty token is not valid.
@@ -432,7 +432,7 @@ function g2ml_ageGateHasValidCookie(): bool
 {
     $cookieValue = null;
 
-    // Start with no cookie value, which fails the check below.
+    // Use the cookie only when it is present and is text.
     if (isset($_COOKIE[G2ML_AGEGATE_COOKIE_NAME]) && is_string($_COOKIE[G2ML_AGEGATE_COOKIE_NAME]))
     {
         $cookieValue = $_COOKIE[G2ML_AGEGATE_COOKIE_NAME];

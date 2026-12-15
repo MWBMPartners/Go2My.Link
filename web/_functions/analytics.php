@@ -962,7 +962,7 @@ function _g2ml_analyticsDashboardParseDateOnly(?string $raw): ?string
         return null;
     }
 
-    // Remove spaces from either end.
+    // Remove blank characters (spaces, tabs, line breaks) from either end.
     $trimmedValue = trim($raw);
 
     // The text must be a year, month and day in the form YYYY-MM-DD.

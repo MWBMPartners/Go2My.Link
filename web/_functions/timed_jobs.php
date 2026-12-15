@@ -1535,7 +1535,7 @@ function g2ml_timedJobsParsePeriod(mixed $posted, int $min, int $max): ?int
         return null;
     }
 
-    // Remove spaces round the sent value.
+    // Remove blank characters round the sent value.
     $posted = trim($posted);
 
     // Only one to six digits are accepted.
