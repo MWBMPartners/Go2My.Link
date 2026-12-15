@@ -88,7 +88,7 @@ if ($token !== '' && function_exists('g2ml_formRateLimitTake'))
     $attempt = g2ml_formRateLimitTake('org_choice', (int) getSetting('security.org_choice_max_per_ip_per_hour', 10));
 }
 
-// Decide what the page shows: no token, too many tries, no allowance to go on, or look the question up.
+// Decide what the page shows: no token, too many tries, the limit could not be checked, or look the question up.
 if ($token === '')
 {
     if (function_exists('__')) {
@@ -260,7 +260,7 @@ if ($question !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
             }
         }
 
-        // Once an answer has been tried, the form is not shown again, whatever the outcome.
+        // Once a valid answer has been sent on, the form is not shown again, whatever the outcome.
         $question = null;
     }
 }
