@@ -164,7 +164,7 @@ if (!isset($preheader)) // Not given, or given as null.
                 </p>
 
                 <div class="cta-group">
-                    <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); // Show $siteURL, made safe for HTML. ?>" class="cta-btn cta-btn-danger">
+                    <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); // The forgotten-password page's address, made safe for HTML. ?>" class="cta-btn cta-btn-danger">
                         Change Password
                     </a>
                     <a href="<?php echo htmlspecialchars($dashboardURL, ENT_QUOTES, 'UTF-8'); ?>/profile/sessions" class="cta-btn cta-btn-secondary">

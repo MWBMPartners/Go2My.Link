@@ -188,7 +188,7 @@ function g2ml_roleSyncStored(?int $userUID = null): int|false
             $who = 'account ' . $userUID; // Its number.
         }
 
-        // Tell the server log which account (or none) lost its role.
+        // Tell the server log which account (or none) had its stored role lowered.
         g2ml_serverLog('[Go2My.Link] NOTICE: a stored role was lowered because its account type grant had run out or been removed (' . $who . ') (#382).');
     }
 

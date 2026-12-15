@@ -243,7 +243,8 @@ function g2ml_move_run_sql(mysqli $db, string $sql): array
     $resultSets = [];
     $error      = '';
 
-    // Run the whole text; the database refuses it by raising an exception.
+    // Run the whole text. A failure shows as a false return or, when mysqli is set to
+    // report errors as exceptions, as an exception caught below.
     try
     {
         $started = mysqli_multi_query($db, $sql);
@@ -322,7 +323,7 @@ function g2ml_move_run_sql(mysqli $db, string $sql): array
             // The connection may already be unusable; the error above is the one to report.
         }
 
-        // Everything ran: report success with every result set.
+        // Something failed: report the error with the result sets read before it.
         return ['ok' => false, 'error' => $error, 'resultSets' => $resultSets];
     }
 
@@ -1753,7 +1754,7 @@ function g2ml_move_gate(mysqli $db, string $siteDatabase): int
         return 0;
     }
 
-    // A second try needs the administrator's name and password.
+    // Otherwise a global administrator must give their name and password.
     $credentials = g2ml_move_admin_credentials();
 
     // Without them the import is refused.

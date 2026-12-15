@@ -183,7 +183,7 @@ if (!isset($preheader)) // Not given, or given as null.
                             <table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0;">
                                 <tr>
                                     <td style="background-color:#dc3545; border-radius:6px; margin-right:10px;">
-                                        <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); // Show $siteURL, made safe for HTML. ?>"
+                                        <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); // The forgotten-password page's address, made safe for HTML. ?>"
                                            style="display:inline-block; padding:12px 24px; color:#ffffff; text-decoration:none; font-size:14px; font-weight:600;">
                                             Change Password
                                         </a>
