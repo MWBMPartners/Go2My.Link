@@ -233,3 +233,76 @@ test('#384 U4: release.yml is started by hand only, keeps the key and the write 
 
     assert_true($blocks > 10, 'the command blocks were not found'); // Really read.
 });
+
+test('#384 U4: the signing key must be trusted by the releases already published, read without running them', function (): void
+{
+    $real = dirname(__DIR__, 2) . '/web/_functions/update_keys.php'; // The shipped file.
+    assert_same(g2ml_updateReadKeyFile($real), g2ml_workflowParseKeyList((string) file_get_contents($real))); // Read the same both ways.
+
+    foreach (["<?php\nreturn keys();\n", "<?php\nreturn [PHP_VERSION];\n", "<?php\nreturn ['a' . 'b'];\n", "<?php\nif (true) { exit; }\n", "<?php\nreturn [];\nreturn [];\n", "<?php\nreturn ['a'\n"] as $source) // Not a plain list.
+    {
+        assert_same(null, g2ml_workflowParseKeyList($source), $source); // Refused.
+    }
+
+    assert_same([['k' => "a'b", 'r' => false]], g2ml_workflowParseKeyList("<?php\n// note\nreturn [\n    ['k' => 'a\\'b', 'r' => false],\n];\n")); // Read.
+
+    if (!_g2mlRelCan('old release keys')) // Tools missing.
+    {
+        return; // Skip.
+    }
+
+    $folder  = _g2mlRelTemp(); // Keys and lists, outside any repository.
+    $secrets = []; // Name => secret.
+    $entries = []; // Name => key list entry.
+
+    foreach (['old', 'new'] as $name) // Two throwaway keys.
+    {
+        $made           = g2ml_releaseMakeKey($folder . '/' . $name . '.key'); // Make one.
+        $secrets[$name] = trim((string) file_get_contents($folder . '/' . $name . '.key')); // Its secret.
+        $entries[$name] = "['keyId' => '" . $made['data']['keyId'] . "', 'publicKey' => '" . $made['data']['publicKey'] . "', 'validFrom' => '', 'validUntil' => '', 'revoked' => false, 'note' => 'test']"; // Its entry.
+    }
+
+    $list     = fn (string ...$names): string => "<?php\nreturn [" . implode(', ', array_map(function (string $name) use ($entries): string { return $entries[$name]; }, $names)) . "];\n"; // A key file.
+    $repo     = _g2mlRelRepo(); // No key file yet.
+    g2ml_releaseGit($repo, ['tag', 'v0.9.0+build2']); // A release from before there were keys.
+    $keysFile = $repo . '/web/_functions/update_keys.php'; // The key file.
+    file_put_contents($keysFile, $list('old')); // Trust the old key.
+    _g2mlRelCommit($repo, false); // Commit.
+    g2ml_releaseGit($repo, ['tag', 'v1.0.0+build3']); // The stable release, trusting the old key.
+
+    // A published list, signed with the old key, naming one release.
+    $publish = function (string $version, int $build) use ($folder, $secrets): void
+    {
+        $channels                                    = array_fill_keys(g2ml_releaseChannels(), null); // Empty.
+        $channels[(string) g2ml_versionChannel($version)] = ['version' => $version, 'build' => $build, 'released' => '2026-12-01T10:00:00Z']; // One release.
+        $key                                         = g2ml_releaseReadSecretKey($secrets['old']); // Signer.
+        $bytes                                       = g2ml_updateCanonicalJson(['schema' => 1, 'product' => G2ML_UPDATE_PRODUCT, 'created' => '2026-12-01T10:00:00Z', 'keyIds' => [$key['id']], 'channels' => $channels]); // The list.
+        file_put_contents($folder . '/channels.json', $bytes); // Save.
+        file_put_contents($folder . '/channels.json.sig', g2ml_releaseSign('channels', $bytes, $secrets['old'])['data']['signatureFile']); // Sign.
+    };
+
+    // The secret and the list both change in one commit: refused.
+    $publish('1.0.0', 3); // The published list.
+    file_put_contents($keysFile, $list('old', 'new')); // The list now being released (the old key still reads the channel list).
+    assert_true(g2ml_workflowKeyId($keysFile, $secrets['old'], $folder, $repo)['ok']); // The old key still signs.
+    assert_same('sign-key-old-release', g2ml_workflowKeyId($keysFile, $secrets['new'], $folder, $repo)['reason']); // The new one does not yet.
+
+    // With no published list (the first release), and for a release without the file, it works.
+    assert_true(g2ml_workflowKeyId($keysFile, $secrets['new'])['ok']); // First release.
+    $publish('0.9.0', 2); // A release from before the file.
+    assert_true(g2ml_workflowKeyId($keysFile, $secrets['new'], $folder, $repo)['ok']); // Nothing to check.
+
+    // Once a release carrying both keys is published, the new key may sign.
+    _g2mlRelCommit($repo, false); // Commit both keys.
+    g2ml_releaseGit($repo, ['tag', 'v1.0.1+build4']); // Released.
+    $publish('1.0.1', 4); // Published.
+    assert_true(g2ml_workflowKeyId($keysFile, $secrets['new'], $folder, $repo)['ok']); // Accepted.
+
+    $publish('1.0.2', 5); // A release whose tag is not there.
+    assert_same('sign-key-old-release', g2ml_workflowKeyId($keysFile, $secrets['old'], $folder, $repo)['reason']); // Cannot check: refused.
+
+    foreach ([$repo, $folder] as $temporary) // Every temporary folder.
+    {
+        _g2mlRelRemove($temporary); // Removed.
+    }
+});

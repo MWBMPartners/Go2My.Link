@@ -12,7 +12,7 @@
  * (#384, piece U4). The work is in release-workflow-lib.php.
  *
  *   php scripts/release-workflow.php check --ref=R --tip=C --version=V --build=N
- *   php scripts/release-workflow.php key-id
+ *   php scripts/release-workflow.php key-id [--previous=DIR]
  *   php scripts/release-workflow.php channels --manifest=F --out=DIR --key-id=ID [--previous=DIR] [--start-new=true]
  *   php scripts/release-workflow.php verify --folder=DIR --version=V --build=N --commit=C
  *   php scripts/release-workflow.php notes --out=F --version=V --build=N --channel=C --commit=C [--previous-tag=T] [--extra=TEXT]
@@ -78,7 +78,7 @@ switch ($step) // Which step.
         break;
 
     case 'key-id': // Whose key is the secret?
-        $result = g2ml_workflowKeyId($keysFile, trim((string) getenv('G2ML_RELEASE_SECRET_KEY'))); // Public ID only.
+        $result = g2ml_workflowKeyId($keysFile, trim((string) getenv('G2ML_RELEASE_SECRET_KEY')), $given['previous'], $repo); // Public ID only.
         break;
 
     case 'channels': // Write the new channel list.

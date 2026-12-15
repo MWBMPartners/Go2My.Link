@@ -273,7 +273,7 @@
 - **`ci.yml` ("CI"):** the required gate (`Frontend (ubuntu-latest)` + `Backend (ubuntu-latest)` status checks on the main-branch ruleset — job names are fixed, don't rename). Backend = PHP lint (`parallel-lint`) + **PHPStan level 5, now a hard gate** (`continue-on-error: false` — fixed by #159/#76, see the top banner: it was silently not running before). PHP_CodeSniffer steps remain `continue-on-error: true` (advisory; #153 tracks conformance).
 - **`lint.yml` ("Lint Workflows"):** `actionlint` over the workflow YAML files (added by #154/#155).
 - **`php-lint.yml`:** standalone PHP Lint workflow — uses `parallel-lint` (NOT `php-parallel-lint`) via `shivammathur/setup-php@v2`.
-- **`release.yml`:** per-component releases; lint tool aligned to `parallel-lint` (#111).
+- **`release.yml`:** signed releases of the whole platform, started by hand only (#384 U4); no per-component releases. Needs the owner's signing key and `release` environment first (docs/DEPLOYMENT.md).
 - **`sftp-deploy.yml`:** the real lftp/Dreamhost mirror pipeline (4 phases). Fixed #156 (unquoted `|` in exclude regexes made lftp treat it as a pipe, aborting every run). **Currently DISARMED** (`vars.SFTP_ENABLED=false`) pending #158 (the `--delete` mirror would wipe live `_auth_keys/`, `private_html/`, and an unrelated brand-assets site at the SFTP root).
 - **OpenAPI/Swagger docs:** self-hosted Redoc at `/api/docs`, issue #75 — BUILT (Phase 7).
 

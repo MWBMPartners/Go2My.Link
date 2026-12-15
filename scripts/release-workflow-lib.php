@@ -29,6 +29,9 @@
  *     on any branch (D-139: build numbers count up for ever).
  *   * The commit must come after the last release of the same channel, so an
  *     older commit can never be released under a higher build number.
+ *   * The signing key must be trusted by the code being released AND by the
+ *     last release of every channel in the published channel list, because
+ *     that is the code the copies are running.
  *
  * @package    Go2My.Link
  * @subpackage Scripts
@@ -224,14 +227,250 @@ function g2ml_workflowCheck(array $options): array
 }
 
 /**
+ * Read the list in an update_keys.php WITHOUT running it, for a copy of the
+ * file taken from an earlier release. Only a plain written-out list is
+ * understood: "return [ ... ];" holding lists, quoted text, true and false.
+ *
+ * @param  string $source  The file's text.
+ * @return array|null      The list, or null when it is written any other way.
+ */
+function g2ml_workflowParseKeyList(string $source): ?array
+{
+    $tokens = []; // The file's words, without spaces and comments.
+
+    // 📖 https://www.php.net/manual/en/function.token-get-all.php
+    foreach (token_get_all($source) as $token) // Split the text; nothing is run.
+    {
+        if (is_array($token) && in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) // Space or comment.
+        {
+            continue; // Skip it.
+        }
+
+        $tokens[] = $token; // Keep it.
+    }
+
+    $depth = 0; // How many "{" we are inside.
+    $start = null; // Where the list starts.
+
+    foreach ($tokens as $position => $token) // Find the file's own "return".
+    {
+        $text = $token; // A single character,
+
+        if (is_array($token)) // or a longer word.
+        {
+            $text = $token[1]; // Its text.
+        }
+
+        if ($text === '{') // Going in.
+        {
+            $depth = $depth + 1; // One deeper.
+        }
+        elseif ($text === '}') // Coming out.
+        {
+            $depth = $depth - 1; // One shallower.
+        }
+        elseif ($depth === 0 && is_array($token) && $token[0] === T_RETURN) // The list is handed back here.
+        {
+            if ($start !== null) // A second one: which counts is not clear.
+            {
+                return null; // Refused.
+            }
+
+            $start = $position + 1; // The list follows.
+        }
+    }
+
+    if ($start === null) // Nothing is handed back.
+    {
+        return null; // Refused.
+    }
+
+    $position = $start; // Read from here.
+    $value    = g2ml_workflowParseLiteral($tokens, $position); // The list.
+
+    if ($value === null || !is_array($value[0]) || !isset($tokens[$position]) || $tokens[$position] !== ';') // Not a list ending in ";".
+    {
+        return null; // Refused.
+    }
+
+    return $value[0]; // The list.
+}
+
+/**
+ * One written-out value for g2ml_workflowParseKeyList(): a list, quoted text,
+ * true or false.
+ *
+ * @param  array $tokens    The file's words.
+ * @param  int   $position  Where to read; moved past the value.
+ * @return array|null       [the value], or null when it is anything else.
+ */
+function g2ml_workflowParseLiteral(array $tokens, int &$position): ?array
+{
+    if (!isset($tokens[$position])) // Cut short.
+    {
+        return null; // Refused.
+    }
+
+    $token = $tokens[$position]; // The next word.
+    $position = $position + 1; // Past it.
+
+    if (is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING) // Quoted text.
+    {
+        $inside = substr($token[1], 1, -1); // Without the quotes.
+
+        if ($token[1][0] === "'") // Single quotes: only \' and \\ are special.
+        {
+            return [strtr($inside, ['\\\\' => '\\', "\\'" => "'"])]; // The text.
+        }
+
+        return [stripcslashes($inside)]; // Double quotes, with nothing to fill in.
+    }
+
+    if (is_array($token) && $token[0] === T_STRING && in_array(strtolower($token[1]), ['true', 'false'], true)) // Yes or no.
+    {
+        return [strtolower($token[1]) === 'true']; // The value.
+    }
+
+    if ($token !== '[') // Anything else: a constant, a sum, a function call.
+    {
+        return null; // Refused.
+    }
+
+    $list = []; // The entries.
+
+    while (isset($tokens[$position]) && $tokens[$position] !== ']') // Each entry.
+    {
+        $first = g2ml_workflowParseLiteral($tokens, $position); // A value, or a name.
+
+        if ($first === null) // Not understood.
+        {
+            return null; // Refused.
+        }
+
+        if (isset($tokens[$position]) && is_array($tokens[$position]) && $tokens[$position][0] === T_DOUBLE_ARROW) // It was a name.
+        {
+            $position = $position + 1; // Past "=>".
+            $second   = g2ml_workflowParseLiteral($tokens, $position); // Its value.
+
+            if ($second === null || !is_string($first[0])) // Not understood.
+            {
+                return null; // Refused.
+            }
+
+            $list[$first[0]] = $second[0]; // Named entry.
+        }
+        else
+        {
+            $list[] = $first[0]; // Plain entry.
+        }
+
+        if (isset($tokens[$position]) && $tokens[$position] === ',') // More may follow.
+        {
+            $position = $position + 1; // Past the comma.
+        }
+        elseif (!isset($tokens[$position]) || $tokens[$position] !== ']') // Something else.
+        {
+            return null; // Refused.
+        }
+    }
+
+    if (!isset($tokens[$position])) // No closing bracket.
+    {
+        return null; // Refused.
+    }
+
+    $position = $position + 1; // Past "]".
+
+    return [$list]; // The list.
+}
+
+/**
+ * Would the copies already out there accept this key? It must be usable in the
+ * update_keys.php of the last release of every channel in the published list.
+ *
+ * Without this, one commit that changes both the secret and the key list would
+ * make releases no existing copy accepts, and updates would stop without a word.
+ *
+ * @param  string $repo      The repository's top folder.
+ * @param  string $previous  Folder holding the published channel list.
+ * @param  string $keysFile  web/_functions/update_keys.php of this commit.
+ * @param  string $keyId     The signing key's ID.
+ * @return array  A result.
+ */
+function g2ml_workflowCheckKeyAtReleases(string $repo, string $previous, string $keysFile, string $keyId): array
+{
+    $list = g2ml_workflowReadChannels($previous, $keysFile); // The published list, checked.
+
+    if (!$list['ok']) // Cannot be trusted.
+    {
+        return $list; // With the reason.
+    }
+
+    $path = 'web/_functions/update_keys.php'; // Where the keys live.
+
+    foreach ($list['data']['index']['channels'] as $channel => $entry) // Each channel.
+    {
+        if ($entry === null) // Nothing released there.
+        {
+            continue; // Nothing to check.
+        }
+
+        $tag     = g2ml_releaseTagName($entry['version'], $entry['build']); // That release.
+        $listing = g2ml_releaseGit($repo, ['ls-tree', '--name-only', 'refs/tags/' . $tag, '--', $path]); // Had it the file?
+
+        if ($listing === null) // No such tag, or Git failed.
+        {
+            return g2ml_updateRefusal('sign-key-old-release', 'The channel list names ' . $tag . ', but that tag cannot be read, so the signing key cannot be checked against it.'); // Refused.
+        }
+
+        if (trim($listing) === '') // A release from before there were keys.
+        {
+            continue; // Nothing to check.
+        }
+
+        $source  = g2ml_releaseGit($repo, ['show', 'refs/tags/' . $tag . ':' . $path]); // Its text.
+        $entries = null; // Its list.
+
+        if ($source !== null) // Read.
+        {
+            $entries = g2ml_workflowParseKeyList($source); // Without running it.
+        }
+
+        if ($entries === []) // It trusted no key, so it can take no update whatever signs it.
+        {
+            continue; // Nothing to protect.
+        }
+
+        $checked = g2ml_updateValidateKeys($entries); // The same rules a copy applies.
+
+        if (!$checked['ok']) // Unreadable.
+        {
+            return g2ml_updateRefusal('sign-key-old-release', 'update_keys.php of ' . $tag . ' cannot be read, so the signing key cannot be checked against it.'); // Refused.
+        }
+
+        $keys = $checked['data']['keys']; // By ID.
+
+        if (!isset($keys[$keyId]) || g2ml_updateKeyState($keys[$keyId], time()) !== 'usable') // Those copies would refuse.
+        {
+            return g2ml_updateRefusal('sign-key-old-release', 'Copies running ' . $tag . ' (the newest ' . $channel . ' release) do not trust the signing key ' . $keyId . ', so they would never update again. Release a version that adds the new key, signed with the old one, first.'); // Refused.
+        }
+    }
+
+    return g2ml_updateResult(true, '', 'The copies already released trust this key.'); // Passed.
+}
+
+/**
  * The ID of the signing key, after checking that copies would trust it: it must
- * be listed, and usable today, in this code's update_keys.php.
+ * be listed, and usable today, in this code's update_keys.php and in that of
+ * the releases named in the published channel list.
  *
  * @param  string $keysFile  web/_functions/update_keys.php.
  * @param  string $keyText   The secret key. Never printed or returned.
+ * @param  string $previous  Folder holding the published channel list, or ''.
+ * @param  string $repo      The repository's top folder ('' with no list).
  * @return array  A result. When ok, data['keyId'].
  */
-function g2ml_workflowKeyId(string $keysFile, string $keyText): array
+function g2ml_workflowKeyId(string $keysFile, string $keyText, string $previous = '', string $repo = ''): array
 {
     if ($keyText === '') // The secret is not set.
     {
@@ -245,7 +484,8 @@ function g2ml_workflowKeyId(string $keysFile, string $keyText): array
         return g2ml_updateRefusal('sign-key', 'The secret key is not in the form release-keygen.php writes.'); // Refused.
     }
 
-    $checked = g2ml_updateValidateKeys(g2ml_updateReadKeyFile($keysFile)); // The public keys copies trust.
+    $written = g2ml_updateReadKeyFile($keysFile); // The public keys copies trust.
+    $checked = g2ml_updateValidateKeys($written); // Is the list sound?
 
     if (!$checked['ok']) // The list is missing or broken.
     {
@@ -257,6 +497,23 @@ function g2ml_workflowKeyId(string $keysFile, string $keyText): array
     if (!isset($keys[$key['id']]) || g2ml_updateKeyState($keys[$key['id']], time()) !== 'usable') // Copies would refuse it.
     {
         return g2ml_updateRefusal('sign-key-not-trusted', 'The signing key (' . $key['id'] . ') is not listed as usable in web/_functions/update_keys.php, so no copy would accept the release.'); // Refused.
+    }
+
+    // Later releases read this file from its tag without running it, so it must
+    // be written in the form that reading understands.
+    if (g2ml_workflowParseKeyList((string) file_get_contents($keysFile)) !== $written) // Written some other way.
+    {
+        return g2ml_updateRefusal('keys-invalid', 'update_keys.php must hand back a plain written-out list (quoted text, true and false only).'); // Refused.
+    }
+
+    if ($previous !== '') // Releases are already out.
+    {
+        $old = g2ml_workflowCheckKeyAtReleases($repo, $previous, $keysFile, $key['id']); // Would their copies accept it?
+
+        if (!$old['ok']) // No.
+        {
+            return $old; // With the reason.
+        }
     }
 
     return g2ml_updateResult(true, '', 'The signing key is trusted.', ['keyId' => $key['id']]); // Public fact only.

@@ -981,8 +981,12 @@ GitHub upload above is unaffected.
 
 1. `php scripts/release-keygen.php --secret-file=$HOME/g2ml-release.key` makes the key. The secret half goes only to
    that file.
-2. In **Settings → Environments**, make an environment called `release` and allow only the branches `main`,
-   `release-candidate`, `beta` and `alpha`.
+2. In **Settings → Environments**, make an environment called `release`. Set **both** of these:
+   - **Required reviewers: yourself.** Without this rule the key has no real protection: any workflow run on an allowed
+     branch that names the environment is handed the key at once, so anyone who can get a workflow onto one of those
+     branches could read it. With it, nothing gets the key until you press Approve. It is free because the repository
+     is public; if the repository is made private, check that the plan still offers it.
+   - **Deployment branches: only** `main`, `release-candidate`, `beta` and `alpha`.
 3. Put the secret key into that environment, not into the repository secrets:
    `gh secret set G2ML_RELEASE_SECRET_KEY --env release < $HOME/g2ml-release.key`. Keep a safe copy somewhere private,
    then delete the file.
@@ -1001,17 +1005,38 @@ The run stops if anything disagrees: another branch, a commit that is no longer 
 that differs from the code, a build number already used, or a commit that does not come after the last release of the
 same channel. The tag is `v<version>+build<N>`.
 
+Each run waits for your approval before the build job starts. If the branch moves while it waits, the run stops; start
+a new one.
+
 The release carries the zip, `release-manifest.json`, its `.sig`, and a copy of the signed channel list. The newest
 version in each channel is in `channels.json` and `channels.json.sig` on the release tagged `update-index`.
 
 ### When a run fails
 
 - **A draft release was left behind:** nothing was published. Delete the draft, then start a new run.
-- **The release is published but the channel list was not updated:** download `channels.json` and `channels.json.sig`
-  from that release and put them on `update-index` with `gh release upload update-index channels.json channels.json.sig
-  --clobber`.
+- **The release is published but the channel list was not updated, or only one of its two files was** (the run says it
+  "does not match what was signed"): until repaired, copies refuse the list and report that they cannot check for
+  updates. Both files are also on the release just published. Download them and put the pair back:
+
+  ```bash
+  gh release download 'v1.0.0+build2' --pattern channels.json --pattern channels.json.sig --dir repair
+  gh release upload update-index repair/channels.json repair/channels.json.sig --clobber
+  ```
+
+  Use the failed run's own tag. Never mix a `channels.json` from one release with a `.sig` from another.
 - **The channel list is lost:** tick "start_channel_list" on the next run. The other channels show nothing until they
   are next released.
+
+### Known limits
+
+- **A channel branch that was reset or force-pushed cannot release again.** The run refuses a commit that does not come
+  after the channel's last release, and there is no override. Bring that release's commit back into the branch (merge
+  it) instead.
+- **A new signing key needs a release on every channel first.** The key must be trusted by the last release of each
+  channel in the published list. Add the new key beside the old one, release every channel that has one (signed with
+  the old key), and only then change the secret.
+- **If the old key is lost, that check can never pass.** The only way past is to delete the `update-index` release and
+  tick "start_channel_list". Copies must then get the new key by the GitHub upload.
 
 The paths that are never uploaded or put in a release are in `web/_functions/protected_paths.txt`. Change them there
 only. They include `.env` files.

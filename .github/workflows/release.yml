@@ -180,7 +180,13 @@ jobs:
           G2ML_RELEASE_SECRET_KEY: ${{ secrets.G2ML_RELEASE_SECRET_KEY }}
         run: |
           set -euo pipefail
-          php scripts/release-workflow.php key-id >> "${GITHUB_OUTPUT}"
+          # The key must also be trusted by the releases already published.
+          PREVIOUS=""
+          if [ -f "${RUNNER_TEMP}/out/previous/channels.json" ]
+          then
+              PREVIOUS="${RUNNER_TEMP}/out/previous"
+          fi
+          php scripts/release-workflow.php key-id "--previous=${PREVIOUS}" >> "${GITHUB_OUTPUT}"
 
       - name: Build the release from this commit
         env:
@@ -358,6 +364,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.build.outputs.commit }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BUILD: ${{ needs.build.outputs.build }}
         run: |
           set -euo pipefail
           FILES="${RUNNER_TEMP}/out/release"
@@ -369,6 +377,20 @@ jobs:
               gh release create update-index --repo "${GITHUB_REPOSITORY}" --target "${COMMIT}" --prerelease --latest=false \
                   --title "Update channel list" --notes "The signed list the site's update check reads. Do not delete." \
                   "${FILES}/channels.json" "${FILES}/channels.json.sig"
+          fi
+
+          # The two files go up one at a time, so read back what GitHub now
+          # holds and check it as a copy of the site would.
+          UPLOADED="${RUNNER_TEMP}/uploaded"
+          mkdir -p "${UPLOADED}"
+          cp "${FILES}"/*.zip "${FILES}/release-manifest.json" "${FILES}/release-manifest.json.sig" "${UPLOADED}/"
+          if ! { gh release download update-index --repo "${GITHUB_REPOSITORY}" --dir "${UPLOADED}" --pattern channels.json --pattern channels.json.sig \
+              && php scripts/release-workflow.php verify "--folder=${UPLOADED}" "--version=${VERSION}" "--build=${BUILD}" "--commit=${COMMIT}" \
+              && cmp "${FILES}/channels.json" "${UPLOADED}/channels.json" \
+              && cmp "${FILES}/channels.json.sig" "${UPLOADED}/channels.json.sig"; }
+          then
+              echo "::error::The published channel list does not match what was signed. The release itself is published. Repair the list: docs/DEPLOYMENT.md, \"When a run fails\"."
+              exit 1
           fi
 
       - name: Release summary
