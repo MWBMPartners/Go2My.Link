@@ -44,7 +44,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -106,8 +115,10 @@ function g2ml_requestDataExport(int $userUID): array
         return ['success' => false, 'error' => g2ml_dataDownloadsRefusedText()];
     }
 
+    // Open the database connection.
     $db = getDB();
 
+    // Report when the database is not available.
     if ($db === null)
     {
         return ['success' => false, 'error' => 'Database unavailable'];
@@ -124,6 +135,7 @@ function g2ml_requestDataExport(int $userUID): array
     $existing = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
+    // Refuse when an export is already waiting or being made for this person.
     if ($existing !== null)
     {
         return ['success' => false, 'error' => 'An export request is already in progress'];
@@ -195,6 +207,7 @@ function g2ml_requestDataExport(int $userUID): array
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_query.php';
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'analytics.php';
 
+        // Read which organisation the person belongs to.
         $sql  = "SELECT `orgHandle` FROM `tblUsers` WHERE `userUID` = ?";
         $stmt = $db->prepare($sql);
         $stmt->bind_param('i', $userUID);
@@ -212,9 +225,11 @@ function g2ml_requestDataExport(int $userUID): array
             $planOrgHandle = (string) $orgRow['orgHandle'];
         }
 
+        // Work out how far back their click statistics may go, on their organisation's plan.
         $windowDays  = g2ml_analyticsWindowDays($planOrgHandle, $userUID);
         $clicksSince = g2ml_analyticsEarliestAllowed($windowDays, time());
 
+        // Add their short links, with click counts from that date on.
         $userData['short_urls'] = g2ml_exportShortLinks($db, $userUID, $clicksSince);
 
         // Gather consent records
@@ -351,6 +366,7 @@ function g2ml_requestDataExport(int $userUID): array
                 return ['success' => false, 'error' => __('export.error_write')];
             }
 
+            // Report that the export file could not be saved, using the translated words when the translator is loaded.
             return ['success' => false, 'error' => 'Your export file could not be saved, so it is not ready. Please try again. If this keeps happening, please contact us.'];
         }
 
@@ -369,6 +385,7 @@ function g2ml_requestDataExport(int $userUID): array
             $expiryHours = 48;
         }
 
+        // Work out when the download stops being available.
         $expiresAt   = date('Y-m-d H:i:s', strtotime("+{$expiryHours} hours"));
 
         // Create request record
@@ -396,13 +413,22 @@ function g2ml_requestDataExport(int $userUID): array
         if (function_exists('g2ml_sendEmail') && $userData['profile'] !== null)
         {
             $email = $userData['profile']['email'];
-            g2ml_sendEmail($email, 'Your Data Export is Ready', 'data_export_ready', [
-                'displayName' => $userData['profile']['displayName'] ?? $userData['profile']['firstName'],
+            if (isset($userData['profile']['displayName'])) // The person has a display name.
+            {
+                $exportGreetingName = $userData['profile']['displayName']; // Greet them by it.
+            }
+            else // No display name stored.
+            {
+                $exportGreetingName = $userData['profile']['firstName']; // Greet them by first name instead.
+            }
+            g2ml_sendEmail($email, 'Your Data Export is Ready', 'data_export_ready', [ // Tell them the export is ready.
+                'displayName' => $exportGreetingName,
                 'downloadURL' => g2ml_currentSiteURL('admin', '/privacy/export?download=' . $requestUID),
                 'expiryHours' => $expiryHours,
             ]);
         }
 
+        // Write the request to the activity log when the logger is loaded.
         if (function_exists('logActivity'))
         {
             logActivity('data_export_requested', 'success', null, [
@@ -411,6 +437,7 @@ function g2ml_requestDataExport(int $userUID): array
             ]);
         }
 
+        // Report success with the number of the request.
         return ['success' => true, 'requestUID' => $requestUID];
     }
     catch (\Throwable $e)
@@ -424,6 +451,7 @@ function g2ml_requestDataExport(int $userUID): array
             g2ml_removeExportFile($unrecordedFile);
         }
 
+        // Tell the caller the export failed, without showing the cause.
         return ['success' => false, 'error' => 'Export failed. Please try again later.'];
     }
 }
@@ -746,32 +774,59 @@ function g2ml_isExportRequestDownloadable(array|null|false $requestRow): bool
         return false;
     }
 
-    if (($requestRow['status'] ?? '') !== 'completed')
+    if (isset($requestRow['status'])) // The request has a status.
+    {
+        $requestStatus = $requestRow['status']; // Use it.
+    }
+    else // No status stored.
+    {
+        $requestStatus = ''; // Treat it as not completed.
+    }
+    if ($requestStatus !== 'completed')
     {
         return false;
     }
 
-    $exportFilePath = $requestRow['exportFilePath'] ?? null;
+    if (isset($requestRow['exportFilePath'])) // The request names its export file.
+    {
+        $exportFilePath = $requestRow['exportFilePath']; // Use it.
+    }
+    else // No file recorded.
+    {
+        $exportFilePath = null; // Treat it as none.
+    }
 
+    // A file name that is not text, or is empty, cannot be downloaded.
     if (!is_string($exportFilePath) || $exportFilePath === '')
     {
         return false;
     }
 
-    $exportExpiresAt = $requestRow['exportExpiresAt'] ?? null;
+    if (isset($requestRow['exportExpiresAt'])) // The request records when the export expires.
+    {
+        $exportExpiresAt = $requestRow['exportExpiresAt']; // Use it.
+    }
+    else // No expiry recorded.
+    {
+        $exportExpiresAt = null; // Treat it as none.
+    }
 
+    // An expiry time that is not text, or is empty, cannot be downloaded.
     if (!is_string($exportExpiresAt) || $exportExpiresAt === '')
     {
         return false;
     }
 
+    // Read the expiry time as a point in time.
     $expiryTimestamp = strtotime($exportExpiresAt);
 
+    // An expiry time that cannot be read is not downloadable.
     if ($expiryTimestamp === false)
     {
         return false;
     }
 
+    // An export that has expired is not downloadable.
     if ($expiryTimestamp <= time())
     {
         return false;
@@ -826,10 +881,12 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
     $requestUID     = (int) $requestRow['requestUID'];
     $exportFilePath = (string) $requestRow['exportFilePath'];
 
+    // Work out the real, resolved paths of the exports folder and of the file.
     $exportsDirectory     = G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports';
     $realExportsDirectory = realpath($exportsDirectory);
     $realFilePath         = realpath($exportFilePath);
 
+    // When either path does not exist, log it, send the person to the error page and stop.
     if ($realExportsDirectory === false || $realFilePath === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_streamExportDownload — export file missing on disk for requestUID ' . $requestUID);
@@ -837,8 +894,10 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
         return;
     }
 
+    // The exports folder as a prefix, ending in a separator.
     $confinedPrefix = $realExportsDirectory . DIRECTORY_SEPARATOR;
 
+    // When the file is not inside the exports folder, log it, send the person to the error page and stop.
     if (strncmp($realFilePath, $confinedPrefix, strlen($confinedPrefix)) !== 0)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_streamExportDownload — exportFilePath escapes the exports directory for requestUID ' . $requestUID);
@@ -857,6 +916,7 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
         return;
     }
 
+    // Write the download to the activity log when the logger is loaded.
     if (function_exists('logActivity'))
     {
         logActivity('data_export_downloaded', 'success', null, [
@@ -865,8 +925,10 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
         ]);
     }
 
+    // The name the browser saves the file under.
     $downloadFilename = 'go2mylink-data-export-' . $requestUID . '.json';
 
+    // Send the headers that make the browser save the file, and keep it out of caches.
     header('Content-Type: application/json; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $downloadFilename . '"');
     header('Content-Length: ' . (string) filesize($realFilePath));
@@ -884,6 +946,7 @@ function g2ml_streamExportDownload(array $requestRow, int $userUID): void
     // Close the file.
     fclose($exportHandle);
 
+    // End the request, because the file has been sent.
     exit;
 }
 
@@ -909,14 +972,17 @@ function g2ml_handleDataExportDownloadRequest(): void
 {
     requireAuth();
 
+    // Find who is signed in.
     $currentUser = getCurrentUser();
 
+    // Send anyone not signed in to the error page.
     if ($currentUser === null)
     {
         g2ml_redirectExportDownloadError();
         return;
     }
 
+    // The signed-in person's number.
     $userUID = (int) $currentUser['userUID'];
 
     // A test copy hands out no files either (#371); the page it goes back to says why.
@@ -930,35 +996,43 @@ function g2ml_handleDataExportDownloadRequest(): void
         exit;
     }
 
+    // Start with no request number.
     $rawRequestUID = '';
 
+    // Take the request number from the address when it is given as text.
     if (isset($_GET['download']) && is_string($_GET['download']))
     {
         $rawRequestUID = $_GET['download'];
     }
 
+    // Send the person to the error page when the number is empty or not made only of digits.
     if ($rawRequestUID === '' || !ctype_digit($rawRequestUID))
     {
         g2ml_redirectExportDownloadError();
         return;
     }
 
+    // The request number as a whole number.
     $requestUID = (int) $rawRequestUID;
 
+    // Send the person to the error page when the number is not above zero.
     if ($requestUID <= 0)
     {
         g2ml_redirectExportDownloadError();
         return;
     }
 
+    // Find the request, but only if it belongs to this person.
     $requestRow = g2ml_findExportRequestForDownload($requestUID, $userUID);
 
+    // Send the person to the error page unless the export can still be downloaded.
     if (!g2ml_isExportRequestDownloadable($requestRow))
     {
         g2ml_redirectExportDownloadError();
         return;
     }
 
+    // Send the file to the person.
     g2ml_streamExportDownload($requestRow, $userUID);
 }
 
@@ -971,8 +1045,10 @@ function g2ml_handleDataExportDownloadRequest(): void
 // 📖 Reference: docs/decisions/D-021-kept-links-one-choice.md
 // ============================================================================
 
+// The link choice used when none is given: switch the links off.
 const G2ML_LINK_CHOICE_DEFAULT = 'off';
 
+// Every link choice that is allowed.
 const G2ML_LINK_CHOICES = ['off', '30_days', '90_days', '1_year', 'forever'];
 
 /**
@@ -1019,11 +1095,13 @@ function g2ml_linkChoiceSummary(string $linkChoice): string
         'forever' => 'Your short links keep working for ever. A link with its own expiry date still stops on that date.',
     ];
 
+    // Describe the default choice when the one given is not a known choice.
     if (!g2ml_isValidLinkChoice($linkChoice))
     {
         $linkChoice = G2ML_LINK_CHOICE_DEFAULT;
     }
 
+    // Use the translated sentence when the translator is loaded.
     if (function_exists('__'))
     {
         return __('delete.links_summary_' . $linkChoice);
@@ -1080,18 +1158,22 @@ function g2ml_applyLinkChoiceOnErasure(mysqli $db, int $userUID, string $linkCho
 {
     $theirOwnLink = G2ML_ERASURE_THEIR_OWN_LINK_SQL;
 
+    // The time added to the end date for each timed choice.
     $periods = [
         '30_days' => 'INTERVAL 30 DAY',
         '90_days' => 'INTERVAL 90 DAY',
         '1_year'  => 'INTERVAL 1 YEAR',
     ];
 
+    // Start with no statement to run.
     $sql = null;
 
+    // For a timed choice, give each of the person's own live links an end date that many days or years from now, unless it ends sooner already.
     if (isset($periods[$linkChoice]))
     {
         $newEnd = 'DATE_ADD(UTC_TIMESTAMP(), ' . $periods[$linkChoice] . ')';
 
+        // The statement that sets the end dates, using the same end date in both places.
         $sql = "UPDATE `tblShortURLs` AS `s`
                 SET `s`.`endDate` = " . $newEnd . "
                 WHERE `s`.`createdByUserUID` = ?
@@ -1109,6 +1191,7 @@ function g2ml_applyLinkChoiceOnErasure(mysqli $db, int $userUID, string $linkCho
                   AND " . $theirOwnLink;
     }
 
+    // Run the statement when there is one.
     if ($sql !== null)
     {
         $stmt = $db->prepare($sql);
@@ -1189,11 +1272,14 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
             return ['success' => false, 'error' => __('delete.links_error_invalid')];
         }
 
+        // Report that the link choice must be one of the allowed ones.
         return ['success' => false, 'error' => 'Please choose what should happen to your short links.'];
     }
 
+    // Open the database connection.
     $db = getDB();
 
+    // Report when the database is not available.
     if ($db === null)
     {
         return ['success' => false, 'error' => 'Database unavailable'];
@@ -1217,6 +1303,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
         return ['success' => false, 'error' => 'Request failed. Please try again later.'];
     }
 
+    // When the person is the only member of an organisation and gave an answer, check that the answer is allowed.
     if ($soleOrganisation !== null && $orgChoice !== null)
     {
         if (!g2ml_isValidOrgChoice($orgChoice))
@@ -1226,6 +1313,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
                 return ['success' => false, 'error' => __('delete.org_error_invalid')];
             }
 
+            // Plain English for the same refusal.
             return ['success' => false, 'error' => 'Please choose what should happen to your organisation\'s details.'];
         }
 
@@ -1257,6 +1345,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
     $existing = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
+    // Refuse when a deletion request is already waiting.
     if ($existing !== null)
     {
         return ['success' => false, 'error' => 'A deletion request is already pending'];
@@ -1302,6 +1391,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
             $stmt->bind_param('isss', $userUID, $reason, $linkChoice, $storedOrgChoice);
         }
 
+        // Run the save and keep the number of the new request.
         $stmt->execute();
         $requestUID = $stmt->insert_id;
         $stmt->close();
@@ -1313,8 +1403,16 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
 
             if ($user !== null)
             {
-                g2ml_sendEmail($user['email'], 'Data Deletion Request Received', 'data_deletion_requested', [
-                    'displayName' => $user['displayName'] ?? $user['firstName'],
+                if (isset($user['displayName'])) // The person has a display name.
+                {
+                    $deletionGreetingName = $user['displayName']; // Greet them by it.
+                }
+                else // No display name stored.
+                {
+                    $deletionGreetingName = $user['firstName']; // Greet them by first name instead.
+                }
+                g2ml_sendEmail($user['email'], 'Data Deletion Request Received', 'data_deletion_requested', [ // Confirm the request.
+                    'displayName' => $deletionGreetingName,
                     'graceDays'   => $graceDays,
                     'cancelURL'   => g2ml_currentSiteURL('admin', '/privacy/delete?cancel=' . $requestUID),
                     'linkChoiceText' => g2ml_linkChoiceSummary($linkChoice),
@@ -1322,6 +1420,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
             }
         }
 
+        // Write the request to the activity log when the logger is loaded.
         if (function_exists('logActivity'))
         {
             logActivity('data_deletion_requested', 'success', null, [
@@ -1330,6 +1429,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
             ]);
         }
 
+        // Report success with the request number, the waiting days and whether the organisation answer was kept. Any unexpected error is logged and reported without showing the cause.
         return ['success' => true, 'requestUID' => $requestUID, 'graceDays' => $graceDays, 'orgChoiceNotStored' => $orgChoiceNotStored];
     }
     catch (\Throwable $e)
@@ -1363,6 +1463,7 @@ const G2ML_ERASED_EMAIL_DOMAIN = '@anonymised.go2my.link';
  */
 const G2ML_ORG_CHOICES = ['remove', 'keep'];
 
+// The organisation choice used when none is given: remove the details.
 const G2ML_ORG_CHOICE_DEFAULT = 'remove';
 
 /**
@@ -1724,11 +1825,13 @@ function g2ml_orgChoiceSummary(string $orgChoice): string
         'keep'   => 'Your organisation\'s details are kept when your account is erased.',
     ];
 
+    // Describe the default choice when the one given is not a known choice.
     if (!g2ml_isValidOrgChoice($orgChoice))
     {
         $orgChoice = G2ML_ORG_CHOICE_DEFAULT;
     }
 
+    // Use the translated sentence when the translator is loaded.
     if (function_exists('__'))
     {
         return __('delete.org_summary_' . $orgChoice);
@@ -1928,20 +2031,25 @@ function g2ml_erasureSearchTerms(string $email): array
 {
     $email = strtolower(trim($email));
 
+    // An empty address, or one with no @, gives nothing to search for.
     if ($email === '' || strpos($email, '@') === false)
     {
         return [];
     }
 
+    // An address already replaced by the erased stand-in gives nothing to search for.
     if (str_ends_with($email, G2ML_ERASED_EMAIL_DOMAIN))
     {
         return [];
     }
 
+    // Search for the address as typed first.
     $terms = [$email];
 
+    // The same address as it appears inside a web address, where the @ is written %40.
     $encoded = strtolower(rawurlencode($email));
 
+    // Search for that form as well when it differs.
     if ($encoded !== $email)
     {
         $terms[] = $encoded;
@@ -1972,6 +2080,7 @@ function g2ml_erasureByteBefore(string $text, int $position): array
         return [null, 0, false];
     }
 
+    // When the three characters before are a %XX code, return the character it stands for, where it starts, and that it was a code.
     if ($position >= 3 && $text[$position - 3] === '%' && ctype_xdigit(substr($text, $position - 2, 2)))
     {
         return [(int) hexdec(substr($text, $position - 2, 2)), $position - 3, true];
@@ -1992,11 +2101,13 @@ function g2ml_erasureByteAfter(string $text, int $position): array
 {
     $length = strlen($text);
 
+    // At the end of the text there is nothing after.
     if ($position >= $length)
     {
         return [null, $length];
     }
 
+    // When a %XX code starts here, return the character it stands for and the position after it.
     if ($text[$position] === '%' && $position + 2 < $length && ctype_xdigit(substr($text, $position + 1, 2)))
     {
         return [(int) hexdec(substr($text, $position + 1, 2)), $position + 3];
@@ -2045,18 +2156,22 @@ function g2ml_erasureCharacterKind(int $byte, bool $writtenAsItself, string $mod
         return 'name';
     }
 
+    // The character as text.
     $character = chr($byte);
 
+    // Letters and digits are name characters.
     if (ctype_alnum($character))
     {
         return 'name';
     }
 
+    // The apostrophe is a soft character in every mode.
     if ($character === "'")
     {
         return 'soft';
     }
 
+    // A character written as itself in the %40 form of an address: some are name characters, the rest cannot be part of one.
     if ($writtenAsItself && $mode === 'encoded')
     {
         if (strpos('._~-!*', $character) !== false)
@@ -2064,9 +2179,11 @@ function g2ml_erasureCharacterKind(int $byte, bool $writtenAsItself, string $mod
             return 'name';
         }
 
+        // Anything else cannot be part of an address name.
         return 'other';
     }
 
+    // A character written as itself in a web address: some are soft, some are name characters, the rest cannot be part of one.
     if ($writtenAsItself && $mode === 'web')
     {
         if (strpos('+=/', $character) !== false)
@@ -2074,14 +2191,17 @@ function g2ml_erasureCharacterKind(int $byte, bool $writtenAsItself, string $mod
             return 'soft';
         }
 
+        // These characters are name characters in a web address.
         if (strpos('!$%*^_`{|}~.-', $character) !== false)
         {
             return 'name';
         }
 
+        // Anything else cannot be part of an address name.
         return 'other';
     }
 
+    // In ordinary text these characters are name characters.
     if (strpos('!#$%&*+/=?^_`{|}~.-', $character) !== false)
     {
         return 'name';
@@ -2110,25 +2230,31 @@ function g2ml_erasureBoundaryBefore(string $text, int $position, string $mode): 
 {
     $before = g2ml_erasureByteBefore($text, $position);
 
+    // Nothing before the address means it may start here.
     if ($before[0] === null)
     {
         return true;
     }
 
+    // What kind of character comes just before.
     $kind = g2ml_erasureCharacterKind($before[0], !$before[2], $mode);
 
+    // A name character before it means this is part of another address.
     if ($kind === 'name')
     {
         return false;
     }
 
+    // A character that cannot be part of a name means the address may start here.
     if ($kind === 'other')
     {
         return true;
     }
 
+    // A soft character: look at the one before it.
     $further = g2ml_erasureByteBefore($text, $before[1]);
 
+    // Nothing before the soft character means the address may start here.
     if ($further[0] === null)
     {
         return true;
@@ -2151,6 +2277,7 @@ function g2ml_erasureIsDomainByte(int $byte): bool
         return true;
     }
 
+    // The character as text.
     $character = chr($byte);
 
     return (ctype_alnum($character) || $character === '-');
@@ -2170,20 +2297,24 @@ function g2ml_erasureBoundaryAfter(string $text, int $position): bool
 {
     $after = g2ml_erasureByteAfter($text, $position);
 
+    // Nothing after the address means it ends here.
     if ($after[0] === null)
     {
         return true;
     }
 
+    // A domain character straight after means the domain goes on, so it is another address.
     if (g2ml_erasureIsDomainByte($after[0]))
     {
         return false;
     }
 
+    // A dot after the address may carry the domain on, so look at what follows the dot.
     if ($after[0] === 0x2E)
     {
         $further = g2ml_erasureByteAfter($text, $after[1]);
 
+        // A domain character after the dot, other than a hyphen, means the domain goes on, so it is another address.
         if ($further[0] !== null && $further[0] !== 0x2D && g2ml_erasureIsDomainByte($further[0]))
         {
             return false;
@@ -2230,6 +2361,7 @@ function g2ml_erasureScrubText(string $text, array $searchTerms, bool $isWebAddr
             continue; // Next search word.
         }
 
+        // Choose how to read the characters around the match: %40 form, web address or ordinary text.
         if (strpos($searchTerm, '@') === false)
         {
             $mode = 'encoded';
@@ -2248,17 +2380,21 @@ function g2ml_erasureScrubText(string $text, array $searchTerms, bool $isWebAddr
         $copiedUpTo  = 0;
         $searchFrom  = 0;
 
+        // Look for each match in turn, from where the last one ended.
         while (true)
         {
             $found = strpos($lowerText, $searchTerm, $searchFrom);
 
+            // Stop when there are no more matches.
             if ($found === false)
             {
                 break;
             }
 
+            // Where this match ends.
             $end = $found + $termLength;
 
+            // Replace it only when it is a whole address on both sides; otherwise move on by one character.
             if (g2ml_erasureBoundaryBefore($text, $found, $mode) && g2ml_erasureBoundaryAfter($text, $end))
             {
                 $result     = $result . substr($text, $copiedUpTo, $found - $copiedUpTo) . G2ML_ERASED_PLACEHOLDER;
@@ -2271,6 +2407,7 @@ function g2ml_erasureScrubText(string $text, array $searchTerms, bool $isWebAddr
             }
         }
 
+        // Add the text after the last replacement.
         $text = $result . substr($text, $copiedUpTo);
     }
 
@@ -2294,6 +2431,7 @@ function g2ml_erasureFit(?string $text, int $limit, bool $countBytes = false): ?
         return null;
     }
 
+    // For a TEXT column the limit counts bytes.
     if ($countBytes)
     {
         if (strlen($text) <= $limit)
@@ -2301,9 +2439,11 @@ function g2ml_erasureFit(?string $text, int $limit, bool $countBytes = false): ?
             return $text;
         }
 
+        // Cut at a character boundary, so no character is split.
         return mb_strcut($text, 0, $limit, 'UTF-8');
     }
 
+    // For a VARCHAR column the limit counts characters.
     if (mb_strlen($text, 'UTF-8') <= $limit)
     {
         return $text;
@@ -2334,14 +2474,17 @@ function g2ml_erasureScrubJSONValue(mixed $value, array $searchTerms, bool &$cha
         $looksLikeWebAddress = (str_starts_with($value, '/') || strpos($value, '://') !== false);
         $scrubbed            = g2ml_erasureScrubText($value, $searchTerms, $looksLikeWebAddress);
 
+        // Note that this value changed.
         if ($scrubbed !== $value)
         {
             $changed = true;
         }
 
+        // Hand back the cleaned text.
         return $scrubbed;
     }
 
+    // Clean every item of a list.
     if (is_array($value))
     {
         foreach ($value as $key => $item)
@@ -2349,9 +2492,11 @@ function g2ml_erasureScrubJSONValue(mixed $value, array $searchTerms, bool &$cha
             $value[$key] = g2ml_erasureScrubJSONValue($item, $searchTerms, $changed);
         }
 
+        // Hand back the cleaned list.
         return $value;
     }
 
+    // Clean every property of an object.
     if ($value instanceof stdClass)
     {
         foreach (get_object_vars($value) as $key => $item)
@@ -2359,6 +2504,7 @@ function g2ml_erasureScrubJSONValue(mixed $value, array $searchTerms, bool &$cha
             $value->{$key} = g2ml_erasureScrubJSONValue($item, $searchTerms, $changed);
         }
 
+        // Hand back the cleaned object.
         return $value;
     }
 
@@ -2385,33 +2531,39 @@ function g2ml_erasureScrubJSONText(?string $json, array $searchTerms): ?string
         return null;
     }
 
+    // Read the text as JSON, clean every value and note whether any changed.
     try
     {
         $changed  = false;
         $decoded  = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
         $scrubbed = g2ml_erasureScrubJSONValue($decoded, $searchTerms, $changed);
 
+        // Return the original text when nothing changed, so the caller saves nothing.
         if (!$changed)
         {
             return $json;
         }
 
+        // Write the cleaned value back as JSON text.
         return json_encode($scrubbed, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     }
     catch (\JsonException $e)
     {
         $rawScrubbed = g2ml_erasureScrubText($json, $searchTerms);
 
+        // Text that is not JSON is cleaned as plain text; unchanged means nothing to save.
         if ($rawScrubbed === $json)
         {
             return $json;
         }
 
+        // Return the cleaned text when it is still valid JSON.
         if (json_validate($rawScrubbed, 2147483647))
         {
             return $rawScrubbed;
         }
 
+        // Otherwise return nothing, so the caller does not save broken JSON.
         return null;
     }
 }
@@ -2434,8 +2586,10 @@ function g2ml_erasureScrubPagePath(string $path, string $slug): string
         return $path;
     }
 
+    // The slug as it appears in a web address, made safe to use inside a pattern.
     $quotedSlug = preg_quote(rawurlencode($slug), '~');
 
+    // Replace the slug at the start of the path and in a slug= value, only when it is the whole slug.
     $scrubbed = preg_replace(
         [
             '~^/' . $quotedSlug . '(?=$|[/?#])~i',
@@ -2468,6 +2622,7 @@ function g2ml_erasureMentionCondition(string $textExpression, int $termCount): s
 {
     $conditions = [];
 
+    // Add one test for each search term.
     for ($index = 0; $index < $termCount; $index++)
     {
         $conditions[] = 'INSTR(LOWER(' . $textExpression . '), ?) > 0';
@@ -2505,11 +2660,13 @@ function g2ml_erasureRun(mysqli $db, string $sql, string $types = '', array $par
 {
     $stmt = $db->prepare($sql);
 
+    // Bind the values when there are any.
     if ($types !== '')
     {
         $stmt->bind_param($types, ...$params);
     }
 
+    // Run the statement and keep how many rows it changed.
     $stmt->execute();
     $affectedRows = (int) $stmt->affected_rows;
     $stmt->close();
@@ -2536,11 +2693,13 @@ function g2ml_erasureSelect(mysqli $db, string $sql, string $types = '', array $
 {
     $stmt = $db->prepare($sql);
 
+    // Bind the values when there are any.
     if ($types !== '')
     {
         $stmt->bind_param($types, ...$params);
     }
 
+    // Run the query and read every row.
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
@@ -2621,6 +2780,7 @@ function g2ml_erasureIsOwnSignedOutAction(string $logAction, ?string $logDataTex
         return false;
     }
 
+    // Read the logged data as JSON; data that cannot be read is not theirs.
     try
     {
         $logData = json_decode($logDataText, true, 512, JSON_THROW_ON_ERROR);
@@ -2630,6 +2790,7 @@ function g2ml_erasureIsOwnSignedOutAction(string $logAction, ?string $logDataTex
         return false;
     }
 
+    // Data that is not a list or object is not theirs.
     if (!is_array($logData))
     {
         return false;
@@ -2638,6 +2799,7 @@ function g2ml_erasureIsOwnSignedOutAction(string $logAction, ?string $logDataTex
     // The row may name the address itself (before #347) or its stand-in.
     $forms = array_merge([$email], g2ml_logEmailTokens($email)); // Every way it can be written.
 
+    // Theirs when the logged address or recipient is one of the forms of their address.
     foreach (['email', 'recipient'] as $key)
     {
         if (isset($logData[$key]) && is_string($logData[$key]) && in_array(mb_strtolower(trim($logData[$key]), 'UTF-8'), $forms, true))
@@ -2663,13 +2825,16 @@ function g2ml_erasureIsOwnSignedOutPage(?string $requestURL): bool
         return false;
     }
 
+    // Take the path part of the address.
     $path = parse_url($requestURL, PHP_URL_PATH);
 
+    // An address with no readable path is not one of theirs.
     if (!is_string($path))
     {
         return false;
     }
 
+    // Tidy the path: lower case, with a single slash at the front.
     $path = '/' . trim(strtolower($path), '/');
 
     return in_array($path, G2ML_ERASURE_OWN_SIGNED_OUT_PAGES, true);
@@ -2692,11 +2857,13 @@ function g2ml_erasurePageHistory(mysqli $db, int $userUID, array $currentPages):
 {
     $pages = [];
 
+    // Start with the pages they have now.
     foreach ($currentPages as $page)
     {
         $pages[(int) $page['pageUID']] = ['pageUID' => (int) $page['pageUID'], 'slug' => (string) $page['slug'], 'current' => true];
     }
 
+    // Read their page-management rows from the activity log.
     $rows = g2ml_erasureSelect(
         $db,
         "SELECT CAST(`logData` AS CHAR) AS `logDataText` FROM `tblActivityLog`
@@ -2705,6 +2872,7 @@ function g2ml_erasurePageHistory(mysqli $db, int $userUID, array $currentPages):
         [$userUID]
     );
 
+    // Go through the rows, skipping any whose data cannot be read.
     foreach ($rows as $row)
     {
         try
@@ -2716,25 +2884,31 @@ function g2ml_erasurePageHistory(mysqli $db, int $userUID, array $currentPages):
             continue;
         }
 
+        // Skip a row that does not name a page number.
         if (!is_array($logData) || !isset($logData['pageUID']) || !is_numeric($logData['pageUID']))
         {
             continue;
         }
 
+        // The page number in the row.
         $pageUID = (int) $logData['pageUID'];
 
+        // Skip a page already known.
         if (isset($pages[$pageUID]))
         {
             continue;
         }
 
+        // Start with no address.
         $slug = '';
 
+        // Take the address from the row when it has one.
         if (isset($logData['slug']) && is_string($logData['slug']))
         {
             $slug = $logData['slug'];
         }
 
+        // Remember the page as one that no longer exists.
         $pages[$pageUID] = ['pageUID' => $pageUID, 'slug' => $slug, 'current' => false];
     }
 
@@ -2766,6 +2940,7 @@ function g2ml_eraseMovedHistory(mysqli $db, int $userUID): void
         [$userUID]
     );
 
+    // Go through their moved rows, skipping any whose data cannot be read.
     foreach ($rows as $row)
     {
         try
@@ -2777,13 +2952,16 @@ function g2ml_eraseMovedHistory(mysqli $db, int $userUID): void
             continue;
         }
 
+        // Skip a row whose data is not a list or object.
         if (!is_array($logData))
         {
             continue;
         }
 
+        // Note whether anything in this row changes.
         $rowChanged = false;
 
+        // Replace each old identifier that holds a value.
         foreach (['logUser', 'custAPIKey', 'logReqIPHex', 'logReqData'] as $key)
         {
             if (isset($logData[$key]) && $logData[$key] !== '')
@@ -2793,6 +2971,7 @@ function g2ml_eraseMovedHistory(mysqli $db, int $userUID): void
             }
         }
 
+        // Save the row only when something changed.
         if ($rowChanged)
         {
             g2ml_erasureRun(
@@ -2818,6 +2997,7 @@ function g2ml_erasureLinkOwnership(mysqli $db, int $userUID): array
 {
     $ownership = ['own' => [], 'team' => []];
 
+    // Read their links and whether each one is their own or a team's.
     $rows = g2ml_erasureSelect(
         $db,
         "SELECT `s`.`shortCode`, `s`.`orgHandle`, (" . G2ML_ERASURE_THEIR_OWN_LINK_SQL . ") AS `isOwn`
@@ -2827,10 +3007,12 @@ function g2ml_erasureLinkOwnership(mysqli $db, int $userUID): array
         [$userUID, $userUID]
     );
 
+    // Sort each link into their own or a team's.
     foreach ($rows as $row)
     {
         $key = (string) $row['orgHandle'] . "\n" . (string) $row['shortCode'];
 
+        // A link is their own when the database says so; otherwise it is a team's.
         if ((int) $row['isOwn'] === 1)
         {
             $ownership['own'][$key] = true;
@@ -2888,6 +3070,7 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
     // person's own signed-out rows in step 4.
     $email = '';
 
+    // Use the first search term, the address as typed.
     if (count($searchTerms) > 0)
     {
         $email = $searchTerms[0];
@@ -2912,15 +3095,18 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
         [$userUID]
     );
 
+    // Go through the logged addresses of their links.
     foreach ($destinationRows as $destinationRow)
     {
         $key = (string) $destinationRow['orgHandle'] . "\n" . (string) $destinationRow['shortCode'];
 
+        // Leave the address in place for a team's link.
         if (isset($links['team'][$key]))
         {
             continue;
         }
 
+        // Remove the address from the row.
         g2ml_erasureRun(
             $db,
             "UPDATE `tblActivityLog` SET `destinationURL` = NULL WHERE `logUID` = ?",
@@ -2934,6 +3120,7 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
     $auditPlaceholders = implode(', ', array_fill(0, count(G2ML_ERASURE_AUDIT_ACTIONS), '?'));
     $auditTypes        = str_repeat('s', count(G2ML_ERASURE_AUDIT_ACTIONS));
 
+    // Rows of the kinds that must stay linked to them: clear the connection details and the web address but keep the link to them.
     g2ml_erasureRun(
         $db,
         "UPDATE `tblActivityLog` SET " . G2ML_ERASURE_ACTIVITY_IDENTITY_SET . ",
@@ -2943,6 +3130,7 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
         array_merge([$userUID], G2ML_ERASURE_AUDIT_ACTIONS)
     );
 
+    // All other rows with their userUID: clear the connection details and the web address and the link to them.
     g2ml_erasureRun(
         $db,
         "UPDATE `tblActivityLog` SET " . G2ML_ERASURE_ACTIVITY_IDENTITY_SET . ",
@@ -2959,6 +3147,7 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
         {
             $parts = explode("\n", $key, 2);
 
+            // Find the create-link rows for this link that were logged without a userUID.
             $createRows = g2ml_erasureSelect(
                 $db,
                 "SELECT `logUID` FROM `tblActivityLog`
@@ -2968,6 +3157,7 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
                 [$parts[1], $parts[0]]
             );
 
+            // Clear the connection details, and for their own links the address shortened as well.
             foreach ($createRows as $createRow)
             {
                 if ($whose === 'own')
@@ -2983,6 +3173,7 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
                             WHERE `logUID` = ?";
                 }
 
+                // Run the chosen statement for this row.
                 g2ml_erasureRun($db, $sql, 'i', [(int) $createRow['logUID']]);
             }
         }
@@ -3006,33 +3197,41 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
             $searchTerms
         );
 
+        // Go through the rows that mention their address.
         foreach ($mentionRows as $mentionRow)
         {
             $logDataText = g2ml_erasureScrubJSONText($mentionRow['logDataText'], $searchTerms);
 
+            // Start from the logged web address.
             $requestPath = $mentionRow['requestPath'];
 
+            // Replace their address in it, cut to fit the column.
             if ($requestPath !== null)
             {
                 $requestPath = g2ml_erasureFit(g2ml_erasureScrubText((string) $requestPath, $searchTerms, true), 500);
             }
 
+            // Start from the logged referring page.
             $requestReferer = $mentionRow['requestReferer'];
 
+            // Replace their address in it, cut to fit the column.
             if ($requestReferer !== null)
             {
                 $requestReferer = g2ml_erasureFit(g2ml_erasureScrubText((string) $requestReferer, $searchTerms, true), 500);
             }
 
+            // Work out whether anything changed.
             $unchanged = ($logDataText === $mentionRow['logDataText']
                 && $requestPath === $mentionRow['requestPath']
                 && $requestReferer === $mentionRow['requestReferer']);
 
+            // Leave a row that did not change.
             if ($unchanged)
             {
                 continue;
             }
 
+            // Whether this is their own signed-out action, which has no userUID and names them.
             $ownAction = ($mentionRow['userUID'] === null
                 && g2ml_erasureIsOwnSignedOutAction((string) $mentionRow['logAction'], $mentionRow['logDataText'], $email));
 
@@ -3067,7 +3266,15 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
     {
         $pageUID   = (int) $page['pageUID'];
         $slug      = strtolower((string) $page['slug']);
-        $isCurrent = ($page['current'] ?? true) === true;
+        if (isset($page['current'])) // The page says whether it is current.
+        {
+            $pageCurrentFlag = $page['current']; // Use it.
+        }
+        else // The page does not say.
+        {
+            $pageCurrentFlag = true; // Treat it as current.
+        }
+        $isCurrent = ($pageCurrentFlag === true); // True only for an exact true.
 
         if ($isCurrent && $slug !== '')
         {
@@ -3097,6 +3304,7 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
             );
         }
 
+        // Go through each row about the page, skipping any whose data cannot be read.
         foreach ($pageRows as $pageRow)
         {
             try
@@ -3108,6 +3316,7 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
                 continue;
             }
 
+            // Skip a row that names no address.
             if (!is_array($logData) || !isset($logData['slug']) || !is_string($logData['slug']))
             {
                 continue;
@@ -3121,6 +3330,7 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
                 continue;
             }
 
+            // For a page deleted earlier, a row without a page number is matched only if its address is the page's own, so somebody else's page is left alone.
             if (!isset($logData['pageUID']) && ($slug === '' || strtolower($logData['slug']) !== $slug))
             {
                 continue;
@@ -3130,13 +3340,16 @@ function g2ml_eraseActivityLog(mysqli $db, int $userUID, array $searchTerms, arr
             // page had before being renamed goes as well.
             $requestPath = $pageRow['requestPath'];
 
+            // Replace the page's address in the logged web address, cut to fit the column.
             if ($requestPath !== null)
             {
                 $requestPath = g2ml_erasureFit(g2ml_erasureScrubPagePath((string) $requestPath, $logData['slug']), 500);
             }
 
+            // Replace the address in the logged data.
             $logData['slug'] = G2ML_ERASED_PLACEHOLDER;
 
+            // Save the changed row.
             g2ml_erasureRun(
                 $db,
                 "UPDATE `tblActivityLog` SET `logData` = ?, `requestPath` = ? WHERE `logUID` = ?",
@@ -3177,11 +3390,13 @@ function g2ml_eraseErrorLog(mysqli $db, int $userUID, array $searchTerms, string
 {
     $ownTerms = $searchTerms;
 
+    // Also search for their username, unless it was already replaced.
     if ($username !== '' && !str_starts_with($username, '[erased-'))
     {
         $ownTerms[] = strtolower($username);
     }
 
+    // Read the error rows recorded while they were signed in.
     $ownRows = g2ml_erasureSelect(
         $db,
         "SELECT `errorUID`, `errorTitle`, `errorDetail`, `errorBacktrace`
@@ -3190,22 +3405,27 @@ function g2ml_eraseErrorLog(mysqli $db, int $userUID, array $searchTerms, string
         [$userUID]
     );
 
+    // Go through their error rows.
     foreach ($ownRows as $ownRow)
     {
         $errorDetail = $ownRow['errorDetail'];
 
+        // Replace their address and username in the error detail, cut to fit the column.
         if ($errorDetail !== null)
         {
             $errorDetail = g2ml_erasureFit(g2ml_erasureScrubText((string) $errorDetail, $ownTerms), 65535, true);
         }
 
+        // The error backtrace as it was.
         $errorBacktrace = $ownRow['errorBacktrace'];
 
+        // Replace their address and username in it, cut to fit the column.
         if ($errorBacktrace !== null)
         {
             $errorBacktrace = g2ml_erasureFit(g2ml_erasureScrubText((string) $errorBacktrace, $ownTerms), 65535, true);
         }
 
+        // Remove the link to them, their IP address, web address and headers, and save the cleaned text.
         g2ml_erasureRun(
             $db,
             "UPDATE `tblErrorLog`
@@ -3222,11 +3442,13 @@ function g2ml_eraseErrorLog(mysqli $db, int $userUID, array $searchTerms, string
         );
     }
 
+    // Stop when there is nothing to search for.
     if (count($searchTerms) === 0)
     {
         return;
     }
 
+    // Find the error rows that mention their address anywhere.
     $mentionRows = g2ml_erasureSelect(
         $db,
         "SELECT `errorUID`, `userUID`, `errorTitle`, `errorDetail`, `errorBacktrace`, `requestURL`,
@@ -3240,6 +3462,7 @@ function g2ml_eraseErrorLog(mysqli $db, int $userUID, array $searchTerms, string
         $searchTerms
     );
 
+    // The length each column can hold, and whether it counts bytes.
     $limits = [
         'errorTitle'     => [500, false],
         'errorDetail'    => [65535, true],
@@ -3247,10 +3470,12 @@ function g2ml_eraseErrorLog(mysqli $db, int $userUID, array $searchTerms, string
         'requestURL'     => [500, false],
     ];
 
+    // Go through the rows that mention their address.
     foreach ($mentionRows as $mentionRow)
     {
         $changed = [];
 
+        // Clean each column and keep the results.
         foreach ($limits as $column => $limit)
         {
             if ($mentionRow[$column] !== null)
@@ -3263,14 +3488,17 @@ function g2ml_eraseErrorLog(mysqli $db, int $userUID, array $searchTerms, string
             }
         }
 
+        // Clean the request headers as JSON.
         $changed['requestHeaders'] = g2ml_erasureScrubJSONText($mentionRow['requestHeadersText'], $searchTerms);
 
+        // Work out whether anything changed.
         $unchanged = ($changed['errorTitle'] === $mentionRow['errorTitle']
             && $changed['errorDetail'] === $mentionRow['errorDetail']
             && $changed['errorBacktrace'] === $mentionRow['errorBacktrace']
             && $changed['requestURL'] === $mentionRow['requestURL']
             && $changed['requestHeaders'] === $mentionRow['requestHeadersText']);
 
+        // Leave a row that did not change.
         if ($unchanged)
         {
             continue;
@@ -3293,6 +3521,7 @@ function g2ml_eraseErrorLog(mysqli $db, int $userUID, array $searchTerms, string
                     WHERE `errorUID` = ?";
         }
 
+        // Save the cleaned values.
         g2ml_erasureRun(
             $db,
             $sql,
@@ -3342,10 +3571,12 @@ function g2ml_eraseAPIKeys(mysqli $db, int $userUID): void
         [$userUID, $userUID]
     );
 
+    // Go through each of their keys.
     foreach ($keys as $key)
     {
         $apiKeyUID = (int) $key['apiKeyUID'];
 
+        // A key of their own is cleared and then deleted.
         if ((int) $key['isOwn'] === 1)
         {
             g2ml_erasureRun(
@@ -3403,6 +3634,7 @@ function g2ml_soleOrganisationFor(mysqli $db, int $userUID): ?array
         [$userUID]
     );
 
+    // Return nothing when they are not the only member of any organisation.
     if (count($rows) === 0)
     {
         return null;
@@ -3472,6 +3704,7 @@ function g2ml_blockOrganisationDomainsIfUnused(mysqli $db, string $orgHandle): a
         [$orgHandle]
     );
 
+    // Do nothing while any link of the organisation still works.
     if ((int) $working[0]['n'] > 0)
     {
         return [];
@@ -3492,18 +3725,22 @@ function g2ml_blockOrganisationDomainsIfUnused(mysqli $db, string $orgHandle): a
         [$orgHandle]
     );
 
+    // The domain names that are about to be blocked.
     $domainNames = [];
 
+    // Add the organisation's short domains that are not blocked yet.
     foreach (g2ml_erasureSelect($db, "SELECT `shortDomain` FROM `tblOrgShortDomains` WHERE `orgHandle` = ? AND `blockedAt` IS NULL", 's', [$orgHandle]) as $row)
     {
         $domainNames[] = (string) $row['shortDomain'];
     }
 
+    // Add the organisation's old domain records.
     foreach (g2ml_erasureSelect($db, "SELECT `domainName` FROM `tblOrgDomains` WHERE `orgHandle` = ?", 's', [$orgHandle]) as $row)
     {
         $domainNames[] = (string) $row['domainName'];
     }
 
+    // Block the short domains, and delete the old domain records.
     g2ml_erasureRun(
         $db,
         "UPDATE `tblOrgShortDomains`
@@ -3515,6 +3752,7 @@ function g2ml_blockOrganisationDomainsIfUnused(mysqli $db, string $orgHandle): a
     );
     g2ml_erasureRun($db, "DELETE FROM `tblOrgDomains` WHERE `orgHandle` = ?", 's', [$orgHandle]);
 
+    // Replace the names in the activity log when there were any domains.
     if (count($domainNames) > 0)
     {
         g2ml_erasureScrubOrganisationLog($db, $orgHandle, false, $domainNames);
@@ -3537,6 +3775,7 @@ function g2ml_erasureScrubOrganisationLog(mysqli $db, string $orgHandle, bool $o
 {
     $lowerDomains = array_map('strtolower', $domainNames);
 
+    // Read the log rows that belong to the organisation or name it.
     $logRows = g2ml_erasureSelect(
         $db,
         "SELECT `logUID`, CAST(`logData` AS CHAR) AS `logDataText` FROM `tblActivityLog`
@@ -3546,6 +3785,7 @@ function g2ml_erasureScrubOrganisationLog(mysqli $db, string $orgHandle, bool $o
         [$orgHandle, $orgHandle]
     );
 
+    // Go through the rows, skipping any whose data cannot be read.
     foreach ($logRows as $logRow)
     {
         try
@@ -3557,19 +3797,23 @@ function g2ml_erasureScrubOrganisationLog(mysqli $db, string $orgHandle, bool $o
             continue;
         }
 
+        // Skip a row whose data is not a list or object.
         if (!is_array($logData))
         {
             continue;
         }
 
+        // Note whether anything in this row changes.
         $rowChanged = false;
 
+        // Replace the organisation's name when it was asked for and it holds one.
         if ($orgName && isset($logData['orgName']) && is_string($logData['orgName']) && $logData['orgName'] !== G2ML_ERASED_PLACEHOLDER)
         {
             $logData['orgName'] = G2ML_ERASED_PLACEHOLDER;
             $rowChanged         = true;
         }
 
+        // Replace a domain name that is one of the removed ones.
         foreach (['domain', 'shortDomain'] as $domainKey)
         {
             if (isset($logData[$domainKey]) && is_string($logData[$domainKey]) && in_array(strtolower($logData[$domainKey]), $lowerDomains, true))
@@ -3579,6 +3823,7 @@ function g2ml_erasureScrubOrganisationLog(mysqli $db, string $orgHandle, bool $o
             }
         }
 
+        // Save the row only when something changed.
         if ($rowChanged)
         {
             g2ml_erasureRun(
@@ -3648,6 +3893,7 @@ function g2ml_removeOrganisationDetails(mysqli $db, string $orgHandle, ?int $req
         [$orgHandle, $requestUID]
     );
 
+    // Cancel the organisation's pending invitations.
     g2ml_erasureRun(
         $db,
         "UPDATE `tblOrgInvitations` SET `status` = 'cancelled' WHERE `orgHandle` = ? AND `status` = 'pending'",
@@ -3655,8 +3901,10 @@ function g2ml_removeOrganisationDetails(mysqli $db, string $orgHandle, ?int $req
         [$orgHandle]
     );
 
+    // Replace the organisation's name in the activity log.
     g2ml_erasureScrubOrganisationLog($db, $orgHandle, true, []);
 
+    // Block its short domains if no link of the organisation still works.
     g2ml_blockOrganisationDomainsIfUnused($db, $orgHandle);
 }
 
@@ -3917,21 +4165,25 @@ function g2ml_orgChoiceWaitDays(): int
 {
     $days = 30;
 
+    // Start from the setting, when the settings code is loaded.
     if (function_exists('getSetting'))
     {
         $setting = getSetting('gdpr.org_choice_wait_days', 30);
 
+        // Use the setting when it is a number.
         if (is_numeric($setting))
         {
             $days = (int) $setting;
         }
     }
 
+    // At least 1 day.
     if ($days < 1)
     {
         $days = 1;
     }
 
+    // At most 365 days.
     if ($days > 365)
     {
         $days = 365;
@@ -4070,8 +4322,10 @@ function g2ml_eraseOrganisation(mysqli $db, int $userUID, ?string $orgChoice, ?i
         g2ml_orgChoiceRemoveIfNobodyElse($db, $leftEntry['orgHandle'], $requestUID, $userUID, $leftEntry['since'], true);
     }
 
+    // Find the organisation they are the only active member of.
     $organisation = g2ml_soleOrganisationFor($db, $userUID);
 
+    // Do nothing when there is none.
     if ($organisation === null)
     {
         return;
@@ -4087,6 +4341,7 @@ function g2ml_eraseOrganisation(mysqli $db, int $userUID, ?string $orgChoice, ?i
         g2ml_serverLog('[Go2My.Link] NOTICE: g2ml_eraseOrganisation — the stored organisation answer for user ' . $userUID . ' is not about the organisation they are the only member of now, so it is not used for it and its details wait for the e-mailed question (#379).');
     }
 
+    // An answer to keep the organisation leaves it as it is.
     if ($applies === 'keep')
     {
         return;
@@ -4123,21 +4378,25 @@ function g2ml_orgChoiceSendRetryDays(): int
 {
     $days = 7;
 
+    // Start from the setting, when the settings code is loaded.
     if (function_exists('getSetting'))
     {
         $setting = getSetting('gdpr.org_choice_send_retry_days', 7);
 
+        // Use the setting when it is a number.
         if (is_numeric($setting))
         {
             $days = (int) $setting;
         }
     }
 
+    // At least 1 day.
     if ($days < 1)
     {
         $days = 1;
     }
 
+    // At most 90 days.
     if ($days > 90)
     {
         $days = 90;
@@ -4213,10 +4472,12 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
         );
     }
 
+    // When the address can be e-mailed, make a random token for the link in the e-mail.
     if ($deliverable)
     {
         $token = bin2hex(random_bytes(32));
 
+        // Store only the token's hash and the deadline, unless a question is already waiting.
         g2ml_erasureRun(
             $db,
             "UPDATE `tblDataDeletionRequests`
@@ -4227,13 +4488,16 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
             [hash('sha256', $token), $days, $requestUID]
         );
 
+        // What the e-mail will say: the token, the organisation name and the days.
         $question = ['token' => $token, 'orgName' => $orgName, 'days' => $days];
 
+        // Send the question and stop here when it was sent.
         if (g2ml_orgChoiceSendQuestion($db, $email, $searchTerms, $question))
         {
             return 'asked';
         }
 
+        // The e-mail was refused, so clear the token and the deadline again.
         g2ml_erasureRun(
             $db,
             "UPDATE `tblDataDeletionRequests` SET `orgChoiceTokenHash` = NULL, `orgChoiceDeadline` = NULL WHERE `requestUID` = ?",
@@ -4257,6 +4521,7 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
         [$requestUID]
     );
 
+    // Read whether the retry time since the first failure has run out.
     $failedFor = g2ml_erasureSelect(
         $db,
         "SELECT (`orgChoiceSendFailedAt` <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)) AS `givenUp`
@@ -4265,6 +4530,7 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
         [g2ml_orgChoiceSendRetryDays(), $requestUID]
     );
 
+    // While the retry time has not run out, log why and tell the caller to wait.
     if (count($failedFor) > 0 && (int) $failedFor[0]['givenUp'] !== 1)
     {
         if ($deliverable)
@@ -4276,10 +4542,12 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
             $reason = 'cannot be e-mailed, because the address on the account does not pass the e-mail check';
         }
 
+        // Say in the server log why the erasure waits.
         g2ml_serverLog('[Go2My.Link] ERROR: the organisation question for deletion request ' . $requestUID . ' ' . $reason . '; that erasure waits and is tried again, for up to ' . g2ml_orgChoiceSendRetryDays() . ' days from the first failure (D-047).');
         return 'retry';
     }
 
+    // The retry time has run out: record the question as unanswered, with a deadline and no token.
     g2ml_erasureRun(
         $db,
         "UPDATE `tblDataDeletionRequests`
@@ -4290,6 +4558,7 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
         [$days, $requestUID]
     );
 
+    // Write the missing delivery to the activity log when the logger is loaded.
     if (function_exists('logActivity'))
     {
         logActivity('org_choice_undelivered', 'error', null, [
@@ -4297,6 +4566,7 @@ function g2ml_orgChoiceAskBeforeErasure(mysqli $db, int $requestUID, string $ema
         ]);
     }
 
+    // Say in the server log that the account is erased without an answer.
     g2ml_serverLog('[Go2My.Link] ERROR: the organisation question for deletion request ' . $requestUID . ' could not be delivered, so the account is erased anyway and the organisation\'s details will be removed after ' . $days . ' days unless an administrator acts (D-047).');
 
     return 'give_up';
@@ -4349,11 +4619,13 @@ function g2ml_orgChoiceAskIfNeeded(mysqli $db, int $userUID, ?int &$requestUID):
             [$userUID]
         );
 
+        // Do nothing when the person has no deletion request.
         if (count($latest) === 0)
         {
             return 'none';
         }
 
+        // Use the latest request.
         $requestUID = (int) $latest[0]['requestUID'];
     }
 
@@ -4373,6 +4645,7 @@ function g2ml_orgChoiceAskIfNeeded(mysqli $db, int $userUID, ?int &$requestUID):
         $answeredColumn = '`orgChoiceAnsweredAt`';
     }
 
+    // Read what is stored for the request.
     $request = g2ml_erasureSelect(
         $db,
         "SELECT `orgChoice`, `orgChoiceTokenHash`, `orgChoiceDeadline`, `orgChoiceSendFailedAt`, " . $recordedColumn . " AS `recordedOrgHandle`, " . $answeredColumn . " AS `answeredAt`
@@ -4388,15 +4661,19 @@ function g2ml_orgChoiceAskIfNeeded(mysqli $db, int $userUID, ?int &$requestUID):
         return 'none';
     }
 
+    // Find the organisation they are the only active member of.
     $organisation = g2ml_soleOrganisationFor($db, $userUID);
 
+    // Nothing to ask when there is none.
     if ($organisation === null)
     {
         return 'none';
     }
 
+    // Read their e-mail address.
     $person = g2ml_erasureSelect($db, "SELECT `email` FROM `tblUsers` WHERE `userUID` = ?", 'i', [$userUID]);
 
+    // Nothing to ask when the person was not found.
     if (count($person) === 0)
     {
         return 'none';
@@ -4781,6 +5058,7 @@ function g2ml_orgChoiceSettle(int $requestUID, string $orgChoice, ?array $fromLi
 {
     $db = getDB();
 
+    // Report an error when there is no database or the answer is not one of the allowed ones.
     if ($db === null || !g2ml_isValidOrgChoice($orgChoice))
     {
         return 'error';
@@ -4847,6 +5125,7 @@ function g2ml_orgChoiceSettle(int $requestUID, string $orgChoice, ?array $fromLi
             $linkCondition = $linkCondition . ' AND `r`.`orgChoiceDeadline` <= UTC_TIMESTAMP()';
         }
 
+        // Start one transaction for everything below, so it all happens or none of it does.
         $db->begin_transaction();
 
         // 1. The account row first (an erasure that holds it is waited for).
@@ -4867,6 +5146,7 @@ function g2ml_orgChoiceSettle(int $requestUID, string $orgChoice, ?array $fromLi
             $params
         );
 
+        // Nothing was waiting for this answer: undo and report that nothing changed.
         if (count($rows) === 0)
         {
             $db->rollback();
@@ -5011,6 +5291,7 @@ function g2ml_orgChoiceSettle(int $requestUID, string $orgChoice, ?array $fromLi
             $outcome = g2ml_orgChoiceRemoveIfNobodyElse($db, (string) $questionOrgHandle, $requestUID, $userUID, $askedAt, $left);
         }
 
+        // Save the changes.
         $db->commit();
 
         // Record an answer that could not be carried out (D-114: the logs are enough).
@@ -5029,6 +5310,7 @@ function g2ml_orgChoiceSettle(int $requestUID, string $orgChoice, ?array $fromLi
             g2ml_serverLog('[Go2My.Link] NOTICE: the organisation answer for deletion request ' . $requestUID . ' is "remove", but nothing records which organisation the question was about (an old question, or migration 059 not run), so nothing was removed. The person was told to contact us if they want the details removed (#379, D-114).');
         }
 
+        // Report what happened. Any unexpected error undoes the transaction and is logged.
         return $outcome;
     }
     catch (\Throwable $e)
@@ -5089,6 +5371,7 @@ function g2ml_orgChoiceFind(string $token): array|null|false
     // Its fingerprint, as stored.
     $tokenHash = hash('sha256', $token);
 
+    // Look up the waiting question for this token's hash, with the organisation it is about.
     $row = dbSelectOne(
         "SELECT `r`.`requestUID`, `o`.`orgName`, `o`.`orgHandle`, (`r`.`orgChoiceDeadline` <= UTC_TIMESTAMP()) AS `expired`
          FROM `tblDataDeletionRequests` AS `r`
@@ -5108,6 +5391,7 @@ function g2ml_orgChoiceFind(string $token): array|null|false
         return false;
     }
 
+    // No row found means the link is not valid.
     if (!is_array($row))
     {
         return null;
@@ -5147,6 +5431,7 @@ function g2ml_orgChoiceAnswer(string $token, string $orgChoice): string
         return 'invalid';
     }
 
+    // Look up the question the link belongs to.
     $question = g2ml_orgChoiceFind($token);
 
     // A database fault.
@@ -5156,6 +5441,7 @@ function g2ml_orgChoiceAnswer(string $token, string $orgChoice): string
         return 'try_again';
     }
 
+    // No question found means the link is not valid.
     if ($question === null)
     {
         return 'invalid';
@@ -5192,6 +5478,7 @@ function g2ml_orgChoiceAnswer(string $token, string $orgChoice): string
         return 'invalid';
     }
 
+    // Settle the question with the person's answer.
     $outcome = g2ml_orgChoiceSettle($question['requestUID'], $orgChoice, $fromLink, false);
 
     // A database fault.
@@ -5201,6 +5488,7 @@ function g2ml_orgChoiceAnswer(string $token, string $orgChoice): string
         return 'try_again';
     }
 
+    // Report what happened, unless nothing was waiting.
     if ($outcome !== 'failed')
     {
         return $outcome;
@@ -5229,15 +5517,18 @@ function g2ml_orgChoiceApplyExpired(int $limit, float $deadline): array
         [$limit]
     );
 
+    // Count the questions settled, and note whether the time ran out.
     $settled = 0;
     $partial = false;
 
+    // When the waiting questions could not be read, log it and report none.
     if (!is_array($rows))
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_orgChoiceApplyExpired could not read the waiting questions.');
         return ['settled' => 0, 'partial' => false];
     }
 
+    // Settle each waiting question, until the time limit is reached.
     foreach ($rows as $row)
     {
         if (microtime(true) >= $deadline)
@@ -5290,22 +5581,27 @@ function g2ml_blockFreedDomains(int $limit, float $deadline): array
         [$limit]
     );
 
+    // Count the organisations finished, and note whether the time ran out.
     $blocked = 0;
     $partial = false;
 
+    // When the organisations could not be read, log it and report none.
     if (!is_array($rows))
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_blockFreedDomains could not read the organisations.');
         return ['blocked' => 0, 'partial' => false];
     }
 
+    // Open the database connection.
     $db = getDB();
 
+    // Report none when the database is not available.
     if ($db === null)
     {
         return ['blocked' => 0, 'partial' => false];
     }
 
+    // Go through each organisation, until the time limit is reached.
     foreach ($rows as $row)
     {
         if (microtime(true) >= $deadline)
@@ -5314,6 +5610,7 @@ function g2ml_blockFreedDomains(int $limit, float $deadline): array
             break;
         }
 
+        // Block each organisation in its own transaction, so a failure undoes only that one and is logged.
         try
         {
             $db->begin_transaction();
@@ -5342,18 +5639,22 @@ function g2ml_orgChoiceAnswerURL(string $token): string
 {
     $environment = 'production';
 
+    // Use the environment name when one is defined.
     if (defined('G2ML_ENVIRONMENT'))
     {
         $environment = (string) G2ML_ENVIRONMENT;
     }
 
+    // Start with no host name.
     $localHost = null;
 
+    // Take the host name from the server when it is given as text.
     if (isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']))
     {
         $localHost = $_SERVER['HTTP_HOST'];
     }
 
+    // Use the main site's address for this environment, or the live address when that function is not loaded.
     if (function_exists('g2ml_mainSiteBaseURL'))
     {
         $base = g2ml_mainSiteBaseURL($environment, $localHost);
@@ -5396,14 +5697,17 @@ function g2ml_orgChoiceSendQuestion(mysqli $db, string $email, array $searchTerm
         $subject = 'What should happen to your organisation on Go2My.Link?';
     }
 
+    // What the e-mail needs: the organisation name, the link to answer at and the days left.
     $data = [
         'orgName'   => $question['orgName'],
         'answerURL' => g2ml_orgChoiceAnswerURL($question['token']),
         'days'      => $question['days'],
     ];
 
+    // Start as not sent.
     $sent = false;
 
+    // Use a test's stand-in sender when one is set, otherwise the real sender.
     if (isset($GLOBALS['g2ml_orgChoiceMailer']) && is_callable($GLOBALS['g2ml_orgChoiceMailer']))
     {
         $sent = (bool) call_user_func($GLOBALS['g2ml_orgChoiceMailer'], $email, $subject, $data);
@@ -5419,11 +5723,13 @@ function g2ml_orgChoiceSendQuestion(mysqli $db, string $email, array $searchTerm
         return false;
     }
 
+    // With nothing to search for, there is nothing to clean up.
     if (count($searchTerms) === 0)
     {
         return true;
     }
 
+    // Read the e-mails sent in the last ten minutes, newest first.
     $rows = g2ml_erasureSelect(
         $db,
         "SELECT `logUID`, CAST(`logData` AS CHAR) AS `logDataText` FROM `tblActivityLog`
@@ -5431,10 +5737,12 @@ function g2ml_orgChoiceSendQuestion(mysqli $db, string $email, array $searchTerm
          ORDER BY `logUID` DESC LIMIT 20"
     );
 
+    // Go through them and remove the address from each.
     foreach ($rows as $row)
     {
         $scrubbed = g2ml_erasureScrubJSONText($row['logDataText'], $searchTerms);
 
+        // Save a row only when it changed.
         if ($scrubbed !== $row['logDataText'])
         {
             g2ml_erasureRun(
@@ -5483,18 +5791,22 @@ function g2ml_eraseExportFiles(mysqli $db, int $userUID): void
         [$userUID]
     );
 
+    // Start with no exports folder, until it is found.
     $realExportsDirectory = false;
 
+    // Find the real exports folder, when the uploads folder is known.
     if (defined('G2ML_UPLOADS'))
     {
         $realExportsDirectory = realpath(G2ML_UPLOADS . DIRECTORY_SEPARATOR . 'exports');
     }
 
+    // Go through each export file the person has.
     foreach ($exportRows as $exportRow)
     {
         $filePath = (string) $exportRow['exportFilePath'];
         $gone     = false;
 
+        // Work out whether the file is gone: already missing, or deleted now when it lies inside the exports folder.
         if (!file_exists($filePath))
         {
             $gone = true;
@@ -5504,6 +5816,7 @@ function g2ml_eraseExportFiles(mysqli $db, int $userUID): void
             $realFilePath   = realpath($filePath);
             $confinedPrefix = $realExportsDirectory . DIRECTORY_SEPARATOR;
 
+            // Delete it only when it is a real path inside the exports folder.
             if ($realFilePath !== false && strncmp($realFilePath, $confinedPrefix, strlen($confinedPrefix)) === 0)
             {
                 if (is_file($realFilePath) && unlink($realFilePath))
@@ -5513,6 +5826,7 @@ function g2ml_eraseExportFiles(mysqli $db, int $userUID): void
             }
         }
 
+        // Clear the stored path when the file is gone; otherwise log it, so a later run tries again.
         if ($gone)
         {
             g2ml_erasureRun(
@@ -5528,6 +5842,7 @@ function g2ml_eraseExportFiles(mysqli $db, int $userUID): void
         }
     }
 
+    // Without an exports folder there are no leftover files to look for.
     if ($realExportsDirectory === false)
     {
         return;
@@ -5550,6 +5865,7 @@ function g2ml_eraseExportFiles(mysqli $db, int $userUID): void
         }
     }
 
+    // Delete each leftover file, and log any that cannot be deleted.
     foreach ($leftoverFiles as $leftoverFile)
     {
         if (is_file($leftoverFile) && !unlink($leftoverFile))
@@ -5581,6 +5897,7 @@ function g2ml_erasureFreeValue(mysqli $db, int $userUID, string $column, string 
         [$preferred, $userUID]
     );
 
+    // Use the preferred value when nobody else holds it.
     if (count($taken) === 0)
     {
         return $preferred;
@@ -5686,13 +6003,16 @@ function g2ml_erasureFreeValue(mysqli $db, int $userUID, string $column, string 
 function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHOICE_DEFAULT, ?string $orgChoice = null, ?int $requestUID = null): bool
 {
 
+    // Open the database connection.
     $db = getDB();
 
+    // Report failure when the database is not available.
     if ($db === null)
     {
         return false;
     }
 
+    // The text that replaces their names.
     $placeholder = '[DELETED]';
 
     // The organisation question (D-040, D-047) is asked BEFORE the erasure
@@ -5713,11 +6033,13 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
         return false;
     }
 
+    // While the organisation question is still being retried, the erasure waits.
     if ($askResult === 'retry')
     {
         return false;
     }
 
+    // Everything from here to the commit happens in one transaction.
     try
     {
         $db->begin_transaction();
@@ -5731,6 +6053,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
             [$userUID]
         );
 
+        // When the person is not found, undo, log it and report failure.
         if (count($people) === 0)
         {
             $db->rollback();
@@ -5738,9 +6061,11 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
             return false;
         }
 
+        // The forms of their address to search for, and the address as typed.
         $searchTerms = g2ml_erasureSearchTerms((string) $people[0]['email']);
         $realEmail   = strtolower(trim((string) $people[0]['email']));
 
+        // The stand-in address and username, made unique if somebody already holds them.
         $anonEmail = g2ml_erasureFreeValue(
             $db,
             $userUID,
@@ -5756,6 +6081,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
             '[erased-' . $userUID . '-%s]'
         );
 
+        // Read their pages and the pages they had before.
         $currentPages = g2ml_erasureSelect(
             $db,
             "SELECT `pageUID`, `slug` FROM `tblLinksPages` WHERE `userUID` = ?",
@@ -5764,6 +6090,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
         );
         $pages = g2ml_erasurePageHistory($db, $userUID, $currentPages);
 
+        // Work out which links are theirs and which belong to a team.
         $links = g2ml_erasureLinkOwnership($db, $userUID);
 
         // The request being carried out (the latest one when the caller did
@@ -5779,6 +6106,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
                 [$userUID]
             );
 
+            // Use the latest request when it was found.
             if (count($latestRequest) > 0)
             {
                 $requestUID = (int) $latestRequest[0]['requestUID'];
@@ -5839,6 +6167,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
         g2ml_erasureRun($db, "DELETE FROM `tblUserSocialLogins` WHERE `userUID` = ?", 'i', [$userUID]);
         g2ml_erasureRun($db, "DELETE FROM `tblUserPassKeys` WHERE `userUID` = ?", 'i', [$userUID]);
 
+        // Delete or clear their API keys.
         g2ml_eraseAPIKeys($db, $userUID);
 
         // Their names on the test sites, and their hand-overs (#357).
@@ -5865,6 +6194,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
                 [$realEmail]
             );
 
+            // Delete each invitation that was sent to their address.
             foreach ($invitations as $invitation)
             {
                 g2ml_erasureRun(
@@ -5981,6 +6311,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
         // before anything is deleted from disk.
         g2ml_eraseExportFiles($db, $userUID);
 
+        // Save the whole erasure.
         $db->commit();
     }
     catch (\Throwable $e)
@@ -6015,11 +6346,13 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID): boo
 {
     $db = getDB();
 
+    // Report failure when the database is not available.
     if ($db === null)
     {
         return false;
     }
 
+    // Read the request.
     $sql  = "SELECT `userUID`, `requestType`, `status`, `linkChoice`, `orgChoice`
              FROM `tblDataDeletionRequests` WHERE `requestUID` = ?";
     $stmt = $db->prepare($sql);
@@ -6028,18 +6361,22 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID): boo
     $request = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
+    // Do nothing unless it is a deletion request that is still pending.
     if ($request === null || $request['status'] !== 'pending' || $request['requestType'] !== 'deletion')
     {
         return false;
     }
 
+    // Start with no stored organisation answer.
     $orgChoice = null;
 
+    // Use the stored organisation answer when there is one.
     if ($request['orgChoice'] !== null)
     {
         $orgChoice = (string) $request['orgChoice'];
     }
 
+    // Carry out the erasure.
     $success = g2ml_anonymiseUserData((int) $request['userUID'], (string) $request['linkChoice'], $orgChoice, $requestUID);
 
     if (!$success)
@@ -6058,10 +6395,12 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID): boo
             g2ml_serverLog('[Go2My.Link] ERROR: g2ml_processDataDeletion could not record the failed attempt: ' . $e->getMessage());
         }
 
+        // Say in the server log that the request stays pending, and report failure.
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_processDataDeletion — erasure failed for requestUID ' . $requestUID . '; the request stays pending and will be tried again.');
         return false;
     }
 
+    // Mark the request completed, and record who processed it and when.
     $sql  = "UPDATE `tblDataDeletionRequests`
              SET `status` = 'completed', `processedByUserUID` = ?, `processedAt` = NOW()
              WHERE `requestUID` = ?";
@@ -6087,11 +6426,13 @@ function g2ml_getConsentHistory(int $userUID): array
 {
     $db = getDB();
 
+    // Report no records when the database is not available.
     if ($db === null)
     {
         return [];
     }
 
+    // Read their consent records, newest first.
     $sql  = "SELECT consentUID, consentType, consentGiven, consentMethod,
                     jurisdiction, consentVersion, createdAt, expiresAt
              FROM tblConsentRecords WHERE userUID = ?
@@ -6119,6 +6460,7 @@ function g2ml_getUserDataRequests(int $userUID): array
 {
     $db = getDB();
 
+    // Report no requests when the database is not available.
     if ($db === null)
     {
         return [];
@@ -6143,6 +6485,7 @@ function g2ml_getUserDataRequests(int $userUID): array
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_getUserDataRequests could not check the organisation columns: ' . $e->getMessage());
     }
 
+    // Read their requests, newest first.
     $sql  = "SELECT `requestUID`, `requestType`, `status`, `requestReason`, `linkChoice`, `orgChoice`, " . $organisationColumns . ",
                     `exportFilePath`, `exportExpiresAt`, `createdAt`, `processedAt`
              FROM `tblDataDeletionRequests` WHERE `userUID` = ?

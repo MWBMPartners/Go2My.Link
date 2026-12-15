@@ -120,7 +120,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -149,6 +158,7 @@ if (!defined('G2ML_ENTITLEMENT_FEATURE_FLAGS'))
     ]);
 }
 
+// Define the list of numeric limit columns once, for callers that check them.
 if (!defined('G2ML_ENTITLEMENT_LIMIT_FIELDS'))
 {
     define('G2ML_ENTITLEMENT_LIMIT_FIELDS', [
@@ -184,9 +194,11 @@ function _g2ml_fetchOrgTierRow(string $orgHandle): array|null|false
     {
         $override = $GLOBALS['g2ml_entitlements_tier_lookup_override'];
 
+        // Run the test's stand-in for the lookup and return what it gives.
         return $override($orgHandle);
     }
 
+    // Read the tier the organisation is on, with all its limits and flags.
     $row = dbSelectOne(
         "SELECT t.tierID, t.tierName, t.maxLinks, t.maxCustomDomains,
                 t.maxAPIRequestsPerDay, t.maxLinksPages, t.hasAdvancedRedirects,
@@ -226,6 +238,7 @@ function _g2ml_fetchFallbackTierRow(): array|null|false
     {
         $override = $GLOBALS['g2ml_entitlements_fallback_lookup_override'];
 
+        // Run the test's stand-in for the fallback lookup and return what it gives.
         return $override();
     }
 
@@ -286,8 +299,10 @@ function _g2ml_entitlementsIsGlobalAdminContext(): bool
         return false;
     }
 
+    // Find who is signed in.
     $currentUser = getCurrentUser();
 
+    // Nobody signed in is not a GlobalAdmin.
     if ($currentUser === null)
     {
         return false;
@@ -337,19 +352,118 @@ function _g2ml_entitlementsNormaliseBool(mixed $value): bool
  */
 function _g2ml_entitlementsNormaliseTierRow(array $row, string $source): array
 {
+    // Read each column once, using a safe default when the row lacks it.
+    if (isset($row['tierID'])) // The row holds a value for tierID.
+    {
+        $rowTierID = $row['tierID']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowTierID = ''; // Use empty text.
+    }
+    if (isset($row['tierName'])) // The row holds a value for tierName.
+    {
+        $rowTierName = $row['tierName']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowTierName = ''; // Use empty text.
+    }
+    if (isset($row['maxLinks'])) // The row holds a value for maxLinks.
+    {
+        $rowMaxLinks = $row['maxLinks']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowMaxLinks = null; // Use no limit.
+    }
+    if (isset($row['maxCustomDomains'])) // The row holds a value for maxCustomDomains.
+    {
+        $rowMaxCustomDomains = $row['maxCustomDomains']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowMaxCustomDomains = null; // Use no limit.
+    }
+    if (isset($row['maxAPIRequestsPerDay'])) // The row holds a value for maxAPIRequestsPerDay.
+    {
+        $rowMaxAPIRequestsPerDay = $row['maxAPIRequestsPerDay']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowMaxAPIRequestsPerDay = null; // Use no limit.
+    }
+    if (isset($row['maxLinksPages'])) // The row holds a value for maxLinksPages.
+    {
+        $rowMaxLinksPages = $row['maxLinksPages']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowMaxLinksPages = null; // Use no limit.
+    }
+    if (isset($row['hasAdvancedRedirects'])) // The row holds a value for hasAdvancedRedirects.
+    {
+        $rowHasAdvancedRedirects = $row['hasAdvancedRedirects']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowHasAdvancedRedirects = 0; // Use off.
+    }
+    if (isset($row['hasAnalytics'])) // The row holds a value for hasAnalytics.
+    {
+        $rowHasAnalytics = $row['hasAnalytics']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowHasAnalytics = 0; // Use off.
+    }
+    if (isset($row['hasQRCodes'])) // The row holds a value for hasQRCodes.
+    {
+        $rowHasQRCodes = $row['hasQRCodes']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowHasQRCodes = 0; // Use off.
+    }
+    if (isset($row['hasAPIAccess'])) // The row holds a value for hasAPIAccess.
+    {
+        $rowHasAPIAccess = $row['hasAPIAccess']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowHasAPIAccess = 0; // Use off.
+    }
+    if (isset($row['hasPrioritySupport'])) // The row holds a value for hasPrioritySupport.
+    {
+        $rowHasPrioritySupport = $row['hasPrioritySupport']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowHasPrioritySupport = 0; // Use off.
+    }
+    if (isset($row['hasCustomHTML'])) // The row holds a value for hasCustomHTML.
+    {
+        $rowHasCustomHTML = $row['hasCustomHTML']; // Use it.
+    }
+    else // The row holds none.
+    {
+        $rowHasCustomHTML = 0; // Use off.
+    }
+
+    // The normalised tier, with whole numbers, true or false flags, and the source tag.
     return [
-        'tierID'               => (string) ($row['tierID'] ?? ''),
-        'tierName'             => (string) ($row['tierName'] ?? ''),
-        'maxLinks'             => _g2ml_entitlementsNormaliseNullableInt($row['maxLinks'] ?? null),
-        'maxCustomDomains'     => _g2ml_entitlementsNormaliseNullableInt($row['maxCustomDomains'] ?? null),
-        'maxAPIRequestsPerDay' => _g2ml_entitlementsNormaliseNullableInt($row['maxAPIRequestsPerDay'] ?? null),
-        'maxLinksPages'        => _g2ml_entitlementsNormaliseNullableInt($row['maxLinksPages'] ?? null),
-        'hasAdvancedRedirects' => _g2ml_entitlementsNormaliseBool($row['hasAdvancedRedirects'] ?? 0),
-        'hasAnalytics'         => _g2ml_entitlementsNormaliseBool($row['hasAnalytics'] ?? 0),
-        'hasQRCodes'           => _g2ml_entitlementsNormaliseBool($row['hasQRCodes'] ?? 0),
-        'hasAPIAccess'         => _g2ml_entitlementsNormaliseBool($row['hasAPIAccess'] ?? 0),
-        'hasPrioritySupport'   => _g2ml_entitlementsNormaliseBool($row['hasPrioritySupport'] ?? 0),
-        'hasCustomHTML'        => _g2ml_entitlementsNormaliseBool($row['hasCustomHTML'] ?? 0),
+        'tierID'               => (string) $rowTierID,
+        'tierName'             => (string) $rowTierName,
+        'maxLinks'             => _g2ml_entitlementsNormaliseNullableInt($rowMaxLinks),
+        'maxCustomDomains'     => _g2ml_entitlementsNormaliseNullableInt($rowMaxCustomDomains),
+        'maxAPIRequestsPerDay' => _g2ml_entitlementsNormaliseNullableInt($rowMaxAPIRequestsPerDay),
+        'maxLinksPages'        => _g2ml_entitlementsNormaliseNullableInt($rowMaxLinksPages),
+        'hasAdvancedRedirects' => _g2ml_entitlementsNormaliseBool($rowHasAdvancedRedirects),
+        'hasAnalytics'         => _g2ml_entitlementsNormaliseBool($rowHasAnalytics),
+        'hasQRCodes'           => _g2ml_entitlementsNormaliseBool($rowHasQRCodes),
+        'hasAPIAccess'         => _g2ml_entitlementsNormaliseBool($rowHasAPIAccess),
+        'hasPrioritySupport'   => _g2ml_entitlementsNormaliseBool($rowHasPrioritySupport),
+        'hasCustomHTML'        => _g2ml_entitlementsNormaliseBool($rowHasCustomHTML),
         'unlimited'            => false,
         'source'               => $source,
     ];
@@ -426,6 +540,7 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
             {
                 $engineTier = g2ml_pricingResolveOrgTier($orgHandle);
 
+                // Use the pricing engine's answer when it gave a usable one.
                 if (is_array($engineTier))
                 {
                     return $engineTier;
@@ -433,6 +548,7 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
             }
         }
 
+        // Read the organisation's own tier from the database.
         $row = _g2ml_fetchOrgTierRow($orgHandle);
 
         if ($row === false)
@@ -443,10 +559,19 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
                 . $orgHandle . '" — failing OPEN (unlimited) so create/redirect/login are never blocked by this system.'
             );
 
+            // Report an unlimited tier so a database fault never blocks the action.
             return _g2ml_entitlementsUnlimitedTier('fail_open_lookup_error');
         }
 
-        if ($row !== null && (int) ($row['isActive'] ?? 0) === 1)
+        if (isset($row['isActive'])) // The row says whether the tier is active.
+        {
+            $tierActiveRaw = $row['isActive']; // Use it.
+        }
+        else // No row, or no flag stored.
+        {
+            $tierActiveRaw = 0; // Treat it as not active.
+        }
+        if ($row !== null && (int) $tierActiveRaw === 1)
         {
             return _g2ml_entitlementsNormaliseTierRow($row, 'tier');
         }
@@ -455,6 +580,7 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
         // the lowest-sortOrder ACTIVE tier (the "Free" tier per seed 001).
         $fallbackRow = _g2ml_fetchFallbackTierRow();
 
+        // When the fallback tier could not be read, log it and let the action through.
         if ($fallbackRow === false)
         {
             g2ml_serverLog(
@@ -462,6 +588,7 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
                 . $orgHandle . '") — failing OPEN (unlimited).'
             );
 
+            // Report an unlimited tier so a database fault never blocks the action.
             return _g2ml_entitlementsUnlimitedTier('fail_open_fallback_lookup_error');
         }
 
@@ -474,6 +601,7 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
                 . 'resolving org "' . $orgHandle . '" — failing OPEN (unlimited).'
             );
 
+            // Report an unlimited tier, since no tier exists to apply.
             return _g2ml_entitlementsUnlimitedTier('fail_open_no_active_tier');
         }
 
@@ -488,6 +616,7 @@ function _g2ml_resolveOrgTier(string $orgHandle): array
             . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — failing OPEN (unlimited).'
         );
 
+        // Report an unlimited tier so an unexpected error never blocks the action.
         return _g2ml_entitlementsUnlimitedTier('fail_open_exception');
     }
 }
@@ -526,6 +655,7 @@ function g2ml_getOrgTier(string $orgHandle): array
         $GLOBALS['g2ml_entitlements_org_tier_cache'] = [];
     }
 
+    // Answer from the cache when this organisation was already worked out in this request.
     if (array_key_exists($orgHandle, $GLOBALS['g2ml_entitlements_org_tier_cache']))
     {
         return $GLOBALS['g2ml_entitlements_org_tier_cache'][$orgHandle];
@@ -545,6 +675,7 @@ function g2ml_getOrgTier(string $orgHandle): array
         $tier = _g2ml_resolveOrgTier($orgHandle); // Once.
     }
 
+    // Keep the answer for the rest of this request.
     $GLOBALS['g2ml_entitlements_org_tier_cache'][$orgHandle] = $tier;
 
     return $tier;
@@ -576,9 +707,11 @@ function g2ml_clearOrgTierCache(?string $orgHandle = null): void
         $GLOBALS['g2ml_entitlements_org_tier_cache'] = [];
         $GLOBALS['g2ml_feature_values_cache']        = [];
 
+        // Stop here, because everything was cleared.
         return;
     }
 
+    // Drop just this organisation's saved answer.
     if (isset($GLOBALS['g2ml_entitlements_org_tier_cache'][$orgHandle]))
     {
         unset($GLOBALS['g2ml_entitlements_org_tier_cache'][$orgHandle]);
@@ -628,12 +761,22 @@ function g2ml_canUseFeature(string $orgHandle, string $flag): bool
             . $flag . '" — denying.'
         );
 
+        // Deny a flag name that is not known.
         return false;
     }
 
+    // Look up the organisation's tier.
     $tier = g2ml_getOrgTier($orgHandle);
 
-    if (($tier[$flag] ?? false) === true)
+    if (isset($tier[$flag])) // The tier has a value for this flag.
+    {
+        $flagValue = $tier[$flag]; // Use it.
+    }
+    else // The tier has none.
+    {
+        $flagValue = false; // Treat it as off.
+    }
+    if ($flagValue === true)
     {
         return true;
     }
@@ -675,6 +818,7 @@ function g2ml_checkLimit(string $orgHandle, string $limit, int $currentCount): a
             . $limit . '" — failing OPEN (allowed, unlimited).'
         );
 
+        // Allow the action when the limit name is not known, as the log line above says.
         return [
             'allowed'   => true,
             'limit'     => null,
@@ -683,8 +827,16 @@ function g2ml_checkLimit(string $orgHandle, string $limit, int $currentCount): a
     }
 
     $tier       = g2ml_getOrgTier($orgHandle);
-    $limitValue = $tier[$limit] ?? null;
+    if (isset($tier[$limit])) // The tier has a value for this limit.
+    {
+        $limitValue = $tier[$limit]; // Use it.
+    }
+    else // The tier has none.
+    {
+        $limitValue = null; // Treat it as no limit.
+    }
 
+    // A tier with no value for this limit means no limit, so allow the action.
     if ($limitValue === null)
     {
         return [
@@ -694,8 +846,10 @@ function g2ml_checkLimit(string $orgHandle, string $limit, int $currentCount): a
         ];
     }
 
+    // The limit as a whole number.
     $limitValueInt = (int) $limitValue;
 
+    // A negative count is treated as 0.
     if ($currentCount < 0)
     {
         $currentCountSafe = 0;
@@ -715,8 +869,10 @@ function g2ml_checkLimit(string $orgHandle, string $limit, int $currentCount): a
         g2ml_testCopyNoteTierRefusal($tier, $limit, $currentCountSafe); // A test copy says when live refused (D-086).
     }
 
+    // How many are left under the limit.
     $remaining = $limitValueInt - $currentCountSafe;
 
+    // Never report a negative number left.
     if ($remaining < 0)
     {
         $remaining = 0;
@@ -811,14 +967,24 @@ function _g2ml_resolveFeatureValuesUncached(string $orgHandle): array|false
         // -------------------------------------------------------------------
         $tier = g2ml_getOrgTier($orgHandle);
 
+        // Start with no source name.
         $tierSource = '';
 
+        // Keep the tier's source name when it has one.
         if (isset($tier['source']))
         {
             $tierSource = (string) $tier['source'];
         }
 
-        if (($tier['unlimited'] ?? false) === true)
+        if (isset($tier['unlimited'])) // The tier says whether it is unlimited.
+        {
+            $tierUnlimitedFlag = $tier['unlimited']; // Use it.
+        }
+        else // The tier does not say.
+        {
+            $tierUnlimitedFlag = false; // Treat it as limited.
+        }
+        if ($tierUnlimitedFlag === true)
         {
             // ---------------------------------------------------------------
             // b. '[default]' and GlobalAdmin: never gated.
@@ -849,6 +1015,7 @@ function _g2ml_resolveFeatureValuesUncached(string $orgHandle): array|false
                 );
             }
 
+            // Report a system error to the caller.
             return false;
         }
 
@@ -877,9 +1044,11 @@ function _g2ml_resolveFeatureValuesUncached(string $orgHandle): array|false
                 . $orgHandle . '" — treating it as a system error.'
             );
 
+            // Report a system error to the caller.
             return false;
         }
 
+        // Ask the pricing code for the organisation's feature values.
         $resolvedTier = g2ml_pricingResolveOrgTier($orgHandle);
 
         if (!is_array($resolvedTier)
@@ -891,6 +1060,7 @@ function _g2ml_resolveFeatureValuesUncached(string $orgHandle): array|false
             return false;
         }
 
+        // Report the feature values from the pricing code.
         return [
             'unlimited' => false,
             'features'  => $resolvedTier['features'],
@@ -903,6 +1073,7 @@ function _g2ml_resolveFeatureValuesUncached(string $orgHandle): array|false
             . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — treating it as a system error.'
         );
 
+        // Report a system error to the caller.
         return false;
     }
 }
@@ -928,6 +1099,7 @@ function _g2ml_resolveFeatureValues(string $orgHandle): array|false
         $GLOBALS['g2ml_feature_values_cache'] = [];
     }
 
+    // Answer from the cache when this organisation was already worked out in this request.
     if (array_key_exists($orgHandle, $GLOBALS['g2ml_feature_values_cache']))
     {
         return $GLOBALS['g2ml_feature_values_cache'][$orgHandle];
@@ -947,6 +1119,7 @@ function _g2ml_resolveFeatureValues(string $orgHandle): array|false
         $featureValues = _g2ml_resolveFeatureValuesUncached($orgHandle); // Once.
     }
 
+    // Keep the answer for the rest of this request.
     $GLOBALS['g2ml_feature_values_cache'][$orgHandle] = $featureValues;
 
     return $featureValues;
@@ -993,6 +1166,7 @@ function g2ml_featureAllowed(string $orgHandle, string $featureSlug): bool
 {
     $featureValues = _g2ml_resolveFeatureValues($orgHandle);
 
+    // When the features could not be worked out, log it and deny, which only hides an optional extra.
     if ($featureValues === false)
     {
         g2ml_serverLog(
@@ -1001,14 +1175,17 @@ function g2ml_featureAllowed(string $orgHandle, string $featureSlug): bool
             . '" (a system error; see the earlier log line for the cause) — denying. Fail closed: this can only hide an optional extra.'
         );
 
+        // Report no.
         return false;
     }
 
+    // An unlimited organisation may use every feature.
     if ($featureValues['unlimited'] === true)
     {
         return true;
     }
 
+    // Deny a feature name that is not in the registry, and log it.
     if (!array_key_exists($featureSlug, $featureValues['features']))
     {
         g2ml_serverLog(
@@ -1017,11 +1194,14 @@ function g2ml_featureAllowed(string $orgHandle, string $featureSlug): bool
             . '" — denying. Check the name against tblFeatures (web/_sql/seeds/023_linkspage_feature_registry.sql).'
         );
 
+        // Report no.
         return false;
     }
 
+    // The feature's resolved value.
     $featureValue = $featureValues['features'][$featureSlug];
 
+    // A value that is not on or off means the wrong kind of check was used, so deny and log it.
     if (!is_bool($featureValue))
     {
         g2ml_serverLog(
@@ -1029,9 +1209,11 @@ function g2ml_featureAllowed(string $orgHandle, string $featureSlug): bool
             . '", which is not a yes/no feature (use g2ml_featureLimit() for limits), for org "' . $orgHandle . '" — denying.'
         );
 
+        // Report no.
         return false;
     }
 
+    // Allowed only when the feature resolved to on.
     if ($featureValue === true)
     {
         return true;
@@ -1084,8 +1266,10 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
         'remaining' => null,
     ];
 
+    // Work out the organisation's feature values.
     $featureValues = _g2ml_resolveFeatureValues($orgHandle);
 
+    // When the features could not be worked out, log it and allow, so a fault never blocks creating something.
     if ($featureValues === false)
     {
         g2ml_serverLog(
@@ -1094,14 +1278,17 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
             . '" (a system error; see the earlier log line for the cause) — failing OPEN (allowed, unlimited).'
         );
 
+        // Report the open answer.
         return $unlimitedResult;
     }
 
+    // An unlimited organisation has no limit.
     if ($featureValues['unlimited'] === true)
     {
         return $unlimitedResult;
     }
 
+    // An unknown feature name allows the action, and is logged.
     if (!array_key_exists($featureSlug, $featureValues['features']))
     {
         g2ml_serverLog(
@@ -1110,9 +1297,11 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
             . '" — failing OPEN (allowed, unlimited). Check the name against tblFeatures (web/_sql/seeds/023_linkspage_feature_registry.sql).'
         );
 
+        // Report the open answer.
         return $unlimitedResult;
     }
 
+    // The feature's resolved value is its limit.
     $limitValue = $featureValues['features'][$featureSlug];
 
     // null is how the registry resolver reports "unlimited" (isUnlimited = 1).
@@ -1121,6 +1310,7 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
         return $unlimitedResult;
     }
 
+    // A value that is not a number means the wrong kind of check was used, so allow and log it.
     if (!is_int($limitValue))
     {
         g2ml_serverLog(
@@ -1129,6 +1319,7 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
             . '" — failing OPEN (allowed, unlimited).'
         );
 
+        // Report the open answer.
         return $unlimitedResult;
     }
 
@@ -1136,6 +1327,7 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
     // the two limit checks can never disagree about where the line falls.
     $limitValueInt = $limitValue;
 
+    // A negative count is treated as 0.
     if ($currentCount < 0)
     {
         $currentCountSafe = 0;
@@ -1145,6 +1337,7 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
         $currentCountSafe = $currentCount;
     }
 
+    // The action is allowed while the count is below the limit.
     if ($currentCountSafe < $limitValueInt)
     {
         $allowed = true;
@@ -1164,8 +1357,10 @@ function g2ml_featureLimit(string $orgHandle, string $featureSlug, int $currentC
         }
     }
 
+    // How many are left under the limit.
     $remaining = $limitValueInt - $currentCountSafe;
 
+    // Never report a negative number left.
     if ($remaining < 0)
     {
         $remaining = 0;
@@ -1196,6 +1391,7 @@ function g2ml_featureLimitOrFallback(string $orgHandle, string $featureSlug, int
 {
     $featureValues = _g2ml_resolveFeatureValues($orgHandle);
 
+    // When the features could be worked out, look for this feature's number.
     if ($featureValues !== false)
     {
         if ($featureValues['unlimited'] === true)
@@ -1203,10 +1399,12 @@ function g2ml_featureLimitOrFallback(string $orgHandle, string $featureSlug, int
             return null;
         }
 
+        // When the feature is in the registry, read its value.
         if (array_key_exists($featureSlug, $featureValues['features']))
         {
             $limitValue = $featureValues['features'][$featureSlug];
 
+            // Return a number, or null when it is unlimited.
             if ($limitValue === null || is_int($limitValue))
             {
                 return $limitValue;
@@ -1214,6 +1412,7 @@ function g2ml_featureLimitOrFallback(string $orgHandle, string $featureSlug, int
         }
     }
 
+    // Log that the value could not be read, and say which number is used instead.
     g2ml_serverLog(
         '[Go2My.Link] ERROR: entitlements — could not read "' . $featureSlug . '" for org "' . $orgHandle
         . '" — using ' . $whenUnreadable . '.'

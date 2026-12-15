@@ -40,7 +40,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -125,10 +134,12 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
         [$adminUID]
     );
 
+    // Refuse when no active user was found (or the lookup failed) or the role is below GlobalAdmin, and write the refusal to the audit file.
     if ($admin === null || $admin === false || !hasMinimumRole($admin['role'], 'GlobalAdmin'))
     {
         g2ml_logBreachResponse($adminUID, 'denied', ['reason' => 'Insufficient privileges']);
 
+        // Tell the caller why nothing was run, with all the counts still at zero.
         return [
             'success' => false,
             'error'   => 'Only GlobalAdmin users can trigger a breach response.',
@@ -141,6 +152,7 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
     {
         g2ml_logBreachResponse($adminUID, 'denied', ['reason' => 'Feature disabled']);
 
+        // Tell the caller the feature is switched off in the system settings.
         return [
             'success' => false,
             'error'   => 'Breach response is currently disabled in system settings.',
@@ -152,11 +164,13 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
     $cooldown       = (int) getSetting('security.breach_response_cooldown', 3600);
     $lastBreachTime = getSetting('security.last_breach_response', '');
 
+    // Inside the waiting time since the last run: work out how long is left and write the refusal to the audit file.
     if ($lastBreachTime !== '' && (time() - strtotime($lastBreachTime)) < $cooldown)
     {
         $remaining = $cooldown - (time() - strtotime($lastBreachTime));
         g2ml_logBreachResponse($adminUID, 'denied', ['reason' => 'Cooldown active', 'remaining_seconds' => $remaining]);
 
+        // Tell the caller how many whole minutes to wait, rounded up.
         return [
             'success' => false,
             'error'   => 'Breach response cooldown active. Please wait ' . ceil($remaining / 60) . ' minute(s).',
@@ -177,6 +191,7 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
         'rotate_salt'  => ($newSalt !== null),
     ]);
 
+    // Write the start of the run to the activity log as well.
     logActivity('breach_response', 'initiated', 200, [
         'userUID' => $adminUID,
         'logData' => ['reason' => $reason],
@@ -265,6 +280,7 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
         // Start the time limit again, so the e-mails cannot use up this step's time.
         set_time_limit(3600);
 
+        // Run the key change and keep whether it worked.
         $rotationResult = g2ml_rotateEncryptionSalt($newSalt);
         $stats['salt_rotated'] = $rotationResult['success'];
 
@@ -336,6 +352,7 @@ function g2ml_breachResponse(int $adminUID, string $reason, ?string $newSalt = n
     // Log completion
     g2ml_logBreachResponse($adminUID, $logAction, $logDetails);
 
+    // Write the result to the activity log, with the same details as the audit file.
     logActivity('breach_response', $logStatus, $logCode, [
         'userUID' => $adminUID,
         'logData' => $logDetails,
@@ -488,6 +505,7 @@ function g2ml_sendMassResetEmails(string $reason): array
                 [$tokenHash, $expiry, $user['userUID']]
             );
 
+            // When the reset token could not be saved, count this person as failed and skip their e-mail, so nobody gets a link that cannot work.
             if ($tokenStored === false)
             {
                 g2ml_serverLog('[Go2My.Link] ERROR: Failed to store reset token for userUID=' . $user['userUID']);
@@ -526,6 +544,7 @@ function g2ml_sendMassResetEmails(string $reason): array
                 'Urgent: Your password has been reset for security reasons. Please set a new password.'
             );
 
+            // Count this e-mail as sent or failed.
             if ($emailSent)
             {
                 $sent++;
@@ -536,6 +555,7 @@ function g2ml_sendMassResetEmails(string $reason): array
             }
         }
 
+        // Move on to the next batch of people.
         $offset += $batchSize;
 
         // Log batch progress
@@ -600,6 +620,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
         ];
     }
 
+    // Remember the key in use now, which is needed to read the stored values.
     $oldSalt = ENCRYPTION_SALT;
 
     // Fetch all sensitive settings
@@ -623,6 +644,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
         ];
     }
 
+    // Having no sensitive settings is a success: there is nothing to change.
     if (count($sensitiveSettings) === 0)
     {
         return [
@@ -633,6 +655,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
         ];
     }
 
+    // Counters for settings that were re-encrypted and settings that failed.
     $rotated = 0;
     $failed  = 0;
 
@@ -647,6 +670,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
             // Decrypt with old key
             $plaintext = g2ml_decrypt($setting['settingValue'], $oldSalt);
 
+            // When a setting cannot be decrypted, count it as failed and go on to the next one.
             if ($plaintext === false)
             {
                 g2ml_serverLog('[Go2My.Link] WARNING: Could not decrypt setting "' . $setting['settingID'] . '" during salt rotation — skipping.');
@@ -661,6 +685,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
             $plaintext = str_repeat("\0", strlen($plaintext));
             unset($plaintext);
 
+            // When a setting cannot be encrypted again, count it as failed and go on to the next one.
             if ($newEncrypted === false)
             {
                 g2ml_serverLog('[Go2My.Link] ERROR: Could not re-encrypt setting "' . $setting['settingID'] . '" with new salt.');
@@ -675,6 +700,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
                 [$newEncrypted, $setting['settingUID']]
             );
 
+            // Count whether this setting was saved with its new encryption.
             if ($updateResult !== false)
             {
                 $rotated++;
@@ -702,6 +728,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
         dbRollback();
         g2ml_serverLog('[Go2My.Link] CRITICAL: Salt rotation failed, rolled back: ' . $e->getMessage());
 
+        // Report the failure: every setting counts as failed because the whole change was rolled back.
         return [
             'success' => false,
             'rotated' => 0,
@@ -710,6 +737,7 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
         ];
     }
 
+    // Choose the message for the caller: empty when everything worked, otherwise how many failed.
     if ($failed > 0)
     {
         $saltRotationError = $failed . ' setting(s) failed to re-encrypt. Changes were rolled back.';
@@ -745,11 +773,22 @@ function g2ml_rotateEncryptionSalt(string $newSalt): array
  */
 function g2ml_logBreachResponse(int $adminUID, string $action, array $details = []): void
 {
+    // The address the web server reports for the caller, or a placeholder when it reports none.
+    if (isset($_SERVER['REMOTE_ADDR'])) // The server reported an address.
+    {
+        $callerAddress = $_SERVER['REMOTE_ADDR']; // Use it.
+    }
+    else // No address reported (for example a command-line run).
+    {
+        $callerAddress = '0.0.0.0'; // Use the placeholder.
+    }
+
+    // One audit entry: when, who, what, from where, and the details.
     $logEntry = [
         'timestamp' => gmdate('Y-m-d\TH:i:s\Z'),
         'adminUID'  => $adminUID,
         'action'    => $action,
-        'ip'        => g2ml_clientIpOrDefault($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'),
+        'ip'        => g2ml_clientIpOrDefault($callerAddress),
         'details'   => $details,
     ];
 
@@ -769,6 +808,7 @@ function g2ml_logBreachResponse(int $adminUID, string $action, array $details = 
         g2ml_serverLog('[Go2My.Link] CRITICAL: Cannot create breach response log directory: ' . $logDir);
     }
 
+    // The audit file sits inside the log folder.
     $logFile = $logDir . DIRECTORY_SEPARATOR . 'breach_response.log';
 
     // Append JSON-lines format (explicit error handling for audit integrity)
@@ -778,6 +818,7 @@ function g2ml_logBreachResponse(int $adminUID, string $action, array $details = 
         FILE_APPEND | LOCK_EX
     );
 
+    // Say so in the server log when the audit line could not be written.
     if ($written === false)
     {
         g2ml_serverLog('[Go2My.Link] CRITICAL: Cannot write to breach response audit log: ' . $logFile);

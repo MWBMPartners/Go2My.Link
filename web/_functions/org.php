@@ -45,7 +45,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -77,6 +86,7 @@ function canManageOrg(string $orgHandle): bool
 {
     $currentUser = getCurrentUser();
 
+    // Nobody signed in cannot manage an organisation.
     if ($currentUser === null)
     {
         return false;
@@ -126,6 +136,7 @@ function g2ml_orgAccessDeniedHTML(string $orgHandle, string $deniedMessage): str
             $heading = 'You are not in an organisation yet';
         }
 
+        // Use the translated words for the message when the translator is loaded, otherwise plain English.
         if (function_exists('__'))
         {
             $message = __('access.not_in_org_message');
@@ -135,6 +146,7 @@ function g2ml_orgAccessDeniedHTML(string $orgHandle, string $deniedMessage): str
             $message = 'API keys, domains and members belong to an organisation. Create one to use this page.';
         }
 
+        // Use the translated words for the button when the translator is loaded, otherwise plain English.
         if (function_exists('__'))
         {
             $buttonLabel = __('access.create_org_button');
@@ -144,6 +156,7 @@ function g2ml_orgAccessDeniedHTML(string $orgHandle, string $deniedMessage): str
             $buttonLabel = 'Create an organisation';
         }
 
+        // The colours, icon and link for the "no organisation yet" case.
         $alertClass = 'alert-warning';
         $iconClass  = 'fas fa-building';
         $buttonHref = '/org/create';
@@ -159,8 +172,10 @@ function g2ml_orgAccessDeniedHTML(string $orgHandle, string $deniedMessage): str
             $heading = 'Access Denied';
         }
 
+        // Show the page's own refusal message.
         $message = $deniedMessage;
 
+        // Use the translated words for the button when the translator is loaded, otherwise plain English.
         if (function_exists('__'))
         {
             $buttonLabel = __('access.back_to_dashboard');
@@ -170,6 +185,7 @@ function g2ml_orgAccessDeniedHTML(string $orgHandle, string $deniedMessage): str
             $buttonLabel = 'Back to Dashboard';
         }
 
+        // The colours, icon and link for the refused-member case.
         $alertClass = 'alert-danger';
         $iconClass  = 'fas fa-lock';
         $buttonHref = '/';
@@ -215,6 +231,7 @@ function g2ml_renderOrgAccessDenied(string $orgHandle, string $deniedMessage): v
         http_response_code(403);
     }
 
+    // Print the block that tells them why they were refused.
     echo g2ml_orgAccessDeniedHTML($orgHandle, $deniedMessage);
 }
 
@@ -393,6 +410,7 @@ function createOrganisation(string $name, string $handle, array $options = []): 
 {
     $currentUser = getCurrentUser();
 
+    // Nobody signed in cannot create an organisation.
     if ($currentUser === null)
     {
         return ['success' => false, 'error' => 'You must be logged in to create an organisation.'];
@@ -411,7 +429,15 @@ function createOrganisation(string $name, string $handle, array $options = []): 
     }
 
     // Check email verification requirement
-    if ((int) getSetting('org.require_email_verified', '1') === 1 && (int) ($currentUser['emailVerified'] ?? 0) !== 1)
+    if (isset($currentUser['emailVerified'])) // The user record says whether the address is verified.
+    {
+        $emailVerifiedRaw = $currentUser['emailVerified']; // Use it.
+    }
+    else // The record does not say.
+    {
+        $emailVerifiedRaw = 0; // Treat the address as not verified.
+    }
+    if ((int) getSetting('org.require_email_verified', '1') === 1 && (int) $emailVerifiedRaw !== 1)
     {
         return ['success' => false, 'error' => 'You must verify your email address before creating an organisation.'];
     }
@@ -440,8 +466,16 @@ function createOrganisation(string $name, string $handle, array $options = []): 
     } else {
         $orgURL = null;
     }
-    $orgDesc    = $options['orgDescription'] ?? null;
+    if (isset($options['orgDescription'])) // A description was given.
+    {
+        $orgDesc = $options['orgDescription']; // Use it.
+    }
+    else // No description given.
+    {
+        $orgDesc = null; // Store none.
+    }
 
+    // Store the address only when one is left after cleaning it; otherwise store nothing.
     if ($orgURL)
     {
         $orgURLForInsert = $orgURL;
@@ -451,6 +485,7 @@ function createOrganisation(string $name, string $handle, array $options = []): 
         $orgURLForInsert = null;
     }
 
+    // Save the new organisation on the free plan, not verified and active.
     $insertResult = dbInsert(
         "INSERT INTO tblOrganisations (orgHandle, orgName, orgURL, orgDescription, tierID, isVerified, isActive)
          VALUES (?, ?, ?, ?, 'free', 0, 1)",
@@ -458,6 +493,7 @@ function createOrganisation(string $name, string $handle, array $options = []): 
         [$handle, $name, $orgURLForInsert, $orgDesc]
     );
 
+    // Tell the caller the save failed, in words a person can read.
     if ($insertResult === false)
     {
         return ['success' => false, 'error' => g2ml_words('errors.org_create', 'Your organisation was not created. Please try again. If it keeps happening, contact us.')];
@@ -475,6 +511,7 @@ function createOrganisation(string $name, string $handle, array $options = []): 
         [$handle, g2ml_orgRoleToStore($creatorIsGlobalAdmin, 'Admin'), $currentUser['userUID']]
     );
 
+    // Report that the organisation was created but its creator was not made its administrator.
     if ($moveResult === false)
     {
         return ['success' => false, 'error' => 'Organisation created but failed to assign you as admin.'];
@@ -509,11 +546,13 @@ function createOrganisation(string $name, string $handle, array $options = []): 
         $_SESSION['user_role'] = g2ml_orgRoleToStore($creatorIsGlobalAdmin, 'Admin'); // The per-request check corrects it.
     }
 
+    // Refresh the account types kept in the session when that function is loaded.
     if (function_exists('refreshSessionAccountTypes'))
     {
         refreshSessionAccountTypes($currentUser['userUID'], $handle);
     }
 
+    // Write the creation to the activity log.
     logActivity('create_org', 'success', 201, [
         'userUID' => $currentUser['userUID'],
         'logData' => ['orgHandle' => $handle, 'orgName' => $name],
@@ -563,6 +602,7 @@ function updateOrganisation(string $orgHandle, array $data): array
         return ['success' => false, 'error' => 'You do not have permission to manage this organisation.'];
     }
 
+    // The fields anyone may change, and who is signed in.
     $allowedFields = ['orgName', 'orgURL', 'orgDescription', 'orgFallbackURL'];
     $currentUser   = getCurrentUser();
 
@@ -572,10 +612,12 @@ function updateOrganisation(string $orgHandle, array $data): array
         $allowedFields = array_merge($allowedFields, ['tierID', 'isVerified', 'isActive', 'orgNotes']);
     }
 
+    // Build the update from the fields given: the SQL pieces, their values and their types.
     $setClauses = [];
     $params     = [];
     $types      = '';
 
+    // Go through the fields given and skip any that may not be changed.
     foreach ($data as $field => $value)
     {
         if (!in_array($field, $allowedFields, true))
@@ -593,6 +635,7 @@ function updateOrganisation(string $orgHandle, array $data): array
             }
         }
 
+        // Add the field to the update, as a whole number when it is one and as text otherwise.
         $setClauses[] = "`{$field}` = ?";
         $params[]     = $value;
         if (is_int($value)) {
@@ -602,25 +645,30 @@ function updateOrganisation(string $orgHandle, array $data): array
         }
     }
 
+    // Refuse when none of the fields given may be changed.
     if (empty($setClauses))
     {
         return ['success' => false, 'error' => 'No valid fields to update.'];
     }
 
+    // Add the organisation handle, which picks the row to change.
     $params[] = $orgHandle;
     $types   .= 's';
 
+    // Save the changes.
     $result = dbUpdate(
         "UPDATE tblOrganisations SET " . implode(', ', $setClauses) . " WHERE orgHandle = ?",
         $types,
         $params
     );
 
+    // Tell the caller the save failed, in words a person can read.
     if ($result === false)
     {
         return ['success' => false, 'error' => g2ml_words('errors.org_update', 'Your changes to the organisation were not saved. Please try again. If it keeps happening, contact us.')];
     }
 
+    // Write the change to the activity log.
     logActivity('update_org', 'success', 200, [
         'userUID' => $currentUser['userUID'],
         'logData' => ['orgHandle' => $orgHandle, 'fields' => array_keys($data)],
@@ -660,6 +708,7 @@ function getOrgMembers(string $orgHandle): array
         [$orgHandle]
     );
 
+    // Return the rows found, or an empty list when there are none or the query failed.
     if ($rows)
     {
         return $rows;
@@ -684,7 +733,15 @@ function getOrgMemberCount(string $orgHandle): int
         [$orgHandle]
     );
 
-    return (int) ($row['cnt'] ?? 0);
+    if (isset($row['cnt'])) // The count came back.
+    {
+        $memberCountRaw = $row['cnt']; // Use it.
+    }
+    else // No row, or the query failed.
+    {
+        $memberCountRaw = 0; // Count none.
+    }
+    return (int) $memberCountRaw; // The count as a whole number.
 }
 
 /**
@@ -701,6 +758,7 @@ function removeMember(string $orgHandle, int $userUID): array
         return ['success' => false, 'error' => 'You do not have permission to manage this organisation.'];
     }
 
+    // Find who is signed in.
     $currentUser = getCurrentUser();
 
     // Can't remove yourself
@@ -717,6 +775,7 @@ function removeMember(string $orgHandle, int $userUID): array
         [$userUID, $orgHandle]
     );
 
+    // Refuse when no such person belongs to this organisation, or the lookup failed.
     if ($member === null || $member === false)
     {
         return ['success' => false, 'error' => 'User is not a member of this organisation.'];
@@ -741,12 +800,14 @@ function removeMember(string $orgHandle, int $userUID): array
         return ['success' => false, 'error' => g2ml_words('org.members_error_remove_global_admin', 'A global administrator can only be removed from an organisation by another global administrator.')];
     }
 
+    // Move the member back to the default organisation, keeping a global administrator's role.
     $result = dbUpdate(
         "UPDATE tblUsers SET orgHandle = '[default]', role = ? WHERE userUID = ? AND orgHandle = ?",
         'sis',
         [g2ml_orgRoleToStore($memberIsGlobalAdmin, 'User'), $userUID, $orgHandle]
     );
 
+    // Tell the caller the removal failed, in words a person can read.
     if ($result === false)
     {
         return ['success' => false, 'error' => g2ml_words('errors.member_remove', 'The member was not removed. Please try again. If it keeps happening, contact us.')];
@@ -766,6 +827,7 @@ function removeMember(string $orgHandle, int $userUID): array
     // Put a global administrator's role back if the account types lowered it.
     g2ml_orgKeepGlobalAdmin($userUID, $memberIsGlobalAdmin);
 
+    // Write the removal to the activity log.
     logActivity('remove_org_member', 'success', 200, [
         'userUID' => $currentUser['userUID'],
         'logData' => ['orgHandle' => $orgHandle, 'removedUserUID' => $userUID],
@@ -789,11 +851,13 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
         return ['success' => false, 'error' => 'You do not have permission to manage this organisation.'];
     }
 
+    // Refuse any role other than User or Admin.
     if (!in_array($newRole, ['User', 'Admin'], true))
     {
         return ['success' => false, 'error' => 'Invalid role. Must be User or Admin.'];
     }
 
+    // Find who is signed in.
     $currentUser = getCurrentUser();
 
     // Can't change own role (prevents admin lockout)
@@ -810,6 +874,7 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
         [$userUID, $orgHandle]
     );
 
+    // Refuse when no such person belongs to this organisation, or the lookup failed.
     if ($member === null || $member === false)
     {
         return ['success' => false, 'error' => 'User is not a member of this organisation.'];
@@ -820,11 +885,13 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
     // tblUsers saying something else (#328).
     $isGlobalAdministrator = ($member['role'] === 'GlobalAdmin');
 
+    // When the stored role is not GlobalAdmin, ask the account types as well.
     if (!$isGlobalAdministrator && function_exists('getEffectiveRole'))
     {
         $isGlobalAdministrator = (getEffectiveRole($userUID) === 'GlobalAdmin');
     }
 
+    // Refuse to change a global administrator's role, using the translated words when the translator is loaded.
     if ($isGlobalAdministrator)
     {
         if (function_exists('__'))
@@ -832,13 +899,16 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
             return ['success' => false, 'error' => __('org.members_error_global_admin_role')];
         }
 
+        // Plain English for the same refusal.
         return ['success' => false, 'error' => 'A global administrator\'s role cannot be changed here.'];
     }
 
+    // Whether the account type functions are all loaded, so account types can be used.
     $usesAccountTypes = function_exists('assignAccountType')
         && function_exists('revokeAccountType')
         && function_exists('syncEffectiveRole');
 
+    // The account type the member holds now, taken from the role stored for them.
     if ($member['role'] === 'Admin')
     {
         $oldTypeID = 'admin';
@@ -848,6 +918,7 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
         $oldTypeID = 'user';
     }
 
+    // The account type that goes with the new role.
     if ($newRole === 'Admin')
     {
         $newTypeID = 'admin';
@@ -868,16 +939,26 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
 
         if (!$assigned['success'])
         {
-            return ['success' => false, 'error' => $assigned['error'] ?? g2ml_words('errors.member_role', 'The member\'s role was not changed. Please try again. If it keeps happening, contact us.')];
+            if (isset($assigned['error'])) // The giving of the type said what went wrong.
+            {
+                $roleChangeError = $assigned['error']; // Pass that message on.
+            }
+            else // No message given.
+            {
+                $roleChangeError = g2ml_words('errors.member_role', 'The member\'s role was not changed. Please try again. If it keeps happening, contact us.'); // Use the standard words.
+            }
+            return ['success' => false, 'error' => $roleChangeError]; // Report the failure.
         }
     }
 
+    // Save the new role.
     $result = dbUpdate(
         "UPDATE tblUsers SET role = ? WHERE userUID = ? AND orgHandle = ?",
         'sis',
         [$newRole, $userUID, $orgHandle]
     );
 
+    // Tell the caller the change failed, in words a person can read.
     if ($result === false)
     {
         return ['success' => false, 'error' => g2ml_words('errors.member_role', 'The member\'s role was not changed. Please try again. If it keeps happening, contact us.')];
@@ -896,12 +977,14 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
         // holds does not, and revoking one can fail.
         syncEffectiveRole($userUID);
 
+        // Read the role back, to check that it is now the one asked for.
         $after = dbSelectOne(
             'SELECT `role` FROM `tblUsers` WHERE `userUID` = ? LIMIT 1',
             'i',
             [$userUID]
         );
 
+        // When the role did not become the one asked for, refuse and say why.
         if (!is_array($after) || $after['role'] !== $newRole)
         {
             if (function_exists('__'))
@@ -909,10 +992,12 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
                 return ['success' => false, 'error' => __('org.members_error_role_unchanged')];
             }
 
+            // Plain English for the same refusal.
             return ['success' => false, 'error' => 'The role was not changed: this person may still hold another account type that gives them a different role.'];
         }
     }
 
+    // Write the role change to the activity log.
     logActivity('change_org_member_role', 'success', 200, [
         'userUID' => $currentUser['userUID'],
         'logData' => ['orgHandle' => $orgHandle, 'targetUserUID' => $userUID, 'newRole' => $newRole],
@@ -943,13 +1028,16 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
         return ['success' => false, 'error' => 'You do not have permission to invite members.'];
     }
 
+    // Refuse any role other than User or Admin.
     if (!in_array($role, ['User', 'Admin'], true))
     {
         return ['success' => false, 'error' => 'Invalid role. Must be User or Admin.'];
     }
 
+    // Tidy the address: lower case with the spaces trimmed off.
     $email = strtolower(trim($email));
 
+    // Refuse an address that is not a valid e-mail address.
     if (!filter_var($email, FILTER_VALIDATE_EMAIL))
     {
         return ['success' => false, 'error' => 'Invalid email address.'];
@@ -962,6 +1050,7 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
         [$email, $orgHandle]
     );
 
+    // Refuse when someone with this address already belongs to the organisation.
     if ($existingMember !== null && $existingMember !== false)
     {
         return ['success' => false, 'error' => 'This user is already a member of your organisation.'];
@@ -976,6 +1065,7 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
         [$orgHandle, $email]
     );
 
+    // Refuse when a pending invitation for this address already exists.
     if ($existingInvite !== null && $existingInvite !== false)
     {
         return ['success' => false, 'error' => 'A pending invitation already exists for this email address.'];
@@ -990,7 +1080,15 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
         [$orgHandle]
     );
 
-    if ((int) ($pendingCount['cnt'] ?? 0) >= $maxPending)
+    if (isset($pendingCount['cnt'])) // The count came back.
+    {
+        $pendingCountRaw = $pendingCount['cnt']; // Use it.
+    }
+    else // No row, or the query failed.
+    {
+        $pendingCountRaw = 0; // Count none.
+    }
+    if ((int) $pendingCountRaw >= $maxPending)
     {
         return ['success' => false, 'error' => 'Maximum number of pending invitations reached.'];
     }
@@ -1000,6 +1098,7 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
     $tokenHash = hash('sha256', $token);
     $expiry    = date('Y-m-d H:i:s', time() + (int) getSetting('org.invitation_expiry', 604800));
 
+    // Find who is signed in, to record as the inviter.
     $currentUser = getCurrentUser();
 
     // Expire any previous pending invitations for this email+org
@@ -1018,6 +1117,7 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
         [$orgHandle, $email, $role, $tokenHash, $currentUser['userUID'], $expiry]
     );
 
+    // Tell the caller the invitation was not created, in words a person can read.
     if ($insertResult === false)
     {
         return ['success' => false, 'error' => g2ml_words('errors.invitation_create', 'The invitation was not created or sent. Please try again. If it keeps happening, contact us.')];
@@ -1025,7 +1125,14 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
 
     // Get org name for email
     $org = getOrganisation($orgHandle);
-    $orgName = $org['orgName'] ?? $orgHandle;
+    if (isset($org['orgName'])) // The organisation has a name.
+    {
+        $orgName = $org['orgName']; // Use it.
+    }
+    else // Not found, or no name.
+    {
+        $orgName = $orgHandle; // Use its handle instead.
+    }
 
     // Send invitation email
     // A test copy sends the live address: its gate would stop an invitee who is
@@ -1037,15 +1144,32 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
         "You've been invited to join {orgName} on Go2My.Link"
     ));
 
-    g2ml_sendEmail($email, $subject, 'org_invitation', [
+    if (isset($currentUser['displayName'])) // The inviter has a display name.
+    {
+        $inviterName = $currentUser['displayName']; // Use it.
+    }
+    else // No display name.
+    {
+        $inviterName = $currentUser['firstName'] . ' ' . $currentUser['lastName']; // Use first and last name.
+    }
+    if (isset($currentUser['email'])) // The inviter has an e-mail address.
+    {
+        $inviterEmail = $currentUser['email']; // Use it.
+    }
+    else // No address stored.
+    {
+        $inviterEmail = ''; // Use empty text.
+    }
+    g2ml_sendEmail($email, $subject, 'org_invitation', [ // Send the invitation.
         'orgName'      => $orgName,
-        'inviterName'  => $currentUser['displayName'] ?? ($currentUser['firstName'] . ' ' . $currentUser['lastName']),
-        'inviterEmail' => $currentUser['email'] ?? '',
+        'inviterName'  => $inviterName,
+        'inviterEmail' => $inviterEmail,
         'role'         => $role,
         'acceptURL'    => $acceptURL,
         'expiryDays'   => round((int) getSetting('org.invitation_expiry', 604800) / 86400),
     ]);
 
+    // Write the invitation to the activity log.
     logActivity('invite_org_member', 'success', 201, [
         'userUID' => $currentUser['userUID'],
         'logData' => ['orgHandle' => $orgHandle, 'email' => $email, 'role' => $role],
@@ -1170,6 +1294,7 @@ function acceptInvitation(string $token): array
 {
     $currentUser = getCurrentUser();
 
+    // Nobody signed in cannot accept an invitation.
     if ($currentUser === null)
     {
         return ['success' => false, 'error' => 'You must be logged in to accept an invitation.'];
@@ -1198,6 +1323,7 @@ function acceptInvitation(string $token): array
         [$tokenHash]
     );
 
+    // Refuse when no pending invitation matches this token.
     if ($invitation === null || $invitation === false)
     {
         return ['success' => false, 'error' => $invalidError];
@@ -1372,6 +1498,7 @@ function acceptInvitation(string $token): array
     {
         revokeAccountType($currentUser['userUID'], 'user', '[default]');
 
+        // The account type that goes with the invited role.
         if ($invitation['role'] === 'Admin')
         {
             $typeID = 'admin';
@@ -1404,11 +1531,13 @@ function acceptInvitation(string $token): array
     $_SESSION['user_org_handle'] = $invitation['orgHandle'];
     $_SESSION['user_role']       = $storedRole;
 
+    // Refresh the account types kept in the session when that function is loaded.
     if (function_exists('refreshSessionAccountTypes'))
     {
         refreshSessionAccountTypes($currentUser['userUID'], $invitation['orgHandle']);
     }
 
+    // Write the joining to the activity log.
     logActivity('accept_org_invitation', 'success', 200, [
         'userUID' => $currentUser['userUID'],
         'logData' => [
@@ -1438,6 +1567,7 @@ function cancelInvitation(int $invitationUID, string $orgHandle): array
         return ['success' => false, 'error' => 'You do not have permission to manage invitations.'];
     }
 
+    // Cancel the invitation, but only while it is still pending and belongs to this organisation.
     $result = dbUpdate(
         "UPDATE tblOrgInvitations SET status = 'cancelled'
          WHERE invitationUID = ? AND orgHandle = ? AND status = 'pending'",
@@ -1445,13 +1575,16 @@ function cancelInvitation(int $invitationUID, string $orgHandle): array
         [$invitationUID, $orgHandle]
     );
 
+    // Refuse when nothing was changed or the update failed: the invitation was not found or is not pending.
     if ($result === false || $result === 0)
     {
         return ['success' => false, 'error' => 'Invitation not found or already processed.'];
     }
 
+    // Find who is signed in.
     $currentUser = getCurrentUser();
 
+    // Write the cancellation to the activity log.
     logActivity('cancel_org_invitation', 'success', 200, [
         'userUID' => $currentUser['userUID'],
         'logData' => ['orgHandle' => $orgHandle, 'invitationUID' => $invitationUID],
@@ -1479,6 +1612,7 @@ function getPendingInvitations(string $orgHandle): array
         [$orgHandle]
     );
 
+    // Return the rows found, or an empty list when there are none or the query failed.
     if ($rows)
     {
         return $rows;
@@ -1537,6 +1671,7 @@ function g2ml_lookupDnsTxtRecords(string $host): array|false
     {
         $override = $GLOBALS['g2ml_dns_txt_lookup_override'];
 
+        // Run the test's stand-in for the DNS lookup and return what it gives.
         return $override($host);
     }
 
@@ -1565,17 +1700,20 @@ function verifyDomain(int $domainUID, string $orgHandle): array
         return ['success' => false, 'verified' => false, 'error' => 'You do not have permission to verify domains.'];
     }
 
+    // Look up the domain, but only inside this organisation.
     $domain = dbSelectOne(
         "SELECT * FROM tblOrgDomains WHERE domainUID = ? AND orgHandle = ? LIMIT 1",
         'is',
         [$domainUID, $orgHandle]
     );
 
+    // Refuse when no such domain belongs to this organisation, or the lookup failed.
     if ($domain === null || $domain === false)
     {
         return ['success' => false, 'verified' => false, 'error' => 'Domain not found.'];
     }
 
+    // The name where the verification record must be published.
     $prefix    = getSetting('org.dns_verify_prefix', '_g2ml-verify');
     $lookupHost = $prefix . '.' . $domain['domainName'];
 
@@ -1591,6 +1729,7 @@ function verifyDomain(int $domainUID, string $orgHandle): array
             [$domainUID]
         );
 
+        // Report that no verification record was found yet.
         return ['success' => true, 'verified' => false, 'error' => 'No TXT record found. Please add the DNS record and try again.'];
     }
 
@@ -1605,6 +1744,7 @@ function verifyDomain(int $domainUID, string $orgHandle): array
         }
     }
 
+    // When a record matches, mark the domain as verified.
     if ($verified)
     {
         dbUpdate(
@@ -1614,12 +1754,14 @@ function verifyDomain(int $domainUID, string $orgHandle): array
             [$domainUID]
         );
 
+        // Write the verification to the activity log.
         $currentUser = getCurrentUser();
         logActivity('verify_org_domain', 'success', 200, [
             'userUID' => $currentUser['userUID'],
             'logData' => ['orgHandle' => $orgHandle, 'domain' => $domain['domainName']],
         ]);
 
+        // Report that the domain is verified.
         return ['success' => true, 'verified' => true];
     }
 
@@ -1651,17 +1793,20 @@ function removeOrgDomain(int $domainUID, string $orgHandle): array
         return ['success' => false, 'error' => 'You do not have permission to manage domains.'];
     }
 
+    // Delete the domain, but only inside this organisation.
     $result = dbDelete(
         "DELETE FROM tblOrgDomains WHERE domainUID = ? AND orgHandle = ?",
         'is',
         [$domainUID, $orgHandle]
     );
 
+    // Refuse when nothing was deleted or the delete failed: the domain was not found.
     if ($result === false || $result === 0)
     {
         return ['success' => false, 'error' => 'Domain not found.'];
     }
 
+    // Write the removal to the activity log.
     $currentUser = getCurrentUser();
     logActivity('remove_org_domain', 'success', 200, [
         'userUID' => $currentUser['userUID'],
@@ -1690,6 +1835,7 @@ function getOrgDomains(string $orgHandle): array
         [$orgHandle]
     );
 
+    // Return the rows found, or an empty list when there are none or the query failed.
     if ($rows)
     {
         return $rows;
@@ -1726,6 +1872,7 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
         return ['success' => false, 'error' => 'You do not have permission to manage short domains.'];
     }
 
+    // Tidy the name, then refuse one that is not a valid domain name.
     $domain = strtolower(trim($domain));
     if (!preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/', $domain))
     {
@@ -1739,6 +1886,7 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
         [$domain]
     );
 
+    // Refuse when a row was found, because this short domain is already registered.
     if ($existing !== null && $existing !== false)
     {
         return ['success' => false, 'error' => 'This short domain is already registered.'];
@@ -1756,7 +1904,15 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
         's',
         [$orgHandle]
     );
-    $existingDomainCount = (int) ($currentCount['cnt'] ?? 0);
+    if (isset($currentCount['cnt'])) // The count came back.
+    {
+        $currentCountRaw = $currentCount['cnt']; // Use it.
+    }
+    else // No row, or the query failed.
+    {
+        $currentCountRaw = 0; // Count none.
+    }
+    $existingDomainCount = (int) $currentCountRaw; // The count as a whole number.
 
     // ------------------------------------------------------------------------
     // Quota reconciliation (#146): the effective cap is the TIGHTER of the
@@ -1775,11 +1931,20 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
     if (function_exists('g2ml_getOrgTier'))
     {
         $orgTier              = g2ml_getOrgTier($orgHandle);
-        $tierMaxCustomDomains = $orgTier['maxCustomDomains'] ?? null;
+        if (isset($orgTier['maxCustomDomains'])) // The tier sets a cap.
+        {
+            $tierMaxCustomDomains = $orgTier['maxCustomDomains']; // Use it.
+        }
+        else // No cap: unlimited.
+        {
+            $tierMaxCustomDomains = null; // Keep it unlimited.
+        }
     }
 
+    // The cap set in the settings; 0 means no cap.
     $maxShortDomains = (int) getSetting('org.max_short_domains', '0');
 
+    // A cap of 0 or less in the settings counts as no cap.
     if ($maxShortDomains > 0)
     {
         $settingMaxCustomDomains = $maxShortDomains;
@@ -1789,6 +1954,7 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
         $settingMaxCustomDomains = null;
     }
 
+    // Use the tighter of the plan's cap and the setting's cap, or no cap when neither is set.
     if ($tierMaxCustomDomains !== null && $settingMaxCustomDomains !== null)
     {
         $effectiveMaxCustomDomains = min($tierMaxCustomDomains, $settingMaxCustomDomains);
@@ -1813,9 +1979,11 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
             g2ml_testCopyNoteTierRefusal($orgTier, 'maxCustomDomains', $existingDomainCount); // A test copy says when live refused (D-086).
         }
 
+        // Refuse, saying how many short domains the plan allows.
         return ['success' => false, 'error' => "Your plan allows a maximum of {$effectiveMaxCustomDomains} short domains." . g2ml_testCopyLiveNote('maxCustomDomains')];
     }
 
+    // The first short domain of an organisation becomes its default.
     if ($existingDomainCount === 0)
     {
         $isDefault = 1;
@@ -1828,6 +1996,7 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
     // Per-domain, unguessable verification token (32 random bytes → 64 hex chars).
     $verificationToken = g2ml_generateToken(32);
 
+    // Save the new domain, not yet active and waiting for verification.
     $insertResult = dbInsert(
         "INSERT INTO tblOrgShortDomains
             (orgHandle, shortDomain, isDefault, isActive, verificationStatus, verificationToken)
@@ -1836,17 +2005,20 @@ function addOrgShortDomain(string $orgHandle, string $domain): array
         [$orgHandle, $domain, $isDefault, $verificationToken]
     );
 
+    // Tell the caller the domain was not added, in words a person can read.
     if ($insertResult === false)
     {
         return ['success' => false, 'error' => g2ml_words('errors.short_domain_add', 'The short domain was not added. Please try again. If it keeps happening, contact us.')];
     }
 
+    // Write the addition to the activity log.
     $currentUser = getCurrentUser();
     logActivity('add_org_short_domain', 'success', 201, [
         'userUID' => $currentUser['userUID'],
         'logData' => ['orgHandle' => $orgHandle, 'shortDomain' => $domain],
     ]);
 
+    // The name where the verification record must be published.
     $dnsPrefix = getSetting('org.dns_verify_prefix', '_g2ml-verify');
 
     return [
@@ -1890,12 +2062,14 @@ function verifyOrgShortDomain(int $shortDomainUID, string $orgHandle): array
         return ['success' => false, 'verified' => false, 'error' => 'You do not have permission to verify short domains.'];
     }
 
+    // Look up the domain, but only inside this organisation.
     $domain = dbSelectOne(
         "SELECT * FROM tblOrgShortDomains WHERE shortDomainUID = ? AND orgHandle = ? LIMIT 1",
         'is',
         [$shortDomainUID, $orgHandle]
     );
 
+    // Refuse when no such domain belongs to this organisation, or the lookup failed.
     if ($domain === null || $domain === false)
     {
         return ['success' => false, 'verified' => false, 'error' => 'Short domain not found.'];
@@ -1903,11 +2077,12 @@ function verifyOrgShortDomain(int $shortDomainUID, string $orgHandle): array
 
     // A blocked address (#247, D-039) is kept only so it answers "not found"
     // and nobody can claim it; it must never be verified, changed or deleted.
-    if (($domain['blockedAt'] ?? null) !== null)
+    if (isset($domain['blockedAt'])) // The address has a block time, so it is blocked.
     {
         return ['success' => false, 'verified' => false, 'error' => 'Short domain not found.'];
     }
 
+    // Refuse when the domain has no verification token stored.
     if ($domain['verificationToken'] === null || $domain['verificationToken'] === '')
     {
         return [
@@ -1917,12 +2092,14 @@ function verifyOrgShortDomain(int $shortDomainUID, string $orgHandle): array
         ];
     }
 
+    // The name where the verification record must be published.
     $prefix     = getSetting('org.dns_verify_prefix', '_g2ml-verify');
     $lookupHost = $prefix . '.' . $domain['shortDomain'];
 
     // Perform DNS TXT lookup (injectable seam — see g2ml_lookupDnsTxtRecords()).
     $records = g2ml_lookupDnsTxtRecords($lookupHost);
 
+    // When no records were found, set the domain back to pending.
     if ($records === false || empty($records))
     {
         dbUpdate(
@@ -1931,6 +2108,7 @@ function verifyOrgShortDomain(int $shortDomainUID, string $orgHandle): array
             [$shortDomainUID]
         );
 
+        // Report that no verification record was found yet.
         return [
             'success'  => true,
             'verified' => false,
@@ -1949,6 +2127,7 @@ function verifyOrgShortDomain(int $shortDomainUID, string $orgHandle): array
         }
     }
 
+    // When a record matches, mark the domain verified and active.
     if ($verified)
     {
         dbUpdate(
@@ -1959,12 +2138,14 @@ function verifyOrgShortDomain(int $shortDomainUID, string $orgHandle): array
             [$shortDomainUID]
         );
 
+        // Write the verification to the activity log.
         $currentUser = getCurrentUser();
         logActivity('verify_org_short_domain', 'success', 200, [
             'userUID' => $currentUser['userUID'],
             'logData' => ['orgHandle' => $orgHandle, 'shortDomain' => $domain['shortDomain']],
         ]);
 
+        // Report that the domain is verified.
         return ['success' => true, 'verified' => true, 'error' => null];
     }
 
@@ -2007,6 +2188,7 @@ function removeOrgShortDomain(int $shortDomainUID, string $orgHandle): array
         [$shortDomainUID, $orgHandle]
     );
 
+    // Refuse when no such domain belongs to this organisation, or the lookup failed.
     if ($domain === null || $domain === false)
     {
         return ['success' => false, 'error' => 'Short domain not found.'];
@@ -2014,27 +2196,31 @@ function removeOrgShortDomain(int $shortDomainUID, string $orgHandle): array
 
     // A blocked address (#247, D-039) is kept only so it answers "not found"
     // and nobody can claim it; it must never be verified, changed or deleted.
-    if (($domain['blockedAt'] ?? null) !== null)
+    if (isset($domain['blockedAt'])) // The address has a block time, so it is blocked.
     {
         return ['success' => false, 'error' => 'Short domain not found.'];
     }
 
+    // The default domain cannot be removed, so the organisation always has one.
     if ((int) $domain['isDefault'] === 1)
     {
         return ['success' => false, 'error' => 'Cannot remove the default short domain. Set another domain as default first.'];
     }
 
+    // Delete the domain, but only inside this organisation.
     $result = dbDelete(
         "DELETE FROM tblOrgShortDomains WHERE shortDomainUID = ? AND orgHandle = ?",
         'is',
         [$shortDomainUID, $orgHandle]
     );
 
+    // Tell the caller the removal failed, in words a person can read.
     if ($result === false || $result === 0)
     {
         return ['success' => false, 'error' => g2ml_words('errors.short_domain_remove', 'The short domain was not removed. Please try again. If it keeps happening, contact us.')];
     }
 
+    // Write the removal to the activity log.
     $currentUser = getCurrentUser();
     logActivity('remove_org_short_domain', 'success', 200, [
         'userUID' => $currentUser['userUID'],
@@ -2065,6 +2251,7 @@ function setDefaultShortDomain(int $shortDomainUID, string $orgHandle): array
         [$shortDomainUID, $orgHandle]
     );
 
+    // Refuse when no such domain belongs to this organisation, or the lookup failed.
     if ($domain === null || $domain === false)
     {
         return ['success' => false, 'error' => 'Short domain not found.'];
@@ -2072,7 +2259,7 @@ function setDefaultShortDomain(int $shortDomainUID, string $orgHandle): array
 
     // A blocked address (#247, D-039) is kept only so it answers "not found"
     // and nobody can claim it; it must never be verified, changed or deleted.
-    if (($domain['blockedAt'] ?? null) !== null)
+    if (isset($domain['blockedAt'])) // The address has a block time, so it is blocked.
     {
         return ['success' => false, 'error' => 'Short domain not found.'];
     }
@@ -2091,6 +2278,7 @@ function setDefaultShortDomain(int $shortDomainUID, string $orgHandle): array
         [$shortDomainUID]
     );
 
+    // Write the change of default to the activity log.
     $currentUser = getCurrentUser();
     logActivity('set_default_short_domain', 'success', 200, [
         'userUID' => $currentUser['userUID'],
@@ -2117,6 +2305,7 @@ function getOrgShortDomains(string $orgHandle): array
         [$orgHandle]
     );
 
+    // Return the rows found, or an empty list when there are none or the query failed.
     if ($rows)
     {
         return $rows;
@@ -2157,6 +2346,7 @@ function getOrgPublishedLinksPages(string $orgHandle): array
         [$orgHandle]
     );
 
+    // On a database failure return an empty list.
     if ($rows === false)
     {
         return [];
@@ -2204,12 +2394,14 @@ function setShortDomainLinksPage(int $shortDomainUID, string $orgHandle, ?int $l
         return ['success' => false, 'error' => 'You do not have permission to manage short domains.'];
     }
 
+    // Look up the domain, but only inside this organisation.
     $domain = dbSelectOne(
         "SELECT * FROM tblOrgShortDomains WHERE shortDomainUID = ? AND orgHandle = ? LIMIT 1",
         'is',
         [$shortDomainUID, $orgHandle]
     );
 
+    // Refuse when no such domain belongs to this organisation, or the lookup failed.
     if ($domain === null || $domain === false)
     {
         return ['success' => false, 'error' => 'Short domain not found.'];
@@ -2217,11 +2409,12 @@ function setShortDomainLinksPage(int $shortDomainUID, string $orgHandle, ?int $l
 
     // A blocked address (#247, D-039) is kept only so it answers "not found"
     // and nobody can claim it; it must never be verified, changed or deleted.
-    if (($domain['blockedAt'] ?? null) !== null)
+    if (isset($domain['blockedAt'])) // The address has a block time, so it is blocked.
     {
         return ['success' => false, 'error' => 'Short domain not found.'];
     }
 
+    // Only a verified domain may be pointed at a LinksPage.
     if ($domain['verificationStatus'] !== 'verified')
     {
         return ['success' => false, 'error' => 'Only a verified domain can be pointed at a LinksPage.'];
@@ -2242,23 +2435,27 @@ function setShortDomainLinksPage(int $shortDomainUID, string $orgHandle, ?int $l
             [$linksPageUID, $orgHandle]
         );
 
+        // Refuse when the page was not found, is not published or is not this organisation's, or the lookup failed.
         if ($ownedPage === null || $ownedPage === false)
         {
             return ['success' => false, 'error' => 'That LinksPage was not found, is not published, or does not belong to your organisation.'];
         }
     }
 
+    // Save the chosen page, or clear it when none was chosen.
     $updateResult = dbUpdate(
         "UPDATE tblOrgShortDomains SET linksPageUID = ? WHERE shortDomainUID = ? AND orgHandle = ?",
         'iis',
         [$linksPageUID, $shortDomainUID, $orgHandle]
     );
 
+    // Tell the caller the choice was not saved, in words a person can read.
     if ($updateResult === false)
     {
         return ['success' => false, 'error' => g2ml_words('errors.short_domain_linkspage', 'The LinksPage choice for this domain was not saved. Please try again. If it keeps happening, contact us.')];
     }
 
+    // Write the change to the activity log.
     $currentUser = getCurrentUser();
     logActivity('set_short_domain_linkspage', 'success', 200, [
         'userUID' => $currentUser['userUID'],
@@ -2331,11 +2528,13 @@ function _g2ml_validateOrgHandle(string $handle): ?string
     $minLen = (int) getSetting('org.handle_min_length', '3');
     $maxLen = (int) getSetting('org.handle_max_length', '50');
 
+    // Refuse a handle shorter than the setting allows.
     if (strlen($handle) < $minLen)
     {
         return "Handle must be at least {$minLen} characters.";
     }
 
+    // Refuse a handle longer than the setting allows.
     if (strlen($handle) > $maxLen)
     {
         return "Handle must be no more than {$maxLen} characters.";
@@ -2347,6 +2546,7 @@ function _g2ml_validateOrgHandle(string $handle): ?string
         return 'Handle must contain only lowercase letters, numbers, and hyphens, and must start and end with a letter or number.';
     }
 
+    // A single character must be a lowercase letter or a number.
     if (strlen($handle) === 1 && !preg_match('/^[a-z0-9]$/', $handle))
     {
         return 'Handle must contain only lowercase letters and numbers.';

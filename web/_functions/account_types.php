@@ -46,7 +46,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -111,6 +120,7 @@ function getUserAccountTypes(int $userUID, ?string $orgHandle = null): array
         );
     }
 
+    // Return the rows found, or an empty list when there are none or the query failed.
     if ($rows)
     {
         return $rows;
@@ -221,6 +231,7 @@ function getEffectiveRole(int $userUID, ?string $orgHandle = null): string
         );
     }
 
+    // Return the role name of the highest type found. When no row came back, or the query failed, the code below falls back to User.
     if ($row !== null && $row !== false)
     {
         return $row['roleName'];
@@ -269,6 +280,7 @@ function canGrantAccountType(?int $actingUserUID, string $accountTypeID, string 
         return true;
     }
 
+    // Look up the type being granted, to see whether it is a known active one.
     $targetType = getAccountType($accountTypeID);
 
     if ($targetType === null)
@@ -291,6 +303,7 @@ function canGrantAccountType(?int $actingUserUID, string $accountTypeID, string 
         return false;
     }
 
+    // The level of GlobalAdmin, used if the role table is not loaded.
     $globalAdminLevel = 3;
 
     // 'GlobalAdmin' is a fixed key in the G2ML_ROLE_LEVELS literal (see
@@ -302,8 +315,10 @@ function canGrantAccountType(?int $actingUserUID, string $accountTypeID, string 
         $globalAdminLevel = G2ML_ROLE_LEVELS['GlobalAdmin'];
     }
 
+    // Start with level 0, so a role that is not in the table has no power.
     $actingRoleLevel = 0;
 
+    // Take the acting person's level from the role table when it is loaded and lists their role.
     if (defined('G2ML_ROLE_LEVELS'))
     {
         if (isset(G2ML_ROLE_LEVELS[$actingUserRow['role']]))
@@ -413,6 +428,7 @@ function assignAccountType(
         );
     }
 
+    // Tell the caller the save failed, in words a person can read.
     if ($result === false)
     {
         return ['success' => false, 'error' => g2ml_words('errors.account_type_assign', 'The account type was not given. Please try again. If it keeps happening, contact us.')];
@@ -421,9 +437,19 @@ function assignAccountType(
     // Sync the effective role
     syncEffectiveRole($userUID);
 
+    // Who to record as the actor: the person who granted it, or 0 when the system did.
+    if (isset($grantedByUserUID)) // A person granted it.
+    {
+        $loggedActorUID = $grantedByUserUID; // Record that person.
+    }
+    else // The system granted it.
+    {
+        $loggedActorUID = 0; // Record 0 for the system.
+    }
+
     // Log activity
     logActivity('assign_account_type', 'success', 200, [
-        'userUID' => $grantedByUserUID ?? 0,
+        'userUID' => $loggedActorUID,
         'logData' => [
             'targetUserUID'  => $userUID,
             'accountTypeID'  => $accountTypeID,
@@ -454,6 +480,7 @@ function revokeAccountType(int $userUID, string $accountTypeID, string $orgHandl
     $actingUser    = getCurrentUser();
     $actingUserUID = null;
 
+    // Remember who is doing the revoke, when someone is signed in.
     if ($actingUser !== null)
     {
         $actingUserUID = $actingUser['userUID'];
@@ -476,6 +503,7 @@ function revokeAccountType(int $userUID, string $accountTypeID, string $orgHandl
         [$userUID, $orgHandle, $accountTypeID]
     );
 
+    // Refuse when no active assignment was found, or the lookup failed.
     if ($existing === null || $existing === false)
     {
         return ['success' => false, 'error' => 'Account type assignment not found.'];
@@ -491,7 +519,18 @@ function revokeAccountType(int $userUID, string $accountTypeID, string $orgHandl
         [$userUID]
     );
 
-    if ((int) ($activeCount['cnt'] ?? 0) <= 1)
+    // How many active types this user holds. No row or a database failure counts as 0.
+    if (isset($activeCount['cnt'])) // The count came back.
+    {
+        $activeTypeCount = $activeCount['cnt']; // Use it.
+    }
+    else // No row, or the query failed.
+    {
+        $activeTypeCount = 0; // Treat it as none.
+    }
+
+    // The last active type cannot be removed, so nobody ends up with none.
+    if ((int) $activeTypeCount <= 1)
     {
         return ['success' => false, 'error' => 'Cannot revoke the last account type. A user must always have at least one active type.'];
     }
@@ -503,6 +542,7 @@ function revokeAccountType(int $userUID, string $accountTypeID, string $orgHandl
         [$existing['userAccountTypeUID']]
     );
 
+    // Tell the caller the revoke could not be saved, in words a person can read.
     if ($result === false)
     {
         return ['success' => false, 'error' => g2ml_words('errors.account_type_revoke', 'The account type was not removed. Please try again. If it keeps happening, contact us.')];
@@ -514,11 +554,13 @@ function revokeAccountType(int $userUID, string $accountTypeID, string $orgHandl
     // Log activity
     $loggedByUserUID = 0;
 
+    // Record the person doing the revoke, instead of 0, when someone is signed in.
     if ($actingUserUID !== null)
     {
         $loggedByUserUID = $actingUserUID;
     }
 
+    // Write the revoke to the activity log.
     logActivity('revoke_account_type', 'success', 200, [
         'userUID' => $loggedByUserUID,
         'logData' => [
@@ -662,6 +704,7 @@ function getAllAccountTypes(bool $activeOnly = true): array
         );
     }
 
+    // Return the rows found, or an empty list when there are none or the query failed.
     if ($rows)
     {
         return $rows;
@@ -691,6 +734,7 @@ function getAccountType(string $accountTypeID): ?array
         [$accountTypeID]
     );
 
+    // No row, or a database failure, means the type is not available.
     if ($row === null || $row === false)
     {
         return null;
@@ -714,8 +758,17 @@ function getAccountType(string $accountTypeID): ?array
  */
 function hasAccountTypeInSession(string $accountTypeID): bool
 {
-    $types = $_SESSION['user_account_types'] ?? [];
+    // The account types saved in the session at sign-in, or an empty list when none were saved.
+    if (isset($_SESSION['user_account_types'])) // The session holds a list.
+    {
+        $types = $_SESSION['user_account_types']; // Use it.
+    }
+    else // Nothing saved.
+    {
+        $types = []; // Start with an empty list.
+    }
 
+    // Look through the saved types for the one asked about.
     foreach ($types as $type)
     {
         if (isset($type['accountTypeID']) && $type['accountTypeID'] === $accountTypeID)
