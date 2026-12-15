@@ -14,3 +14,10 @@ web/Go2My.Link/_admin/public_html/pages/linkspage/preview/index.php|. DIRECTORY_
 web/_functions/setup/install_steps.php|array('Go2My.Link', 'G2My.Link', 'Lnks.page')
 web/_functions/update_stage.php|'Lnks.page',   // LinksPage.
 web/_functions/update_switch_core.php|'Lnks.page',         // LinksPage.
+# Seed 137 matches the exact old text, so the old spelling has to be written in its statements.
+web/_sql/seeds/137_product_name_spelling.sql|REPLACE(`translationValue`, 'or Lnks.page does not imply'
+web/_sql/seeds/137_product_name_spelling.sql|LIKE BINARY '%or Lnks.page does not imply%'
+web/_sql/seeds/137_product_name_spelling.sql|BINARY 'Hide Lnks.page branding'
+web/_sql/seeds/137_product_name_spelling.sql|BINARY 'Leaves the "Powered by Lnks.page" line
+web/_sql/seeds/137_product_name_spelling.sql|REPLACE(`templateHTML`, 'Powered by Lnks.page</a>'
+web/_sql/seeds/137_product_name_spelling.sql|LIKE BINARY '%Powered by Lnks.page</a>%'

@@ -1177,13 +1177,14 @@ reference. No migration is part of a new installation.
    `131_updates_screen_words.sql`,
    `132_org_choice_unnamed_words.sql`,
    `134_erasure_and_contact_wording.sql`,
-   `135_leaked_password_check.sql` and
-   `136_maxmind_credit.sql` (see the table below for
+   `135_leaked_password_check.sql`,
+   `136_maxmind_credit.sql` and
+   `137_product_name_spelling.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
    `for f in web/_sql/seeds/*.sql` loop picks up all 94 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-15: 23 schema files, 2 stored procedures, 94 seeds,
+> 📝 Counts as at 2026-12-15: 23 schema files, 2 stored procedures, 95 seeds,
 > 42 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1377,8 +1378,9 @@ key names instead of words:
 | `134_erasure_and_contact_wording.sql` | #356 and #373: 11 new strings (names ending `_v2`) for the Privacy Policy account data, activity log and contact messages rows of Section 7, the Delete Account page's two lists of what is kept, and the cookie banner's "refused" sentence. They say what the code does, not more. New legal wording; the older rows stay, unused. Plain `INSERT IGNORE`; apply it before the code is uploaded | Without the rows the pages show the translation keys instead of the words |
 | `135_leaked_password_check.sql` | #351 point 1, D-120: the setting `security.password_leak_check` (1, on; added only when missing), the refusal sentence and the Privacy Policy paragraph about the Have I Been Pwned service. New legal wording. No table change | The check is on and the sentences show the same words from the code |
 | `136_maxmind_credit.sql` | #341, D-155: the credit line for the MaxMind GeoLite2 data, shown in Section 5 of the Copyright page. Plain `INSERT IGNORE`. No table change | The page shows the translation key in place of the credit |
+| `137_product_name_spelling.sql` | #321, D-013: corrects the spelling `Lnks.page` to `Lnks.Page` on a database set up before the spelling sweep, in four places the earlier seeds never update: the Copyright page sentence `legal.copyright_s5_p2`, the name and description of the feature `linkspage.hide_branding`, and the "Powered by" footer line of the five system LinksPage templates. Each `UPDATE` matches only the exact old text, so wording or a template edited by hand keeps its changes. Safe to run again | The old spelling stays in those places; a fresh install shows the new one |
 
-All seventy-three are safe to run more than once and safe on a database that already has them.
+All seventy-four are safe to run more than once and safe on a database that already has them.
 Sixty are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,

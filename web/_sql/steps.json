@@ -3700,6 +3700,45 @@
             "note": "The MaxMind GeoLite2 credit line on the Copyright page (#341, D-155). Only adds a missing row."
         },
         {
+            "file": "seeds/137_product_name_spelling.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "Each UPDATE matches only the exact old spelling, so after the first run nothing matches and a second run changes nothing.",
+            "sharedSafe": false,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "changes",
+            "allows": [
+                "update"
+            ],
+            "allowsBecause": "update: corrects the lower-case p in the LinksPage service name to a capital in one Copyright sentence, one feature's name and description, and the footer line of the five system templates, and only where the text is exactly the old text.",
+            "probe": [
+                {
+                    "check": "rowValue",
+                    "table": "tblFeatures",
+                    "where": {
+                        "featureSlug": "linkspage.hide_branding",
+                        "featureName": "Hide Lnks.Page branding"
+                    }
+                }
+            ],
+            "probeBecause": "The feature name is written by migration 021, seed 023 and this file, always with the new spelling once corrected, so a database still holding the old spelling has not had this file. A feature name changed by hand looks as if the file never ran; the file is safe to run again for that.",
+            "touches": [
+                "tblFeatures",
+                "tblLinksPageTemplates",
+                "tblTranslations"
+            ],
+            "after": [
+                "seeds/004_linkspage_templates.sql",
+                "seeds/010_phase6_translations.sql",
+                "seeds/023_linkspage_feature_registry.sql"
+            ],
+            "note": "Spelling fix (#321, D-013): the lower-case p in the LinksPage service name becomes a capital in rows the earlier seeds never update on an existing database. Matches only the exact old text, so edited wording and templates keep their changes."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",

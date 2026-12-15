@@ -98,6 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   licence with no decision, or a library missing from the notices file. `cdn` fails when a page loads a library from
   jsDelivr or cdnjs that is not in the list at the same version. They replace the old "file exists" notices job in
   `standards.yml` (warning only for now). Unit tests cover each failure.
+- 🐛 An existing database now gets the new `Lnks.Page` spelling too (new seed `137_product_name_spelling.sql`, listed in `web/_sql/steps.json` and `docs/DEPLOYMENT.md`): the Copyright page sentence, the name and description of one feature, and the footer line of the five system LinksPage templates. It changes only the exact old text, so wording or a template edited by hand keeps its changes. This also fixes the failing "same result" upgrade test (W10).
 - ✨ The Copyright page's third-party list now credits MaxMind GeoLite2 (new seed `136_maxmind_credit.sql`, listed in
   `web/_sql/steps.json` and `docs/DEPLOYMENT.md`). The Font Awesome and Bootstrap credits were already there.
 - 📝 Not checked: MaxMind's current attribution wording (its licence text is not in the repository), and the copyright
