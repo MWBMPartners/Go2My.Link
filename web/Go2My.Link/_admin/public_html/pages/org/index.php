@@ -22,6 +22,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('org.title');
 } else {
@@ -33,6 +34,7 @@ if (function_exists('__')) {
     $pageDesc = 'Manage your organisation settings and members.';
 }
 
+// Find the signed-in person, their organisation, and whether they may manage it.
 $currentUser = getCurrentUser();
 $orgHandle   = $currentUser['orgHandle'];
 $isDefault   = ($orgHandle === '[default]');
@@ -42,7 +44,7 @@ $isAdmin     = canManageOrg($orgHandle);
 <section class="py-4" aria-labelledby="org-heading">
     <div class="container">
 
-        <?php if ($isDefault) { ?>
+        <?php if ($isDefault) { // A person in no organisation sees the invitation to create one. ?>
         <!-- ================================================================ -->
         <!-- No Organisation — Create CTA                                      -->
         <!-- ================================================================ -->
@@ -60,13 +62,14 @@ $isAdmin     = canManageOrg($orgHandle);
             </a>
         </div>
 
-        <?php } else { ?>
+        <?php } else { // Otherwise show the organisation's overview. ?>
         <!-- ================================================================ -->
         <!-- Organisation Overview                                             -->
         <!-- ================================================================ -->
         <?php
         $org = getOrganisation($orgHandle);
 
+        // Show an error and stop when the organisation cannot be found.
         if ($org === null)
         {
             echo '<div class="alert alert-danger" role="alert">Organisation not found.</div>';
@@ -81,12 +84,27 @@ $isAdmin     = canManageOrg($orgHandle);
             's',
             [$orgHandle]
         );
-        $totalLinks = (int) ($linkCount['cnt'] ?? 0);
+        // The number of links, or 0 when the count could not be read.
+        $totalLinks = 0;
+        if (isset($linkCount['cnt']))
+        {
+            $totalLinks = (int) $linkCount['cnt']; // The count the database gave.
+        }
+
+        // The tier's name when it has one, otherwise its identifier.
+        if (isset($org['tierName']))
+        {
+            $tierLabel = $org['tierName']; // The readable tier name.
+        }
+        else
+        {
+            $tierLabel = $org['tierID']; // No name: fall back to the identifier.
+        }
         ?>
 
         <h1 id="org-heading" class="h2 mb-4">
             <i class="fas fa-building" aria-hidden="true"></i>
-            <?php echo g2ml_sanitiseOutput($org['orgName']); ?>
+            <?php echo g2ml_sanitiseOutput($org['orgName']); // The organisation's name. ?>
         </h1>
 
         <!-- Stats Cards -->
@@ -95,7 +113,7 @@ $isAdmin     = canManageOrg($orgHandle);
                 <div class="card shadow-sm text-center">
                     <div class="card-body">
                         <i class="fas fa-users fa-2x text-primary mb-2" aria-hidden="true"></i>
-                        <h2 class="h4 mb-0"><?php echo number_format($memberCount); ?></h2>
+                        <h2 class="h4 mb-0"><?php echo number_format($memberCount); // How many members the organisation has. ?></h2>
                         <p class="text-body-secondary small mb-0">Members</p>
                     </div>
                 </div>
@@ -139,7 +157,7 @@ $isAdmin     = canManageOrg($orgHandle);
                         <h2 class="h5 mb-0">
                             <i class="fas fa-info-circle" aria-hidden="true"></i> Details
                         </h2>
-                        <?php if ($isAdmin) { ?>
+                        <?php if ($isAdmin) { // Only a manager sees the link to the settings. ?>
                         <a href="/org/settings" class="btn btn-outline-primary btn-sm">
                             <i class="fas fa-cog" aria-hidden="true"></i> Settings
                         </a>
@@ -152,10 +170,10 @@ $isAdmin     = canManageOrg($orgHandle);
 
                             <dt class="col-sm-4">Tier</dt>
                             <dd class="col-sm-8">
-                                <span class="badge bg-secondary"><?php echo g2ml_sanitiseOutput($org['tierName'] ?? $org['tierID']); ?></span>
+                                <span class="badge bg-secondary"><?php echo g2ml_sanitiseOutput($tierLabel); // The tier name or identifier. ?></span>
                             </dd>
 
-                            <?php if (!empty($org['orgURL'])) { ?>
+                            <?php if (!empty($org['orgURL'])) { // Show the website only when the organisation has one. ?>
                             <dt class="col-sm-4">Website</dt>
                             <dd class="col-sm-8">
                                 <a href="<?php echo g2ml_sanitiseOutput($org['orgURL']); ?>" target="_blank" rel="noopener noreferrer" class="text-break">
@@ -164,7 +182,7 @@ $isAdmin     = canManageOrg($orgHandle);
                             </dd>
                             <?php } ?>
 
-                            <?php if (!empty($org['orgDescription'])) { ?>
+                            <?php if (!empty($org['orgDescription'])) { // Show the description only when the organisation has one. ?>
                             <dt class="col-sm-4">Description</dt>
                             <dd class="col-sm-8"><?php echo g2ml_sanitiseOutput($org['orgDescription']); ?></dd>
                             <?php } ?>

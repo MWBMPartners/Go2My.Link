@@ -32,6 +32,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('org.domains_title');
 } else {
@@ -43,9 +44,11 @@ if (function_exists('__')) {
     $pageDesc = 'Manage your organisation\'s custom domains.';
 }
 
+// Find the signed-in person and their organisation.
 $currentUser = getCurrentUser();
 $orgHandle   = $currentUser['orgHandle'];
 
+// Refuse anyone outside an organisation or without the right to manage it.
 if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
 {
     if (function_exists('__')) {
@@ -57,7 +60,11 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
     return;
 }
 
-$actionSuccess   = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
+$actionSuccess   = '';
+if (isset($GLOBALS['_g2ml_saved']['message']))
+{
+    $actionSuccess = (string) $GLOBALS['_g2ml_saved']['message']; // The message saved before the redirect.
+}
 $actionError     = '';
 $verifyResult    = null;
 
@@ -74,9 +81,23 @@ $verifyResult    = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken  = $_POST['_csrf_token'] ?? '';
-    $actionType = $_POST['action_type'] ?? '';
-    $domainUID  = (int) ($_POST['domain_uid'] ?? 0);
+    // The security token, the action asked for and the domain number, each empty or 0 when not sent.
+    $csrfToken  = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked below.
+    }
+    $actionType = '';
+    if (isset($_POST['action_type']))
+    {
+        $actionType = $_POST['action_type']; // Compared with the known actions below.
+    }
+    $postedDomainUID = 0;
+    if (isset($_POST['domain_uid']))
+    {
+        $postedDomainUID = $_POST['domain_uid']; // Made a whole number just below.
+    }
+    $domainUID  = (int) $postedDomainUID;
 
     // ========================================================================
     // 🔒 #147 — CSRF form-name namespacing
@@ -90,6 +111,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     // only the LAST-rendered row worked.)
     // ========================================================================
 
+    // Work out the name the security token was issued under: it includes the domain number for the per-domain actions.
     if ($actionType === 'verify_domain')
     {
         $csrfFormName = 'verify_domain_' . $domainUID;
@@ -128,7 +150,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 else
                 {
-                    $actionError = $result['error'] ?? 'Verification failed.';
+                    // Show the reason given, or the usual words when none was given.
+                    if (isset($result['error']))
+                    {
+                        $actionError = $result['error']; // The reason given.
+                    }
+                    else
+                    {
+                        $actionError = 'Verification failed.';
+                    }
                 }
                 break;
 
@@ -189,21 +219,21 @@ $dnsPrefix  = getSetting('org.dns_verify_prefix', '_g2ml-verify');
             below, but new domains can no longer be added here.
         </div>
 
-        <?php if ($actionSuccess !== '') { ?>
+        <?php if ($actionSuccess !== '') { // Show the success message when there is one. ?>
         <div class="alert alert-success" role="status">
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionSuccess); ?>
         </div>
         <?php } ?>
 
-        <?php if ($actionError !== '') { ?>
+        <?php if ($actionError !== '') { // Show the error message when there is one. ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionError); ?>
         </div>
         <?php } ?>
 
-        <?php if (!empty($domains)) { ?>
+        <?php if (!empty($domains)) { // Show the DNS instructions only while some legacy rows still exist. ?>
         <!-- ================================================================ -->
         <!-- DNS Instructions (only shown while legacy rows still exist)       -->
         <!-- ================================================================ -->
@@ -235,10 +265,10 @@ $dnsPrefix  = getSetting('org.dns_verify_prefix', '_g2ml-verify');
         <!-- ================================================================ -->
         <div class="card shadow-sm mb-4">
             <div class="card-header">
-                <h2 class="h5 mb-0">Your Domains (<?php echo count($domains); ?>)</h2>
+                <h2 class="h5 mb-0">Your Domains (<?php echo count($domains); // How many domains the organisation has. ?>)</h2>
             </div>
 
-            <?php if (empty($domains)) { ?>
+            <?php if (empty($domains)) { // Show the empty-state card when there are no domains. ?>
             <div class="card-body text-center text-body-secondary py-4">
                 <i class="fas fa-globe fa-2x mb-2" aria-hidden="true"></i>
                 <p class="mb-0">Nothing here. Manage domains from Short Domains instead.</p>
@@ -262,12 +292,23 @@ $dnsPrefix  = getSetting('org.dns_verify_prefix', '_g2ml-verify');
                             <td><span class="badge bg-info text-dark"><?php echo g2ml_sanitiseOutput($d['domainType']); ?></span></td>
                             <td>
                                 <?php
-                                $statusBadge = match($d['verificationStatus']) {
-                                    'verified' => 'bg-success',
-                                    'pending'  => 'bg-warning text-dark',
-                                    'failed'   => 'bg-danger',
-                                    default    => 'bg-secondary',
-                                };
+                                // The badge colour for the verification status; any other status is grey.
+                                if ($d['verificationStatus'] === 'verified')
+                                {
+                                    $statusBadge = 'bg-success';
+                                }
+                                elseif ($d['verificationStatus'] === 'pending')
+                                {
+                                    $statusBadge = 'bg-warning text-dark';
+                                }
+                                elseif ($d['verificationStatus'] === 'failed')
+                                {
+                                    $statusBadge = 'bg-danger';
+                                }
+                                else
+                                {
+                                    $statusBadge = 'bg-secondary';
+                                }
                                 ?>
                                 <span class="badge <?php echo $statusBadge; ?>">
                                     <?php echo g2ml_sanitiseOutput(ucfirst($d['verificationStatus'])); ?>
@@ -291,7 +332,7 @@ $dnsPrefix  = getSetting('org.dns_verify_prefix', '_g2ml-verify');
 
                                     <form action="/org/domains" method="POST" class="d-inline"
                                           onsubmit="return confirm('Remove this domain?');">
-                                        <?php echo g2ml_csrfField('remove_domain_' . (int) $d['domainUID']); ?>
+                                        <?php echo g2ml_csrfField('remove_domain_' . (int) $d['domainUID']); // The hidden security token for removing this row. ?>
                                         <input type="hidden" name="action_type" value="remove_domain">
                                         <input type="hidden" name="domain_uid" value="<?php echo (int) $d['domainUID']; ?>">
                                         <button type="submit" class="btn btn-outline-danger btn-sm"

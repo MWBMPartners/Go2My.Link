@@ -21,6 +21,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('org.members_title');
 } else {
@@ -32,9 +33,11 @@ if (function_exists('__')) {
     $pageDesc = 'Manage your organisation members.';
 }
 
+// Find the signed-in person and their organisation.
 $currentUser = getCurrentUser();
 $orgHandle   = $currentUser['orgHandle'];
 
+// Refuse anyone outside an organisation or without the right to manage it.
 if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
 {
     if (function_exists('__')) {
@@ -47,7 +50,11 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
 }
 
 $org = getOrganisation($orgHandle);
-$actionSuccess = (string) ($GLOBALS['_g2ml_saved']['message'] ?? '');
+$actionSuccess = '';
+if (isset($GLOBALS['_g2ml_saved']['message']))
+{
+    $actionSuccess = (string) $GLOBALS['_g2ml_saved']['message']; // The message saved before the redirect.
+}
 $actionError   = '';
 
 // ============================================================================
@@ -56,10 +63,29 @@ $actionError   = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken  = $_POST['_csrf_token'] ?? '';
-    $actionType = $_POST['action_type'] ?? '';
-    $targetUID  = (int) ($_POST['user_uid'] ?? 0);
-    $invUID     = (int) ($_POST['invitation_uid'] ?? 0);
+    // The security token, the action, the member number and the invitation number, each empty or 0 when not sent.
+    $csrfToken  = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked below.
+    }
+    $actionType = '';
+    if (isset($_POST['action_type']))
+    {
+        $actionType = $_POST['action_type']; // Compared with the known actions below.
+    }
+    $postedTargetUID = 0;
+    if (isset($_POST['user_uid']))
+    {
+        $postedTargetUID = $_POST['user_uid']; // Made a whole number just below.
+    }
+    $postedInvUID = 0;
+    if (isset($_POST['invitation_uid']))
+    {
+        $postedInvUID = $_POST['invitation_uid']; // Made a whole number just below.
+    }
+    $targetUID  = (int) $postedTargetUID;
+    $invUID     = (int) $postedInvUID;
 
     // ========================================================================
     // 🔒 #147 — CSRF form-name namespacing
@@ -78,6 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     // changes what somebody may do should not sit here unused.
     // ========================================================================
 
+    // Work out the name the security token was issued under: it includes the member or invitation number.
     if ($actionType === 'change_role')
     {
         $csrfFormName = 'org_member_change_role_' . $targetUID;
@@ -111,7 +138,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 // $targetUID was already parsed above to build the
                 // namespaced CSRF form name for this row; reused here
                 // unchanged.
-                $newRole = $_POST['new_role'] ?? '';
+                $newRole = '';
+                if (isset($_POST['new_role']))
+                {
+                    $newRole = $_POST['new_role']; // The role asked for.
+                }
                 $result  = changeMemberRole($orgHandle, $targetUID, $newRole);
                 if ($result['success']) { $actionSuccess = 'Member role updated.'; }
                 else { $actionError = $result['error']; }
@@ -177,11 +208,13 @@ $changeRoleConfirmJson = json_encode(
     JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE
 );
 
+// Fall back to an empty JavaScript string when the text could not be encoded.
 if ($changeRoleConfirmJson === false)
 {
     $changeRoleConfirmJson = '""';
 }
 
+// Make the whole handler safe to put inside the HTML attribute.
 $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirmJson . ');', ENT_QUOTES, 'UTF-8');
 ?>
 
@@ -205,14 +238,14 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
             </a>
         </div>
 
-        <?php if ($actionSuccess !== '') { ?>
+        <?php if ($actionSuccess !== '') { // Show the success message when there is one. ?>
         <div class="alert alert-success" role="status">
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionSuccess); ?>
         </div>
         <?php } ?>
 
-        <?php if ($actionError !== '') { ?>
+        <?php if ($actionError !== '') { // Show the error message when there is one. ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionError); ?>
@@ -226,7 +259,7 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
             <div class="card-header">
                 <h2 class="h5 mb-0">
                     <i class="fas fa-user-friends" aria-hidden="true"></i>
-                    Active Members (<?php echo count($members); ?>)
+                    Active Members (<?php echo count($members); // How many active members there are. ?>)
                 </h2>
             </div>
 
@@ -251,7 +284,18 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
                         <?php foreach ($members as $member) { ?>
                         <tr>
                             <td>
-                                <?php echo g2ml_sanitiseOutput($member['displayName'] ?? ($member['firstName'] . ' ' . $member['lastName'])); ?>
+                                <?php
+                                // Show the display name, or the first and last name when there is no display name.
+                                if (isset($member['displayName']))
+                                {
+                                    $memberShownName = $member['displayName']; // The chosen display name.
+                                }
+                                else
+                                {
+                                    $memberShownName = $member['firstName'] . ' ' . $member['lastName']; // The full name.
+                                }
+                                echo g2ml_sanitiseOutput($memberShownName); // Safe to put on the page.
+                                ?>
                                 <?php if ((int) $member['userUID'] === $currentUser['userUID']) { ?>
                                 <span class="badge bg-info text-dark">You</span>
                                 <?php } ?>
@@ -275,12 +319,26 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
                                 {
                                     foreach ($memberTypes as $mType)
                                     {
-                                        $typeBadge = match($mType['roleName'] ?? '')
+                                        // The role name, or an empty one when this entry has none.
+                                        $typeRoleName = '';
+                                        if (isset($mType['roleName']))
                                         {
-                                            'GlobalAdmin' => 'bg-danger',
-                                            'Admin'       => 'bg-warning text-dark',
-                                            default       => 'bg-secondary',
-                                        };
+                                            $typeRoleName = $mType['roleName']; // The role's name.
+                                        }
+
+                                        // The badge colour for the role; any other role is grey.
+                                        if ($typeRoleName === 'GlobalAdmin')
+                                        {
+                                            $typeBadge = 'bg-danger';
+                                        }
+                                        elseif ($typeRoleName === 'Admin')
+                                        {
+                                            $typeBadge = 'bg-warning text-dark';
+                                        }
+                                        else
+                                        {
+                                            $typeBadge = 'bg-secondary';
+                                        }
                                         echo '<span class="badge ' . $typeBadge . ' me-1">'
                                            . g2ml_sanitiseOutput($mType['accountTypeName'])
                                            . '</span>';
@@ -289,12 +347,19 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
                                 else
                                 {
                                     // Fallback to legacy single role
-                                    $roleBadge = match($member['role'])
+                                    // The badge colour for the role; any other role is grey.
+                                    if ($member['role'] === 'GlobalAdmin')
                                     {
-                                        'GlobalAdmin' => 'bg-danger',
-                                        'Admin'       => 'bg-warning text-dark',
-                                        default       => 'bg-secondary',
-                                    };
+                                        $roleBadge = 'bg-danger';
+                                    }
+                                    elseif ($member['role'] === 'Admin')
+                                    {
+                                        $roleBadge = 'bg-warning text-dark';
+                                    }
+                                    else
+                                    {
+                                        $roleBadge = 'bg-secondary';
+                                    }
                                     echo '<span class="badge ' . $roleBadge . '">'
                                        . g2ml_sanitiseOutput($member['role'])
                                        . '</span>';
@@ -315,8 +380,17 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
                                 <?php
                                 // The member's name, used only in text read aloud by screen readers,
                                 // so that rows with the same "Change role" button can be told apart.
-                                $memberLabelName = (string) ($member['displayName'] ?? $member['firstName']);
+                                if (isset($member['displayName']))
+                                {
+                                    $memberRawName = $member['displayName']; // The chosen display name.
+                                }
+                                else
+                                {
+                                    $memberRawName = $member['firstName']; // No display name: the first name.
+                                }
+                                $memberLabelName = (string) $memberRawName;
 
+                                // Use the email address when the member has no usable name.
                                 if (trim($memberLabelName) === '')
                                 {
                                     $memberLabelName = (string) $member['email'];
@@ -347,7 +421,7 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
                                         <input type="hidden" name="user_uid" value="<?php echo (int) $member['userUID']; ?>">
                                         <button type="submit" class="btn btn-outline-danger btn-sm"
                                                 title="Remove member"
-                                                aria-label="Remove <?php echo g2ml_sanitiseOutput($member['displayName'] ?? $member['firstName']); ?>">
+                                                aria-label="Remove <?php echo g2ml_sanitiseOutput($memberRawName); // The same name as above, safe to put on the page. ?>">
                                             <i class="fas fa-user-minus" aria-hidden="true"></i>
                                         </button>
                                     </form>
@@ -371,7 +445,7 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
             <div class="card-header">
                 <h2 class="h5 mb-0">
                     <i class="fas fa-envelope-open-text" aria-hidden="true"></i>
-                    Pending Invitations (<?php echo count($invitations); ?>)
+                    Pending Invitations (<?php echo count($invitations); // How many invitations are pending. ?>)
                 </h2>
             </div>
 
@@ -396,7 +470,18 @@ $changeRoleConfirmAttr = htmlspecialchars('return confirm(' . $changeRoleConfirm
                         <tr>
                             <td><?php echo g2ml_sanitiseOutput($inv['email']); ?></td>
                             <td><span class="badge bg-secondary"><?php echo g2ml_sanitiseOutput($inv['role']); ?></span></td>
-                            <td><?php echo g2ml_sanitiseOutput($inv['inviterName'] ?? 'Unknown'); ?></td>
+                            <?php
+                            // Show who sent the invitation, or "Unknown" when that is not known.
+                            if (isset($inv['inviterName']))
+                            {
+                                $inviterShown = $inv['inviterName']; // The sender's name.
+                            }
+                            else
+                            {
+                                $inviterShown = 'Unknown'; // No name on record.
+                            }
+                            ?>
+                            <td><?php echo g2ml_sanitiseOutput($inviterShown); // Safe to put on the page. ?></td>
                             <td>
                                 <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($inv['expiresAt'])); // UTC, marked as UTC. ?>">
                                     <?php echo g2ml_sanitiseOutput(g2ml_userDate($inv['expiresAt'])); // In the person's time zone (#353). ?>

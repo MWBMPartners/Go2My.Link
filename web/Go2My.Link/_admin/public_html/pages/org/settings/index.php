@@ -22,6 +22,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('org.settings_title');
 } else {
@@ -33,6 +34,7 @@ if (function_exists('__')) {
     $pageDesc = 'Update your organisation details.';
 }
 
+// Find the signed-in person and their organisation.
 $currentUser = getCurrentUser();
 $orgHandle   = $currentUser['orgHandle'];
 
@@ -48,6 +50,7 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
     return;
 }
 
+// Stop with an error when the organisation cannot be found.
 $org = getOrganisation($orgHandle);
 if ($org === null)
 {
@@ -55,6 +58,7 @@ if ($org === null)
     return;
 }
 
+// Work out whether the person is a global administrator.
 $isGlobalAdmin = hasMinimumRole($currentUser['role'], 'GlobalAdmin');
 
 // ============================================================================
@@ -76,9 +80,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$basicSuccess && g2ml_formRefillPos
     $basicError = g2ml_formRefillNotice(); // Says what happened.
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'basic_settings')
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'basic_settings')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // The security token sent with the form, or an empty one when none was sent.
+    $csrfToken = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked just below.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'org_basic_settings'))
     {
@@ -98,11 +107,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ba
     {
         // The token is good; keep the typing until a save works.
         $keepBasic = true; // Switched on.
+
+        // Each field as sent, or an empty one when it was not sent.
+        $postedOrgName = '';
+        if (isset($_POST['org_name']))
+        {
+            $postedOrgName = $_POST['org_name']; // Cleaned below.
+        }
+        $postedOrgURL = '';
+        if (isset($_POST['org_url']))
+        {
+            $postedOrgURL = $_POST['org_url']; // Trimmed below.
+        }
+        $postedOrgDescription = '';
+        if (isset($_POST['org_description']))
+        {
+            $postedOrgDescription = $_POST['org_description']; // Cleaned below.
+        }
+        $postedOrgFallbackURL = '';
+        if (isset($_POST['org_fallback_url']))
+        {
+            $postedOrgFallbackURL = $_POST['org_fallback_url']; // Trimmed below.
+        }
         $updateData = [
-            'orgName'        => trim(g2ml_sanitiseInput($_POST['org_name'] ?? '')),
-            'orgURL'         => trim($_POST['org_url'] ?? ''),
-            'orgDescription' => trim(g2ml_sanitiseInput($_POST['org_description'] ?? '')),
-            'orgFallbackURL' => trim($_POST['org_fallback_url'] ?? ''),
+            'orgName'        => trim(g2ml_sanitiseInput($postedOrgName)),
+            'orgURL'         => trim($postedOrgURL),
+            'orgDescription' => trim(g2ml_sanitiseInput($postedOrgDescription)),
+            'orgFallbackURL' => trim($postedOrgFallbackURL),
         ];
 
         if ($updateData['orgName'] === '')
@@ -122,6 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ba
                 $updateData['orgFallbackURL'] = null;
             }
 
+            // Save the changes to the organisation and keep the answer.
             $result = updateOrganisation($orgHandle, $updateData);
 
             if ($result['success'])
@@ -160,9 +192,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$adminSuccess && $isGlobalAdmin && 
     $adminError = g2ml_formRefillNotice(); // Says what happened.
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'admin_settings' && $isGlobalAdmin)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POST['form_type'] === 'admin_settings' && $isGlobalAdmin)
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // The security token sent with the form, or an empty one when none was sent.
+    $csrfToken = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked just below.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'org_admin_settings'))
     {
@@ -193,17 +230,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_type'] ?? '') === 'ad
             $isActiveVal = 0;
         }
 
+        // The plan and the notes as sent, or empty ones when they were not sent.
+        $postedTierID = '';
+        if (isset($_POST['tier_id']))
+        {
+            $postedTierID = $_POST['tier_id']; // Cleaned below.
+        }
+        $postedOrgNotes = '';
+        if (isset($_POST['org_notes']))
+        {
+            $postedOrgNotes = $_POST['org_notes']; // Cleaned below.
+        }
         $adminData = [
-            'tierID'     => trim(g2ml_sanitiseInput($_POST['tier_id'] ?? '')),
+            'tierID'     => trim(g2ml_sanitiseInput($postedTierID)),
             'isVerified' => $isVerifiedVal,
             'isActive'   => $isActiveVal,
-            'orgNotes'   => trim(g2ml_sanitiseInput($_POST['org_notes'] ?? '')),
+            'orgNotes'   => trim(g2ml_sanitiseInput($postedOrgNotes)),
         ];
 
+        // Store no notes at all (null), rather than an empty string, when none were typed.
         if ($adminData['orgNotes'] === '') {
             $adminData['orgNotes'] = null;
         }
 
+        // Save the administrator's changes and keep the answer.
         $result = updateOrganisation($orgHandle, $adminData);
 
         if ($result['success'])
@@ -284,7 +334,7 @@ if ($isGlobalAdmin)
 
         <h1 id="org-settings-heading" class="h2 mb-4">
             <i class="fas fa-cog" aria-hidden="true"></i>
-            <?php if (function_exists('__')) { echo __('org.settings_heading'); } else { echo 'Organisation Settings'; } ?>
+            <?php if (function_exists('__')) { echo __('org.settings_heading'); } else { echo 'Organisation Settings'; } // The heading, translated when translation is available. ?>
         </h1>
 
         <div class="row g-4">
@@ -300,13 +350,13 @@ if ($isGlobalAdmin)
                     </div>
                     <div class="card-body">
 
-                        <?php if ($basicSuccess) { ?>
+                        <?php if ($basicSuccess) { // Show the success message when the basic form was saved. ?>
                         <div class="alert alert-success" role="status">
                             <i class="fas fa-check-circle" aria-hidden="true"></i> Organisation updated.
                         </div>
                         <?php } ?>
 
-                        <?php if ($basicError !== '') { ?>
+                        <?php if ($basicError !== '') { // Show the error message when there is one. ?>
                         <div class="alert alert-danger" role="alert">
                             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                             <?php echo g2ml_sanitiseOutput($basicError); ?>
@@ -314,13 +364,13 @@ if ($isGlobalAdmin)
                         <?php } ?>
 
                         <form action="/org/settings" method="POST" novalidate>
-                            <?php echo g2ml_csrfField('org_basic_settings'); ?>
+                            <?php echo g2ml_csrfField('org_basic_settings'); // The hidden security token for the basic form. ?>
                             <input type="hidden" name="form_type" value="basic_settings">
 
                             <!-- Handle (read-only) -->
                             <div class="mb-3">
                                 <label for="org-handle" class="form-label">Handle</label>
-                                <input type="text" class="form-control" id="org-handle" value="<?php echo g2ml_sanitiseOutput($org['orgHandle']); ?>" readonly disabled>
+                                <input type="text" class="form-control" id="org-handle" value="<?php echo g2ml_sanitiseOutput($org['orgHandle']); // The organisation's handle, shown but not editable. ?>" readonly disabled>
                             </div>
 
                             <?php
@@ -372,7 +422,7 @@ if ($isGlobalAdmin)
                 </div>
             </div>
 
-            <?php if ($isGlobalAdmin) { ?>
+            <?php if ($isGlobalAdmin) { // Only a global administrator sees the admin settings. ?>
             <!-- ============================================================ -->
             <!-- Admin Settings (GlobalAdmin only)                             -->
             <!-- ============================================================ -->
@@ -386,13 +436,13 @@ if ($isGlobalAdmin)
                     </div>
                     <div class="card-body">
 
-                        <?php if ($adminSuccess) { ?>
+                        <?php if ($adminSuccess) { // Show the success message when the admin form was saved. ?>
                         <div class="alert alert-success" role="status">
                             <i class="fas fa-check-circle" aria-hidden="true"></i> Admin settings updated.
                         </div>
                         <?php } ?>
 
-                        <?php if ($adminError !== '') { ?>
+                        <?php if ($adminError !== '') { // Show the error message when there is one. ?>
                         <div class="alert alert-danger" role="alert">
                             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                             <?php echo g2ml_sanitiseOutput($adminError); ?>
@@ -400,7 +450,7 @@ if ($isGlobalAdmin)
                         <?php } ?>
 
                         <form action="/org/settings" method="POST" novalidate>
-                            <?php echo g2ml_csrfField('org_admin_settings'); ?>
+                            <?php echo g2ml_csrfField('org_admin_settings'); // The hidden security token for the admin form. ?>
                             <input type="hidden" name="form_type" value="admin_settings">
 
                             <!-- Tier -->

@@ -55,16 +55,19 @@
 // SFTP remote root outside the channel-split public_html/ web roots).
 // ============================================================================
 
+// Work out where the LinksPage renderer shared with the public Lnks.Page site lives.
 $linkspageRendererPath = dirname(__DIR__, 6)
     . DIRECTORY_SEPARATOR . 'Lnks.page'
     . DIRECTORY_SEPARATOR . '_functions'
     . DIRECTORY_SEPARATOR . 'linkspage_renderer.php';
 
+// Load that renderer unless its file is missing or it is already loaded.
 if (file_exists($linkspageRendererPath) && !function_exists('g2ml_renderLinksPage'))
 {
     require_once $linkspageRendererPath;
 }
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('linkspage.edit_title');
 } else {
@@ -107,6 +110,7 @@ if (function_exists('__')) {
     $itemIconHelpText = 'Must start with https://';
 }
 
+// Find the signed-in person and their number.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
@@ -116,15 +120,22 @@ $userUID     = $currentUser['userUID'];
 // rather than silently falling back to the hardcoded 'g2my.link' default.
 $shorturlPath = dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'shorturl_create.php';
 
+// Load the short-link helpers unless their file is missing or they are already loaded.
 if (file_exists($shorturlPath) && !function_exists('getDefaultShortDomain'))
 {
     require_once $shorturlPath;
 }
 
-$pageUID   = (int) ($_GET['id'] ?? 0);
+$sentPageID = 0; // The page number from the address, or 0 when none was given.
+if (isset($_GET['id']))
+{
+    $sentPageID = $_GET['id']; // Made a whole number just below.
+}
+$pageUID   = (int) $sentPageID;
 $loadError = '';
 $pageData  = null;
 
+// With no usable page number set an error; otherwise load the page, which only its owner can get.
 if ($pageUID <= 0)
 {
     $loadError = 'No LinksPage specified.';
@@ -133,12 +144,14 @@ else
 {
     $pageData = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
 
+    // Set an error when the page does not exist or belongs to someone else.
     if ($pageData === null)
     {
         $loadError = 'LinksPage not found, or you do not have permission to edit it.';
     }
 }
 
+// The social networks the form offers.
 $socialNetworks = G2ML_LINKSPAGE_MANAGE_SOCIAL_NETWORKS;
 
 $pageFormError   = '';
@@ -197,9 +210,23 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'GET')
 
 if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken  = $_POST['_csrf_token'] ?? '';
-    $actionType = $_POST['action_type'] ?? '';
-    $itemUIDRaw = (int) ($_POST['item_uid'] ?? 0);
+    // The security token, the action and the link number, each empty or 0 when not sent.
+    $csrfToken  = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked below.
+    }
+    $actionType = '';
+    if (isset($_POST['action_type']))
+    {
+        $actionType = $_POST['action_type']; // Compared with the known actions below.
+    }
+    $sentItemUID = 0;
+    if (isset($_POST['item_uid']))
+    {
+        $sentItemUID = $_POST['item_uid']; // Made a whole number wherever it is used.
+    }
+    $itemUIDRaw = (int) $sentItemUID;
 
     // 🔒 This view renders MANY forms on one page (the page-settings form,
     // the add-link form, and — per item — move-up, move-down, toggle, delete,
@@ -215,38 +242,47 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
             $csrfFormName = 'linkspage_page_settings_' . $pageUID;
             break;
 
+        // The form name for adding a link.
         case 'add_item':
             $csrfFormName = 'linkspage_add_item_' . $pageUID;
             break;
 
+        // The form name for saving the custom HTML and CSS.
         case 'save_custom_html':
             $csrfFormName = 'linkspage_custom_html_' . $pageUID;
             break;
 
+        // The form name for uploading a custom HTML file.
         case 'upload_custom_html':
             $csrfFormName = 'linkspage_custom_html_upload_' . $pageUID;
             break;
 
+        // The form name for editing one link.
         case 'update_item':
             $csrfFormName = 'linkspage_item_edit_' . $itemUIDRaw;
             break;
 
+        // The form name for deleting one link.
         case 'delete_item':
             $csrfFormName = 'linkspage_item_delete_' . $itemUIDRaw;
             break;
 
+        // The form name for showing or hiding one link.
         case 'toggle_item':
             $csrfFormName = 'linkspage_item_toggle_' . $itemUIDRaw;
             break;
 
+        // The form name for moving one link up.
         case 'move_item_up':
             $csrfFormName = 'linkspage_item_move_up_' . $itemUIDRaw;
             break;
 
+        // The form name for moving one link down.
         case 'move_item_down':
             $csrfFormName = 'linkspage_item_move_down_' . $itemUIDRaw;
             break;
 
+        // Any other action gets a name no form uses, so its token cannot pass.
         default:
             $csrfFormName = 'linkspage_edit_unknown';
             break;
@@ -328,8 +364,10 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
         {
             case 'update_page':
 
+                // Collect the social addresses that were sent, one per known network.
                 $postedSocialValues = [];
 
+                // Only an array of values can hold the social addresses.
                 if (isset($_POST['social']) && is_array($_POST['social']))
                 {
                     foreach ($socialNetworks as $networkKey => $networkLabel)
@@ -341,6 +379,7 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                     }
                 }
 
+                // The "show social icons" box sends nothing when it is not ticked.
                 if (isset($_POST['show_social_icons']))
                 {
                     $postedShowSocialIcons = true;
@@ -350,6 +389,7 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                     $postedShowSocialIcons = false;
                 }
 
+                // The "published" box sends nothing when it is not ticked.
                 if (isset($_POST['is_published']))
                 {
                     $postedIsPublished = true;
@@ -359,15 +399,58 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                     $postedIsPublished = false;
                 }
 
+                // Each page setting as sent, or an empty one when it was not sent.
+                $sentSlug = '';
+                if (isset($_POST['slug']))
+                {
+                    $sentSlug = $_POST['slug']; // Trimmed below.
+                }
+                $sentPageTitle = '';
+                if (isset($_POST['page_title']))
+                {
+                    $sentPageTitle = $_POST['page_title']; // Trimmed below.
+                }
+                $sentPageDescription = '';
+                if (isset($_POST['page_description']))
+                {
+                    $sentPageDescription = $_POST['page_description']; // Trimmed below.
+                }
+                $sentAvatarPath = '';
+                if (isset($_POST['avatar_path']))
+                {
+                    $sentAvatarPath = $_POST['avatar_path']; // Trimmed below.
+                }
+                $sentTemplateUID = '';
+                if (isset($_POST['template_uid']))
+                {
+                    $sentTemplateUID = $_POST['template_uid']; // Trimmed below.
+                }
+                $sentThemeColour = '';
+                if (isset($_POST['theme_colour']))
+                {
+                    $sentThemeColour = $_POST['theme_colour']; // Trimmed below.
+                }
+                $sentBackgroundColour = '';
+                if (isset($_POST['background_colour']))
+                {
+                    $sentBackgroundColour = $_POST['background_colour']; // Trimmed below.
+                }
+                $sentFontFamily = '';
+                if (isset($_POST['font_family']))
+                {
+                    $sentFontFamily = $_POST['font_family']; // Trimmed below.
+                }
+
+                // Save the page settings.
                 $updateResult = g2ml_linkspageManageUpdatePage($userUID, $pageUID, [
-                    'slug'             => trim($_POST['slug'] ?? ''),
-                    'pageTitle'        => trim($_POST['page_title'] ?? ''),
-                    'pageDescription'  => trim($_POST['page_description'] ?? ''),
-                    'avatarPath'       => trim($_POST['avatar_path'] ?? ''),
-                    'templateUID'      => trim($_POST['template_uid'] ?? ''),
-                    'themeColour'      => trim($_POST['theme_colour'] ?? ''),
-                    'backgroundColour' => trim($_POST['background_colour'] ?? ''),
-                    'fontFamily'       => trim($_POST['font_family'] ?? ''),
+                    'slug'             => trim($sentSlug),
+                    'pageTitle'        => trim($sentPageTitle),
+                    'pageDescription'  => trim($sentPageDescription),
+                    'avatarPath'       => trim($sentAvatarPath),
+                    'templateUID'      => trim($sentTemplateUID),
+                    'themeColour'      => trim($sentThemeColour),
+                    'backgroundColour' => trim($sentBackgroundColour),
+                    'fontFamily'       => trim($sentFontFamily),
                     'showSocialIcons'  => $postedShowSocialIcons,
                     'socialLinks'      => $postedSocialValues,
                     'isPublished'      => $postedIsPublished,
@@ -385,13 +468,27 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 break;
 
+            // Save the custom HTML and CSS typed in the editor.
             case 'save_custom_html':
 
+                // The custom HTML and CSS as sent, or empty ones when they were not sent.
+                $sentCustomHTML = '';
+                if (isset($_POST['custom_html']))
+                {
+                    $sentCustomHTML = $_POST['custom_html']; // Made a string just below.
+                }
+                $sentCustomCSS = '';
+                if (isset($_POST['custom_css']))
+                {
+                    $sentCustomCSS = $_POST['custom_css']; // Made a string just below.
+                }
+
+                // Save the custom HTML and CSS; the library stores only the cleaned form.
                 $saveCustomResult = g2ml_linkspageManageSaveCustomHTML(
                     $userUID,
                     $pageUID,
-                    (string) ($_POST['custom_html'] ?? ''),
-                    (string) ($_POST['custom_css'] ?? '')
+                    (string) $sentCustomHTML,
+                    (string) $sentCustomCSS
                 );
 
                 if ($saveCustomResult['success'] === true)
@@ -406,8 +503,10 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 break;
 
+            // Accept a custom HTML file chosen for upload.
             case 'upload_custom_html':
 
+                // Use the file entry only when it is an array; otherwise pass an empty one.
                 if (isset($_FILES['custom_html_file']) && is_array($_FILES['custom_html_file']))
                 {
                     $uploadedFileEntry = $_FILES['custom_html_file'];
@@ -417,13 +516,22 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                     $uploadedFileEntry = [];
                 }
 
+                // The custom CSS as sent, or an empty one when it was not sent.
+                $sentUploadCSS = '';
+                if (isset($_POST['custom_css']))
+                {
+                    $sentUploadCSS = $_POST['custom_css']; // Made a string just below.
+                }
+
+                // Save the uploaded file with the custom CSS; the library reads it and stores only the cleaned form.
                 $uploadCustomResult = g2ml_linkspageManageSaveCustomHTMLFromUpload(
                     $userUID,
                     $pageUID,
                     $uploadedFileEntry,
-                    (string) ($_POST['custom_css'] ?? '')
+                    (string) $sentUploadCSS
                 );
 
+                // Remember the success, or the reason the upload was refused.
                 if ($uploadCustomResult['success'] === true)
                 {
                     $customFormSuccess = true;
@@ -435,18 +543,53 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 break;
 
+            // Add a new link to the page.
             case 'add_item':
 
+                // Each field of the new link as sent: empty when not sent, and null for the short link number.
+                $sentAddSource = '';
+                if (isset($_POST['item_source']))
+                {
+                    $sentAddSource = $_POST['item_source']; // Passed on as sent.
+                }
+                $sentAddURLUID = null;
+                if (isset($_POST['url_uid']))
+                {
+                    $sentAddURLUID = $_POST['url_uid']; // Passed on as sent.
+                }
+                $sentAddManualURL = '';
+                if (isset($_POST['manual_url']))
+                {
+                    $sentAddManualURL = $_POST['manual_url']; // Passed on as sent.
+                }
+                $sentAddTitle = '';
+                if (isset($_POST['item_title']))
+                {
+                    $sentAddTitle = $_POST['item_title']; // Passed on as sent.
+                }
+                $sentAddDescription = '';
+                if (isset($_POST['item_description']))
+                {
+                    $sentAddDescription = $_POST['item_description']; // Passed on as sent.
+                }
+                $sentAddIcon = '';
+                if (isset($_POST['item_icon']))
+                {
+                    $sentAddIcon = $_POST['item_icon']; // Passed on as sent.
+                }
+
+                // Add the link to the page with the fields as sent.
                 $addResult = g2ml_linkspageManageAddItem($userUID, $pageUID, [
-                    'source'          => $_POST['item_source'] ?? '',
-                    'urlUID'          => $_POST['url_uid'] ?? null,
-                    'manualURL'       => $_POST['manual_url'] ?? '',
-                    'itemTitle'       => $_POST['item_title'] ?? '',
-                    'itemDescription' => $_POST['item_description'] ?? '',
-                    'itemIcon'        => $_POST['item_icon'] ?? '',
+                    'source'          => $sentAddSource,
+                    'urlUID'          => $sentAddURLUID,
+                    'manualURL'       => $sentAddManualURL,
+                    'itemTitle'       => $sentAddTitle,
+                    'itemDescription' => $sentAddDescription,
+                    'itemIcon'        => $sentAddIcon,
                     'requiresAgeGate' => isset($_POST['requires_age_gate']),
                 ]);
 
+                // Remember the success, or the reason the add was refused.
                 if ($addResult['success'] === true)
                 {
                     $itemFormSuccess = true;
@@ -457,15 +600,40 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 break;
 
+            // Change one link's text and address.
             case 'update_item':
 
-                $itemUIDToUpdate = (int) ($_POST['item_uid'] ?? 0);
+                // The number of the link being edited.
+                $itemUIDToUpdate = (int) $sentItemUID;
 
+                // Each field of the edited link as sent, or an empty one when it was not sent.
+                $sentEditTitle = '';
+                if (isset($_POST['item_title']))
+                {
+                    $sentEditTitle = $_POST['item_title']; // Passed on as sent.
+                }
+                $sentEditDescription = '';
+                if (isset($_POST['item_description']))
+                {
+                    $sentEditDescription = $_POST['item_description']; // Passed on as sent.
+                }
+                $sentEditIcon = '';
+                if (isset($_POST['item_icon']))
+                {
+                    $sentEditIcon = $_POST['item_icon']; // Passed on as sent.
+                }
+                $sentEditManualURL = '';
+                if (isset($_POST['manual_url']))
+                {
+                    $sentEditManualURL = $_POST['manual_url']; // Passed on as sent.
+                }
+
+                // Save the edited link with the fields as sent.
                 $updateItemResult = g2ml_linkspageManageUpdateItem($userUID, $itemUIDToUpdate, [
-                    'itemTitle'       => $_POST['item_title'] ?? '',
-                    'itemDescription' => $_POST['item_description'] ?? '',
-                    'itemIcon'        => $_POST['item_icon'] ?? '',
-                    'manualURL'       => $_POST['manual_url'] ?? '',
+                    'itemTitle'       => $sentEditTitle,
+                    'itemDescription' => $sentEditDescription,
+                    'itemIcon'        => $sentEditIcon,
+                    'manualURL'       => $sentEditManualURL,
                     'requiresAgeGate' => isset($_POST['requires_age_gate']),
                 ]);
 
@@ -480,11 +648,14 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 break;
 
+            // Delete one link.
             case 'delete_item':
 
-                $itemUIDToDelete = (int) ($_POST['item_uid'] ?? 0);
+                // The number of the link to delete.
+                $itemUIDToDelete = (int) $sentItemUID;
                 $deleteItemResult = g2ml_linkspageManageDeleteItem($userUID, $itemUIDToDelete);
 
+                // Remember the deletion, or the reason it was refused.
                 if ($deleteItemResult['success'] === true)
                 {
                     $itemFormSuccess         = true;
@@ -496,39 +667,49 @@ if ($pageData !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 break;
 
+            // Show or hide one link.
             case 'toggle_item':
 
-                $itemUIDToToggle = (int) ($_POST['item_uid'] ?? 0);
+                // The number of the link to show or hide.
+                $itemUIDToToggle = (int) $sentItemUID;
                 $toggleItemResult = g2ml_linkspageManageToggleItemActive($userUID, $itemUIDToToggle);
 
+                // Only a failure is reported: a success has no message of its own.
                 if ($toggleItemResult['success'] === false)
                 {
                     $itemFormError = $toggleItemResult['error'];
                 }
                 break;
 
+            // Move one link up.
             case 'move_item_up':
 
-                $itemUIDToMove = (int) ($_POST['item_uid'] ?? 0);
+                // The number of the link to move.
+                $itemUIDToMove = (int) $sentItemUID;
                 $moveUpResult  = g2ml_linkspageManageMoveItem($userUID, $itemUIDToMove, 'up');
 
+                // Only a failure is reported: a success has no message of its own.
                 if ($moveUpResult['success'] === false)
                 {
                     $itemFormError = $moveUpResult['error'];
                 }
                 break;
 
+            // Move one link down.
             case 'move_item_down':
 
-                $itemUIDToMove  = (int) ($_POST['item_uid'] ?? 0);
+                // The number of the link to move.
+                $itemUIDToMove  = (int) $sentItemUID;
                 $moveDownResult = g2ml_linkspageManageMoveItem($userUID, $itemUIDToMove, 'down');
 
+                // Only a failure is reported: a success has no message of its own.
                 if ($moveDownResult['success'] === false)
                 {
                     $itemFormError = $moveDownResult['error'];
                 }
                 break;
 
+            // Any other action is refused with the usual "not recognised" words.
             default:
                 $pageFormError = g2ml_words('errors.unknown_action', 'That action was not recognised, so nothing was changed. Reload the page and try again.');
                 break;
@@ -571,6 +752,7 @@ $postedItemFields = [
 ];
 $postedItemAgeGate = false;
 
+// Keep what was typed in the "Add a Link" form after a refused add or a visit that filled it again.
 if ($pageData !== null
     && ($_SERVER['REQUEST_METHOD'] === 'POST' || $addRefilledOnVisit)
     && isset($_POST['action_type'])
@@ -585,13 +767,16 @@ if ($pageData !== null
         }
     }
 
+    // Remember whether the age box was ticked.
     $postedItemAgeGate = isset($_POST['requires_age_gate']);
 }
 
+// Start with empty lists for the picker, the short links and the page's links.
 $systemTemplates = [];
 $ownedShortURLs  = [];
 $pageItems       = [];
 
+// Load those lists only when there is a page to edit.
 if ($pageData !== null)
 {
     $systemTemplates = g2ml_linkspageManageListSystemTemplates();
@@ -613,15 +798,19 @@ function g2ml_linkspageEditDecodeSocialLinks(?string $socialLinksJSON): array
         return [];
     }
 
+    // Turn the stored text back into an array.
     $decoded = json_decode($socialLinksJSON, true);
 
+    // Treat text that is not valid social-link data as no links.
     if (!is_array($decoded))
     {
         return [];
     }
 
+    // Build the cleaned array.
     $result = [];
 
+    // Keep only entries whose key and value are both text.
     foreach ($decoded as $key => $value)
     {
         if (is_string($key) && is_string($value))
@@ -635,7 +824,13 @@ function g2ml_linkspageEditDecodeSocialLinks(?string $socialLinksJSON): array
 
 if ($pageData !== null)
 {
-    $storedSocialLinks = g2ml_linkspageEditDecodeSocialLinks($pageData['socialLinks'] ?? null);
+    // The stored social links text, or null when the page has none.
+    $storedSocialLinksJSON = null;
+    if (isset($pageData['socialLinks']))
+    {
+        $storedSocialLinksJSON = $pageData['socialLinks']; // The text saved with the page.
+    }
+    $storedSocialLinks = g2ml_linkspageEditDecodeSocialLinks($storedSocialLinksJSON);
 }
 else
 {
@@ -653,25 +848,30 @@ $customHtmlValue     = '';
 $customCssValue      = '';
 $customPreviewSrcDoc = '';
 
+// Work out the custom HTML editor's state when there is a page.
 if ($pageData !== null)
 {
     $pageOrgHandle = null;
 
+    // Take the page's organisation handle when it is stored as text.
     if (isset($pageData['orgHandle']) && is_string($pageData['orgHandle']))
     {
         $pageOrgHandle = $pageData['orgHandle'];
     }
 
+    // Ask whether this organisation may use custom HTML, when that check exists.
     if (function_exists('g2ml_linkspageCustomHtmlAllowedForOrg'))
     {
         $customHtmlAllowed = g2ml_linkspageCustomHtmlAllowedForOrg($pageOrgHandle);
     }
 
+    // Take the stored custom HTML when it is text.
     if (isset($pageData['customHTML']) && is_string($pageData['customHTML']))
     {
         $customHtmlValue = $pageData['customHTML'];
     }
 
+    // Take the stored custom CSS when it is text.
     if (isset($pageData['customCSS']) && is_string($pageData['customCSS']))
     {
         $customCssValue = $pageData['customCSS'];
@@ -744,7 +944,7 @@ if ($pageData !== null) // There is a page to edit.
         <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
             <h1 id="linkspage-edit-heading" class="h2 mb-0">
                 <i class="fas fa-edit" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('linkspage.edit_heading'); } else { echo 'Edit LinksPage'; } ?>
+                <?php if (function_exists('__')) { echo __('linkspage.edit_heading'); } else { echo 'Edit LinksPage'; } // The heading, translated when translation is available. ?>
             </h1>
             <div class="d-flex gap-2">
                 <?php if ($pageData !== null) { ?>
@@ -759,13 +959,13 @@ if ($pageData !== null) // There is a page to edit.
             </div>
         </div>
 
-        <?php if ($loadError !== '') { ?>
+        <?php if ($loadError !== '') { // Show the load error when the page could not be loaded. ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($loadError); ?>
         </div>
 
-        <?php } else { ?>
+        <?php } else { // Otherwise show the editor. ?>
 
         <div class="row justify-content-center">
             <div class="col-lg-9">
@@ -774,14 +974,14 @@ if ($pageData !== null) // There is a page to edit.
                 <!-- Page Settings                                             -->
                 <!-- ======================================================== -->
 
-                <?php if ($pageFormSuccess === true) { ?>
+                <?php if ($pageFormSuccess === true) { // Show the success message when the settings were saved. ?>
                 <div class="alert alert-success" role="status">
                     <i class="fas fa-check-circle" aria-hidden="true"></i>
                     LinksPage settings saved.
                 </div>
                 <?php } ?>
 
-                <?php if ($pageFormError !== '') { ?>
+                <?php if ($pageFormError !== '') { // Show the error message when there is one. ?>
                 <div class="alert alert-danger" role="alert">
                     <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                     <?php echo g2ml_sanitiseOutput($pageFormError); ?>
@@ -797,12 +997,12 @@ if ($pageData !== null) // There is a page to edit.
                     <div class="card-body p-4">
                         <p class="text-body-secondary text-break">
                             Public URL:
-                            <a href="<?php echo g2ml_sanitiseOutput(g2ml_currentSiteURL('linkspage', '/' . $pageData['slug'])); ?>" target="_blank" rel="noopener noreferrer">
+                            <a href="<?php echo g2ml_sanitiseOutput(g2ml_currentSiteURL('linkspage', '/' . $pageData['slug'])); // The page's public address on the Lnks.Page site. ?>" target="_blank" rel="noopener noreferrer">
                                 lnks.page/<?php echo g2ml_sanitiseOutput($pageData['slug']); ?><?php echo newTabNotice(); ?>
                             </a>
                         </p>
 
-                        <form action="/linkspage/edit?id=<?php echo (int) $pageUID; ?>" method="POST" novalidate>
+                        <form action="/linkspage/edit?id=<?php echo (int) $pageUID; // The form that saves the page settings. ?>" method="POST" novalidate>
                             <?php echo g2ml_csrfField('linkspage_page_settings_' . $pageUID); ?>
                             <input type="hidden" name="action_type" value="update_page">
 
@@ -846,6 +1046,7 @@ if ($pageData !== null) // There is a page to edit.
                                 'value'    => $shownPage['pageTitle'], // Stored, or as typed (#337).
                             ]);
 
+                            // The description, or an empty string when none is stored.
                             $descriptionValue = '';
 
                             if ($shownPage['pageDescription'] !== null) // Stored, or as typed (#337).
@@ -853,6 +1054,7 @@ if ($pageData !== null) // There is a page to edit.
                                 $descriptionValue = $shownPage['pageDescription']; // Stored, or as typed (#337).
                             }
 
+                            // The description box.
                             echo formField([
                                 'id'       => 'page-description',
                                 'name'     => 'page_description',
@@ -863,6 +1065,7 @@ if ($pageData !== null) // There is a page to edit.
                                 'value'    => $descriptionValue,
                             ]);
 
+                            // The avatar address, or an empty string when none is stored.
                             $avatarValue = '';
 
                             if ($shownPage['avatarPath'] !== null) // Stored, or as typed (#337).
@@ -870,6 +1073,7 @@ if ($pageData !== null) // There is a page to edit.
                                 $avatarValue = $shownPage['avatarPath']; // Stored, or as typed (#337).
                             }
 
+                            // The avatar address box.
                             echo formField([
                                 'id'       => 'avatar-path',
                                 'name'     => 'avatar_path',
@@ -883,7 +1087,7 @@ if ($pageData !== null) // There is a page to edit.
 
                             <fieldset class="mb-4">
                                 <legend class="form-label h6" id="template-picker-legend-edit">
-                                    <?php if (function_exists('__')) { echo __('linkspage.template_picker_legend'); } else { echo 'Choose a Template'; } ?>
+                                    <?php if (function_exists('__')) { echo __('linkspage.template_picker_legend'); } else { echo 'Choose a Template'; } // The legend, translated when translation is available. ?>
                                 </legend>
                                 <div class="form-text mb-2">
                                     <?php if (function_exists('__')) { echo __('linkspage.template_picker_help'); } else { echo 'Each preview uses sample content so you can compare styles before choosing.'; } ?>
@@ -955,6 +1159,7 @@ if ($pageData !== null) // There is a page to edit.
                             </div>
 
                             <?php
+                            // The font family, or an empty string when none is stored.
                             $fontFamilyValue = '';
 
                             if ($shownPage['fontFamily'] !== null) // Stored, or as typed (#337).
@@ -962,6 +1167,7 @@ if ($pageData !== null) // There is a page to edit.
                                 $fontFamilyValue = $shownPage['fontFamily']; // Stored, or as typed (#337).
                             }
 
+                            // The font family box.
                             echo formField([
                                 'id'       => 'font-family',
                                 'name'     => 'font_family',
@@ -982,17 +1188,19 @@ if ($pageData !== null) // There is a page to edit.
                             <fieldset class="mb-3">
                                 <legend class="form-label h6">Social Links (Optional)</legend>
                                 <div class="row">
-                                    <?php foreach ($socialNetworks as $networkKey => $networkLabel) { ?>
+                                    <?php foreach ($socialNetworks as $networkKey => $networkLabel) { // One box for each social network the form offers. ?>
                                     <div class="col-md-6">
                                         <?php
                                         $socialInputID = 'social-' . $networkKey;
                                         $socialValue    = '';
 
+                                        // Use the stored or typed address for this network when there is one.
                                         if (isset($storedSocialLinks[$networkKey]))
                                         {
                                             $socialValue = $storedSocialLinks[$networkKey];
                                         }
 
+                                        // The box for this network's address.
                                         echo formField([
                                             'id'       => $socialInputID,
                                             'name'     => 'social[' . $networkKey . ']',
@@ -1026,14 +1234,14 @@ if ($pageData !== null) // There is a page to edit.
                 <!-- Custom HTML / CSS (Component C.6, #49)                    -->
                 <!-- ======================================================== -->
 
-                <?php if ($customFormSuccess === true) { ?>
+                <?php if ($customFormSuccess === true) { // Show the success message when the custom HTML was saved. ?>
                 <div class="alert alert-success" role="status">
                     <i class="fas fa-check-circle" aria-hidden="true"></i>
                     <?php if (function_exists('__')) { echo __('linkspage.custom_html_saved'); } else { echo 'Custom HTML saved. It was sanitised for safety before saving.'; } ?>
                 </div>
                 <?php } ?>
 
-                <?php if ($customFormError !== '') { ?>
+                <?php if ($customFormError !== '') { // Show the error message when there is one. ?>
                 <div class="alert alert-danger" role="alert">
                     <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                     <?php echo g2ml_sanitiseOutput($customFormError); ?>
@@ -1044,7 +1252,7 @@ if ($pageData !== null) // There is a page to edit.
                     <div class="card-header">
                         <h2 class="h5 mb-0">
                             <i class="fas fa-code" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('linkspage.custom_html_heading'); } else { echo 'Custom HTML / CSS'; } ?>
+                            <?php if (function_exists('__')) { echo __('linkspage.custom_html_heading'); } else { echo 'Custom HTML / CSS'; } // The card's heading, translated when translation is available. ?>
                         </h2>
                     </div>
                     <div class="card-body p-4">
@@ -1059,16 +1267,16 @@ if ($pageData !== null) // There is a page to edit.
 
                         <div class="alert alert-warning" role="note">
                             <i class="fas fa-shield-alt" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('linkspage.custom_html_safety_note'); } else { echo 'Your HTML and CSS are sanitised before saving and again when rendered: scripts, event handlers, iframes, forms, and unsafe URLs are removed, and the page is served with a strict security policy that blocks all scripts. The preview below shows the sanitised result.'; } ?>
+                            <?php if (function_exists('__')) { echo __('linkspage.custom_html_safety_note'); } else { echo 'Your HTML and CSS are sanitised before saving and again when rendered: scripts, event handlers, iframes, forms, and unsafe URLs are removed, and the page is served with a strict security policy that blocks all scripts. The preview below shows the sanitised result.'; } // The note about cleaning, translated when translation is available. ?>
                         </div>
 
-                        <form action="/linkspage/edit?id=<?php echo (int) $pageUID; ?>" method="POST" novalidate>
+                        <form action="/linkspage/edit?id=<?php echo (int) $pageUID; // The form that saves the typed custom HTML and CSS. ?>" method="POST" novalidate>
                             <?php echo g2ml_csrfField('linkspage_custom_html_' . $pageUID); ?>
                             <input type="hidden" name="action_type" value="save_custom_html">
 
                             <div class="mb-3">
                                 <label for="custom-html" class="form-label">
-                                    <?php if (function_exists('__')) { echo __('linkspage.custom_html_label'); } else { echo 'Custom HTML'; } ?>
+                                    <?php if (function_exists('__')) { echo __('linkspage.custom_html_label'); } else { echo 'Custom HTML'; } // The label, translated when translation is available. ?>
                                 </label>
                                 <textarea class="form-control font-monospace" id="custom-html" name="custom_html" rows="10" spellcheck="false"
                                     placeholder="&lt;h1&gt;My page&lt;/h1&gt;&#10;&lt;p&gt;Welcome&lt;/p&gt;"><?php echo g2ml_sanitiseOutput($customHtmlValue); ?></textarea>
@@ -1079,7 +1287,7 @@ if ($pageData !== null) // There is a page to edit.
 
                             <div class="mb-3">
                                 <label for="custom-css" class="form-label">
-                                    <?php if (function_exists('__')) { echo __('linkspage.custom_css_label'); } else { echo 'Custom CSS'; } ?>
+                                    <?php if (function_exists('__')) { echo __('linkspage.custom_css_label'); } else { echo 'Custom CSS'; } // The label, translated when translation is available. ?>
                                 </label>
                                 <textarea class="form-control font-monospace" id="custom-css" name="custom_css" rows="8" spellcheck="false"
                                     placeholder=".my-class { color: #333; }"><?php echo g2ml_sanitiseOutput($customCssValue); ?></textarea>
@@ -1088,20 +1296,20 @@ if ($pageData !== null) // There is a page to edit.
                             <div class="d-grid">
                                 <button type="submit" class="btn btn-primary">
                                     <i class="fas fa-save" aria-hidden="true"></i>
-                                    <?php if (function_exists('__')) { echo __('linkspage.custom_html_save'); } else { echo 'Save Custom HTML'; } ?>
+                                    <?php if (function_exists('__')) { echo __('linkspage.custom_html_save'); } else { echo 'Save Custom HTML'; } // The button text, translated when translation is available. ?>
                                 </button>
                             </div>
                         </form>
 
                         <hr class="my-4">
 
-                        <form action="/linkspage/edit?id=<?php echo (int) $pageUID; ?>" method="POST" enctype="multipart/form-data" novalidate>
+                        <form action="/linkspage/edit?id=<?php echo (int) $pageUID; // The form that uploads a custom HTML file. ?>" method="POST" enctype="multipart/form-data" novalidate>
                             <?php echo g2ml_csrfField('linkspage_custom_html_upload_' . $pageUID); ?>
                             <input type="hidden" name="action_type" value="upload_custom_html">
 
                             <div class="mb-3">
                                 <label for="custom-html-file" class="form-label">
-                                    <?php if (function_exists('__')) { echo __('linkspage.custom_html_upload_label'); } else { echo 'Upload an HTML file'; } ?>
+                                    <?php if (function_exists('__')) { echo __('linkspage.custom_html_upload_label'); } else { echo 'Upload an HTML file'; } // The label, translated when translation is available. ?>
                                 </label>
                                 <input type="file" class="form-control" id="custom-html-file" name="custom_html_file" accept=".html,.htm,text/html">
                                 <div class="form-text">
@@ -1112,12 +1320,12 @@ if ($pageData !== null) // There is a page to edit.
                             <div class="d-grid">
                                 <button type="submit" class="btn btn-outline-primary">
                                     <i class="fas fa-upload" aria-hidden="true"></i>
-                                    <?php if (function_exists('__')) { echo __('linkspage.custom_html_upload_button'); } else { echo 'Upload &amp; Sanitise'; } ?>
+                                    <?php if (function_exists('__')) { echo __('linkspage.custom_html_upload_button'); } else { echo 'Upload &amp; Sanitise'; } // The button text, translated when translation is available. ?>
                                 </button>
                             </div>
                         </form>
 
-                        <?php if ($customPreviewSrcDoc !== '') { ?>
+                        <?php if ($customPreviewSrcDoc !== '') { // Show the sanitised preview only when there is one. ?>
                         <hr class="my-4">
                         <h3 class="h6">
                             <i class="fas fa-eye" aria-hidden="true"></i>
@@ -1141,7 +1349,7 @@ if ($pageData !== null) // There is a page to edit.
                 <!-- Items                                                     -->
                 <!-- ======================================================== -->
 
-                <?php if ($itemFormSuccess === true) { ?>
+                <?php if ($itemFormSuccess === true) { // Show the success message after a link was added, changed or deleted. ?>
                 <div class="alert alert-success" role="status">
                     <i class="fas fa-check-circle" aria-hidden="true"></i>
                     <?php
@@ -1157,7 +1365,7 @@ if ($pageData !== null) // There is a page to edit.
                 </div>
                 <?php } ?>
 
-                <?php if ($itemFormError !== '') { ?>
+                <?php if ($itemFormError !== '') { // Show the error message when there is one. ?>
                 <div class="alert alert-danger" role="alert">
                     <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                     <?php echo g2ml_sanitiseOutput($itemFormError); ?>
@@ -1167,11 +1375,11 @@ if ($pageData !== null) // There is a page to edit.
                 <div class="card shadow-sm mb-4">
                     <div class="card-header">
                         <h2 class="h5 mb-0">
-                            <i class="fas fa-link" aria-hidden="true"></i> Links (<?php echo count($pageItems); ?>)
+                            <i class="fas fa-link" aria-hidden="true"></i> Links (<?php echo count($pageItems); // How many links the page has. ?>)
                         </h2>
                     </div>
 
-                    <?php if (count($pageItems) === 0) { ?>
+                    <?php if (count($pageItems) === 0) { // Show the empty-state card when the page has no links. ?>
                     <div class="card-body text-center text-body-secondary py-4">
                         <i class="fas fa-link fa-2x mb-2" aria-hidden="true"></i>
                         <p class="mb-0">No links added yet.</p>
@@ -1203,28 +1411,28 @@ if ($pageData !== null) // There is a page to edit.
                                 <div class="text-break">
                                     <strong><?php echo g2ml_sanitiseOutput($itemRow['itemTitle']); ?></strong>
 
-                                    <?php if ((int) $itemRow['isActive'] === 1) { ?>
+                                    <?php if ((int) $itemRow['isActive'] === 1) { // The status badge: active or inactive. ?>
                                     <span class="badge bg-success">Active</span>
                                     <?php } else { ?>
                                     <span class="badge bg-secondary">Inactive</span>
                                     <?php } ?>
 
-                                    <?php if ($itemRow['urlUID'] !== null) { ?>
+                                    <?php if ($itemRow['urlUID'] !== null) { // The kind badge: short URL or manual address. ?>
                                     <span class="badge bg-info text-dark">Short URL</span>
                                     <?php } else { ?>
                                     <span class="badge bg-info text-dark">Manual</span>
                                     <?php } ?>
 
-                                    <?php if ((int) $itemRow['requiresAgeGate'] === 1) { ?>
+                                    <?php if ((int) $itemRow['requiresAgeGate'] === 1) { // Show the age-gate badge when the link needs one. ?>
                                     <span class="badge bg-warning text-dark">🔞 Age-gated</span>
                                     <?php } ?>
 
                                     <br>
-                                    <small class="text-body-secondary"><?php echo g2ml_sanitiseOutput($itemRow['itemURL']); ?></small>
+                                    <small class="text-body-secondary"><?php echo g2ml_sanitiseOutput($itemRow['itemURL']); // The link's address, safe to put on the page. ?></small>
                                 </div>
 
                                 <div class="d-flex gap-1 flex-wrap">
-                                    <form action="/linkspage/edit?id=<?php echo (int) $pageUID; ?>" method="POST" class="d-inline">
+                                    <form action="/linkspage/edit?id=<?php echo (int) $pageUID; // The form that moves this link up. ?>" method="POST" class="d-inline">
                                         <?php echo g2ml_csrfField('linkspage_item_move_up_' . (int) $itemRow['itemUID']); ?>
                                         <input type="hidden" name="action_type" value="move_item_up">
                                         <input type="hidden" name="item_uid" value="<?php echo (int) $itemRow['itemUID']; ?>">
@@ -1283,6 +1491,7 @@ if ($pageData !== null) // There is a page to edit.
                                         'value'    => $editRow['itemTitle'], // Stored, or as typed (#337).
                                     ]);
 
+                                    // The description, or an empty string when none is stored.
                                     $itemDescriptionValue = '';
 
                                     if ($editRow['itemDescription'] !== null) // Stored, or as typed (#337).
@@ -1290,6 +1499,7 @@ if ($pageData !== null) // There is a page to edit.
                                         $itemDescriptionValue = $editRow['itemDescription']; // Stored, or as typed (#337).
                                     }
 
+                                    // The description box.
                                     echo formField([
                                         'id'       => 'item-description-' . (int) $itemRow['itemUID'],
                                         'name'     => 'item_description',
@@ -1300,6 +1510,7 @@ if ($pageData !== null) // There is a page to edit.
                                         'value'    => $itemDescriptionValue,
                                     ]);
 
+                                    // The icon address, or an empty string when none is stored.
                                     $itemIconValue = '';
 
                                     if ($editRow['itemIcon'] !== null) // Stored, or as typed (#337).
@@ -1307,6 +1518,7 @@ if ($pageData !== null) // There is a page to edit.
                                         $itemIconValue = $editRow['itemIcon']; // Stored, or as typed (#337).
                                     }
 
+                                    // The icon address box.
                                     echo formField([
                                         'id'       => 'item-icon-' . (int) $itemRow['itemUID'],
                                         'name'     => 'item_icon',
@@ -1370,7 +1582,7 @@ if ($pageData !== null) // There is a page to edit.
                         </h2>
                     </div>
                     <div class="card-body p-4">
-                        <form action="/linkspage/edit?id=<?php echo (int) $pageUID; ?>" method="POST" novalidate>
+                        <form action="/linkspage/edit?id=<?php echo (int) $pageUID; // The form that adds a link. ?>" method="POST" novalidate>
                             <?php echo g2ml_csrfField('linkspage_add_item_' . $pageUID); ?>
                             <input type="hidden" name="action_type" value="add_item">
 
@@ -1396,7 +1608,7 @@ if ($pageData !== null) // There is a page to edit.
                                     <label class="form-check-label" for="source-shorturl">One of my short URLs</label>
                                 </div>
 
-                                <?php if (count($ownedShortURLs) > 0) { ?>
+                                <?php if (count($ownedShortURLs) > 0) { // Offer the short-link choices only when the person owns some. ?>
                                 <div class="mb-2 ms-4">
                                     <label for="url-uid" class="form-label visually-hidden">Choose a short URL</label>
                                     <select class="form-select" id="url-uid" name="url_uid">
@@ -1405,11 +1617,13 @@ if ($pageData !== null) // There is a page to edit.
                                             <?php
                                             $optionLabel = $shortURLRow['shortCode'];
 
+                                            // Add the link's title to the label when it has one.
                                             if (!empty($shortURLRow['title']))
                                             {
                                                 $optionLabel = $optionLabel . ' — ' . $shortURLRow['title'];
                                             }
 
+                                            // Show the label, safe to put on the page.
                                             echo g2ml_sanitiseOutput($optionLabel);
                                             ?>
                                         </option>
@@ -1422,7 +1636,7 @@ if ($pageData !== null) // There is a page to edit.
 
                                 <div class="form-check">
                                     <input class="form-check-input" type="radio" name="item_source" id="source-manual" value="manual"
-                                        <?php if (!$addSourceIsShortURL) { echo 'checked="checked"'; } ?>>
+                                        <?php if (!$addSourceIsShortURL) { echo 'checked="checked"'; } // Tick the manual choice unless a short link was chosen. ?>>
                                     <label class="form-check-label" for="source-manual">A manual URL</label>
                                 </div>
                                 <div class="mb-2 ms-4">
@@ -1433,6 +1647,7 @@ if ($pageData !== null) // There is a page to edit.
                             </fieldset>
 
                             <?php
+                            // The title box.
                             echo formField([
                                 'id'       => 'new-item-title',
                                 'name'     => 'item_title',
@@ -1442,6 +1657,7 @@ if ($pageData !== null) // There is a page to edit.
                                 'value'    => $postedItemFields['item_title'],
                             ]);
 
+                            // The description box.
                             echo formField([
                                 'id'       => 'new-item-description',
                                 'name'     => 'item_description',
@@ -1452,6 +1668,7 @@ if ($pageData !== null) // There is a page to edit.
                                 'value'    => $postedItemFields['item_description'],
                             ]);
 
+                            // The icon address box.
                             echo formField([
                                 'id'       => 'new-item-icon',
                                 'name'     => 'item_icon',
@@ -1464,7 +1681,7 @@ if ($pageData !== null) // There is a page to edit.
                             ?>
 
                             <div class="form-check mb-3">
-                                <input class="form-check-input" type="checkbox" id="new-item-requires-age-gate" name="requires_age_gate" value="1"<?php if ($postedItemAgeGate) { echo ' checked="checked"'; } ?>>
+                                <input class="form-check-input" type="checkbox" id="new-item-requires-age-gate" name="requires_age_gate" value="1"<?php if ($postedItemAgeGate) { echo ' checked="checked"'; } // Tick the age box when it was ticked before. ?>>
                                 <label class="form-check-label" for="new-item-requires-age-gate">
                                     🔞 Age-restricted (18+) — require visitors to confirm their age before this link is shown
                                 </label>

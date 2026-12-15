@@ -22,6 +22,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('org.create_title');
 } else {
@@ -33,11 +34,16 @@ if (function_exists('__')) {
     $pageDesc = 'Set up a new organisation for your team.';
 }
 
+// Find the signed-in person.
 $currentUser = getCurrentUser();
 
 // Set after a redirect that followed creating the organisation (#293): the
 // person is in it by now, and is still to be told that it worked.
-$createdHandle = (string) ($GLOBALS['_g2ml_saved']['createdHandle'] ?? '');
+$createdHandle = '';
+if (isset($GLOBALS['_g2ml_saved']['createdHandle']))
+{
+    $createdHandle = (string) $GLOBALS['_g2ml_saved']['createdHandle']; // The handle of the organisation just made.
+}
 
 // Must be in [default] org
 if ($currentUser['orgHandle'] !== '[default]' && $createdHandle === '')
@@ -49,6 +55,7 @@ if ($currentUser['orgHandle'] !== '[default]' && $createdHandle === '')
     return;
 }
 
+// Work out whether the form is already done, and start with no error.
 $formSuccess  = ($createdHandle !== '');
 $formError    = '';
 $newOrgHandle = $createdHandle;
@@ -70,7 +77,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$formSuccess && g2ml_formRefillPost
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // The security token sent with the form, or an empty one when none was sent.
+    $csrfToken = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked just below.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'create_org_form'))
     {
@@ -88,11 +100,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
     else
     {
-        $orgName = trim(g2ml_sanitiseInput($_POST['org_name'] ?? ''));
-        $orgHandle = strtolower(trim(g2ml_sanitiseInput($_POST['org_handle'] ?? '')));
-        $orgURL = trim($_POST['org_url'] ?? '');
-        $orgDesc = trim(g2ml_sanitiseInput($_POST['org_description'] ?? ''));
+        // Each field as sent, or an empty one when it was not sent.
+        $postedOrgName = '';
+        if (isset($_POST['org_name']))
+        {
+            $postedOrgName = $_POST['org_name']; // Cleaned just below.
+        }
+        $postedOrgHandle = '';
+        if (isset($_POST['org_handle']))
+        {
+            $postedOrgHandle = $_POST['org_handle']; // Cleaned and lower-cased just below.
+        }
+        $postedOrgURL = '';
+        if (isset($_POST['org_url']))
+        {
+            $postedOrgURL = $_POST['org_url']; // Trimmed just below.
+        }
+        $postedOrgDesc = '';
+        if (isset($_POST['org_description']))
+        {
+            $postedOrgDesc = $_POST['org_description']; // Cleaned just below.
+        }
+        $orgName = trim(g2ml_sanitiseInput($postedOrgName));
+        $orgHandle = strtolower(trim(g2ml_sanitiseInput($postedOrgHandle)));
+        $orgURL = trim($postedOrgURL);
+        $orgDesc = trim(g2ml_sanitiseInput($postedOrgDesc));
 
+        // Refuse a form with no name or no handle; otherwise try to create the organisation.
         if ($orgName === '')
         {
             $formError = 'Organisation name is required.';
@@ -114,11 +148,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $orgDescVal = null;
             }
 
+            // Create the organisation; the website address and description are passed on only when given.
             $result = createOrganisation($orgName, $orgHandle, [
                 'orgURL'         => $orgURLVal,
                 'orgDescription' => $orgDescVal,
             ]);
 
+            // On success remember the new handle for the redirect; otherwise show the reason it gave.
             if ($result['success'])
             {
                 $formSuccess  = true;
@@ -147,10 +183,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
         <h1 id="create-org-heading" class="h2 mb-4">
             <i class="fas fa-plus-circle" aria-hidden="true"></i>
-            <?php if (function_exists('__')) { echo __('org.create_heading'); } else { echo 'Create Organisation'; } ?>
+            <?php if (function_exists('__')) { echo __('org.create_heading'); } else { echo 'Create Organisation'; } // The heading, translated when translation is available. ?>
         </h1>
 
-        <?php if ($formSuccess) { ?>
+        <?php if ($formSuccess) { // Show the success card once the organisation exists. ?>
         <!-- Success -->
         <div class="card shadow-sm border-success">
             <div class="card-body text-center py-5">
@@ -165,12 +201,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             </div>
         </div>
 
-        <?php } else { ?>
+        <?php } else { // Otherwise show the form. ?>
         <!-- Form -->
         <div class="card shadow-sm">
             <div class="card-body">
 
-                <?php if ($formError !== '') { ?>
+                <?php if ($formError !== '') { // Show the error message when there is one. ?>
                 <div class="alert alert-danger" role="alert">
                     <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                     <?php echo g2ml_sanitiseOutput($formError); ?>
@@ -178,7 +214,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 <?php } ?>
 
                 <form action="/org/create" method="POST" novalidate>
-                    <?php echo g2ml_csrfField('create_org_form'); ?>
+                    <?php echo g2ml_csrfField('create_org_form'); // The hidden security token for this form. ?>
 
                     <?php
                     echo formField([
@@ -192,6 +228,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                         'helpText' => 'The display name for your organisation.',
                     ]);
 
+                    // Organisation handle box.
                     echo formField([
                         'id'       => 'org-handle',
                         'name'     => 'org_handle',
@@ -213,6 +250,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                         'helpText' => 'Your organisation\'s primary website (optional).',
                     ]);
 
+                    // Description box.
                     echo formField([
                         'id'       => 'org-description',
                         'name'     => 'org_description',

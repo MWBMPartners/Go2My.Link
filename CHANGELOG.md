@@ -91,6 +91,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   D-156): no `??` (70 gone, each now an `isset()` if/else, with a named temporary where it sat inside another
   expression) and a comment on every group of lines (329 added). The behaviour is meant to be exactly the same. The
   saved house-style list went down from 12,571 to 12,172.
+- 🔄 Piece 11b: eight organisation and LinksPage-edit pages in `web/Go2My.Link/_admin/public_html/pages/`
+  (`linkspage/edit`, and `org` with its create, domains, members, invite, settings and short-domains pages) now follow
+  the house style completely (D-053, D-156): no `??` (81 gone, each now an `isset()` if/else, with a named temporary
+  where it sat inside another expression), no `match` (3 gone, now strict `===` if/elseif chains) and a comment on every
+  group of lines (224 added). The behaviour is meant to be exactly the same. The saved house-style list went down from
+  11,900 to 11,592.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)
