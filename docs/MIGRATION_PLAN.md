@@ -264,14 +264,43 @@ This list matches `docs/DEPLOYMENT.md` → New Installation, step 4, as at
 - The new database installed by the setup wizard from
   **today's** files. Every data-move file stops at once if the selected
   database is not a Go2My.Link database with today's schema.
-- The old database **already on the host**, on the **same database server**,
-  readable by the **new** site's database user (see the checklist in section 1).
-  The move reads it where it is. **The export file is never uploaded or imported
-  on the host** (D-010); it is only for the practice run on your own computer.
-- There is **no command line on the host**, so the real move is run by hand in
-  phpMyAdmin ([INSTALL.md](INSTALL.md), Part 4), from files made on your own
-  computer. The program below is for the practice run (D-010), or a host that
-  does have command-line PHP.
+- **Either** the old database already on the host, on the **same database
+  server**, readable by the **new** site's database user (see the checklist in
+  section 1), for the by-hand way; **or** a read-only user on the old server
+  (which may be another server) and an empty temporary database on the new
+  server, for the wizard's way (below). **The export file is never uploaded or
+  imported on the host** (D-010); it is only for the practice run on your own
+  computer.
+- There is **no command line on the host**, so the real move is run either by
+  the setup wizard (D-128, D-131) or by hand in phpMyAdmin
+  ([INSTALL.md](INSTALL.md), Part 4), from files made on your own computer. The
+  program below is for the practice run (D-010), or a host that does have
+  command-line PHP.
+
+#### 🧙 Through the wizard, from another server (D-128, D-131)
+
+The setup wizard has an "old data" stage (`web/_functions/setup/old_stage.php`
+and its screens). In plain words it:
+
+1. connects to the old database with a read-only user and the details you type
+   (encrypted by default, the certificate checked);
+2. **copies** the seven old tables it needs into an empty **temporary database**
+   on the new server, a batch at a time, so a closed browser or a stopped request
+   can carry on later;
+3. runs the **same** check (`dry_run.sql`), move files and verification
+   (`verify_old_data_move.sql`) that the by-hand way runs, on that copy. Not one
+   line of those files is changed for this; the old database's name in them is
+   swapped for the temporary database's name when they are read;
+4. offers "Bring newer records" to catch up with what the old service recorded
+   since the copy was taken, then runs the check and move again;
+5. **empties the temporary database** and forgets the old connection details at
+   "Finish the old-data import".
+
+Who may run it, and how the old password is held, are in
+[INSTALL.md](INSTALL.md) (Part 4, way A) and [DEPLOYMENT.md](DEPLOYMENT.md)
+("Bringing the old data across"). It has been tested only with **invented** data
+on two throwaway database servers, not with the real data, not on the host and
+not in a browser. The by-hand way stays as the back-up (D-128).
 
 #### ▶️ One command
 
@@ -622,8 +651,8 @@ php web/_sql/move_old_data.php --copy-from-old --old-host=OLD_HOST --old-user=RE
   end to end over two real servers. Only its refusals and option checks are
   tested by the unit tests.
 
-**Decision applied from the owner's privacy principle (adds to D-131; the decision
-file and the index are to be written by the coordinator).** The copy from an old
+**Decision applied from the owner's privacy principle (recorded as
+[D-132](decisions/D-132-copy-route-encrypts-the-new-server-link.md); it adds to D-131).** The copy from an old
 server runs on the owner's computer, so the connection to the new server must be
 encrypted with the certificate checked by default. A plain connection is allowed only
 on this computer, or when the owner types the setting by name, and then a warning
@@ -705,7 +734,21 @@ real export is in (see the next section).
 ### ❓ What only the real export can confirm
 
 Nothing in the repository or its history describes the old tables apart from
-the move scripts themselves. The scripts' assumptions, which the check before
+the move scripts themselves. **Since 2026-12-08** the table definitions (not any
+row) of the owner's export have been read, and the plan of that date
+([plans/2026-12-08-installer-live-import-from-old-database.md](plans/2026-12-08-installer-live-import-from-old-database.md),
+section 3) says what they show: the seven tables and the columns the move reads
+are there; every date the move reads is a `TIMESTAMP` (so assumption 11's fear of
+local times in `DATETIME` columns does not apply, and the copy must set both
+connections to UTC); every table is MyISAM with `utf8mb4_unicode_ci` columns
+(assumption 10); `custOrgHandle` may be empty; `settingsScope` may also hold an
+empty text or `[Default]` (assumption 7, which `006` already handles); and four
+`tblActivityLog` columns the move first did not read are now carried into the
+history exactly as they are (D-018; they are in `007` and the verification),
+while `urlReferer` and the category notes are still not read and are listed by
+the check. That reading was not repeated here, so check the plan if you need a detail. Lengths of
+real values, empty or repeated keys, and how the old service wrote its clicks
+still only the check before moving can show. The scripts' assumptions, which the check before
 moving tests precisely and the test copy (`tests/fixtures/legacy_mwlink_fixture.sql`,
 invented data) follows, are:
 

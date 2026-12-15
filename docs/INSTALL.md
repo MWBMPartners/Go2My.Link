@@ -13,7 +13,10 @@ Owner decisions referred to as D-001 and so on are in
 old data, so the owner's own launch is path B. D-102 to D-105 (recorded on the
 main line, 2026-11-30) say: the old service still answers on `g2my.link`; the
 host has web tools only; the owner's old account is listed, not merged; and the
-move reads the old database already on the host.
+move reads the old database already on the host. Later decisions add a second
+way: D-128 and D-131 let the setup wizard do the move itself, reading the old
+database live and, if need be, from **another server** (Part 4, way A). The
+by-hand way in phpMyAdmin (way B) still needs both databases on one server.
 
 **How you work with the host:** through web tools only (the hosting panel, its
 file manager or an SFTP program, and phpMyAdmin). **There is no command line on
@@ -63,6 +66,11 @@ in the repository folder.
 - **Folder names:** the server has **no `web` folder**. The folder
   `web/_sql/` in the repository is `go2mylink/live/_sql/` on the server.
 - **NEW_NAME / OLD_NAME:** the names of the new and old databases. Use your own.
+- **Temporary database:** an extra, empty database on the new server that the
+  wizard (or the command-line copy) fills with a copy of the old records while it
+  checks and moves them, then empties. Only path B, way A needs it.
+- **Old read-only user:** a user on the old server that can only read the old
+  database. The wizard connects to the old server as this user.
 - **SQL:** commands typed to the database, in phpMyAdmin (the database tool in
   the hosting panel).
 
@@ -70,7 +78,8 @@ in the repository folder.
 
 Nobody else, and no assistant, should do these.
 
-1. Hosting panel: create databases and database users, set each domain's web
+1. Hosting panel: create databases and database users (path B, way A: also the
+   temporary database and the old server's read-only user), set each domain's web
    folder, PHP version, HTTPS certificates, mailboxes and DNS records.
 2. GitHub: the upload secrets, merging to `main`, and switching uploads on.
 3. Export the old database for the practice run (D-010) and keep the file on
@@ -83,6 +92,9 @@ Nobody else, and no assistant, should do these.
 9. Legal review of the policy pages before launch (D-014).
 10. Decide when the domains switch to the new copy, and when the clean-up and
     the timed jobs go on.
+11. Only if you will use the dashboard's install button for later updates: make
+    the release signing key and the GitHub `release` environment
+    ([UPDATES.md](UPDATES.md)). Not needed to install.
 
 ## 1️⃣ Part 1 — Before you start
 
@@ -101,24 +113,32 @@ Nobody else, and no assistant, should do these.
      `SHOW VIEW` for backing up and restoring. A panel-created user normally has
      all of these. Without `CREATE VIEW` the import stops at
      `036_pricing_engine.sql`.
-   - Path B: the new database must be on the **same database host** as the old
-     one. Give the new user **read access** (`SELECT`) to the old database. It
-     needs no right to change it.
-   - Reaching the old database from the install wizard over the network (planned,
-     #383, D-131): the old server must have an IPv4 address. A server name that
-     has only an IPv6 address is refused, because the connection looks names up
-     through the system, which here finds IPv4 only.
+   - **Path B, way A (the setup wizard, Part 4):** also make a second, **empty
+     temporary database** on the new database's server, and give the new user
+     every right listed above on it too. The wizard copies the old records into
+     it (they are personal data) and empties it at the end; you delete it in the
+     panel afterwards. On the **old** server make a separate user that may only
+     read the old database (`SELECT`), with a new password, and allow the new
+     web server to connect to the old server. Nothing needs to be shared
+     between the two servers. The old server must have an IPv4 address: a
+     server name that has only an IPv6 address is refused, because the
+     connection looks names up through the system, which here finds IPv4 only.
+   - **Path B, way B (by hand in phpMyAdmin, Part 4):** the new database must be
+     on the **same database host** as the old one. Give the new user **read
+     access** (`SELECT`) to the old database. It needs no right to change it.
 
-   **Check:** sign in to phpMyAdmin as the new user. You see the new database,
-   and for path B the old one. Then run:
+   **Check (way B only):** sign in to phpMyAdmin as the new user. You see the new
+   database and the old one. Then run:
 
    ```sql
    SHOW GRANTS FOR CURRENT_USER();
    ```
 
-   Path B: the line for the old database grants `SELECT` and nothing else, and no
+   Way B: the line for the old database grants `SELECT` and nothing else, and no
    line grants more than `USAGE` on `*.*` (every database). (How the panel offers
-   these rights has not been checked.)
+   these rights has not been checked.) Way A: sign in to phpMyAdmin as the new
+   user and check that you see the new database and the temporary one; the old
+   server's read-only user is tested by the wizard's "Test and check" screen.
 3. **Collation** (the rule for comparing text). It must be
    `utf8mb4_unicode_ci`; panels usually pick another.
 
@@ -276,6 +296,18 @@ project folder and upload it nowhere (D-010).
 
     **Check:** `docker ps -a` no longer lists it.
 
+**Practising way A (the wizard's old-data stage, path B).** Step 11 practises the
+check, the move and the result against the real export on one throwaway
+database. The wizard runs the same check and move files, unchanged, on its own
+copy of the old tables (D-131), so step 11's lists are the ones you will read
+there. What step 11 does **not** practise is the wizard itself: the connection to
+an old server, the copy, the screens and the encryption choice. Those have been
+run only with invented data, on two throwaway database servers started by
+`sh scripts/test-two-server.sh` (it needs Docker; see
+[the tests' README](../tests/README.md)). There is **no written practice** of
+the wizard with the real export yet. If you want one, it needs a local copy of
+the site and two database servers; ask for it to be written first.
+
 ## 3️⃣ Part 3 — Install
 
 14. **Point the domains** at the new copy, in the panel, with HTTPS on:
@@ -418,7 +450,9 @@ There are two ways. Use **one** of them.
   the same database host as the new one.
 
 Neither has been run on the real host or with the real old data yet. **Do the
-practice run (Part 2) first.**
+practice run (Part 2) first.** Way A has been tested only with **invented** data
+on two throwaway database servers (see "What was tested, and what was not"), and
+not in a browser.
 
 ### 🧙 A. The old data stage of the setup wizard
 
@@ -469,15 +503,16 @@ as a global administrator (D-134). It is not offered on a test copy.
    must then be accepted again. Finishing deletes the lists with the temporary
    database: save the page first if you want to keep them.
 6. Use "Bring newer records" (then the check, the move and the result again) just
-   before and just after `g2my.link` switches (steps 45 to 47).
+   before and just after `g2my.link` switches (steps 45 to 47). In way A this
+   button takes the place of running the move files again in step 47.
 7. Press "Finish the old-data import". It empties the temporary database and forgets the old
    connection details. Then delete the temporary database and the old read-only
    user in the panel.
 
 **Things to know.** You must have typed your wizard password within the last 15
 minutes of work (the page asks again), and 8 hours at most. The old password is
-kept only encrypted, with the key in your browser; if you use another browser,
-type it again.
+kept only encrypted, with the key in your browser, and only for an hour after you
+typed it; if you use another browser, or the hour has passed, type it again.
 
 **Holding the site closed (maintenance mode).** During an install the build screen
 has a box, ticked, that closes the main site and dashboard to sign-ups and new
@@ -884,6 +919,10 @@ database selected.
       holds that password from the server;
     - remove the **new** user's access to the old database (the panel). **The new
       user stays: the site runs on it.**
+    - **Way A (the wizard):** also delete the **temporary database** in the panel
+      (the wizard emptied it at "Finish the old-data import"), delete the old
+      server's read-only user, and take the new server off the old server's list
+      of allowed connections.
 
     Keep the old database for at least 30 days. The move cannot be run again
     without that read access, and pointing `g2my.link` back at the old service no
@@ -913,6 +952,15 @@ database selected.
     [launch checklist](MIGRATION_PLAN.md#7️⃣-launch-checklist).
     **Check:** every row that applies is ticked. Rows written for upgrading an
     **existing** database do not apply to one installed today.
+
+## 🔄 After the install: later updates
+
+New versions of the program files arrive by the GitHub upload (the normal route)
+or, if you switch it on for a copy, the dashboard's install button. Either way
+the database steps that come with a new version wait for a global administrator
+in the setup wizard. How it works, what each part protects against, how to make
+the signing key and how to go back: [UPDATES.md](UPDATES.md). The install needs
+none of it.
 
 ## 🧯 If something goes wrong
 
@@ -980,6 +1028,9 @@ a killed request, a closed browser, "Bring newer records", the refusals, finish,
 and starting it again on the finished site. That run used MySQL 8.4 on both sides
 only; it has not been run through the page with MariaDB, the real old data, the
 real host, or a browser.
+
+Updating (the install button, signed releases): see "What was tested, and what was
+not" in [UPDATES.md](UPDATES.md). None of it has run on the real host.
 
 The list below is the earlier run of **the old installer, which has since been
 removed**.

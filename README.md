@@ -29,6 +29,7 @@ Go2My.Link is a URL shortening platform comprising three interconnected web prop
 | Where is the work right now? | [.github/HANDOFF.md](.github/HANDOFF.md) |
 | What has the owner decided? | [docs/decisions/](docs/decisions/README.md) |
 | How is it installed? | [docs/INSTALL.md](docs/INSTALL.md) |
+| How do new versions reach a copy, and how are they signed? | [docs/UPDATES.md](docs/UPDATES.md) |
 
 ---
 
@@ -148,11 +149,11 @@ Go2My.Link/
    > own default is. See [DEV_NOTES.md](DEV_NOTES.md) → "Database collation
    > (required)" for the check and the fix (#196).
 
-4. Import the database schema from `web/_sql/schema/` (22 files, in filename order).
+4. Import the database schema from `web/_sql/schema/` (23 files, in filename order). On a server the setup wizard does steps 4 to 6 for you ([docs/INSTALL.md](docs/INSTALL.md)); do them by hand only for a throwaway local database.
 
 5. Import the two stored procedures from `web/_sql/procedures/`. Without `sp_lookupShortURL`, no short link redirects.
 
-6. Run the seed scripts from `web/_sql/seeds/` (85 files, in filename order). [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) lists them and says which migrations an existing database also needs.
+6. Run the seed scripts from `web/_sql/seeds/` (90 files, in filename order). [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) lists them and says which migrations an existing database also needs.
 
 7. Point your web server document roots to the appropriate `public_html/` directories.
 
@@ -166,7 +167,7 @@ Go2My.Link/
 A release is the whole platform, signed, made by the **"🚀 Create Release"** GitHub Actions workflow. A person starts it;
 nothing else does. `main` makes stable versions; `release-candidate`, `beta` and `alpha` make pre-releases. The tag is
 `v<version>+build<N>`, taken from `web/_functions/version.php`. It needs a signing key that has not been made yet:
-see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#-making-a-signed-release-384).
+see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#-making-a-signed-release-384). How releases reach a copy, and what the signature does and does not protect against, is in [docs/UPDATES.md](docs/UPDATES.md).
 
 ---
 

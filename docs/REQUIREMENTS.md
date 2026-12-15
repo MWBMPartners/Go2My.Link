@@ -15,7 +15,8 @@ the outside libraries are copied into `web/_libraries/`.
 |---|---|
 | Git | Work goes to a working branch and reaches `alpha` by pull request. The flow is `alpha` → `beta` → `release-candidate` → `main` |
 | PHP 8.4 or newer | 8.4 is the minimum. `php tests/run.php` runs the unit tests with no database. Two of them look up public host names, so they need working DNS (name look-up) |
-| Docker | For the full checks: `sh .claude/programme/run-tests.sh all` runs the strict syntax check, unit and database tests on PHP 8.4, 8.5 and 8.6, against MySQL 8.4 and MariaDB 11.4. Settings are in [tests/README.md](../tests/README.md) |
+| Docker | For the full checks: `sh .claude/programme/run-tests.sh all` runs the strict syntax check, unit and database tests on PHP 8.4, 8.5 and 8.6, against MySQL 8.4 and MariaDB 11.4. Settings are in [tests/README.md](../tests/README.md). The test images **need the PHP `zip` extension** (a release is a zip file): `tests/docker/Dockerfile` now adds it, but images built before that were made without it and must be rebuilt, or the update tests (unpacking, swapping, the Updates screen) **skip** instead of running. A second set of tests needs two database servers: `sh scripts/test-two-server.sh` |
+| PHP `sodium` and `zip` on your own computer | Needed to make a release key or a release (`scripts/release-keygen.php`, `scripts/build-release.sh`). Never run those on the host |
 | Node (optional) | One check of a browser script runs only where `node` is installed, and says it was skipped elsewhere |
 | Assistant notes | After editing `CLAUDE.md` or `.claude/`, run `sh scripts/sync-ai-context.sh` |
 | Local settings | `web/_auth_keys/auth_creds.php`, copied from `auth_creds.example.php` and never committed. Local copy marking is explained in [DEPLOYMENT.md](DEPLOYMENT.md), "How the software knows which copy it is" |
@@ -33,7 +34,7 @@ The working rules for people and AI tools are in `.llm-rules/` and
 | Web server | Apache that obeys `.htaccess` files, with address rewriting (`mod_rewrite`) |
 | PHP | 8.4 or newer. Tested on 8.4, 8.5 and 8.6. Whether Dreamhost offers 8.6 is not confirmed |
 | PHP features the setup wizard checks | `mysqli`, `openssl`, `mbstring`, `dom`, `json`, `zlib`, Argon2id password hashing, and web requests from PHP (`curl` or `allow_url_fopen`, used to check the anti-robot answer) |
-| Advised, not required | `sodium` and `zip` (only for the update button: `sodium` checks release signatures, `zip` unpacks the release; without them the GitHub upload still works) |
+| Advised, not required | `sodium` and `zip` (only for the update button: `sodium` checks release signatures, `zip` unpacks the release; without them the GitHub upload still works). The setup wizard lists both as advice, not as a failure |
 | Database server and rights | MariaDB 10.4 or MySQL 8.0 and newer; `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, `INDEX`, `REFERENCES`, `CREATE VIEW`, `CREATE ROUTINE`, `ALTER ROUTINE`, `EXECUTE`. The wizard reads them with `SHOW GRANTS`, so rights given only through a database role are reported as missing |
 | Domains and HTTPS | `go2my.link`, `admin.go2my.link`, `g2my.link`, `lnks.page`, each with a certificate. Test addresses are optional |
 | Folder | One folder used only by this service, holding one full copy per branch ([D-007](decisions/D-007-deploy-separate-folder.md), [D-019](decisions/D-019-test-sites-own-copy.md)). Program folders other than each `public_html` stay outside the web |
@@ -51,9 +52,18 @@ The working rules for people and AI tools are in `.llm-rules/` and
 
 ### Moving the old MWlink data
 
-The old database must be on the same database host, and the new user needs read access to it
-([D-105](decisions/D-105-move-reads-the-old-database-on-the-host.md)). The owner also supplies an
-export for a practice run, kept off the host ([D-010](decisions/D-010-old-data-export.md)).
+There are two ways ([INSTALL.md](INSTALL.md), Part 4), and each has its own needs:
+
+| Way | Needs |
+|---|---|
+| **A. The setup wizard** ([D-128](decisions/D-128-wizard-does-the-old-data-move.md), [D-131](decisions/D-131-wizard-reads-old-database-live.md)) | The old database may be on **another server**. You make an empty **temporary database** on the new server that the new database user can use in full, and a user on the old server that may **only read** the old database, and you allow the new web server to connect to the old one (the old server needs an IPv4 address). The wizard copies the old tables into the temporary database, runs the existing check and move on that copy, and empties it at the end. Only a first install, or a signed-in global administrator who typed their password again, may run it ([D-134](decisions/D-134-old-data-import-first-install-or-global-admin.md), [D-135](decisions/D-135-import-gate-first-install-and-password-window.md)) |
+| **B. By hand in phpMyAdmin** | The old database must be on the **same database host**, and the new user needs read access to it ([D-105](decisions/D-105-move-reads-the-old-database-on-the-host.md)) |
+
+A third, back-up route for an old server on another host is the command-line copy, run on the
+owner's own computer and never on the host ([D-132](decisions/D-132-copy-route-encrypts-the-new-server-link.md)).
+The owner also supplies an export for a practice run, kept off the host and never imported there
+([D-010](decisions/D-010-old-data-export.md)). The export file itself is **not** what the wizard
+reads: it reads the live old database.
 
 ### Services around it
 
@@ -64,6 +74,7 @@ export for a practice run, kept off the host ([D-010](decisions/D-010-old-data-e
 | Timed jobs | Something that visits the secret address regularly: a Dreamhost timer, a GitHub scheduled task or an outside web timer ([D-008](decisions/D-008-timed-jobs-trigger-configurable.md)) |
 | Anti-robot check | Keys for Cloudflare Turnstile or Google reCAPTCHA, entered on a staff page ([D-107](decisions/D-107-captcha-provider-chooser.md)) |
 | Automatic upload | The GitHub secrets and settings in [DEPLOYMENT.md](DEPLOYMENT.md), "Owner set-up". It is off until armed |
+| Updates by the install button (optional, off until switched on) | See [UPDATES.md](UPDATES.md). On the host: PHP `sodium` and `zip`, `curl` or `allow_url_fopen` for web requests to GitHub (https, outbound), and folders PHP can write in (`_auth_keys/`, `_logs/`, `_upgrade/`). In GitHub: a release signing key made on the owner's computer, its public half in `web/_functions/update_keys.php`, and an environment called `release` with the owner as the required reviewer ([DEPLOYMENT.md](DEPLOYMENT.md), "Making a signed release"). With no key, every release is refused. While the repository is public, copies download without a password; making it private later needs more work first ([D-154](decisions/D-154-public-for-now-owner-makes-it-private-later.md), #427) |
 | Country statistics (optional) | A MaxMind GeoLite2 data file and its licence key; off by default |
 | Custom organisation domains | Each is added by hand in the hosting panel; see [CUSTOM_DOMAINS.md](CUSTOM_DOMAINS.md) |
 

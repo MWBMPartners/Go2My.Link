@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📚 Documents for the updater and the live old-data import (#384 D1, #383 L9)
+
+- ✨ New [docs/UPDATES.md](docs/UPDATES.md): the three update routes, how a release is made and signed, the threat
+  model in plain words (what each part protects against and what it does not), making and changing the signing key,
+  the escape hatch and rollback, what was and was not tested, and the known limits from #384 and #427.
+- 🔄 `docs/INSTALL.md`: path B now has two ways to move the old data (the wizard, which can read an old database on
+  another server, and phpMyAdmin, which cannot), the temporary database and the old read-only user are named in
+  Part 1, step 49 and the owner's list, and a pointer to later updates. `docs/REQUIREMENTS.md`: what the wizard's
+  way needs, `zip` and `sodium` for the install button, and `zip` in the test images. `docs/DEPLOYMENT.md`,
+  `docs/MIGRATION_PLAN.md`, `docs/CI_CHECKS.md`, `PRE_LAUNCH_CHECKLIST.md` (rows A86 to A92) and the README point at
+  it and no longer say things that stopped being true (the wizard "coming", "nothing calls it yet", a private
+  repository).
+- 🔄 `.claude/memory/patterns.md`: the rules for SQL written from now on.
+- ⚠️ Nothing described there has run on the real host, on real GitHub or in a browser.
+
 ### 🖥️ The Updates screen: check, prepare, install and roll back from the dashboard (#384, U8, D-103, D-123 to D-129, D-139)
 
 - ✨ New dashboard page **Staff: updates** (`/staff/updates`) for global administrators only. It shows the installed
@@ -42,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - ✨ New `web/_functions/update_switch.php` and `update_switch_core.php`: put the copy U6 prepared in place of the
   live site's code with plain PHP folder renames (no command line), check the site, and put the old code back if
-  anything is wrong. Nothing calls them yet (the Updates screen is U8). The database is never touched: the
+  anything is wrong. (Written before U8: the Updates screen now calls them.) The database is never touched: the
   administrator is sent to the setup wizard for any waiting upgrade steps.
 - 🔒 The prepared copy is found through `_upgrade/staged.json` only and checked again in full (signature, every
   file, nothing extra, U6's self-test). The code on the server must be the version the page runs, and no release
@@ -87,8 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 📦 Preparing a new copy from a signed release (#384, U6, D-123, D-124, D-139)
 
 - ✨ New `web/_functions/update_stage.php`: downloads the release the daily check found, checks it and prepares a
-  complete, tested copy in a new folder, `_upgrade/staging/<version>-build<N>-<random>/`. Nothing calls it yet
-  (the button is U8), it never switches the live site over (U7), never changes the live site's files and never
+  complete, tested copy in a new folder, `_upgrade/staging/<version>-build<N>-<random>/`. (Written before U8: the
+  Updates screen's Prepare button now calls it.) It never switches the live site over (U7), never changes the live site's files and never
   touches the database.
 - 🔒 The manifest must be the version and build the signed channel list named. The archive comes only from the
   GitHub host list, never bigger than its signed size, and must match its signed fingerprint; a download cut short
@@ -189,8 +204,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and file in `.gitleaks.toml`.
 - ✅ A backport pull request opened with `BACKPORT_TOKEN` no longer fails "Changelog updated", as long as it only
   moves action pins. Anything else is still checked.
-- ✅ The security policy no longer offers GitHub's private vulnerability reporting, which this private repository
-  does not have. Reports go through the contact page.
+- ✅ The security policy no longer offers GitHub's private vulnerability reporting, which this repository was then
+  thought not to have. (The repository is public, D-153, so this is asked again on #419.) Reports go through the
+  contact page.
 
 ### 🤖 Dependabot updates merge themselves, and a weekly security scan covers all four branches (D-142, D-143, D-146)
 
@@ -351,7 +367,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   offered to a copy: the copy follows its channel, its build is higher, and its version does not go backwards. The same
   version with a higher build is accepted (a rebuild), here and in the U1 rules alike. `g2ml_releaseIsNewer()` now
   takes build numbers as they arrived and answers "not valid" for anything that is not a whole number.
-- 🚧 Nothing calls this yet: no download, no install button, no screen. Not yet reviewed. Not tried on the real host
+- 🚧 (Written at U2; the download, install button and screen now exist, U5 to U8.) Not yet reviewed. Not tried on the real host
   (whether its PHP has sodium is a checklist item).
 
 ### 🚧 Database backups in pieces (W6, #383)
@@ -514,8 +530,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the run lock, stops cleanly when the time is up, and carries on in the next request. A failed step stops
   the run with a plain sentence and is retried from the right place; a step cut off part way is waited for,
   recorded as done, run again or left for a person, depending on the server, its check and whether it is safe
-  to run twice. The old-data move and the launch actions are only ever listed for a person. Nothing calls it
-  yet; the wizard screens (W7a, W7b) will. It takes a connection and returns arrays; it never reads request
+  to run twice. The old-data move and the launch actions are only ever listed for a person. (Written at W4: the
+  wizard's install and upgrade screens now call it.) It takes a connection and returns arrays; it never reads request
   data or prints.
 - 🧪 Tests: the decisions from tables of record states with no database, and on MySQL 8.4 and MariaDB 11.4 a
   fresh install matching the command-line import row for row, a second run changing nothing, stop and
@@ -548,8 +564,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (started, done, failed, interrupted, baseline, adopted or skipped). It never stores statement text or data
   values, and the one sentence it keeps has quoted values and addresses masked. A step still started when its
   run has ended or gone quiet is found as interrupted. An existing database is adopted by recording its steps
-  as baseline without overwriting any real record. Nothing calls it yet; the plan engine and the wizard
-  (W4 and later) will.
+  as baseline without overwriting any real record. (Written at W3: the plan engine and the wizard now call it.)
 - 🔒 The run lock stops two administrators, or two browser tabs, running the steps at once. It is a table row
   with a heartbeat, not `GET_LOCK`, which ends with each web request's connection and may be refused on shared
   hosting. A holder silent for 10 minutes is reported as stale, and another run can take it over only when

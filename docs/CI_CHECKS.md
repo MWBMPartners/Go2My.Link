@@ -22,6 +22,8 @@ branches are described in [SECURITY_AUTOMATION.md](SECURITY_AUTOMATION.md) (D-14
 | Database tests on MySQL | present | `ci.yml`, `mysql:8`, on PHP 8.4, 8.5 and (warning only) 8.6. |
 | Database tests on MariaDB | partial | `mariadb-import.yml`, MariaDB 11.4, PHP 8.4 only. It runs only when `web/`, `tests/` or that file change, so it must not be made a required check. |
 | Upgrade gives the same database as a fresh install (W10, #383) | added 2026-12-14 | `tests/integration/same_result_upgrade_test.php`, part of the database tests above, so it runs on MySQL (`ci.yml`, `mysql:8`) and on MariaDB 11.4 (`mariadb-import.yml`) with no workflow change. It starts from the first installer's files (`tests/fixtures/older_install_9f58807/`). Run by hand on MySQL 8.4.13 and MariaDB 11.4.13; not yet run on GitHub. |
+| Update and release code (#384) | added 2026-12-14, runs inside the unit and database tests above | Unit tests for the signature checks, release scripts, unpacking, swap, recovery and the Updates screen (`tests/unit/update_*_test.php`, `release_scripts_test.php`, `release_workflow_test.php`). **Those that need PHP's `zip` extension skip loudly when it is missing**: the local test images were built without it, so they must be rebuilt or the tests do not run there; whether the GitHub runners' PHP has `zip` has not been checked. Not run on real GitHub. |
+| A release is checked before it is published (#384, U4) | added 2026-12-14, never run on GitHub | `release.yml`: PHP lint and unit tests on 8.4 and 8.5, then a "check everything as a copy of the site would" step that runs the site's own verify code against the public key in the repository; if it fails, nothing is published. The workflow file is also read by `lint.yml` (actionlint) and by `tests/unit/release_workflow_test.php`. |
 | PHP static analysis | present | PHPStan in `ci.yml` (fails the run; 8.6 warning only). |
 | PHP code style | partial | PHP_CodeSniffer, warning only. |
 | JavaScript linting | added now, warning only | `standards.yml`, ESLint with `.github/lint/eslint.config.mjs`. Never run, so whether the code passes is not known. `ci.yml` also checks that each script parses. |
@@ -128,8 +130,10 @@ database password that decision D-015 deals with.
 3. **Dependabot alerts** and **security updates:** on (checked 2026-12-14).
 4. **The robots' token, notifications and the other settings** for Dependabot and the weekly scan:
    numbered steps in [SECURITY_AUTOMATION.md](SECURITY_AUTOMATION.md).
-5. **Plan:** the repository is private on the organisation's "team" plan. Actions minutes come from
-   the organisation's monthly allowance (check GitHub's pricing page).
+5. **Plan:** the repository is **public** (D-153) and the owner will make it private later (D-154).
+   Actions minutes, the free security scans and the `release` environment's required reviewer may
+   change when it does: what must be settled first is on #427 (see also [UPDATES.md](UPDATES.md)).
+   Check GitHub's pricing page for the organisation's plan.
 6. **After the first runs (D-117):** have each new check's findings fixed. After its first clean
    run, remove its `continue-on-error` line and add it to the required checks. The speed check stays
    a warning. The coverage job still carries on when tests fail while recording; that is acceptable

@@ -249,7 +249,7 @@ SFTP to Dreamhost). Manual VS Code FTP-Sync is no longer the deployment path.
 | 🔍 `quality.yml` | PR / protected-branch push / weekly | Copied library list and known faults, changed-code coverage, rendered pages, PHP security scan (all but the list are warning only; see `docs/CI_CHECKS.md`) |
 | 🐬 `mariadb-import.yml` | Push / PR touching `web/**` or `tests/**`, plus manual dispatch | MariaDB 11.4: imports schema/procedures/seeds, then runs the database suite on PHP 8.4 (#330) (**advisory, not required — see #183**) |
 | 🚢 `sftp-deploy.yml` | Push to `main`/`alpha`/`beta` touching `web/**`, the workflow or its two scripts; manual run | SFTP upload by `scripts/sftp-deploy.sh` (**gated by `vars.SFTP_ENABLED`**) |
-| 🏷️ `release.yml` | Manual run only | Signed release of the whole platform (#384) |
+| 🏷️ `release.yml` | Manual run only | Signed release of the whole platform (#384); how it fits with the upload and the install button: [UPDATES.md](UPDATES.md) |
 
 ### 🔒 Making the integration tests a required check (owner action)
 
@@ -976,7 +976,8 @@ or change the file in the repository.
 
 The site's install button (the Updates screen, below) accepts only releases signed with a key listed in
 `web/_functions/update_keys.php`. That list is empty and no key has been made, so **no release can be made yet**. The
-GitHub upload above is unaffected.
+GitHub upload above is unaffected. [UPDATES.md](UPDATES.md) explains the whole update system, what each part
+protects against and what it does not; this section is the owner's step-by-step.
 
 ### Once only (the owner)
 
@@ -986,7 +987,8 @@ GitHub upload above is unaffected.
    - **Required reviewers: yourself.** Without this rule the key has no real protection: any workflow run on an allowed
      branch that names the environment is handed the key at once, so anyone who can get a workflow onto one of those
      branches could read it. With it, nothing gets the key until you press Approve. It is free because the repository
-     is public; if the repository is made private, check that the plan still offers it.
+     is public; if the repository is made private, check that the plan still offers it (#427). Leave "Prevent
+     self-review" **off**: you are the only reviewer and you start the runs (#384).
    - **Deployment branches: only** `main`, `release-candidate`, `beta` and `alpha`.
 3. Put the secret key into that environment, not into the repository secrets:
    `gh secret set G2ML_RELEASE_SECRET_KEY --env release < $HOME/g2ml-release.key`. Keep a safe copy somewhere private,
@@ -1035,7 +1037,8 @@ version in each channel is in `channels.json` and `channels.json.sig` on the rel
   it) instead.
 - **A new signing key needs a release on every channel first.** The key must be trusted by the last release of each
   channel in the published list. Add the new key beside the old one, release every channel that has one (signed with
-  the old key), and only then change the secret.
+  the old key), and only then change the secret. The workflow signs with **one** key, whatever the older comment
+  in `update_keys.php` says about signing with both.
 - **If the old key is lost, that check can never pass.** The only way past is to delete the `update-index` release and
   tick "start_channel_list". Copies must then get the new key by the GitHub upload.
 
@@ -1983,7 +1986,8 @@ Instead:
 #### 📡 Looking for a newer release once a day (#384, U5)
 
 Each copy asks once a day whether a newer signed release exists for its channel. It only looks: nothing is
-downloaded beyond a few small files and nothing is installed (that comes later, in U6 and U7).
+downloaded beyond a few small files and nothing is installed (preparing and installing are U6 and U7, started from
+the Updates screen below).
 
 - **Where it looks.** First MWBM Updater (not built yet, so it says "not available"), then GitHub: the signed
   list `channels.json` on the release tagged `update-index`, and only if that cannot be read, GitHub's API
@@ -2010,9 +2014,8 @@ downloaded beyond a few small files and nothing is installed (that comes later, 
 #### 📦 Preparing a new copy from a release (#384, U6)
 
 `web/_functions/update_stage.php` takes the release the daily check found and prepares a complete, tested copy of
-it beside the live site. **Nothing calls it yet**: the button and its screen come later (U8), and switching the
-live site over is U7. It never changes the live site's files, never touches the database and never installs
-anything.
+it beside the live site. Only the Updates screen's **Prepare** button calls it (U8, below), and switching the live site
+over is U7. It never changes the live site's files, never touches the database and never installs anything.
 
 - **What it does, in order.** Downloads the release's manifest and signature and checks them, insisting on the
   version and build the signed channel list named. Downloads the archive to disk (never more than its signed
@@ -2221,11 +2224,11 @@ use SFTP. Nothing here touches the database.
 6. Open the site and the setup wizard to check them. Only then delete the `-broken` items (or keep them
    somewhere outside the web folders for a while).
 
-#### ⚙️ The plan engine — how the coming wizard will run the SQL steps (#383, W4)
+#### ⚙️ The plan engine — how the setup wizard runs the SQL steps (#383, W4)
 
 `web/_functions/setup/plan_engine.php` is the part of the new install and upgrade wizard that decides which
-SQL files to run and runs them. It has no page of its own yet (the wizard screens come later, W7a and W7b), and
-nothing on the live site calls it. Until the wizard exists, the manual steps in this document still apply.
+SQL files to run and runs them. It has no page of its own: the setup wizard's install and upgrade screens (below)
+call it. The manual steps in this document remain the fallback when the wizard cannot be used.
 
 What it does, in plain words:
 
