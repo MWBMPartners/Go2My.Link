@@ -56,10 +56,12 @@ function _g2mlSiteHeadTestPath(string $relative): string
     return dirname(__DIR__, 2) . '/' . $relative;
 }
 
+// header.php must print every one of the head tags that search engines and share cards need.
 test('site head: header.php prints canonical, og:url, og:image, og:site_name, twitter:card and a per-page robots value (#282)', function (): void
 {
     $header = (string) file_get_contents(_g2mlSiteHeadTestPath('web/_includes/header.php'));
 
+    // The pieces of text that must be in the header file.
     $required = array(
         '<link rel="canonical"',
         '<meta property="og:url" content="<?php echo htmlspecialchars($pageURL',
@@ -69,6 +71,7 @@ test('site head: header.php prints canonical, og:url, og:image, og:site_name, tw
         '<meta name="robots" content="<?php echo htmlspecialchars($pageRobots',
     );
 
+    // Each piece must be present.
     foreach ($required as $fragment)
     {
         assert_true(strpos($header, $fragment) !== false, 'header.php is missing: ' . $fragment);
@@ -107,54 +110,66 @@ function _g2mlSiteHeadTestRenderHead(array $setup): ?array
     $script .= 'function skipToContent(): string' . "\n" . '{' . "\n" . '    return \'\';' . "\n" . '}' . "\n";
     $script .= '$_SERVER[\'REQUEST_URI\'] = ' . var_export($setup['uri'], true) . ';' . "\n";
 
+    // When the case names a resolved page, hand it to the child script.
     if (isset($setup['resolved']))
     {
         $script .= '$resolved = ' . var_export($setup['resolved'], true) . ';' . "\n";
     }
 
+    // When the case names a robots value, hand it to the child script.
     if (isset($setup['robots']))
     {
         $script .= '$pageRobots = ' . var_export($setup['robots'], true) . ';' . "\n";
     }
 
+    // When the case names a page path, hand it to the child script.
     if (isset($setup['urlPath']))
     {
         $script .= '$pageURLPath = ' . var_export($setup['urlPath'], true) . ';' . "\n";
     }
 
+    // Set the response code, then load the header file with its output captured and printed.
     $script .= 'http_response_code(' . (int) $setup['status'] . ');' . "\n";
     $script .= 'ob_start();' . "\n";
     $script .= 'require ' . var_export(_g2mlSiteHeadTestPath('web/_includes/header.php'), true) . ';' . "\n";
     $script .= 'echo ob_get_clean();' . "\n";
 
+    // Make a temporary file to hold the child script.
     $tempFile = tempnam(sys_get_temp_dir(), 'g2ml_site_head_');
 
+    // Give up (no result) if the temporary file could not be made.
     if ($tempFile === false)
     {
         return null;
     }
 
+    // Write the script, run it in a separate PHP process, and delete the file again.
     file_put_contents($tempFile, $script);
     $output = shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tempFile) . ' 2>/dev/null');
     unlink($tempFile);
 
+    // Give up (no result) if the child printed nothing, or no og:url tag.
     if (!is_string($output) || strpos($output, '<meta property="og:url"') === false)
     {
         return null;
     }
 
+    // Pull the og:url and canonical addresses out of the printed head.
     $ogURL     = array();
     $canonical = array();
     preg_match('/<meta property="og:url" content="([^"]*)"/', $output, $ogURL);
     preg_match('/<link rel="canonical" href="([^"]*)"/', $output, $canonical);
 
+    // Start with both addresses empty.
     $result = array('ogURL' => '', 'canonical' => '');
 
+    // If an og:url tag was found, keep its address, with HTML entities turned back into characters.
     if (isset($ogURL[1]))
     {
         $result['ogURL'] = html_entity_decode($ogURL[1], ENT_QUOTES, 'UTF-8');
     }
 
+    // If a canonical tag was found, keep its address, with HTML entities turned back into characters.
     if (isset($canonical[1]))
     {
         $result['canonical'] = html_entity_decode($canonical[1], ENT_QUOTES, 'UTF-8');
@@ -163,6 +178,7 @@ function _g2mlSiteHeadTestRenderHead(array $setup): ?array
     return $result;
 }
 
+// Each page type must print the canonical and og:url it should, and only indexable pages print a canonical.
 test('site head: canonical and og:url name the page actually shown, and only indexable pages print a canonical (#282)', function (): void
 {
     $main  = array('domain' => 'go2my.link', 'component' => 'A', 'status' => 200);
@@ -212,23 +228,28 @@ test('site head: canonical and og:url name the page actually shown, and only ind
         ),
     );
 
+    // Run each case in a child process.
     foreach ($cases as $label => $case)
     {
         $head = _g2mlSiteHeadTestRenderHead($case);
 
+        // The head must have been printed, with the expected og:url and canonical.
         assert_true($head !== null, $label . ': header.php did not run in the child process');
         assert_same($case['expectOG'], $head['ogURL'], $label . ': og:url');
         assert_same($case['expectCanonical'], $head['canonical'], $label . ': canonical');
     }
 });
 
+// The info page must set its own address to /info/ followed by the short code.
 test('site head: the info page names /info/CODE as its own address (#282)', function (): void
 {
     $source = (string) file_get_contents(_g2mlSiteHeadTestPath('web/Go2My.Link/public_html/pages/info/index.php'));
 
+    // Start with no matches from the pattern below.
     assert_true(strpos($source, "\$pageURLPath = '/info/' . \$shortCode;") !== false, 'pages/info/index.php should set $pageURLPath to /info/CODE');
 });
 
+// Private and error pages must say noindex.
 test('site head: private and error pages are marked noindex (#282)', function (): void
 {
     foreach (_g2mlSiteHeadTestNoindexPages() as $page)
@@ -238,15 +259,18 @@ test('site head: private and error pages are marked noindex (#282)', function ()
     }
 });
 
+// robots.txt must not block the pages that say noindex.
 test('site head: robots.txt does not block the pages that say noindex (#282)', function (): void
 {
     $robots   = (string) file_get_contents(_g2mlSiteHeadTestPath('web/Go2My.Link/public_html/robots.txt'));
     $problems = array();
 
+    // Look at each line of robots.txt for Disallow rules.
     foreach (preg_split('/\R/', $robots) as $line)
     {
         $matches = array();
 
+        // Skip every line that is not a Disallow rule.
         if (preg_match('#^\s*Disallow:\s*(/\S*)#i', $line, $matches) !== 1)
         {
             continue;
@@ -267,13 +291,16 @@ test('site head: robots.txt does not block the pages that say noindex (#282)', f
         }
     }
 
+    // No noindex page may be hidden by robots.txt.
     assert_same(0, count($problems), 'robots.txt hides these "noindex" pages from search engines: ' . implode(', ', $problems));
 });
 
+// The icons and share image must exist, with the right sizes.
 test('site head: favicon, touch icon and share image files exist where the head points (#282)', function (): void
 {
     $roots = array('web/Go2My.Link/public_html', 'web/Go2My.Link/_admin/public_html');
 
+    // Both the main site and the dashboard need their favicon, png favicon and touch icon.
     foreach ($roots as $root)
     {
         foreach (array('favicon.ico', 'favicon.png', 'icons/apple-touch-icon.png') as $file)
@@ -282,6 +309,7 @@ test('site head: favicon, touch icon and share image files exist where the head 
         }
     }
 
+    // The touch icon must be 180 by 180 pixels.
     $touchIconPath = _g2mlSiteHeadTestPath('web/Go2My.Link/public_html/icons/apple-touch-icon.png');
     $touchIcon     = getimagesize($touchIconPath);
     assert_true($touchIcon !== false && $touchIcon[0] === 180 && $touchIcon[1] === 180, 'The touch icon must be 180×180');
@@ -295,12 +323,15 @@ test('site head: favicon, touch icon and share image files exist where the head 
     assert_true(strpos($touchIconBytes, 'tRNS') === false, 'The touch icon must have no transparent colour (tRNS)');
     assert_same(sha1($touchIconBytes), sha1_file(_g2mlSiteHeadTestPath('web/Go2My.Link/_admin/public_html/icons/apple-touch-icon.png')), 'The dashboard touch icon should be the same file');
 
+    // The share image must be 1200 by 630 pixels.
     $shareImage = getimagesize(_g2mlSiteHeadTestPath('web/Go2My.Link/public_html/img/og-image.png'));
     assert_true($shareImage !== false && $shareImage[0] === 1200 && $shareImage[1] === 630, 'The share image must be 1200×630');
 
+    // The g2my.link site needs its own default favicon file.
     assert_true(is_file(_g2mlSiteHeadTestPath('web/G2My.Link/public_html/favicon_default.ico')), 'g2my.link needs favicon_default.ico, or favicon.php serves the 262 KB logo');
 });
 
+// Each sitemap must be valid and every address in it must have a page, and robots.txt must point at it.
 test('site head: each sitemap is valid, every go2my.link address has a page, robots.txt points at it (#282)', function (): void
 {
     $schema = _g2mlSiteHeadTestPath('web/_schemas/external/sitemap-0.9.xsd');
@@ -309,16 +340,19 @@ test('site head: each sitemap is valid, every go2my.link address has a page, rob
         'web/Lnks.page/public_html/sitemap.xml',
     );
 
+    // Each sitemap file must be well-formed XML.
     foreach ($sitemaps as $sitemap)
     {
         $document = new DOMDocument();
         assert_true($document->load(_g2mlSiteHeadTestPath($sitemap)), $sitemap . ' is not well-formed XML');
 
+        // Each sitemap must match the official schema, with libxml errors held back so they do not print.
         $previous = libxml_use_internal_errors(true);
         $valid    = $document->schemaValidate($schema);
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
 
+        // The sitemap must be valid.
         assert_true($valid, $sitemap . ' does not match sitemap-0.9.xsd');
     }
 
@@ -337,21 +371,25 @@ test('site head: each sitemap is valid, every go2my.link address has a page, rob
     $previous = libxml_use_internal_errors(true);
     $refused  = ($bad->schemaValidate($schema) === false);
 
+    // The schema must reject each of the badly formed entries.
     foreach ($badEntries as $entry)
     {
         $document = new DOMDocument();
         $document->loadXML('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . $entry . '</urlset>');
 
+        // An entry that the schema accepts means the schema is too weak.
         if ($document->schemaValidate($schema) !== false)
         {
             $refused = false;
         }
     }
 
+    // Put libxml error handling back as it was, and check that every bad entry was refused.
     libxml_clear_errors();
     libxml_use_internal_errors($previous);
     assert_true($refused, 'sitemap-0.9.xsd accepted an entry the official schema refuses');
 
+    // Read the main site's sitemap and collect the addresses it lists.
     $pages    = _g2mlSiteHeadTestPath('web/Go2My.Link/public_html/pages');
     $root     = _g2mlSiteHeadTestPath('web/Go2My.Link/public_html');
     $sitemap  = (string) file_get_contents(_g2mlSiteHeadTestPath('web/Go2My.Link/public_html/sitemap.xml'));
@@ -359,11 +397,13 @@ test('site head: each sitemap is valid, every go2my.link address has a page, rob
     $problems = array();
     preg_match_all('#<loc>https://go2my\.link([^<]*)</loc>#', $sitemap, $matches);
 
+    // Check that each address has a page behind it.
     foreach ($matches[1] as $path)
     {
         $route = trim($path, '/');
         $found = false;
 
+        // The home page is a file of its own; any other address is a folder with an index file, or a file.
         if ($route === '' && is_file($pages . '/home.php'))
         {
             $found = true;
@@ -377,15 +417,18 @@ test('site head: each sitemap is valid, every go2my.link address has a page, rob
             $found = true;
         }
 
+        // An address without a page is a problem.
         if (!$found)
         {
             $problems[] = $path;
         }
     }
 
+    // The sitemap must list addresses, and every one must have a page.
     assert_true(count($matches[1]) > 0, 'The go2my.link sitemap lists no addresses');
     assert_same(0, count($problems), 'Sitemap addresses with no page: ' . implode(', ', $problems));
 
+    // robots.txt must point at the sitemap.
     $robots = (string) file_get_contents(_g2mlSiteHeadTestPath('web/Go2My.Link/public_html/robots.txt'));
     assert_true(strpos($robots, 'Sitemap: https://go2my.link/sitemap.xml') !== false, 'robots.txt must point at the sitemap');
 });

@@ -44,6 +44,7 @@ require_once dirname(__DIR__, 2) . '/web/_functions/main_site_url.php';
 // Part 1 — the decision
 // ============================================================================
 
+// The main site itself keeps a plain relative link.
 test('main site url: the main site (A) keeps a relative link', function (): void
 {
     assert_same('/about', g2ml_mainSiteURLForComponent('/about', 'A'));
@@ -51,6 +52,7 @@ test('main site url: the main site (A) keeps a relative link', function (): void
     assert_same('/', g2ml_mainSiteURLForComponent('/', 'A'));
 });
 
+// The dashboard (Admin) gets the full address of the main site.
 test('main site url: the dashboard (Admin) gets the full main-site address', function (): void
 {
     assert_same('https://go2my.link/about', g2ml_mainSiteURLForComponent('/about', 'Admin'));
@@ -58,12 +60,14 @@ test('main site url: the dashboard (Admin) gets the full main-site address', fun
     assert_same('https://go2my.link/legal/acceptable-use', g2ml_mainSiteURLForComponent('/legal/acceptable-use', 'Admin'));
 });
 
+// Components B and C also get the full address, because they have no such pages.
 test('main site url: components B and C also get the full address, because they have no such pages', function (): void
 {
     assert_same('https://go2my.link/contact', g2ml_mainSiteURLForComponent('/contact', 'B'));
     assert_same('https://go2my.link/contact', g2ml_mainSiteURLForComponent('/contact', 'C'));
 });
 
+// The path, including any query string, is passed on untouched.
 test('main site url: the path is passed through untouched, including a query string', function (): void
 {
     assert_same('https://go2my.link/login?next=%2Forg', g2ml_mainSiteURLForComponent('/login?next=%2Forg', 'Admin'));
@@ -85,24 +89,30 @@ function _g2mlMainSiteUrlTestRead(string $relativePath): string
 {
     $fullPath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
 
+    // The file must exist.
     assert_true(is_file($fullPath), 'Expected file not found: ' . $relativePath);
 
+    // Read the whole file as text.
     $text = file_get_contents($fullPath);
 
+    // The read must have worked.
     assert_true($text !== false, 'Could not read the file: ' . $relativePath);
 
     return $text;
 }
 
+// page_init.php must define the wrapper function and pass the current component on to the tested function.
 test('page_init.php defines g2ml_mainSiteURL() and hands the current component to the tested function', function (): void
 {
     $source = _g2mlMainSiteUrlTestRead('web/_includes/page_init.php');
 
+    // Look for the exact function line, the exact call and the file load in the source text.
     assert_contains('function g2ml_mainSiteURL(string $path): string', $source);
     assert_contains('return g2ml_mainSiteURLForComponent($path, g2ml_getComponent(), g2ml_getEnvironment());', $source);
     assert_contains("'main_site_url.php'", $source, 'page_init.php must load web/_functions/main_site_url.php');
 });
 
+// The top menu must use the wrapper for main-site pages and keep Home and the logo at the plain "/".
 test('nav.php sends main-site pages through g2ml_mainSiteURL(), and keeps Home and the logo at "/"', function (): void
 {
     $source = _g2mlMainSiteUrlTestRead('web/_includes/nav.php');
@@ -111,6 +121,7 @@ test('nav.php sends main-site pages through g2ml_mainSiteURL(), and keeps Home a
     // and the menu's form posts to it on the same site.
     $mainSitePaths = array('/about', '/features', '/pricing', '/help', '/login', '/register');
 
+    // For each main-site page, there must be no plain link and there must be a call to the wrapper.
     foreach ($mainSitePaths as $path)
     {
         assert_false(
@@ -125,15 +136,18 @@ test('nav.php sends main-site pages through g2ml_mainSiteURL(), and keeps Home a
     assert_same(2, substr_count($source, 'href="/"'), 'nav.php should have exactly two links to "/": the logo and Home');
 });
 
+// The footer must use the wrapper for every main-site page.
 test('footer.php sends main-site pages through g2ml_mainSiteURL()', function (): void
 {
     $source = _g2mlMainSiteUrlTestRead('web/_includes/footer.php');
 
+    // The pages the footer must link to through the wrapper.
     $mainSitePaths = array(
         '/about', '/features', '/pricing', '/help', '/contact',
         '/legal/terms', '/legal/privacy', '/legal/cookies', '/legal/acceptable-use', '/legal/copyright', '/legal/accessibility',
     );
 
+    // For each of those pages, there must be no plain link and there must be a call to the wrapper.
     foreach ($mainSitePaths as $path)
     {
         assert_false(
@@ -144,14 +158,17 @@ test('footer.php sends main-site pages through g2ml_mainSiteURL()', function ():
     }
 });
 
+// The cookie banner must use the wrapper for its Cookie Policy link.
 test('the cookie banner sends its Cookie Policy link through g2ml_mainSiteURL()', function (): void
 {
     $source = _g2mlMainSiteUrlTestRead('web/_includes/cookie_banner.php');
 
+    // There must be no plain link to the Cookie Policy and there must be a call to the wrapper.
     assert_false(strpos($source, 'href="/legal/cookies"') !== false, 'cookie_banner.php links to /legal/cookies with a plain path');
     assert_contains("g2ml_mainSiteURL('/legal/cookies')", $source);
 });
 
+// The main-site error pages must use the wrapper for their Contact and Log In buttons.
 test('the main-site error pages send their Contact and Log In buttons through g2ml_mainSiteURL()', function (): void
 {
     $pages = array(
@@ -161,11 +178,13 @@ test('the main-site error pages send their Contact and Log In buttons through g2
         '500' => '/contact',
     );
 
+    // For each error page, read its source and check that the link goes through the wrapper.
     foreach ($pages as $code => $path)
     {
         $relativePath = 'web/Go2My.Link/public_html/pages/errors/' . $code . '/index.php';
         $source       = _g2mlMainSiteUrlTestRead($relativePath);
 
+        // There must be no plain link, and there must be a call to the wrapper.
         assert_false(
             strpos($source, 'href="' . $path . '"') !== false,
             $relativePath . ' links to ' . $path . ' with a plain path'

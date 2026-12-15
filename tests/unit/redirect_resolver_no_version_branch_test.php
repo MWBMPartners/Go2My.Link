@@ -24,10 +24,12 @@
 
 declare(strict_types=1);
 
+// The test: the source file must not contain any PHP version branch or default stream context change.
 test('redirect resolver: no PHP version branch and no default stream context change', function (): void
 {
     $source = file_get_contents(dirname(__DIR__, 2) . '/web/G2My.Link/_functions/redirect_resolver.php');
 
+    // Read the source file of the redirect resolver to look at its text.
     assert_true($source !== false, 'The file could be read');
     assert_false(str_contains((string) $source, 'stream_context_set_default'), 'stream_context_set_default is back');
     assert_false(str_contains((string) $source, 'version_compare'), 'A version_compare() branch is back');

@@ -25,6 +25,7 @@
 
 declare(strict_types=1);
 
+// Without a database connection these tests cannot run, so leave this file.
 if (!isset($db) || !($db instanceof mysqli))
 {
     return;
@@ -40,11 +41,13 @@ function g2mlTestCopies_mark(string $channel): void
 {
     $file = g2mlDebugTest_site()['web'] . '/.g2ml-channel';
 
+    // Remove an old channel mark if there is one.
     if (is_file($file))
     {
         unlink($file);
     }
 
+    // Write the new mark, unless an empty one was asked for.
     if ($channel !== '')
     {
         file_put_contents($file, $channel . "\n");
@@ -62,11 +65,13 @@ function g2mlTestCopies_addOldAttempt(mysqli $db, string $marker): void
     );
     $statement->bind_param('s', $marker);
 
+    // Stop with a clear message if the row could not be added.
     if ($statement->execute() === false)
     {
         throw new RuntimeException('Could not add a form attempt: ' . $statement->error);
     }
 
+    // Release the statement.
     $statement->close();
 }
 
@@ -84,6 +89,7 @@ function g2mlTestCopies_countAttempts(mysqli $db, string $marker): int
     return $count;
 }
 
+// A visit to a test address must run no clean-up, and a live visit must.
 test('test copies (#158): a visit to an alpha, beta or rc address runs no clean-up; a live visit does', function () use ($db): void
 {
     $marker     = hash('sha256', 'g2ml-test-copies-158');
@@ -103,6 +109,7 @@ test('test copies (#158): a visit to an alpha, beta or rc address runs no clean-
         {
             g2mlTestCopies_mark($channel);
 
+            // Try each address for this mark.
             foreach (array('go2my.link', 'unknown.example.com') as $host)
             {
                 $response = g2mlDebugTest_get('main', $host, '/index.php?route=about');
@@ -110,11 +117,13 @@ test('test copies (#158): a visit to an alpha, beta or rc address runs no clean-
                 // A copy marked as a test copy shows the gate to anyone not signed in (#357).
                 $expected = '200';
 
+                // Any mark at all means the copy is a test copy.
                 if ($channel !== '')
                 {
                     $expected = '401';
                 }
 
+                // The page status must be as expected and the old attempt must still be there.
                 assert_contains($expected, $response['status'], $host);
                 assert_same(1, g2mlTestCopies_countAttempts($db, $marker), 'mark "' . $channel . '" on ' . $host);
             }
@@ -123,14 +132,17 @@ test('test copies (#158): a visit to an alpha, beta or rc address runs no clean-
         // Marked live, but asked for by a test address: still nothing.
         g2mlTestCopies_mark('live');
 
+        // A live copy asked for by a test address must still do nothing.
         foreach (array('alpha.go2my.link', 'beta.go2my.link', 'rc.go2my.link', 'admin.alpha.go2my.link', 'rc.admin.go2my.link') as $host)
         {
             $response = g2mlDebugTest_get('main', $host, '/index.php?route=about');
 
+            // The page loads and the old attempt is still there.
             assert_contains('200', $response['status'], $host);
             assert_same(1, g2mlTestCopies_countAttempts($db, $marker), $host . ' must not clean up');
         }
 
+        // Calling the clean-up directly with any test or unknown environment must also do nothing.
         foreach (array('alpha', 'beta', 'rc') as $environment)
         {
             g2ml_cronMaybeRunProbabilisticRetention($environment, 'live');
@@ -142,6 +154,7 @@ test('test copies (#158): a visit to an alpha, beta or rc address runs no clean-
         // The live copy on its live address proves the checks above could fail.
         $response = g2mlDebugTest_get('main', 'go2my.link', '/index.php?route=about');
 
+        // The page loads and the old attempt is gone.
         assert_contains('200', $response['status']);
         assert_same(0, g2mlTestCopies_countAttempts($db, $marker), 'The live site still cleans up');
     }
@@ -166,34 +179,41 @@ function g2mlTestCopies_swapCronToken(mysqli $db, ?string $value, int $isSensiti
     $result = $db->query('SELECT `settingValue`, `isSensitive` FROM `tblSettings` ' . $where);
     $old    = $result->fetch_assoc();
 
+    // Stop with a clear message if the setting row does not exist.
     if (!is_array($old))
     {
         throw new RuntimeException('The cron.dispatch_token setting is missing (seed 020)');
     }
 
+    // Write the new value and the new encryption flag.
     $statement = $db->prepare('UPDATE `tblSettings` SET `settingValue` = ?, `isSensitive` = ? ' . $where);
     $statement->bind_param('si', $value, $isSensitive);
 
+    // Stop with a clear message if the change failed.
     if ($statement->execute() === false)
     {
         throw new RuntimeException('Could not change the cron token: ' . $statement->error);
     }
 
+    // Release the statement.
     $statement->close();
 
     return array('settingValue' => $old['settingValue'], 'isSensitive' => (int) $old['isSensitive']);
 }
 
+// The timed-job address must refuse a correct token on a test address.
 test('test copies (#158): the timed-job address refuses a correct token on a test address', function () use ($db): void
 {
     $token      = bin2hex(random_bytes(32));
     $oldEnabled = getSetting('cron.enabled', false);
     $oldToken   = g2mlTestCopies_swapCronToken($db, $token, 0);
 
+    // Always put the cron settings back afterwards.
     try
     {
         setSetting('cron.enabled', true, 'System');
 
+        // The address of the timed job, with the correct token.
         $path = '/cron.php?job=retention&token=' . $token;
 
         // Unmarked: the timed-job address's own refusal.
@@ -207,12 +227,15 @@ test('test copies (#158): the timed-job address refuses a correct token on a tes
         assert_contains('403', $response['status'], 'mark "beta"');
         assert_same('Forbidden', $response['body'], 'mark "beta"');
 
+        // Mark the copy as live, then ask for test addresses.
         g2mlTestCopies_mark('live');
 
+        // Every test address must be refused with a not-found answer.
         foreach (array('alpha.admin.go2my.link', 'admin.beta.go2my.link', 'rc.admin.go2my.link', 'admin.rc.go2my.link') as $host)
         {
             $response = g2mlDebugTest_get('admin', $host, $path);
 
+            // The status must be not found.
             assert_contains('404', $response['status'], $host);
         }
 
@@ -220,6 +243,7 @@ test('test copies (#158): the timed-job address refuses a correct token on a tes
         // the test-copy refusal and not a wrong token.
         $response = g2mlDebugTest_get('admin', 'admin.go2my.link', $path);
 
+        // The live address must accept the same token.
         assert_contains('200', $response['status'], 'The live address accepts the same token');
         assert_contains('"environment": "production"', $response['body']);
     }
@@ -240,12 +264,15 @@ test('test copies (#158): a test copy sets its own Secure sign-in cookie and ign
         'timeout'       => 20,
     )));
 
+    // Open the page and read the response headers.
     $stream = fopen('http://127.0.0.1:' . g2mlDebugTest_site()['ports']['main'] . '/index.php?route=about', 'r', false, $context);
     $meta   = stream_get_meta_data($stream);
     fclose($stream);
 
+    // Join the header lines into one text.
     $headers = implode("\n", $meta['wrapper_data']);
 
+    // The test copy must set its own Secure cookie and leave the live cookie alone.
     assert_true(preg_match('/^Set-Cookie: G2ML_SESSION_RC=[^\n]*; secure/mi', $headers) === 1, $headers);
     assert_true(preg_match('/^Set-Cookie: G2ML_SESSION=/mi', $headers) === 0, 'The live cookie must be left alone');
 });
@@ -260,10 +287,12 @@ function g2mlTestCopies_countWarnings(mysqli $db): int
     return (int) $result->fetch_row()[0];
 }
 
+// A live address on an unmarked copy is recorded in the error log once a day.
 test('test copies (#158): a live address on an unmarked copy is recorded in the error log once a day', function () use ($db): void
 {
     $delete = "DELETE FROM `tblErrorLog` WHERE `errorTitle` LIKE 'This copy is not marked as live%'";
 
+    // Always clear the log rows afterwards.
     try
     {
         $db->query($delete);
@@ -297,10 +326,12 @@ test('test copies (#158): the cookie policy page names the session cookie in use
     // A global administrator, who may use every test copy (#357).
     $admin = g2mlDebugTest_signIn($db, 'GlobalAdmin', 'GlobalAdmin');
 
+    // Each address must name its own session cookie on the cookie policy page.
     foreach (array('go2my.link' => 'G2ML_SESSION', 'rc.go2my.link' => 'G2ML_SESSION_RC', 'beta.go2my.link' => 'G2ML_SESSION_BETA') as $host => $name)
     {
         $response = g2mlDebugTest_get('main', $host, '/index.php?route=legal/cookies', $admin);
 
+        // The page loads and names the cookie.
         assert_contains('200', $response['status'], $host);
         assert_contains('<code>' . $name . '</code>', $response['body'], $host);
     }

@@ -81,8 +81,10 @@ function _g2mlNoPhpTestShouldSkipDirectory(string $relativePath): bool
         return false;
     }
 
+    // Split the path into its folder names.
     $segments = explode('/', $relativePath);
 
+    // Skip the folder when any part of the path is one of the three skipped names.
     foreach ($segments as $segment)
     {
         if ($segment === '_libraries' || $segment === '_backups' || $segment === '_uploads')
@@ -91,6 +93,7 @@ function _g2mlNoPhpTestShouldSkipDirectory(string $relativePath): bool
         }
     }
 
+    // The database folders are skipped only at the top of web/.
     if ($segments[0] === '_sql' || $segments[0] === '_schemas')
     {
         return true;
@@ -118,6 +121,7 @@ function _g2mlNoPhpTestRelativePath(string $rootPath, string $fullPath): string
     $normalisedFull = str_replace(DIRECTORY_SEPARATOR, '/', $fullPath);
     $prefix         = $normalisedRoot . '/';
 
+    // Return the part of the path after the base folder, when the path starts with it.
     if (strncmp($normalisedFull, $prefix, strlen($prefix)) === 0)
     {
         return substr($normalisedFull, strlen($prefix));
@@ -139,14 +143,17 @@ function _g2mlNoPhpTestCollectFiles(string $webRoot): array
 {
     $collected = array();
 
+    // Walk every file and folder under web/ without the dot entries.
     $directoryIterator = new RecursiveDirectoryIterator($webRoot, FilesystemIterator::SKIP_DOTS);
 
+    // Do not walk into folders that must be skipped.
     $filterIterator = new RecursiveCallbackFilterIterator($directoryIterator, function (SplFileInfo $current) use ($webRoot): bool
     {
         if ($current->isDir())
         {
             $relativePath = _g2mlNoPhpTestRelativePath($webRoot, $current->getPathname());
 
+            // A skipped folder is dropped, along with everything under it.
             if (_g2mlNoPhpTestShouldSkipDirectory($relativePath))
             {
                 return false;
@@ -156,6 +163,7 @@ function _g2mlNoPhpTestCollectFiles(string $webRoot): array
         return true;
     });
 
+    // Walk through what is left of the tree.
     $iterator = new RecursiveIteratorIterator($filterIterator);
 
     foreach ($iterator as $fileInfo)
@@ -166,10 +174,12 @@ function _g2mlNoPhpTestCollectFiles(string $webRoot): array
             continue;
         }
 
+        // Take the file's name and extension, and assume it is not worth reading until shown otherwise.
         $baseName    = $fileInfo->getFilename();
         $extension   = strtolower($fileInfo->getExtension());
         $isScannable = false;
 
+        // Only .htaccess files and PHP, JavaScript and HTML files are read.
         if ($baseName === '.htaccess')
         {
             $isScannable = true;
@@ -179,12 +189,14 @@ function _g2mlNoPhpTestCollectFiles(string $webRoot): array
             $isScannable = true;
         }
 
+        // Remember the path of each file worth reading.
         if ($isScannable)
         {
             $collected[] = $fileInfo->getPathname();
         }
     }
 
+    // Sort the paths so the results come in the same order each time.
     sort($collected);
 
     return $collected;
@@ -210,26 +222,31 @@ function _g2mlNoPhpTestIsCommentLine(string $line): bool
 {
     $trimmed = ltrim($line);
 
+    // A blank line is not a comment.
     if ($trimmed === '')
     {
         return false;
     }
 
+    // A line starting with two slashes is a comment.
     if (strncmp($trimmed, '//', 2) === 0)
     {
         return true;
     }
 
+    // A line starting with a hash is a comment.
     if (strncmp($trimmed, '#', 1) === 0)
     {
         return true;
     }
 
+    // A line starting with a star is a comment, such as a continuation of a doc block.
     if (strncmp($trimmed, '*', 1) === 0)
     {
         return true;
     }
 
+    // A line starting with an HTML comment opener is a comment.
     if (strncmp($trimmed, '<!--', 4) === 0)
     {
         return true;
@@ -258,6 +275,7 @@ function _g2mlNoPhpTestIsBareFragment(string $matchedValue): bool
     $hasSlash                    = (strpos($matchedValue, '/') !== false);
     $hasFileNameCharBeforeDotPhp = (preg_match('~[A-Za-z0-9_-]\.php$~i', $matchedValue) === 1);
 
+    // A match with no slash and no filename character before .php is a stray fragment, so drop it.
     if ($hasSlash === false && $hasFileNameCharBeforeDotPhp === false)
     {
         return true;
@@ -276,12 +294,14 @@ function _g2mlNoPhpTestFindHtmlAttributeMatches(string $line): array
 {
     $matches = array();
 
+    // Find every href, action, src or formaction value that ends in .php.
     preg_match_all(
         '~\b(?:href|action|src|formaction)\s*=\s*["\']([^"\'\s>]*?\.php)(?:[?#][^"\']*)?["\']~i',
         $line,
         $found
     );
 
+    // Collect each value found.
     foreach ($found[1] as $capturedValue)
     {
         $matches[] = $capturedValue;
@@ -300,12 +320,14 @@ function _g2mlNoPhpTestFindLocationMatches(string $line): array
 {
     $matches = array();
 
+    // Find every Location header value that ends in .php.
     preg_match_all(
         '~header\(\s*["\']Location:\s*([^"\']*?\.php)(?:[?#][^"\']*)?["\']~i',
         $line,
         $found
     );
 
+    // Collect each value found.
     foreach ($found[1] as $capturedValue)
     {
         $matches[] = $capturedValue;
@@ -326,12 +348,14 @@ function _g2mlNoPhpTestFindJsMatches(string $line): array
 {
     $matches = array();
 
+    // Find every fetch, open or location value in JavaScript that ends in .php.
     preg_match_all(
         '~\b(?:fetch|open|location(?:\.href)?\s*=|location\.(?:assign|replace))\s*\(?\s*(?:["\'][A-Z]+["\']\s*,\s*)?["\'`]([^"\'`\s]*?\.php)(?:[?#][^"\'`]*)?["\'`]~i',
         $line,
         $found
     );
 
+    // Collect each value found.
     foreach ($found[1] as $capturedValue)
     {
         $matches[] = $capturedValue;
@@ -356,22 +380,26 @@ function _g2mlNoPhpTestFindStringLiteralMatches(string $line): array
 {
     $matches = array();
 
+    // A require or include line holds a file path on the server, not a web address, so it gives nothing.
     if (preg_match('~\b(?:require|include)(?:_once)?\b~i', $line) === 1)
     {
         return $matches;
     }
 
+    // A line that builds a path from the folder constants is also a server path, so it gives nothing.
     if (strpos($line, '__DIR__') !== false || strpos($line, 'DIRECTORY_SEPARATOR') !== false)
     {
         return $matches;
     }
 
+    // Find every quoted absolute path that ends in .php.
     preg_match_all(
         '~["\'](/[^"\'\s]*?\.php)(?:[?#][^"\']*)?["\']~',
         $line,
         $found
     );
 
+    // Collect each value found.
     foreach ($found[1] as $capturedValue)
     {
         $matches[] = $capturedValue;
@@ -396,16 +424,19 @@ function _g2mlNoPhpTestFindHtaccessMatches(string $line): array
 {
     $matches = array();
 
+    // Look at a rewrite rule that points at a .php target.
     if (preg_match('~^\s*RewriteRule\s+\S+\s+(\S*?\.php)(?:\?[^\s\[]*)?\s*\[([^\]]*)\]~i', $line, $ruleMatch) === 1)
     {
         $flags = $ruleMatch[2];
 
+        // Only a rule that sends the browser to another address (the R flag) counts.
         if (preg_match('~(?:^|,)\s*R(?:=[0-9]{3})?\s*(?:,|$)~i', $flags) === 1)
         {
             $matches[] = $ruleMatch[1];
         }
     }
 
+    // A Redirect or RedirectMatch line to a .php target counts.
     if (preg_match('~^\s*Redirect(?:Match)?\b.*\s(\S*?\.php)(?:\?[^\s]*)?\s*$~i', $line, $redirectMatch) === 1)
     {
         $matches[] = $redirectMatch[1];
@@ -435,23 +466,28 @@ function _g2mlNoPhpTestScanFile(string $filePath): array
     $findings = array();
     $lines    = file($filePath, FILE_IGNORE_NEW_LINES);
 
+    // Give back nothing when the file could not be read.
     if ($lines === false)
     {
         return $findings;
     }
 
+    // Note whether this is an .htaccess file, and start counting lines.
     $isHtaccess = (basename($filePath) === '.htaccess');
     $lineNumber = 0;
 
+    // Check each line in turn.
     foreach ($lines as $line)
     {
         $lineNumber = $lineNumber + 1;
 
+        // Skip comment lines, which may show example addresses.
         if (_g2mlNoPhpTestIsCommentLine($line))
         {
             continue;
         }
 
+        // An .htaccess file is read with its own matcher; other files with the four matchers joined, without repeats.
         if ($isHtaccess)
         {
             $lineMatches = _g2mlNoPhpTestFindHtaccessMatches($line);
@@ -466,6 +502,7 @@ function _g2mlNoPhpTestScanFile(string $filePath): array
             )));
         }
 
+        // Look at each match found on this line.
         foreach ($lineMatches as $matchedValue)
         {
             if (_g2mlNoPhpTestIsBareFragment($matchedValue))
@@ -473,6 +510,7 @@ function _g2mlNoPhpTestScanFile(string $filePath): array
                 continue;
             }
 
+            // Record the line number and the matched text.
             $findings[] = array(
                 'line'  => $lineNumber,
                 'match' => $matchedValue,
@@ -514,26 +552,32 @@ function _g2mlNoPhpTestAllowList(): array
 // 🏃 The check itself.
 // ============================================================================
 
+// No address in the shipping code under web/ may end in .php, apart from the allow-list.
 test('no web address in shipping code (web/) ends in .php', function (): void
 {
     $repositoryRoot = dirname(__DIR__, 2);
     $webRoot         = $repositoryRoot . DIRECTORY_SEPARATOR . 'web';
 
+    // The web folder must exist, or the check proves nothing.
     assert_true(is_dir($webRoot), 'web/ must exist for this check to run: ' . $webRoot);
 
+    // Collect the files to read and the allow-list, and a place for failures.
     $allowList     = _g2mlNoPhpTestAllowList();
     $failureLines  = array();
     $filesScanned  = _g2mlNoPhpTestCollectFiles($webRoot);
 
+    // Scan each file.
     foreach ($filesScanned as $absoluteFilePath)
     {
         $relativeFilePath = 'web/' . _g2mlNoPhpTestRelativePath($webRoot, $absoluteFilePath);
         $findings          = _g2mlNoPhpTestScanFile($absoluteFilePath);
 
+        // Check each finding against the allow-list.
         foreach ($findings as $finding)
         {
             $isAllowed = false;
 
+            // A finding is allowed only when its file and its exact text are on the list.
             foreach ($allowList as $allowEntry)
             {
                 if ($allowEntry['file'] === $relativeFilePath && $allowEntry['match'] === $finding['match'])
@@ -543,6 +587,7 @@ test('no web address in shipping code (web/) ends in .php', function (): void
                 }
             }
 
+            // A finding that is not allowed is a failure, shown as file, line and matched text.
             if ($isAllowed === false)
             {
                 $failureLines[] = $relativeFilePath . ':' . $finding['line'] . ': ' . $finding['match'];
@@ -554,6 +599,7 @@ test('no web address in shipping code (web/) ends in .php', function (): void
     // false pass (an empty $filesScanned would also produce zero failures).
     assert_true(count($filesScanned) > 0, 'No files were scanned under ' . $webRoot . ' — the collector or the skip rules are wrong.');
 
+    // There must be no failures.
     assert_same(
         array(),
         $failureLines,
@@ -566,31 +612,39 @@ test('no web address in shipping code (web/) ends in .php', function (): void
 // .php address is flagged, and a lookalike that is not a web address is not.
 // ============================================================================
 
+// An href ending in .php is flagged.
 test('html attribute matcher: an href ending in .php is flagged', function (): void
 {
     $matches = _g2mlNoPhpTestFindHtmlAttributeMatches('<a href="/help/api/index.php">Help</a>');
 
+    // The address is returned.
     assert_same(array('/help/api/index.php'), $matches);
 });
 
+// A clean href is not flagged.
 test('html attribute matcher: a clean href is not flagged', function (): void
 {
     $matches = _g2mlNoPhpTestFindHtmlAttributeMatches('<a href="/help/api">Help</a>');
 
+    // Nothing is returned.
     assert_same(array(), $matches);
 });
 
+// A PHP redirect to a .php address is flagged.
 test('location matcher: a PHP redirect to a .php address is flagged', function (): void
 {
     $matches = _g2mlNoPhpTestFindLocationMatches('header(\'Location: /login.php?x=1\');');
 
+    // The address without its query string is returned.
     assert_same(array('/login.php'), $matches);
 });
 
+// A require line must not be flagged by any matcher.
 test('no matcher flags a require/include file path', function (): void
 {
     $line = 'require_once __DIR__ . \'/x.php\';';
 
+    // Run every matcher over the same line.
     $matches = array_merge(
         _g2mlNoPhpTestFindHtmlAttributeMatches($line),
         _g2mlNoPhpTestFindLocationMatches($line),
@@ -598,58 +652,74 @@ test('no matcher flags a require/include file path', function (): void
         _g2mlNoPhpTestFindStringLiteralMatches($line)
     );
 
+    // None of them found anything.
     assert_same(array(), $matches);
 });
 
+// A quoted .php address in a return line is flagged.
 test('string-literal matcher: a bare "return" of a .php address is flagged', function (): void
 {
     $matches = _g2mlNoPhpTestFindStringLiteralMatches('    return \'/analytics-export.php?\' . http_build_query($args);');
 
+    // The address without its query string is returned.
     assert_same(array('/analytics-export.php'), $matches);
 });
 
+// An include with a bare path and no folder constant is not flagged.
 test('string-literal matcher: a plain include with no __DIR__ is not flagged', function (): void
 {
     $matches = _g2mlNoPhpTestFindStringLiteralMatches('include \'/templates/header.php\';');
 
+    // Nothing is returned.
     assert_same(array(), $matches);
 });
 
+// A fetch call to a .php address is flagged.
 test('js matcher: a fetch() call to a .php address is flagged', function (): void
 {
     $matches = _g2mlNoPhpTestFindJsMatches('fetch(\'/api/create/index.php\')');
 
+    // The address is returned.
     assert_same(array('/api/create/index.php'), $matches);
 });
 
+// Setting window.location.href to a .php address is flagged.
 test('js matcher: window.location.href set to a .php address is flagged', function (): void
 {
     $matches = _g2mlNoPhpTestFindJsMatches('window.location.href = "/account/close.php";');
 
+    // The address is returned.
     assert_same(array('/account/close.php'), $matches);
 });
 
+// A rewrite inside the server to index.php is not flagged.
 test('htaccess matcher: an internal RewriteRule to index.php is not flagged', function (): void
 {
     $matches = _g2mlNoPhpTestFindHtaccessMatches('RewriteRule ^info/(.+)$ index.php?code=$1 [L]');
 
+    // Nothing is returned.
     assert_same(array(), $matches);
 });
 
+// A rewrite with a redirect flag to a .php target is flagged.
 test('htaccess matcher: a RewriteRule with an R flag to a .php target is flagged', function (): void
 {
     $matches = _g2mlNoPhpTestFindHtaccessMatches('RewriteRule ^old$ /new.php [R=301,L]');
 
+    // The target is returned.
     assert_same(array('/new.php'), $matches);
 });
 
+// A Redirect line to a .php target is flagged.
 test('htaccess matcher: a Redirect line to a .php target is flagged', function (): void
 {
     $matches = _g2mlNoPhpTestFindHtaccessMatches('Redirect 301 /old /new.php');
 
+    // The target is returned.
     assert_same(array('/new.php'), $matches);
 });
 
+// Comment lines are never flagged, even when they hold a .php address.
 test('comment lines are never flagged, even when they contain a .php address', function (): void
 {
     assert_true(_g2mlNoPhpTestIsCommentLine('// see /old/page.php for the previous behaviour'));
@@ -658,6 +728,7 @@ test('comment lines are never flagged, even when they contain a .php address', f
     assert_false(_g2mlNoPhpTestIsCommentLine('<a href="/old/page.php">not a comment</a>'));
 });
 
+// A bare .php with nothing before it is dropped as a fragment.
 test('bare-fragment filter: a bare ".php" with no path or filename character before it is dropped', function (): void
 {
     assert_true(_g2mlNoPhpTestIsBareFragment('.php'));
@@ -666,6 +737,7 @@ test('bare-fragment filter: a bare ".php" with no path or filename character bef
     assert_false(_g2mlNoPhpTestIsBareFragment('/x.php'));
 });
 
+// A relative address ending in a digit, underscore or hyphen is kept.
 test('bare-fragment filter: a relative address ending in a digit, underscore or hyphen is kept', function (): void
 {
     assert_false(_g2mlNoPhpTestIsBareFragment('v2.php'));
@@ -673,6 +745,7 @@ test('bare-fragment filter: a relative address ending in a digit, underscore or 
     assert_false(_g2mlNoPhpTestIsBareFragment('login_.php'));
 });
 
+// Vendored, backup and upload folders are skipped at any depth, and the database folder at the top.
 test('skip-directory rule: vendored, backup and upload folders are skipped at any depth', function (): void
 {
     assert_true(_g2mlNoPhpTestShouldSkipDirectory('_libraries'));

@@ -40,6 +40,7 @@ function g2mlEnvironmentTest_check(array $expected): void
     }
 }
 
+// Addresses on the release-candidate copy must be read as rc, whatever the case, port or trailing dot.
 test('environment: rc addresses on our own domains are the release-candidate test copy', function (): void
 {
     g2mlEnvironmentTest_check(array(
@@ -54,6 +55,7 @@ test('environment: rc addresses on our own domains are the release-candidate tes
     ));
 });
 
+// Alpha and beta addresses, including the dashboard ones in either order, give their own copy name.
 test('environment: alpha and beta addresses, including dashboard ones in either order', function (): void
 {
     g2mlEnvironmentTest_check(array(
@@ -69,6 +71,7 @@ test('environment: alpha and beta addresses, including dashboard ones in either 
     ));
 });
 
+// Live addresses, and look-alikes of test addresses, must still be read as production.
 test('environment: live and other addresses are not read as test copies', function (): void
 {
     g2mlEnvironmentTest_check(array(
@@ -93,6 +96,7 @@ test('environment: live and other addresses are not read as test copies', functi
     ));
 });
 
+// Local addresses must still be read as local.
 test('environment: local addresses are still local', function (): void
 {
     g2mlEnvironmentTest_check(array(
@@ -103,6 +107,7 @@ test('environment: local addresses are still local', function (): void
     ));
 });
 
+// Only alpha, beta and rc count as test environments.
 test('environment: only alpha, beta and rc are test environments', function (): void
 {
     assert_true(g2ml_isTestEnvironment('alpha'));
@@ -112,12 +117,14 @@ test('environment: only alpha, beta and rc are test environments', function (): 
     assert_false(g2ml_isTestEnvironment('local'));
 });
 
+// The rc copy gets a sign-in cookie for its own host only, whichever domain is given.
 test('environment: rc gets a host-only sign-in cookie, like beta', function (): void
 {
     assert_same('', g2ml_sessionCookieDomain('rc', 'go2my.link'));
     assert_same('', g2ml_sessionCookieDomain('rc', 'admin.go2my.link'));
 });
 
+// Each test copy has its own session cookie name; live and local keep the original one.
 test('environment: each test copy has its own session cookie name; live and local keep the old one', function (): void
 {
     assert_same('G2ML_SESSION', g2ml_sessionCookieName('production'));
@@ -127,11 +134,13 @@ test('environment: each test copy has its own session cookie name; live and loca
     assert_same('G2ML_SESSION_RC', g2ml_sessionCookieName('rc'));
 });
 
+// The cookie is Secure on live and never on local.
 test('environment: the session cookie is Secure on live, and on test copies over HTTPS', function (): void
 {
     assert_true(g2ml_sessionCookieSecure('production', array()));
     assert_false(g2ml_sessionCookieSecure('local', array('HTTPS' => 'on')));
 
+    // On every test copy the cookie is Secure only when the request came over HTTPS.
     foreach (array('alpha', 'beta', 'rc') as $environment)
     {
         assert_true(g2ml_sessionCookieSecure($environment, array('HTTPS' => 'on')), $environment);
@@ -141,12 +150,15 @@ test('environment: the session cookie is Secure on live, and on test copies over
     }
 });
 
+// A copy is identified by its folder name first, then by its marker file, and otherwise it is unknown.
 test('environment: the copy is read from its folder name, then its marker file, else unknown', function (): void
 {
     $base = sys_get_temp_dir() . '/g2ml_channel_' . bin2hex(random_bytes(6));
 
+    // Make an empty working folder for the test.
     mkdir($base, 0700);
 
+    // Make one folder for each possible name, test the names, and always delete the folders afterwards.
     try
     {
         foreach (array('web', 'live', 'alpha', 'beta', 'rc') as $folder)
@@ -161,6 +173,7 @@ test('environment: the copy is read from its folder name, then its marker file, 
         assert_same('beta', g2ml_copyChannel($base . '/beta'));
         assert_same('rc', g2ml_copyChannel($base . '/rc'));
 
+        // The marker file text decides the channel; unexpected text gives unknown.
         foreach (array("live\n" => 'live', 'rc' => 'rc', "alpha\r\n" => 'alpha', '' => 'unknown', 'Live site' => 'unknown') as $content => $expected)
         {
             file_put_contents($base . '/web/.g2ml-channel', (string) $content);
@@ -181,15 +194,18 @@ test('environment: the copy is read from its folder name, then its marker file, 
             }
         }
 
+        // Remove the folders made for this test.
         foreach (array('web', 'live', 'alpha', 'beta', 'rc') as $folder)
         {
             rmdir($base . '/' . $folder);
         }
 
+        // Remove the working folder itself.
         rmdir($base);
     }
 });
 
+// A test copy stays a test copy whatever the address, while live copies follow the address.
 test('environment: a test copy stays a test copy on any address', function (): void
 {
     foreach (array('go2my.link', 'unknown.example.com', 'localhost', '') as $host)
@@ -197,11 +213,13 @@ test('environment: a test copy stays a test copy on any address', function (): v
         assert_same('rc', g2ml_resolveEnvironment('rc', $host), $host);
     }
 
+    // A live copy takes its environment from the address, and an unknown copy on localhost is local.
     assert_same('production', g2ml_resolveEnvironment('live', 'go2my.link'));
     assert_same('alpha', g2ml_resolveEnvironment('live', 'alpha.go2my.link'));
     assert_same('local', g2ml_resolveEnvironment('unknown', 'localhost'));
 });
 
+// Only a known live copy on a non-test address may run jobs and clean-ups.
 test('environment: only a known live copy on a non-test address runs jobs and clean-ups', function (): void
 {
     assert_true(g2ml_jobsAllowed('live', 'production'));
@@ -209,6 +227,7 @@ test('environment: only a known live copy on a non-test address runs jobs and cl
     assert_false(g2ml_jobsAllowed('unknown', 'production'));
     assert_false(g2ml_jobsAllowed('unknown', 'local'));
 
+    // A test copy, or a live copy on a test address, never runs jobs.
     foreach (array('alpha', 'beta', 'rc') as $test)
     {
         assert_false(g2ml_jobsAllowed($test, 'production'), $test);
@@ -216,10 +235,12 @@ test('environment: only a known live copy on a non-test address runs jobs and cl
     }
 });
 
+// Every automatic clean-up must ask whether it is allowed first.
 test('environment: every automatic clean-up asks first', function (): void
 {
     $web = dirname(__DIR__, 2) . '/web/_functions/';
 
+    // The rate-limit and pricing clean-ups, and the form attempt sweep, must each be guarded by the check.
     assert_contains('if (g2ml_cleanupAllowed() && mt_rand(1, 100) === 1)', (string) file_get_contents($web . 'api_ratelimit.php'));
     assert_contains('if (g2ml_cleanupAllowed() && mt_rand(1, 100) === 1)', (string) file_get_contents($web . 'pricing.php'));
     assert_true(
@@ -228,10 +249,12 @@ test('environment: every automatic clean-up asks first', function (): void
     );
 });
 
+// The page start-up file must use the shared rules and run the session clean-up only on live.
 test('environment: page_init uses the shared rule and skips session clean-up on test copies', function (): void
 {
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_includes/page_init.php');
 
+    // The environment, cookie name and cookie Secure flag must come from the shared functions, and the clean-up must be guarded and called once.
     assert_contains("define('G2ML_ENVIRONMENT', g2ml_resolveEnvironment(G2ML_COPY_CHANNEL, \$hostname));", $source);
     assert_contains('session_name(g2ml_sessionCookieName(g2ml_getEnvironment()));', $source);
     assert_contains("'secure'   => g2ml_sessionCookieSecure(g2ml_getEnvironment(), \$_SERVER),", $source);
@@ -242,10 +265,12 @@ test('environment: page_init uses the shared rule and skips session clean-up on 
     assert_same(1, substr_count($source, 'cleanExpiredSessions();'), 'One guarded call only');
 });
 
+// The installer marks a copy live only in a live folder or on a live address.
 test('environment: the installer marks a copy live only in a live folder or on a live address', function (): void
 {
     $base = sys_get_temp_dir() . '/g2ml_mark_' . bin2hex(random_bytes(6));
 
+    // Make an empty working folder for the test.
     mkdir($base, 0700);
 
     $cases = array(
@@ -261,6 +286,7 @@ test('environment: the installer marks a copy live only in a live folder or on a
         array('beta', 'go2my.link', 'beta'),
     );
 
+    // Try each case in its own folder, then check an existing mark is kept, and always remove the working folder.
     try
     {
         foreach ($cases as $case)
@@ -268,19 +294,24 @@ test('environment: the installer marks a copy live only in a live folder or on a
             $root   = $base . '/' . $case[0];
             $marker = $root . '/.g2ml-channel';
 
+            // Make the copy's folder.
             mkdir($root, 0700);
 
+            // Run the installer step and note what it says.
             $notice = g2ml_installerMarkCopy($root, $case[1]);
             $label  = $case[0] . ' on "' . $case[1] . '"';
 
+            // The channel must be as expected, and a notice must be given exactly when nothing was identified.
             assert_same($case[2], g2ml_copyChannel($root), $label);
             assert_same($case[2] === 'unknown', $notice !== '', 'A notice exactly when nothing was identified: ' . $label);
 
+            // Remove the marker file if one was written.
             if (is_file($marker))
             {
                 unlink($marker);
             }
 
+            // Remove the folder before the next case.
             rmdir($root);
         }
 
@@ -298,10 +329,12 @@ test('environment: the installer marks a copy live only in a live folder or on a
     }
 });
 
+// The installer, the cookie page and the page start-up file must use the shared rules.
 test('environment: the installer, the cookie page and page_init use the shared rules', function (): void
 {
     $web = dirname(__DIR__, 2) . '/web';
 
+    // The installer must call the marking function and report its notice.
     $installer = (string) file_get_contents($web . '/_functions/setup/install_steps.php');
     assert_contains('g2ml_installerMarkCopy($copyRoot, ', $installer);
     assert_contains("\$result['notices'][] = \$notice;", $installer);
@@ -312,6 +345,7 @@ test('environment: the installer, the cookie page and page_init use the shared r
     assert_contains('g2ml_sessionCookieName($environment)', $storageList); // The name comes from the shared rule.
     assert_contains('$environment = g2ml_getEnvironment();', $storageList); // For the running copy.
 
+    // The page start-up file must report an unknown copy through the shared function.
     $pageInit = (string) file_get_contents($web . '/_includes/page_init.php');
     assert_contains('g2ml_cronReportUnknownCopy(g2ml_getEnvironment(), g2ml_currentCopyChannel());', $pageInit);
 });

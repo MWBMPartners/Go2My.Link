@@ -48,6 +48,7 @@ test('php support: each version and suffix gets the right status', function (): 
         array(80600, 'beta1', 'pre-release'),
     );
 
+    // Check the status returned for each version and suffix pair.
     foreach ($cases as $case)
     {
         $label = $case[0] . ' with "' . $case[1] . '"';
@@ -55,30 +56,36 @@ test('php support: each version and suffix gets the right status', function (): 
     }
 });
 
+// Check each status gives a message that names the version.
 test('php support: every status has a plain sentence that names the version', function (): void
 {
     foreach (array('too-old', 'pre-release', 'untested', 'supported') as $status)
     {
         $message = g2ml_phpSupportMessage($status, '8.6.0RC7');
 
+        // The message must not be empty and must show the version.
         assert_true($message !== '', $status . ' message is not empty');
         assert_contains('8.6.0RC7', $message, $status . ' message names the version');
     }
 });
 
+// Check the pre-release message warns against live use.
 test('php support: the pre-release message says not to run a live site', function (): void
 {
     $message = g2ml_phpSupportMessage('pre-release', '8.6.0RC7');
 
+    // The warning text, the test-build wording and the tested versions must all be present.
     assert_contains('Do not run a live site on a pre-release PHP.', $message);
     assert_contains('is a test (pre-release) build of PHP', $message);
     assert_contains('tested on PHP 8.4, 8.5 and 8.6', $message);
 });
 
+// Check the untested message gives the tested versions and the warning.
 test('php support: the untested message says it has not been fully tested', function (): void
 {
     $message = g2ml_phpSupportMessage('untested', '8.7.0');
 
+    // Both the tested-versions text and the not-fully-tested wording must be present.
     assert_contains('(8.4, 8.5 and 8.6)', $message);
     assert_contains('It may work, but has not been fully tested yet', $message);
 });

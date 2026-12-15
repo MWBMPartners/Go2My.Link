@@ -30,8 +30,10 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 1) . '/../web/_functions/security.php';
 require_once dirname(__DIR__, 1) . '/../web/_functions/session.php';
 
+// Accepted paths on this site and dashboard addresses must come back unchanged.
 test('post-login redirect: paths on this site and dashboard addresses are accepted', function (): void
 {
+    // The values that should be accepted.
     $accepted = array(
         '/',
         '/links',
@@ -40,14 +42,17 @@ test('post-login redirect: paths on this site and dashboard addresses are accept
         'https://admin.go2my.link/links?filter=active',
     );
 
+    // Each value must be returned exactly as it was given.
     foreach ($accepted as $value)
     {
         assert_same($value, g2ml_safePostLoginRedirect($value), 'Should be accepted: ' . $value);
     }
 });
 
+// Anything that could send the person to another site must be refused.
 test('post-login redirect: anything that could leave our sites is refused', function (): void
 {
+    // The values that should be refused: other sites, tricks with slashes, line breaks and odd schemes.
     $refused = array(
         '',
         '//evil.com',
@@ -67,37 +72,48 @@ test('post-login redirect: anything that could leave our sites is refused', func
         'links',
     );
 
+    // Each refused value must come back as an empty string.
     foreach ($refused as $value)
     {
         assert_same('', g2ml_safePostLoginRedirect($value), 'Should be refused: ' . json_encode($value));
     }
 });
 
+// A one-time message can be read once; the second read finds nothing.
 test('flash: a message is read once, then gone; a missing message is an empty string', function (): void
 {
+    // Keep the real session and use an empty one for this test.
     $savedSession = $_SESSION;
     $_SESSION     = array();
 
+    // Store a message under a name.
     g2ml_flashSet('shorten_error', 'Please enter a web address.');
 
+    // The first read gives the message; the next reads give an empty string.
     assert_same('Please enter a web address.', g2ml_flashTake('shorten_error'), 'First read returns the message');
     assert_same('', g2ml_flashTake('shorten_error'), 'Second read returns nothing');
     assert_same('', g2ml_flashTake('never_set'), 'An unknown key returns nothing');
 
+    // Put the real session back.
     $_SESSION = $savedSession;
 });
 
+// The homepage source must not read the shorten result from the address.
 test('homepage: the shorten result is never read from the address (#281)', function (): void
 {
+    // Read the homepage source text.
     $source = file_get_contents(dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/pages/home.php');
     assert_true($source !== false, 'Could not read home.php');
 
+    // Neither the "created" nor the "error" value may be read from the address.
     assert_false(strpos((string) $source, "\$_GET['created']") !== false, "home.php must not read \$_GET['created']");
     assert_false(strpos((string) $source, "\$_GET['error']") !== false, "home.php must not read \$_GET['error']");
 });
 
+// The sign-in page, the dashboard sign-in check and .htaccess must contain the safe-redirect code.
 test('post-login redirect: the login page, the dashboard sign-in check and .htaccess use the #281 protections', function (): void
 {
+    // The repository folder and the text each file must contain.
     $repository = dirname(__DIR__, 2);
     $checks     = array(
         'web/Go2My.Link/public_html/pages/login/index.php' => array(
@@ -116,11 +132,14 @@ test('post-login redirect: the login page, the dashboard sign-in check and .htac
         ),
     );
 
+    // Read each file and look for its fragments.
     foreach ($checks as $file => $fragments)
     {
+        // Load the file.
         $source = file_get_contents($repository . '/' . $file);
         assert_true($source !== false, 'Could not read ' . $file);
 
+        // Each fragment must appear in the file.
         foreach ($fragments as $fragment)
         {
             assert_true(strpos((string) $source, $fragment) !== false, $file . ' should contain: ' . $fragment);

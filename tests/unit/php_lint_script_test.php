@@ -50,6 +50,7 @@ function _g2mlPhpLintTestRun(string $command): array
     $lines = array();
     $code  = 0;
 
+    // Run the command, with error output joined to normal output.
     exec($command . ' 2>&1', $lines, $code);
 
     return array($code, implode("\n", $lines));
@@ -67,6 +68,7 @@ function _g2mlPhpLintTestFolder(string $fakeStartupText): string
     $folder = sys_get_temp_dir() . '/g2ml-lint-test-' . bin2hex(random_bytes(6));
     mkdir($folder, 0700);
 
+    // Write one file that is fine, one with a deprecation and one with a syntax error.
     file_put_contents($folder . '/clean.php', "<?php\necho 'ok';\n");
     file_put_contents($folder . '/deprecated.php', "<?php\nfunction demo(\$value = null, \$other)\n{\n    return \$other;\n}\n");
     file_put_contents($folder . '/broken.php', "<?php\necho 'ok'\necho 'missing semicolon';\n");
@@ -97,6 +99,7 @@ function _g2mlPhpLintTestLint(string $folder, string $fileName, bool $useFakePhp
     $script = dirname(__DIR__, 2) . '/scripts/php-lint.sh';
     $path   = '';
 
+    // Put the fake php folder first on the search path, so the script finds it instead of the real one.
     if ($useFakePhp)
     {
         $path = 'PATH=' . escapeshellarg($folder . '/bin:' . (string) getenv('PATH')) . ' ';
@@ -127,71 +130,92 @@ function _g2mlPhpLintTestCleanUp(string $folder): void
         }
     }
 
+    // Finally remove the now empty folder itself.
     rmdir($folder);
 }
 
+// A clean file must pass and a file with a syntax error must fail.
 test('php-lint.sh: a clean file passes and a file with a syntax error fails', function (): void
 {
     $folder = _g2mlPhpLintTestFolder('');
 
+    // Lint the clean file and the broken file, without the fake php.
     list($cleanCode, $cleanText)   = _g2mlPhpLintTestLint($folder, 'clean.php', false);
     list($brokenCode, $brokenText) = _g2mlPhpLintTestLint($folder, 'broken.php', false);
 
+    // Delete the temporary folder.
     _g2mlPhpLintTestCleanUp($folder);
 
+    // The clean file exits 0 with no problems; the broken file exits 1.
     assert_same(0, $cleanCode, 'A clean file must exit 0: ' . $cleanText);
     assert_contains('1 files, 0 problems', $cleanText);
     assert_same(1, $brokenCode, 'A file with a syntax error must exit 1: ' . $brokenText);
     assert_contains('1 problems', $brokenText);
 });
 
+// Start-up messages from PHP are ignored, but real problems still fail.
 test('php-lint.sh: a message PHP prints at every start-up is ignored, real problems still fail', function (): void
 {
     $folder = _g2mlPhpLintTestFolder("echo 'Warning: Module \"example\" is already loaded in Unknown on line 0'");
 
+    // Lint the clean file and the broken file with the fake php that prints a warning first.
     list($cleanCode, $cleanText)   = _g2mlPhpLintTestLint($folder, 'clean.php', true);
     list($brokenCode, $brokenText) = _g2mlPhpLintTestLint($folder, 'broken.php', true);
 
+    // Delete the temporary folder.
     _g2mlPhpLintTestCleanUp($folder);
 
+    // The clean file still passes, the ignored line is counted, and the broken file still fails.
     assert_same(0, $cleanCode, 'A clean file must still exit 0 when PHP prints a start-up warning: ' . $cleanText);
     assert_contains('1 files, 0 problems', $cleanText);
     assert_contains('ignored 1 start-up line', $cleanText);
     assert_same(1, $brokenCode, 'A syntax error must still exit 1: ' . $brokenText);
 });
 
+// When PHP prints a fatal error at start-up, the lint reports it and fails.
 test('php-lint.sh: PHP that cannot start is reported and fails', function (): void
 {
     $folder = _g2mlPhpLintTestFolder("echo 'PHP Fatal error:  Cannot start in Unknown on line 0'");
 
+    // Lint the clean file with a fake php that prints a fatal start-up error.
     list($code, $text) = _g2mlPhpLintTestLint($folder, 'clean.php', true);
 
+    // Delete the temporary folder.
     _g2mlPhpLintTestCleanUp($folder);
 
+    // The script must exit 1 and say that PHP could not start.
     assert_same(1, $code, 'A start-up fatal error must exit 1: ' . $text);
     assert_contains('could not start', $text);
 });
 
+// Without a start-up message a deprecation must still be reported.
 test('php-lint.sh: with no start-up message, a deprecation is still reported', function (): void
 {
     $folder = _g2mlPhpLintTestFolder('');
 
+    // Lint the file that has a deprecation, without the fake php.
     list($code, $text) = _g2mlPhpLintTestLint($folder, 'deprecated.php', false);
 
+    // Delete the temporary folder.
     _g2mlPhpLintTestCleanUp($folder);
 
+    // The lint must fail and name the deprecation.
     assert_same(1, $code, 'A deprecation must fail the lint: ' . $text);
     assert_contains('Deprecated:', $text);
 });
 
+// The summary must show a plain PHP version even when a start-up message is printed.
 test('php-lint.sh: the summary shows a clean version number when PHP prints a start-up message', function (): void
 {
     $folder = _g2mlPhpLintTestFolder("echo 'Warning: Module \"example\" is already loaded in Unknown on line 0'");
 
+    // Lint the clean file with the fake php that prints a warning first.
     list($code, $text) = _g2mlPhpLintTestLint($folder, 'clean.php', true);
 
+    // Delete the temporary folder.
     _g2mlPhpLintTestCleanUp($folder);
 
+    // The lint passes and the summary shows the plain version and the ignored line count.
     assert_same(0, $code, $text);
     assert_contains('(PHP ' . PHP_VERSION . '; ignored 1 start-up line)', $text);
 });

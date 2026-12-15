@@ -27,14 +27,17 @@
 
 declare(strict_types=1);
 
+// Set-up check one: two separate servers, with the old one using a certificate and a non-UTC clock zone.
 test('#383 L6 set-up: two separate servers, the old one with a certificate and a clock zone that is not UTC', function () use (&$g2mlTs): void
 {
     $old = g2ml_ts_root('old');
     $new = g2ml_ts_root('new');
 
+    // Both server connections must have worked.
     assert_true($old instanceof mysqli, 'the old server answers');
     assert_true($new instanceof mysqli, 'the new server answers');
 
+    // Look up each server's connection details and check they are not the same server.
     $oldServer = g2ml_ts_server('old');
     $newServer = g2ml_ts_server('new');
     assert_not_same($oldServer['host'], $newServer['host'], 'two different server names');
@@ -44,21 +47,26 @@ test('#383 L6 set-up: two separate servers, the old one with a certificate and a
     $newUuid = g2ml_ts_value($new, 'SELECT @@hostname');
     assert_not_same($oldUuid, $newUuid, 'two different machines');
 
+    // The old server must be running with its own clock zone of +05:00.
     assert_same('+05:00', g2ml_ts_value($old, 'SELECT @@global.time_zone'), 'the old server\'s own clock zone is +05:00');
 
+    // The certificate file for the old server must exist on this machine.
     assert_true(is_file($g2mlTs['caFile']), 'the old server\'s certificate file is readable here: ' . $g2mlTs['caFile']);
 
     // The old server must not have a database of this name yet.
     assert_same('0', (string) g2ml_ts_value($old, "SELECT COUNT(*) FROM `information_schema`.`SCHEMATA` WHERE `SCHEMA_NAME` = '" . $g2mlTs['oldDb'] . "'"));
 });
 
+// Set-up check two: create the old database from the made-up fixture and its two users.
 test('#383 L6 set-up: the old database from the invented 2026-12-08 fixture, and its two users', function () use (&$g2mlTs): void
 {
     $old = g2ml_ts_root('old');
 
+    // Create the old database and fill it from the fixture file.
     g2ml_ts_create_database('old', $g2mlTs['oldDb']);
     g2ml_ts_load_fixture('old', $g2mlTs['oldDb'], $g2mlTs['fixtureNew']);
 
+    // The fixture must have put rows into the history and the links tables.
     assert_true((int) g2ml_ts_value($old, 'SELECT COUNT(*) FROM `' . $g2mlTs['oldDb'] . '`.`tblActivityLog`') > 0, 'the history has rows');
     assert_true((int) g2ml_ts_value($old, 'SELECT COUNT(*) FROM `' . $g2mlTs['oldDb'] . '`.`tblShortURLs`') > 0, 'the links have rows');
 

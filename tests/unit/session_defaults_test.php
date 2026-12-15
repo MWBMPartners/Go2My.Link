@@ -37,6 +37,7 @@ function g2ml_sessionDefaultsWithoutComments(string $source): string
 {
     $result = '';
 
+    // Walk through every piece PHP splits the source text into.
     foreach (token_get_all($source) as $token)
     {
         if (is_array($token))
@@ -46,6 +47,7 @@ function g2ml_sessionDefaultsWithoutComments(string $source): string
                 continue;
             }
 
+            // Keep the text of every piece that is not a comment.
             $result .= $token[1];
         }
         else
@@ -70,25 +72,31 @@ function g2ml_sessionDefaultsMissing(string $source): array
     // Comments are removed first, so text inside a comment never counts.
     $source = g2ml_sessionDefaultsWithoutComments($source);
 
+    // Find where the session is started.
     $sessionStart = strpos($source, 'session_start(');
 
+    // If the source never starts a session, report that as the one missing thing.
     if ($sessionStart === false)
     {
         return array('session_start()');
     }
 
+    // Only the text before session_start() counts, because settings must be made first.
     $beforeStart = substr($source, 0, $sessionStart);
 
+    // Strict mode must be switched on with ini_set().
     if (preg_match("/ini_set\(\s*'session\.use_strict_mode'\s*,\s*'1'\s*\)/", $beforeStart) !== 1)
     {
         $missing[] = 'use_strict_mode';
     }
 
+    // The HttpOnly cookie flag must be set to true.
     if (preg_match("/'httponly'\s*=>\s*true/", $beforeStart) !== 1)
     {
         $missing[] = 'httponly';
     }
 
+    // SameSite must be set to Lax or Strict.
     if (preg_match("/'samesite'\s*=>\s*'(Lax|Strict)'/", $beforeStart) !== 1)
     {
         $missing[] = 'samesite';
@@ -97,32 +105,40 @@ function g2ml_sessionDefaultsMissing(string $source): array
     return $missing;
 }
 
+// The two files that start a session: the live site and the setup wizard.
 $g2mlSessionDefaultsFiles = array(
     'page_init.php' => dirname(__DIR__, 2) . '/web/_includes/page_init.php',
     'setup wizard'  => dirname(__DIR__, 2) . '/web/_functions/setup/wizard_access.php',
 );
 
+// Run one check for each of those files.
 foreach ($g2mlSessionDefaultsFiles as $g2mlSessionDefaultsName => $g2mlSessionDefaultsPath)
 {
     test('session defaults: ' . $g2mlSessionDefaultsName . ' sets strict mode, HttpOnly and SameSite before session_start()', function () use ($g2mlSessionDefaultsPath): void
     {
         $source = file_get_contents($g2mlSessionDefaultsPath);
 
+        // The file must be readable.
         assert_true($source !== false, 'The file could be read');
 
+        // Work out which of the three settings are missing.
         $missing = g2ml_sessionDefaultsMissing((string) $source);
 
+        // Nothing may be missing.
         assert_same(array(), $missing, 'Settings missing before session_start(): ' . implode(', ', $missing));
     });
 }
 
+// The check must report a missing setting when any one is removed or only commented out.
 test('session defaults: the check notices when any one setting is removed', function (): void
 {
     $good = "<?php\nini_set('session.use_strict_mode', '1');\n"
         . "session_set_cookie_params(['httponly'  => true, 'samesite' => 'Lax']);\nsession_start();\n";
 
+    // A complete set-up has nothing missing.
     assert_same(array(), g2ml_sessionDefaultsMissing($good), 'A complete setup passes');
 
+    // Each damaged copy of the set-up must name exactly the setting that was damaged.
     assert_same(
         array('use_strict_mode'),
         g2ml_sessionDefaultsMissing(str_replace("ini_set('session.use_strict_mode', '1');", '', $good)),

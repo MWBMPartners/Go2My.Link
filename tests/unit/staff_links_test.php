@@ -23,8 +23,10 @@
 
 declare(strict_types=1);
 
+// The file that holds the staff link helper functions.
 $g2mlStaffLinksFile = dirname(__DIR__, 2) . '/web/Go2My.Link/_functions/staff_links.php';
 
+// Load it when it exists.
 if (is_file($g2mlStaffLinksFile))
 {
     require_once $g2mlStaffLinksFile;
@@ -84,11 +86,13 @@ function _g2mlStaffTestPage(string $role, string $method, array $get, array $pos
     $script .= '$_GET = ' . var_export($get, true) . ';' . "\n";
     $script .= '$_POST = ' . var_export($post, true) . ';' . "\n";
 
+    // A POST with a valid token needs a real token made by the page's own function.
     if ($method === 'POST' && $validToken)
     {
         $script .= '$_POST[\'_csrf_token\'] = g2ml_generateCSRFToken(\'staff_link_state_\' . ($_POST[\'url_uid\'] ?? \'\'));' . "\n";
     }
 
+    // Run the staff page once and keep what it prints.
     $script .= 'ob_start();' . "\n";
     $script .= 'require ' . var_export($root . '/web/Go2My.Link/_admin/public_html/pages/staff/links/index.php', true) . ';' . "\n";
     $script .= '$html = ob_get_clean();' . "\n";
@@ -101,26 +105,33 @@ function _g2mlStaffTestPage(string $role, string $method, array $get, array $pos
         $script .= '$html = ob_get_clean();' . "\n";
     }
 
+    // Print the page, the status code and the recorded queries and writes as JSON.
     $script .= 'echo json_encode(array(\'html\' => $html, \'status\' => http_response_code(), \'queries\' => $GLOBALS[\'queries\'], \'writes\' => $GLOBALS[\'writes\']));' . "\n";
 
+    // Write the script to a temporary file.
     $tempFile = tempnam(sys_get_temp_dir(), 'g2ml_staff_page_');
 
+    // Give up if no temporary file could be made.
     if ($tempFile === false)
     {
         return null;
     }
 
+    // Run the script in a separate PHP process and delete the file.
     file_put_contents($tempFile, $script);
     $output = shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tempFile) . ' 2>/dev/null');
     unlink($tempFile);
 
+    // Give up if the process printed nothing readable.
     if (!is_string($output))
     {
         return null;
     }
 
+    // Turn the printed JSON back into an array.
     $decoded = json_decode(trim($output), true);
 
+    // Give up if it was not valid JSON.
     if (!is_array($decoded))
     {
         return null;
@@ -129,6 +140,7 @@ function _g2mlStaffTestPage(string $role, string $method, array $get, array $pos
     return $decoded;
 }
 
+// The search must read a bare code or a short address.
 test('staff links: the search reads a bare code or a short address (#325)', function (): void
 {
     assert_same(['code' => 'abc123', 'domain' => ''], g2ml_staffParseLinkSearch('  abc123 '));
@@ -137,6 +149,7 @@ test('staff links: the search reads a bare code or a short address (#325)', func
     assert_same(['code' => 'abc', 'domain' => 'acme.link'], g2ml_staffParseLinkSearch('http://acme.link:8080/abc'));
 });
 
+// The search must refuse text that has no single code.
 test('staff links: the search refuses text with no single code (#325)', function (): void
 {
     foreach (['', '   ', 'two words', 'https://g2my.link/', 'g2my.link/a/b', str_repeat('a', 51), "ab\ncd", 'http:///x'] as $input)
@@ -145,6 +158,7 @@ test('staff links: the search refuses text with no single code (#325)', function
     }
 });
 
+// The status must say why a link does or does not work.
 test('staff links: the status says why a link does or does not work (#325)', function (): void
 {
     assert_same('staff_off', g2ml_staffLinkStatus(_g2mlStaffTestLink(['isActive' => 0, 'staffDisabledAt' => '2026-01-01 00:00:00'])));
@@ -154,6 +168,7 @@ test('staff links: the status says why a link does or does not work (#325)', fun
     assert_same('on', g2ml_staffLinkStatus(_g2mlStaffTestLink()));
 });
 
+// Anyone who is not a GlobalAdmin must get a 403 and no look-up or change.
 test('staff links: anyone but a GlobalAdmin gets a 403 and no look-up or change (#325)', function (): void
 {
     foreach (['User', 'Admin'] as $role)
@@ -166,6 +181,7 @@ test('staff links: anyone but a GlobalAdmin gets a 403 and no look-up or change 
         assert_false(str_contains($page['html'], 'owner@example.com'), 'No link details for ' . $role);
         assert_same([], $page['queries']);
 
+        // A POST from the same role must also get a 403 and write nothing.
         $post = _g2mlStaffTestPage($role, 'POST', $get, ['url_uid' => '41', 'change' => 'off']);
         assert_true($post !== null, 'The page must run');
         assert_same(403, $post['status']);
@@ -174,11 +190,13 @@ test('staff links: anyone but a GlobalAdmin gets a 403 and no look-up or change 
     }
 });
 
+// The destination must be shown as escaped text, never as a link or a loaded address.
 test('staff links: the destination is escaped text, never a link or a loaded address (#325)', function (): void
 {
     $page = _g2mlStaffTestPage('GlobalAdmin', 'GET', ['q' => 'abc123']);
     assert_true($page !== null, 'The page must run');
 
+    // The page HTML to look at.
     $html = $page['html'];
     assert_contains('https://bad.example/?a=1&amp;b=&quot;&lt;script&gt;alert(1)&lt;/script&gt;', $html);
     assert_false(str_contains($html, '<script>'), 'The destination must not add HTML');
@@ -190,6 +208,7 @@ test('staff links: the destination is escaped text, never a link or a loaded add
     assert_same([], $page['writes']);
 });
 
+// The confirmation step must change nothing and carry a token.
 test('staff links: the confirmation step changes nothing and carries a per-link token (#325)', function (): void
 {
     $page = _g2mlStaffTestPage('GlobalAdmin', 'GET', ['q' => 'abc123', 'link' => '41', 'change' => 'off']);
@@ -200,6 +219,7 @@ test('staff links: the confirmation step changes nothing and carries a per-link 
     assert_contains('<label for="staff-link-reason"', $page['html']);
 });
 
+// A block can only be removed where there is one, and the confirmation says what follows.
 test('staff links: a block can only be removed where there is one, and the confirmation says what follows (#325)', function (): void
 {
     $off = _g2mlStaffTestPage('GlobalAdmin', 'GET', ['q' => 'abc123'], [], ['isActive' => 0]);
@@ -207,11 +227,13 @@ test('staff links: a block can only be removed where there is one, and the confi
     assert_false(str_contains($off['html'], 'change=unblock'), 'A link staff did not block has no block to remove');
     assert_contains('change=off', $off['html']);
 
+    // Ask to remove a block on a link that staff did not block.
     $get  = ['q' => 'abc123', 'link' => '41', 'change' => 'unblock'];
     $none = _g2mlStaffTestPage('GlobalAdmin', 'GET', $get, [], ['isActive' => 0]);
     assert_true($none !== null, 'The page must run');
     assert_false(str_contains($none['html'], 'name="change"'), 'No confirmation form');
 
+    // Each earlier state must be named in the confirmation, and nothing is written.
     foreach ([1 => 'before the block: switched on.', 0 => 'before the block: switched off.'] as $previous => $words)
     {
         $page = _g2mlStaffTestPage('GlobalAdmin', 'GET', $get, [], ['isActive' => 0, 'staffDisabledAt' => '2026-01-01 00:00:00', 'staffPreviousIsActive' => $previous]);
@@ -222,15 +244,18 @@ test('staff links: a block can only be removed where there is one, and the confi
     }
 });
 
+// A confirmed change needs a valid token.
 test('staff links: a confirmed change needs a valid token (#325)', function (): void
 {
     $post = ['url_uid' => '41', 'change' => 'off', 'reason' => 'phishing'];
 
+    // A valid token switches the link off with one write.
     $good = _g2mlStaffTestPage('GlobalAdmin', 'POST', ['q' => 'abc123'], $post);
     assert_true($good !== null, 'The page must run');
     assert_same(1, count($good['writes']));
     assert_contains('The link is switched off.', $good['html']);
 
+    // A wrong token must write nothing and say the session expired.
     $bad = _g2mlStaffTestPage('GlobalAdmin', 'POST', ['q' => 'abc123'], $post + ['_csrf_token' => 'wrong'], [], false);
     assert_true($bad !== null, 'The page must run');
     assert_same([], $bad['writes']);
@@ -245,38 +270,47 @@ test('staff links: a confirmed change needs a valid token (#325)', function (): 
     assert_false(str_contains($twice['html'], 'Your session has expired.'), 'A double click is not an expired session');
 });
 
+// The menu entry must be only for a GlobalAdmin.
 test('staff links: the menu entry is only for a GlobalAdmin (#325)', function (): void
 {
     $nav = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_includes/nav.php');
 
+    // The staff menu entry must sit inside the GlobalAdmin check.
     assert_true(
         preg_match('/hasMinimumRole\([^{]*\'GlobalAdmin\'\)\)\s*\{\s*\?>\s*<li><a class="dropdown-item" href="<\?php echo g2ml_currentSiteURL\(\'admin\', \'\/staff\/links\'\); \?>">/', $nav) === 1,
         'The staff menu entry must sit inside the GlobalAdmin check'
     );
 });
 
+// The redirect page must ignore any address for a staff-disabled link.
 test('staff links: the redirect page ignores any address for a staff-disabled link (#325)', function (): void
 {
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/G2My.Link/public_html/index.php');
 
+    // The fallback address is dropped and the disabled page is shown.
     assert_true(preg_match('/if \(\$status === \'staff_disabled\'\)\s*\{\s*\$destination = null;\s*\}/', $source) === 1, 'The fallback must be dropped');
     assert_true(preg_match('/case \'inactive\':\s*case \'staff_disabled\':\s*http_response_code\(410\);/', $source) === 1, 'The disabled page must be shown');
 });
 
+// Seed 079 must hold every new key with the same English as the code.
 test('staff links: seed 079 holds every new key with the same English as the code (#325)', function (): void
 {
     $root = dirname(__DIR__, 2) . '/web/';
     $seed = (string) file_get_contents($root . '_sql/seeds/079_staff_link_switch_translations.sql');
 
+    // Read each English row from the seed.
     preg_match_all("/\\('en-GB', '([^']+)', '((?:[^']|'')*)'/", $seed, $matches, PREG_SET_ORDER);
 
+    // Collect the rows by key.
     $rows = [];
 
+    // Store each row's text with doubled quotes turned back into single ones.
     foreach ($matches as $match)
     {
         $rows[$match[1]] = str_replace("''", "'", $match[2]);
     }
 
+    // The seed must insert into the translations table.
     assert_contains('INSERT IGNORE INTO `tblTranslations`', $seed);
 
     // The label that no longer says "(UTC)" is in seed 100, and the old row is no longer used (#353).
@@ -285,18 +319,29 @@ test('staff links: seed 079 holds every new key with the same English as the cod
     unset($rows['staff_links.label_disabled_at']);
     $rows['staff_links.label_disabled_at_zone'] = 'Switched off by staff at';
 
+    // Read the keys and English text the page uses.
     $page = (string) file_get_contents($root . 'Go2My.Link/_admin/public_html/pages/staff/links/index.php');
     preg_match_all('/g2ml_staffText\(\s*\'(staff_links\.[a-z0-9_]+)\',\s*\'((?:[^\'\\\\]|\\\\.)*)\'/', $page, $used, PREG_SET_ORDER);
     assert_true(count($used) > 30, 'The page wording was not read');
 
+    // The keys the page uses.
     $usedKeys = [];
 
     foreach ($used as $use)
     {
         $usedKeys[$use[1]] = true;
-        assert_same(str_replace("\\'", "'", $use[2]), $rows[$use[1]] ?? null, 'Seed 079 differs for ' . $use[1]);
+        if (isset($rows[$use[1]])) // The seed has a row for this key.
+        {
+            $seedText = $rows[$use[1]]; // Compare against its text.
+        }
+        else // No row in the seed.
+        {
+            $seedText = null; // Compare against nothing, so the check fails.
+        }
+        assert_same(str_replace("\\'", "'", $use[2]), $seedText, 'Seed 079 differs for ' . $use[1]);
     }
 
+    // Keys used by other pages, with the file each is used in.
     $others = [
         'info.staff_blocked_destination'  => 'Go2My.Link/public_html/pages/info/index.php',
         'info.status_staff_blocked'       => 'Go2My.Link/public_html/pages/info/index.php',
@@ -306,6 +351,7 @@ test('staff links: seed 079 holds every new key with the same English as the cod
         'redirect.link_disabled_message'  => 'G2My.Link/public_html/index.php',
     ];
 
+    // Each of those pages must use the key and hold the same English text.
     foreach ($others as $key => $file)
     {
         $source = (string) file_get_contents($root . $file);
@@ -314,6 +360,7 @@ test('staff links: seed 079 holds every new key with the same English as the cod
         assert_contains($rows[$key], $source, 'The English fallback differs for ' . $key);
     }
 
+    // The seed must hold exactly the keys that are used.
     $expected = array_merge(array_keys($usedKeys), array_keys($others));
     $actual   = array_keys($rows);
     sort($expected);

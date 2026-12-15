@@ -493,6 +493,7 @@ function _g2mlDependabotMergeTestWorkflowProblems(string $text): array
         $problems[] = 'the "decide" job has a write permission'; // It must only read.
     }
 
+    // The pieces of text the workflow must contain, each with the reason it matters.
     $needs = array(
         "github.event.workflow_run.conclusion == 'success'"                           => 'only act after a passed run',
         'github.event.workflow_run.head_repository.full_name == github.repository'    => 'refuse pull requests from forks',

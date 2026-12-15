@@ -44,6 +44,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
 
+// Start with an empty session array, as a web request would.
 $_SESSION = array();
 
 // The tests that call functions directly act as the live copy, so that its
@@ -68,14 +69,17 @@ $password = g2ml_test_env('G2ML_TEST_DB_PASS', '');
 // Suppress mysqli exceptions/warnings so we can detect "no DB" gracefully.
 mysqli_report(MYSQLI_REPORT_OFF);
 
+// Connect to the test database; the result is null when none is reachable.
 $db = g2ml_test_connect($socket, $host, $port, $database, $user, $password);
 
+// With no database the run is skipped, not failed.
 if ($db === null)
 {
     echo 'SKIPPED (no test DB)' . PHP_EOL;
     exit(0);
 }
 
+// Use the full Unicode character set for everything this run reads and writes.
 mysqli_set_charset($db, 'utf8mb4');
 
 /**
@@ -197,19 +201,23 @@ $integrationDirectory = __DIR__ . '/integration';
 $pattern              = $integrationDirectory . '/*.php';
 $testFiles            = glob($pattern);
 
+// If the search failed or found no test files there is nothing to run.
 if ($testFiles === false || count($testFiles) === 0)
 {
     echo 'No integration tests found in ' . $integrationDirectory . PHP_EOL;
     exit(0);
 }
 
+// Run the test files in a steady, alphabetical order.
 sort($testFiles);
 
+// Load every integration test file so each one defines its tests.
 foreach ($testFiles as $testFile)
 {
     require_once $testFile;
 }
 
+// Register the test cases, but only if a loaded file defined the function that does it.
 if (function_exists('g2ml_register_integration_tests'))
 {
     g2ml_register_integration_tests($db);
@@ -220,9 +228,11 @@ if (function_exists('g2ml_register_integration_tests'))
 // ----------------------------------------------------------------------------
 $failureCount = g2ml_test_run_all();
 
+// Any failed test makes the whole run exit with a non-zero code.
 if ($failureCount > 0)
 {
     exit(1);
 }
 
+// Every test passed.
 exit(0);

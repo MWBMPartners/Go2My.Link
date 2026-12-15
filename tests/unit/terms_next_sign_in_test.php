@@ -323,6 +323,7 @@ test('#365: a paused API key says why, in the code, the manual and the keys page
     assert_true(strpos($verify, "'password_reset'") < strpos($verify, "'terms_pending'") && strpos($verify, "'terms_pending'") < strpos($verify, "'test_copy'"), 'The Terms pause comes after the password pause and before the test-site check'); // In order.
 });
 
+// This test checks the new and changed code in several files for shorthand.
 test('#365: the new and changed code uses no shorthand', function (): void
 {
     $parts = [

@@ -80,6 +80,7 @@ test('display #354: the account, then the allowed cookie, then the session, then
             $expected = 'cookie'; // The cookie wins.
         }
 
+        // The visit's own choice still has to win unless the permission rule allowed the cookie, as decided just above.
         assert_same($expected, g2ml_displayChoice()['source']);
 
         $_SESSION['user_display_prefs'] = 'dark.auto.standard.reduce'; // An account value...
@@ -178,6 +179,7 @@ test('display #354: the no-script dark stylesheet repeats every one of the site\
                     {
                         $key = implode(' ', $rule['media']) . $found[1];
 
+                        // Record every property this block sets, under the light or the dark list.
                         foreach (array_keys($rule['declarations']) as $property)
                         {
                             if ($found[2] === 'light')
@@ -192,6 +194,7 @@ test('display #354: the no-script dark stylesheet repeats every one of the site\
                     }
                 }
 
+                // Keep a no-script copy of the rule only when some selector produced one.
                 if ($copies !== array())
                 {
                     $wanted[] = array(
@@ -216,6 +219,7 @@ test('display #354: the no-script dark stylesheet repeats every one of the site\
         // underneath. The dark copy must set everything the light block sets.
         assert_true(count($light) > 0);
 
+        // Every key the light blocks cover must be covered by the dark blocks too.
         foreach ($light as $key => $properties)
         {
             assert_same(array(), array_keys(array_diff_key($properties, $dark[$key])), 'A dark block does not replace these (' . $key . ')');
