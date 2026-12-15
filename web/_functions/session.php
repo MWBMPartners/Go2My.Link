@@ -48,7 +48,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -502,6 +511,7 @@ function createUserSession(int $userUID, bool $staysSignedIn = false, ?string $r
         );
     }
 
+    // The insert failed: log it and tell the caller no session was made.
     if ($sessionUID === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: createUserSession — failed to insert session for userUID: ' . $userUID);
@@ -642,8 +652,10 @@ function refreshUserSession(): bool
         return false;
     }
 
+    // Only the hash of the token is stored in the database, so look it up by hash.
     $tokenHash = hash('sha256', $_SESSION['session_token']);
 
+    // Stamp the time of this request, but only on a session that is still active.
     $result = dbUpdate(
         "UPDATE tblUserSessions
          SET lastActivityAt = NOW()
@@ -677,6 +689,7 @@ function destroyUserSession(): void
     {
         $tokenHash = hash('sha256', $_SESSION['session_token']);
 
+        // Mark the database session as ended so the token can no longer be used.
         dbUpdate(
             "UPDATE tblUserSessions
              SET isActive = 0
@@ -862,6 +875,7 @@ function listUserSessions(int $userUID, bool $onlyThisCopy = false): array
     // Newest use first.
     $sessions = dbSelect($sql . ' ORDER BY `lastActivityAt` DESC', $types, $params);
 
+    // A failed query means there is nothing to show.
     if ($sessions === false)
     {
         return [];
@@ -870,6 +884,7 @@ function listUserSessions(int $userUID, bool $onlyThisCopy = false): array
     // Determine which session is the current one
     $currentTokenHash = '';
 
+    // Work out which listed session is this browser's own by comparing token hashes.
     if (isset($_SESSION['session_token']) && $_SESSION['session_token'] !== '')
     {
         $currentTokenHash = hash('sha256', $_SESSION['session_token']);
@@ -883,7 +898,15 @@ function listUserSessions(int $userUID, bool $onlyThisCopy = false): array
 
         // Mask IP for privacy (show first 2 octets only for IPv4)
         // The column may be empty (NULL); that must not stop the page (#292).
-        $session['ipMasked'] = _g2ml_maskIP((string) ($session['ipAddress'] ?? ''));
+        if (isset($session['ipAddress'])) // This session has an address stored.
+        {
+            $sessionIpAddress = $session['ipAddress']; // Use it.
+        }
+        else // Empty (NULL) column.
+        {
+            $sessionIpAddress = ''; // Use an empty text instead.
+        }
+        $session['ipMasked'] = _g2ml_maskIP((string) $sessionIpAddress); // Hide the end of the address.
 
         // Remove the raw token hash from the response (security)
         unset($session['sessionToken']);
@@ -1024,6 +1047,7 @@ function cleanExpiredSessions(): int
         []
     );
 
+    // Report how many sessions were removed, or 0 when the query failed.
     if (($result !== false)) {
         return $result;
     } else {
@@ -1107,6 +1131,7 @@ function parseDeviceInfo(string $userAgent): string
     // Detect OS
     $os = 'Unknown OS';
 
+    // Pick the operating system from the first matching pattern.
     if (preg_match('/Windows/', $userAgent))
     {
         $os = 'Windows';
@@ -1155,17 +1180,20 @@ function _g2ml_maskIP(string $ip): string
     {
         $parts = explode(':', $ip);
 
+        // Show only the first two groups; a shorter address is returned whole just below.
         if (count($parts) >= 2)
         {
             return $parts[0] . ':' . $parts[1] . ':*';
         }
 
+        // Too short to mask in pieces, so return it as it is.
         return $ip;
     }
 
     // IPv4 masking
     $parts = explode('.', $ip);
 
+    // An IPv4 address has four parts; show the first two.
     if (count($parts) === 4)
     {
         return $parts[0] . '.' . $parts[1] . '.*.*';
@@ -1197,7 +1225,14 @@ function _g2ml_maskIP(string $ip): string
  */
 function g2ml_afterSaveRedirectAddress(string $method, string $address): string
 {
-    $state = $GLOBALS['_g2ml_after_save'] ?? null;
+    if (isset($GLOBALS['_g2ml_after_save'])) // A page recorded something to repeat after saving.
+    {
+        $state = $GLOBALS['_g2ml_after_save']; // Take it.
+    }
+    else // Nothing was recorded.
+    {
+        $state = null; // No state.
+    }
 
     // Only a path on this site: one slash, no second slash or backslash.
     if ($method !== 'POST' || !is_array($state) || $state === array()
@@ -1206,13 +1241,16 @@ function g2ml_afterSaveRedirectAddress(string $method, string $address): string
         return '';
     }
 
+    // Turn the state into text so it can be kept in the session.
     $encoded = json_encode($state, JSON_INVALID_UTF8_SUBSTITUTE);
 
+    // Text could not be made (for example invalid characters), so there is nothing to keep.
     if ($encoded === false)
     {
         return '';
     }
 
+    // Keep the text under a key tied to this address, for the next page to take.
     g2ml_flashSet('after_save:' . $address, $encoded);
 
     return $address;
@@ -1233,8 +1271,10 @@ function g2ml_afterSaveTake(string $method, string $address): array
         return array();
     }
 
+    // Take the kept text once and turn it back into the state.
     $state = json_decode(g2ml_flashTake('after_save:' . $address), true);
 
+    // Nothing usable was kept, so return an empty state.
     if (!is_array($state))
     {
         return array();
@@ -1257,6 +1297,7 @@ function g2ml_flashSet(string $key, string $value): void
         $_SESSION['_g2ml_flash'] = array();
     }
 
+    // Store the message under its key.
     $_SESSION['_g2ml_flash'][$key] = $value;
 }
 
@@ -1273,6 +1314,7 @@ function g2ml_flashTake(string $key): string
         return '';
     }
 
+    // Read the message and remove it, so it is shown only once.
     $value = $_SESSION['_g2ml_flash'][$key];
     unset($_SESSION['_g2ml_flash'][$key]);
 

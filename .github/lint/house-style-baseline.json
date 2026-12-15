@@ -2,7 +2,7 @@
     "note": "House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline",
     "rulesVersion": 2,
     "rulesNote": "Version 2: inline HTML is split per line, so each block of a page template is its own group; groups of declare/use/require, a lone final return and lone closers are exempt; scripts/ is scanned; anonymous class members are not statements. Version 1 was the first set of comment rules (#336 P0).",
-    "total": 17395,
+    "total": 17037,
     "files": {
         "tests/bootstrap.php": {
             "HouseStyle.Comments.GroupComment.Missing": 22
@@ -1097,10 +1097,6 @@
             "HouseStyle.Comments.GroupComment.Missing": 84,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
         },
-        "web/_functions/api_auth.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 73,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 6
-        },
         "web/_functions/api_ratelimit.php": {
             "HouseStyle.Comments.GroupComment.Missing": 22,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
@@ -1108,10 +1104,6 @@
         "web/_functions/api_response.php": {
             "HouseStyle.Comments.GroupComment.Missing": 26,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/_functions/auth.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 62,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 20
         },
         "web/_functions/avatar.php": {
             "HouseStyle.Comments.GroupComment.Missing": 30,
@@ -1148,10 +1140,6 @@
         "web/_functions/db_query.php": {
             "HouseStyle.Comments.GroupComment.Missing": 43,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/_functions/debug_access.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 9,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
         },
         "web/_functions/display.php": {
             "HouseStyle.Comments.GroupComment.Missing": 3
@@ -1223,21 +1211,9 @@
             "HouseStyle.Comments.GroupComment.Missing": 107,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 24
         },
-        "web/_functions/request_input.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 8,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
-        },
         "web/_functions/router.php": {
             "HouseStyle.Comments.GroupComment.Missing": 6,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
-        },
-        "web/_functions/security.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 151,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
-        },
-        "web/_functions/session.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 18,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 3
         },
         "web/_functions/setup/backup.php": {
             "HouseStyle.Comments.GroupComment.Missing": 47

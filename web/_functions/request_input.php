@@ -44,7 +44,16 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -73,12 +82,14 @@ function g2ml_textOnlyValues(array $values, array $listFields = []): array
 {
     $replaced = [];
 
+    // Go through every value; a list field is cleaned to a list of text, any other list becomes empty text.
     foreach ($values as $name => $value)
     {
         if (in_array((string) $name, $listFields, true))
         {
             $entries = [];
 
+            // Keep only the text entries of a list field; anything else in it is dropped.
             if (is_array($value))
             {
                 foreach ($value as $entryName => $entry)
@@ -90,6 +101,7 @@ function g2ml_textOnlyValues(array $values, array $listFields = []): array
                 }
             }
 
+            // Replace the original value with the cleaned list.
             $values[$name] = $entries;
         }
         elseif (is_array($value))
@@ -112,14 +124,18 @@ function g2ml_normaliseRequestInput(): void
     $query = g2ml_textOnlyValues($_GET);
     $_GET  = $query['values'];
 
+    // Remember which query names were lists, for the places that must refuse them.
     $GLOBALS['_g2ml_list_query_names'] = $query['replaced'];
 
+    // Clean the POST values; the named fields are allowed to be lists.
     $form  = g2ml_textOnlyValues($_POST, G2ML_LIST_POST_FIELDS);
     $_POST = $form['values'];
 
+    // Clean the combined request values the same way.
     $combined = g2ml_textOnlyValues($_REQUEST, G2ML_LIST_POST_FIELDS);
     $_REQUEST = $combined['values'];
 
+    // A cookie can only hold text, so remove any that arrived as a list.
     foreach ($_COOKIE as $name => $value)
     {
         if (is_array($value))
@@ -128,6 +144,7 @@ function g2ml_normaliseRequestInput(): void
         }
     }
 
+    // An upload entry must have a single name; remove any that does not.
     foreach ($_FILES as $name => $entry)
     {
         if (!isset($entry['name']) || is_array($entry['name']))
@@ -146,5 +163,13 @@ function g2ml_normaliseRequestInput(): void
  */
 function g2ml_queryValueWasList(string $name): bool
 {
-    return in_array($name, $GLOBALS['_g2ml_list_query_names'] ?? [], true);
+    if (isset($GLOBALS['_g2ml_list_query_names'])) // Some query names were recorded as lists.
+    {
+        $listQueryNames = $GLOBALS['_g2ml_list_query_names']; // Use that record.
+    }
+    else // None recorded.
+    {
+        $listQueryNames = []; // An empty list.
+    }
+    return in_array($name, $listQueryNames, true); // True when this name was one of them.
 }

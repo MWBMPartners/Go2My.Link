@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   style completely (D-053, D-156): no `??` (36 gone), no `match` (6 gone), no `fn` arrow (1 gone), a comment above every
   function, and a comment on every group of lines (119 added). The behaviour is meant to be exactly the same. The saved
   house-style list went down from 18,328 to 18,167.
+- 🔄 Piece 3a: `auth.php`, `session.php`, `security.php`, `request_input.php`, `api_auth.php` and `debug_access.php` now
+  follow the house style completely (D-053, D-156): no `??` (37 gone) and a comment on every group of lines (321
+  added). Function comments and file headers were already there. The behaviour is meant to be exactly the same. The
+  saved house-style list went down from 17,395 to 17,037.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

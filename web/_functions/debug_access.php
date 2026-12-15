@@ -37,7 +37,16 @@
 // ============================================================================
 // Compares the real resolved paths, not just the file names (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -71,16 +80,19 @@ function g2ml_signedInGlobalAdminUID(): int
         return 0;
     }
 
+    // Without a session token there is no database session to check, so refuse.
     if (!isset($_SESSION['session_token']) || !is_string($_SESSION['session_token']) || $_SESSION['session_token'] === '')
     {
         return 0;
     }
 
+    // Without the database helper the check cannot be made, so refuse.
     if (!function_exists('dbSelectOne'))
     {
         return 0;
     }
 
+    // Keep the user number as a whole number for the query and the comparison below.
     $sessionUserUID = (int) $_SESSION['user_uid'];
 
     try
@@ -108,6 +120,7 @@ function g2ml_signedInGlobalAdminUID(): int
         return 0;
     }
 
+    // The database must return the same user as the session claims; anything else is a refusal.
     if (!is_array($row) || !isset($row['userUID']) || (int) $row['userUID'] !== $sessionUserUID)
     {
         return 0;
@@ -148,13 +161,16 @@ function g2ml_applyDebugMode(string $environment, mixed $debugParameter): void
 {
     $adminUID = 0;
 
+    // Only look up who the visitor is when debug output is wanted at all.
     if (g2ml_debugWanted($environment, $debugParameter))
     {
         $adminUID = g2ml_signedInGlobalAdminUID();
     }
 
+    // Remember who was approved (0 for nobody), so printing can be re-checked later.
     $GLOBALS['_g2ml_debug_user_uid'] = $adminUID;
 
+    // Debug mode is on only when a global administrator was found.
     define('G2ML_DEBUG', $adminUID > 0);
 
     if ($adminUID > 0 && function_exists('ini_set'))
@@ -181,12 +197,30 @@ function g2ml_debugOutputAllowed(): bool
         return false;
     }
 
-    $adminUID = (int) ($GLOBALS['_g2ml_debug_user_uid'] ?? 0);
+    if (isset($GLOBALS['_g2ml_debug_user_uid'])) // An administrator number was recorded at the start of the request.
+    {
+        $recordedAdminUID = $GLOBALS['_g2ml_debug_user_uid']; // Use it.
+    }
+    else // None recorded.
+    {
+        $recordedAdminUID = 0; // Zero means nobody.
+    }
+    $adminUID = (int) $recordedAdminUID; // Always a whole number.
 
+    // No recorded administrator means debug output is not allowed.
     if ($adminUID <= 0)
     {
         return false;
     }
 
-    return ((int) ($_SESSION['user_uid'] ?? 0) === $adminUID);
+    if (isset($_SESSION['user_uid'])) // A user is signed in.
+    {
+        $sessionUserUID = $_SESSION['user_uid']; // Use their number.
+    }
+    else // Nobody signed in.
+    {
+        $sessionUserUID = 0; // Zero means nobody.
+    }
+
+    return ((int) $sessionUserUID === $adminUID);
 }

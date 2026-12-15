@@ -41,7 +41,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -142,6 +151,7 @@ function g2ml_encrypt(#[\SensitiveParameter] string $plaintext, #[\SensitivePara
         16                // 16-byte authentication tag
     );
 
+    // The encryption failed: log it and report failure.
     if ($ciphertext === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: openssl_encrypt failed: ' . openssl_error_string());
@@ -175,6 +185,7 @@ function g2ml_decrypt(string $encrypted, #[\SensitiveParameter] ?string $key = n
         $encryptionKey = '';
     }
 
+    // Without a real key nothing can be decrypted, so log it and report failure.
     if ($encryptionKey === '' || $encryptionKey === 'CHANGE_ME_TO_A_64_CHAR_HEX_STRING_GENERATED_WITH_RANDOM_BYTES_32')
     {
         g2ml_serverLog('[Go2My.Link] CRITICAL: ENCRYPTION_SALT is not configured. Cannot decrypt.');
@@ -211,6 +222,7 @@ function g2ml_decrypt(string $encrypted, #[\SensitiveParameter] ?string $key = n
         $tag
     );
 
+    // Decryption failed: the key is wrong or the data was changed.
     if ($plaintext === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: openssl_decrypt failed (wrong key or tampered data): ' . openssl_error_string());
@@ -227,10 +239,12 @@ function g2ml_decrypt(string $encrypted, #[\SensitiveParameter] ?string $key = n
         {
             $secondaryKey = ENCRYPTION_KEY_SECONDARY;
 
+            // A usable secondary key is set, so try it.
             if (is_string($secondaryKey) && $secondaryKey !== '' && $secondaryKey !== 'CHANGE_ME_TO_ANOTHER_64_CHAR_HEX_STRING')
             {
                 $derivedSecondaryKey = hex2bin(substr(hash('sha256', $secondaryKey), 0, 64));
 
+                // Decrypt again, this time with the secondary key.
                 $secondaryPlaintext = openssl_decrypt(
                     $ciphertext,
                     'aes-256-gcm',
@@ -240,6 +254,7 @@ function g2ml_decrypt(string $encrypted, #[\SensitiveParameter] ?string $key = n
                     $tag
                 );
 
+                // The secondary key worked, so return its result.
                 if ($secondaryPlaintext !== false)
                 {
                     return $secondaryPlaintext;
@@ -247,6 +262,7 @@ function g2ml_decrypt(string $encrypted, #[\SensitiveParameter] ?string $key = n
             }
         }
 
+        // Neither key worked.
         return false;
     }
 
@@ -428,11 +444,13 @@ function g2ml_csrfLiveTokens(string $formName, int $now): array
         return [];
     }
 
+    // No stored tokens at all, so none are live.
     if (!isset($_SESSION['_csrf_tokens'][$formName]) || !is_array($_SESSION['_csrf_tokens'][$formName]))
     {
         return [];
     }
 
+    // Take the tokens kept for this form name.
     $slot = $_SESSION['_csrf_tokens'][$formName];
 
     // The shape used before #291: one entry, not a list of entries.
@@ -441,8 +459,10 @@ function g2ml_csrfLiveTokens(string $formName, int $now): array
         $slot = [$slot];
     }
 
+    // Collect here only the entries that are still good.
     $liveTokens = [];
 
+    // Check every stored entry; skip any that is broken or expired.
     foreach ($slot as $entry)
     {
         if (!is_array($entry))
@@ -450,11 +470,13 @@ function g2ml_csrfLiveTokens(string $formName, int $now): array
             continue;
         }
 
+        // The entry must hold a non-empty text token.
         if (!isset($entry['token']) || !is_string($entry['token']) || $entry['token'] === '')
         {
             continue;
         }
 
+        // The entry must hold a whole-number expiry time.
         if (!isset($entry['expires']) || !is_int($entry['expires']))
         {
             continue;
@@ -467,6 +489,7 @@ function g2ml_csrfLiveTokens(string $formName, int $now): array
             continue;
         }
 
+        // Keep the entry in the clean shape.
         $liveTokens[] = [
             'token'   => $entry['token'],
             'expires' => $entry['expires'],
@@ -489,12 +512,14 @@ function g2ml_csrfStoreTokens(string $formName, array $tokens): void
         $_SESSION['_csrf_tokens'] = [];
     }
 
+    // Nothing left to keep, so remove the form name from the session.
     if (count($tokens) === 0)
     {
         unset($_SESSION['_csrf_tokens'][$formName]);
         return;
     }
 
+    // Keep the tokens as a plain numbered list.
     $_SESSION['_csrf_tokens'][$formName] = array_values($tokens);
 }
 
@@ -521,6 +546,7 @@ function g2ml_pruneCSRFTokens(?int $now = null): void
         $now = time();
     }
 
+    // The store is missing or damaged, so start it empty and stop.
     if (!isset($_SESSION['_csrf_tokens']) || !is_array($_SESSION['_csrf_tokens']))
     {
         $_SESSION['_csrf_tokens'] = [];
@@ -531,11 +557,13 @@ function g2ml_pruneCSRFTokens(?int $now = null): void
     $liveStore   = [];
     $totalTokens = 0;
 
+    // Look at every form name and keep only its live tokens.
     foreach (array_keys($_SESSION['_csrf_tokens']) as $formName)
     {
         $formName   = (string) $formName;
         $liveTokens = g2ml_csrfLiveTokens($formName, $now);
 
+        // Keep a form name only when it still has live tokens, and count them.
         if (count($liveTokens) > 0)
         {
             $liveStore[$formName] = $liveTokens;
@@ -548,6 +576,7 @@ function g2ml_pruneCSRFTokens(?int $now = null): void
     {
         $everyToken = [];
 
+        // List every token with its place and expiry time, so the earliest can be found.
         foreach ($liveStore as $formName => $liveTokens)
         {
             foreach ($liveTokens as $position => $entry)
@@ -567,14 +596,17 @@ function g2ml_pruneCSRFTokens(?int $now = null): void
             return $left['expires'] <=> $right['expires'];
         });
 
+        // How many tokens must go to get back to the limit.
         $dropCount = $totalTokens - G2ML_CSRF_MAX_STORED_TOKENS;
 
+        // Drop the tokens that would expire soonest.
         for ($index = 0; $index < $dropCount; $index++)
         {
             $dropped = $everyToken[$index];
             unset($liveStore[$dropped['formName']][$dropped['position']]);
         }
 
+        // Remove form names left empty, and renumber the rest.
         foreach (array_keys($liveStore) as $formName)
         {
             if (count($liveStore[$formName]) === 0)
@@ -588,6 +620,7 @@ function g2ml_pruneCSRFTokens(?int $now = null): void
         }
     }
 
+    // Replace the stored tokens with the cleaned set.
     $_SESSION['_csrf_tokens'] = $liveStore;
 }
 
@@ -647,18 +680,21 @@ function g2ml_generateCSRFToken(string $formName = 'default', ?int $lifetime = n
     // 📖 Reference: https://www.php.net/manual/en/language.variables.scope.php#language.variables.scope.static
     static $storeTidiedThisRequest = false;
 
+    // Tidy the store the first time a token is made in this request.
     if ($storeTidiedThisRequest === false)
     {
         g2ml_pruneCSRFTokens();
         $storeTidiedThisRequest = true;
     }
 
+    // Read the clock once, so the expiry time is worked out from it.
     $now = time();
 
     // Generate a cryptographically secure random token
     // 📖 Reference: https://www.php.net/manual/en/function.bin2hex.php
     $token = bin2hex(random_bytes(32));
 
+    // Add the new token with its expiry time to the live ones.
     $tokens   = g2ml_csrfLiveTokens($formName, $now);
     $tokens[] = [
         'token'   => $token,
@@ -672,6 +708,7 @@ function g2ml_generateCSRFToken(string $formName = 'default', ?int $lifetime = n
         $tokens = array_slice($tokens, count($tokens) - G2ML_CSRF_TOKENS_PER_FORM);
     }
 
+    // Save the tokens.
     g2ml_csrfStoreTokens($formName, $tokens);
 
     return $token;
@@ -704,6 +741,7 @@ function g2ml_validateCSRFToken(string $token, string $formName = 'default'): bo
         return false;
     }
 
+    // Get the live tokens for this form; the loop below sets the answer.
     $liveTokens = g2ml_csrfLiveTokens($formName, time());
     $isValid    = false;
     $keptTokens = [];
@@ -875,13 +913,16 @@ function g2ml_csrfLiveResults(string $formName, int $now): array
         return [];
     }
 
+    // No stored results for this form name.
     if (!isset($_SESSION['_csrf_results'][$formName]) || !is_array($_SESSION['_csrf_results'][$formName]))
     {
         return [];
     }
 
+    // Collect here only the results that are still good.
     $liveResults = [];
 
+    // Check every stored result; skip any that is broken or expired.
     foreach ($_SESSION['_csrf_results'][$formName] as $entry)
     {
         if (!is_array($entry))
@@ -889,21 +930,25 @@ function g2ml_csrfLiveResults(string $formName, int $now): array
             continue;
         }
 
+        // The result must have all three parts.
         if (!isset($entry['lookup'], $entry['sealed'], $entry['expires']))
         {
             continue;
         }
 
+        // The parts must have the right types.
         if (!is_string($entry['lookup']) || !is_string($entry['sealed']) || !is_int($entry['expires']))
         {
             continue;
         }
 
+        // An expired result is dropped.
         if ($entry['expires'] < $now)
         {
             continue;
         }
 
+        // Keep the result in the clean shape.
         $liveResults[] = [
             'lookup'  => $entry['lookup'],
             'sealed'  => $entry['sealed'],
@@ -927,12 +972,14 @@ function g2ml_csrfStoreResults(string $formName, array $results): void
         $_SESSION['_csrf_results'] = [];
     }
 
+    // Nothing left to keep, so remove the form name from the session.
     if (count($results) === 0)
     {
         unset($_SESSION['_csrf_results'][$formName]);
         return;
     }
 
+    // Keep the results as a plain numbered list.
     $_SESSION['_csrf_results'][$formName] = array_values($results);
 }
 
@@ -958,13 +1005,16 @@ function g2ml_csrfRememberResult(string $token, string $formName, string $owner,
         return false;
     }
 
+    // Encrypt the result with a key made from the token, the form and the owner.
     $sealed = g2ml_encrypt($result, g2ml_csrfResultKey($token, $formName, $owner));
 
+    // Encryption failed, so nothing is remembered.
     if ($sealed === false)
     {
         return false;
     }
 
+    // Add the sealed result to the live ones, with its lookup code and expiry time.
     $now       = time();
     $results   = g2ml_csrfLiveResults($formName, $now);
     $results[] = [
@@ -973,11 +1023,13 @@ function g2ml_csrfRememberResult(string $token, string $formName, string $owner,
         'expires' => $now + $lifetime,
     ];
 
+    // Keep only the newest few results for this form.
     if (count($results) > G2ML_CSRF_RESULTS_PER_FORM)
     {
         $results = array_slice($results, count($results) - G2ML_CSRF_RESULTS_PER_FORM);
     }
 
+    // Save the results.
     g2ml_csrfStoreResults($formName, $results);
 
     return true;
@@ -1004,10 +1056,12 @@ function g2ml_csrfRecallResult(string $token, string $formName, string $owner): 
         return null;
     }
 
+    // Find the sealed result that matches this token, form and owner.
     $results = g2ml_csrfLiveResults($formName, time());
     $lookup  = g2ml_csrfResultLookup($token, $formName, $owner);
     $sealed  = null;
 
+    // Compare every entry in the same way, so the time taken shows nothing.
     foreach ($results as $entry)
     {
         if (hash_equals($entry['lookup'], $lookup))
@@ -1019,13 +1073,16 @@ function g2ml_csrfRecallResult(string $token, string $formName, string $owner): 
     // Writing back drops any expired results for this form name.
     g2ml_csrfStoreResults($formName, $results);
 
+    // Nothing matched.
     if ($sealed === null)
     {
         return null;
     }
 
+    // Decrypt the result with the same key it was sealed with.
     $result = g2ml_decrypt($sealed, g2ml_csrfResultKey($token, $formName, $owner));
 
+    // Decryption failed, so there is nothing to show.
     if ($result === false)
     {
         return null;
@@ -1083,54 +1140,67 @@ function g2ml_safeSameHostReturnPath(?string $referer, string $currentHost): str
         return '/';
     }
 
+    // Split the address into its parts.
     $parts = parse_url($referer);
 
+    // Not a usable address, so fall back to the home path.
     if (!is_array($parts))
     {
         return '/';
     }
 
+    // The address must have both a scheme and a host.
     if (!isset($parts['scheme'], $parts['host']))
     {
         return '/';
     }
 
+    // Read the scheme in lower case.
     $scheme = strtolower($parts['scheme']);
 
+    // Only http and https addresses count.
     if ($scheme !== 'http' && $scheme !== 'https')
     {
         return '/';
     }
 
+    // An address with a user name or password is refused.
     if (isset($parts['user']) || isset($parts['pass']))
     {
         return '/';
     }
 
+    // The host of the page it came from, in lower case.
     $refererAuthority = strtolower($parts['host']);
 
+    // Add the port when there is one, as the current host may carry it.
     if (isset($parts['port']))
     {
         $refererAuthority .= ':' . $parts['port'];
     }
 
+    // A different host or port means it is not this site.
     if (!hash_equals(strtolower($currentHost), $refererAuthority))
     {
         return '/';
     }
 
+    // Start from the home path and use the path of the address when it has one.
     $path = '/';
 
+    // Take the path of the address.
     if (isset($parts['path']))
     {
         $path = $parts['path'];
     }
 
+    // The path must start with one slash and not two.
     if (!str_starts_with($path, '/') || str_starts_with($path, '//'))
     {
         return '/';
     }
 
+    // Keep the query part of the address.
     if (isset($parts['query']) && $parts['query'] !== '')
     {
         $path .= '?' . $parts['query'];
@@ -1301,6 +1371,7 @@ function g2ml_words(string $key, string $fallback, array $replacements = []): st
         return __($key, $replacements);
     }
 
+    // Put each value in place of its {name} marker.
     foreach ($replacements as $name => $value)
     {
         $fallback = str_replace('{' . $name . '}', (string) $value, $fallback);
@@ -1359,6 +1430,7 @@ function g2ml_sanitiseURL(?string $url): string|false
         return false;
     }
 
+    // Take off spaces at the start and end.
     $trimmed = trim($url);
 
     // Non-English letters or a space: convert to ASCII first (or refuse).
@@ -1369,13 +1441,16 @@ function g2ml_sanitiseURL(?string $url): string|false
             return false;
         }
 
+        // Convert the address to plain ASCII.
         $converted = g2ml_urlToAscii($trimmed);
 
+        // It could not be converted, so refuse.
         if ($converted === false)
         {
             return false;
         }
 
+        // Carry on with the converted address.
         $trimmed = $converted;
     }
 
@@ -1393,6 +1468,7 @@ function g2ml_sanitiseURL(?string $url): string|false
     // Only allow http and https schemes
     $scheme = parse_url($sanitised, PHP_URL_SCHEME);
 
+    // Refuse any scheme other than http or https.
     if ($scheme !== null && !in_array(strtolower($scheme), ['http', 'https'], true))
     {
         return false;
@@ -1440,6 +1516,7 @@ function g2ml_urlParserMode(): string
         return 'legacy';
     }
 
+    // PHP has the browser-style parser.
     if (class_exists('Uri\\WhatWg\\Url', false))
     {
         return 'uri-ext';
@@ -1459,18 +1536,22 @@ function g2ml_urlHostEndsInNumber(string $host): bool
 {
     $labels = explode('.', $host);
 
+    // Ignore one trailing dot.
     if (count($labels) > 1 && end($labels) === '')
     {
         array_pop($labels);
     }
 
+    // Look at the last label of the host.
     $last = end($labels);
 
+    // An empty last label cannot be a number.
     if ($last === '' || $last === false)
     {
         return false;
     }
 
+    // All digits means the host ends in a number.
     if (preg_match('/^[0-9]+$/', $last) === 1)
     {
         return true;
@@ -1490,11 +1571,13 @@ function g2ml_urlHostShapeProblem(string $sanitisedURL): string
 {
     $host = parse_url($sanitisedURL, PHP_URL_HOST);
 
+    // No host to check, so there is no problem to report.
     if (!is_string($host) || $host === '')
     {
         return '';
     }
 
+    // An IPv6 host is written in square brackets.
     $isIPv6 = ($host[0] === '[');
 
     // Rule 1: a host that ends in a number must be a normal dotted IPv4 address.
@@ -1512,17 +1595,21 @@ function g2ml_urlHostShapeProblem(string $sanitisedURL): string
         $authority = $matches[1];
         $atSign    = strrpos($authority, '@');
 
+        // Drop everything up to the last @ (any user name and password).
         if ($atSign !== false)
         {
             $authority = substr($authority, $atSign + 1);
         }
 
+        // Whatever follows the host in the authority part, such as a port.
         $afterHost = '';
 
+        // For an IPv6 host, take the text after the closing bracket.
         if ($authority !== '' && $authority[0] === '[')
         {
             $close = strpos($authority, ']');
 
+            // There is a closing bracket, so read what follows it.
             if ($close !== false)
             {
                 $afterHost = substr($authority, $close + 1);
@@ -1532,12 +1619,14 @@ function g2ml_urlHostShapeProblem(string $sanitisedURL): string
         {
             $colon = strrpos($authority, ':');
 
+            // For other hosts, take the text from the last colon.
             if ($colon !== false)
             {
                 $afterHost = substr($authority, $colon);
             }
         }
 
+        // What follows the host must be a colon and digits only.
         if ($afterHost !== '' && preg_match('/^:[0-9]*$/', $afterHost) !== 1)
         {
             return 'odd_port';
@@ -1556,6 +1645,7 @@ function g2ml_urlHostShapeProblem(string $sanitisedURL): string
                 continue;
             }
 
+            // Without the punycode helpers, or with an invalid label, refuse.
             if (!function_exists('g2ml_punycodeLabelIsValid')
                 || !function_exists('g2ml_punycodeDecode')
                 || !function_exists('g2ml_urlAsciiLabelAlphabetsOk')
@@ -1564,8 +1654,10 @@ function g2ml_urlHostShapeProblem(string $sanitisedURL): string
                 return 'bad_punycode';
             }
 
+            // Turn the label back into letters.
             $decoded = g2ml_punycodeDecode(substr(strtolower($label), 4));
 
+            // The letters must decode and pass the alphabet checks.
             if ($decoded === false || !g2ml_urlAsciiLabelAlphabetsOk($decoded))
             {
                 return 'bad_punycode';
@@ -1596,6 +1688,7 @@ function g2ml_browserSeesSameHost(string $sanitisedURL): bool
     // Url::parse() returns null for a bad address. The constructor would throw.
     $parserClass = 'Uri\\WhatWg\\Url';
 
+    // Ask the parser to read the address; it reports a bad address by throwing here.
     try
     {
         $browserUrl = $parserClass::parse($sanitisedURL);
@@ -1605,24 +1698,29 @@ function g2ml_browserSeesSameHost(string $sanitisedURL): bool
         return false;
     }
 
+    // The parser returned nothing, so it does not accept the address.
     if ($browserUrl === null)
     {
         return false;
     }
 
+    // Compare the host the parser sees with the host PHP sees.
     $browserHost = rtrim(strtolower((string) $browserUrl->getAsciiHost()), '.');
     $phpHost     = rtrim(strtolower((string) parse_url($sanitisedURL, PHP_URL_HOST)), '.');
 
+    // Both read the same host.
     if ($browserHost === $phpHost)
     {
         return true;
     }
 
+    // Compare two IPv6 hosts by their values, as they can be written in different ways.
     if (str_starts_with($browserHost, '[') && str_starts_with($phpHost, '['))
     {
         $browserBytes = @inet_pton(trim($browserHost, '[]'));
         $phpBytes     = @inet_pton(trim($phpHost, '[]'));
 
+        // For IPv6 the two spellings are equal when their packed bytes are equal.
         return $browserBytes !== false && $browserBytes === $phpBytes;
     }
 
@@ -1643,18 +1741,22 @@ function g2ml_destinationProblem(string $url): ?string
 {
     $sanitised = g2ml_sanitiseURL($url);
 
+    // Not a valid address at all.
     if ($sanitised === false)
     {
         return 'not_valid';
     }
 
+    // Run the plain-PHP host checks.
     $shapeProblem = g2ml_urlHostShapeProblem($sanitised);
 
+    // One of them found a problem, so report it.
     if ($shapeProblem !== '')
     {
         return $shapeProblem;
     }
 
+    // The browser-style parser must agree on the host.
     if (g2ml_urlParserMode() === 'uri-ext' && !g2ml_browserSeesSameHost($sanitised))
     {
         return 'browser_host';
@@ -1705,11 +1807,13 @@ function g2ml_isCanonicalIPv4Literal(string $host): bool
 {
     $octets = explode('.', $host);
 
+    // A dotted-quad has exactly four parts.
     if (count($octets) !== 4)
     {
         return false;
     }
 
+    // Every part must be written the plain way and be at most 255.
     foreach ($octets as $octet)
     {
         if (preg_match('/^(0|[1-9][0-9]{0,2})$/', $octet) !== 1)
@@ -1717,6 +1821,7 @@ function g2ml_isCanonicalIPv4Literal(string $host): bool
             return false;
         }
 
+        // No part may be above 255.
         if ((int) $octet > 255)
         {
             return false;
@@ -1748,11 +1853,13 @@ function g2ml_isPrivateOrReservedIp(string $ip): bool
 {
     $ip = trim($ip);
 
+    // An empty value is treated as unsafe.
     if ($ip === '')
     {
         return true;
     }
 
+    // Turn the text into its packed bytes, which fails for anything that is not an address.
     $packed = @inet_pton($ip);
 
     if ($packed === false)
@@ -1791,6 +1898,7 @@ function g2ml_isPrivateOrReservedIp(string $ip): bool
             '240.0.0.0/4',      // reserved (incl. 255.255.255.255 broadcast)
         ];
 
+        // Refuse an address inside any always-blocked range.
         foreach ($alwaysBlockedV4 as $range)
         {
             if (g2ml_ipInRange($ip, $range) === true)
@@ -1799,12 +1907,14 @@ function g2ml_isPrivateOrReservedIp(string $ip): bool
             }
         }
 
+        // Ranges for private networks, which the caller may allow.
         $privateV4 = [
             '10.0.0.0/8',
             '172.16.0.0/12',
             '192.168.0.0/16',
         ];
 
+        // Report private addresses as private.
         foreach ($privateV4 as $range)
         {
             if (g2ml_ipInRange($ip, $range) === true)
@@ -1813,6 +1923,7 @@ function g2ml_isPrivateOrReservedIp(string $ip): bool
             }
         }
 
+        // An ordinary public address.
         return false;
     }
 
@@ -1826,11 +1937,13 @@ function g2ml_isPrivateOrReservedIp(string $ip): bool
     {
         $embedded = inet_ntop(substr($packed, 12, 4));
 
+        // Classify the embedded IPv4 address in the same way.
         if ($embedded !== false)
         {
             return g2ml_isPrivateOrReservedIp($embedded);
         }
 
+        // The embedded address could not be read, so treat it as unsafe.
         return true;
     }
 
@@ -1841,6 +1954,7 @@ function g2ml_isPrivateOrReservedIp(string $ip): bool
         'ff00::/8',   // multicast
     ];
 
+    // Refuse an address inside any always-blocked IPv6 range.
     foreach ($alwaysBlockedV6 as $range)
     {
         if (g2ml_ipInRange($ip, $range) === true)
@@ -1881,6 +1995,7 @@ function g2ml_privateDestinationsAllowed(): bool
     // The default of '0' keeps us closed unless the operator opts in.
     $value = getSetting('redirect.allow_private_destinations', '0');
 
+    // The operator switched private destinations on.
     if ($value === true || $value === 1 || $value === '1')
     {
         return true;
@@ -1953,11 +2068,13 @@ function g2ml_resolveAllowedDestinationIps(string $url): array|false
 {
     $url = trim($url);
 
+    // An empty address is not allowed.
     if ($url === '')
     {
         return false;
     }
 
+    // Split the address into its parts.
     $parts = parse_url($url);
 
     // parse_url() only ever returns array|false, so once false is
@@ -1974,8 +2091,10 @@ function g2ml_resolveAllowedDestinationIps(string $url): array|false
         return false;
     }
 
+    // Only http and https addresses are allowed.
     $scheme = strtolower($parts['scheme']);
 
+    // Refuse any other scheme.
     if ($scheme !== 'http' && $scheme !== 'https')
     {
         return false;
@@ -1987,11 +2106,13 @@ function g2ml_resolveAllowedDestinationIps(string $url): array|false
         return false;
     }
 
+    // There must be a host.
     if (!isset($parts['host']) || $parts['host'] === '')
     {
         return false;
     }
 
+    // Take the host to be checked.
     $host = $parts['host'];
 
     // A bracketed IPv6 literal arrives as "[::1]" from some inputs; strip the
@@ -2001,6 +2122,7 @@ function g2ml_resolveAllowedDestinationIps(string $url): array|false
         $host = substr($host, 1, -1);
     }
 
+    // Find out whether the operator allows private destinations.
     $allowPrivate = g2ml_privateDestinationsAllowed();
 
     // ------------------------------------------------------------------------
@@ -2008,6 +2130,7 @@ function g2ml_resolveAllowedDestinationIps(string $url): array|false
     // ------------------------------------------------------------------------
     $candidateIPs = [];
 
+    // Work out whether the host is an IP address or a name.
     $packedHost = @inet_pton($host);
 
     // If the host is itself an IP literal, check it directly (no DNS).
@@ -2033,6 +2156,7 @@ function g2ml_resolveAllowedDestinationIps(string $url): array|false
         // Resolve A records (IPv4).
         $ipv4 = @gethostbynamel($host);
 
+        // Add each IPv4 address found.
         if (is_array($ipv4))
         {
             foreach ($ipv4 as $address)
@@ -2046,6 +2170,7 @@ function g2ml_resolveAllowedDestinationIps(string $url): array|false
         {
             $aaaa = @dns_get_record($host, DNS_AAAA);
 
+            // Add each IPv6 address found.
             if (is_array($aaaa))
             {
                 foreach ($aaaa as $record)
@@ -2080,6 +2205,7 @@ function g2ml_resolveAllowedDestinationIps(string $url): array|false
                 continue;
             }
 
+            // A private address that may not be unblocked: refuse the destination.
             return false;
         }
     }
@@ -2102,13 +2228,16 @@ function g2ml_ipIsPrivateButOverridable(string $ip): bool
 {
     $ip = trim($ip);
 
+    // An empty value is not an overridable address.
     if ($ip === '')
     {
         return false;
     }
 
+    // Turn the text into its packed bytes, which fails for anything that is not an address.
     $packed = @inet_pton($ip);
 
+    // Not an address at all.
     if ($packed === false)
     {
         return false;
@@ -2121,15 +2250,18 @@ function g2ml_ipIsPrivateButOverridable(string $ip): bool
         {
             $embedded = inet_ntop(substr($packed, 12, 4));
 
+            // Classify the embedded IPv4 address in the same way.
             if ($embedded !== false)
             {
                 return g2ml_ipIsPrivateButOverridable($embedded);
             }
 
+            // The embedded address could not be read.
             return false;
         }
     }
 
+    // The private ranges the setting may unblock.
     $overridable = [
         '10.0.0.0/8',
         '172.16.0.0/12',
@@ -2137,6 +2269,7 @@ function g2ml_ipIsPrivateButOverridable(string $ip): bool
         'fc00::/7',
     ];
 
+    // True when the address is inside one of them.
     foreach ($overridable as $range)
     {
         if (g2ml_ipInRange($ip, $range) === true)
@@ -2163,8 +2296,10 @@ function g2ml_sanitiseEmail(?string $email): string|false
         return false;
     }
 
+    // Remove characters an email address cannot hold.
     $sanitised = filter_var(trim($email), FILTER_SANITIZE_EMAIL);
 
+    // Refuse a value that is still not a valid email address.
     if (filter_var($sanitised, FILTER_VALIDATE_EMAIL) === false)
     {
         return false;
@@ -2192,6 +2327,7 @@ function g2ml_ipInRange(string $ip, string $range): bool
     $ip    = trim($ip);
     $range = trim($range);
 
+    // An empty address or range never matches.
     if ($ip === '' || $range === '')
     {
         return false;
@@ -2203,11 +2339,13 @@ function g2ml_ipInRange(string $ip, string $range): bool
         $packedIp    = @inet_pton($ip);
         $packedRange = @inet_pton($range);
 
+        // Either side is not a valid address, so there is no match.
         if ($packedIp === false || $packedRange === false)
         {
             return false;
         }
 
+        // Equal packed bytes mean the same address.
         return hash_equals($packedRange, $packedIp);
     }
 
@@ -2216,14 +2354,17 @@ function g2ml_ipInRange(string $ip, string $range): bool
     $subnet = $parts[0];
     $prefixText = $parts[1];
 
+    // The prefix must be a whole number.
     if ($prefixText === '' || !ctype_digit($prefixText))
     {
         return false;
     }
 
+    // Turn both sides into packed bytes.
     $packedIp     = @inet_pton($ip);
     $packedSubnet = @inet_pton($subnet);
 
+    // Either side is not a valid address, so there is no match.
     if ($packedIp === false || $packedSubnet === false)
     {
         return false;
@@ -2235,9 +2376,11 @@ function g2ml_ipInRange(string $ip, string $range): bool
         return false;
     }
 
+    // The prefix length in bits, and the most the address family allows.
     $prefixBits = (int) $prefixText;
     $maxBits    = strlen($packedIp) * 8;
 
+    // A prefix longer than the address is invalid.
     if ($prefixBits < 0 || $prefixBits > $maxBits)
     {
         return false;
@@ -2249,6 +2392,7 @@ function g2ml_ipInRange(string $ip, string $range): bool
         return true;
     }
 
+    // Split the prefix into whole bytes and leftover bits.
     $fullBytes      = intdiv($prefixBits, 8);
     $remainingBits  = $prefixBits % 8;
 
@@ -2268,6 +2412,7 @@ function g2ml_ipInRange(string $ip, string $range): bool
         $ipByte   = ord($packedIp[$fullBytes]) & $mask;
         $netByte  = ord($packedSubnet[$fullBytes]) & $mask;
 
+        // A difference in the partial byte means no match.
         if ($ipByte !== $netByte)
         {
             return false;
@@ -2297,36 +2442,45 @@ function g2ml_isTrustedProxy(string $remoteAddr): bool
         return false;
     }
 
+    // No trusted proxy is configured.
     if (!defined('TRUSTED_PROXIES'))
     {
         return false;
     }
 
+    // Read the configured list of trusted proxies.
     $configuredValue = constant('TRUSTED_PROXIES');
 
+    // The setting must be text.
     if (!is_string($configuredValue))
     {
         return false;
     }
 
+    // Remove spaces around the list.
     $configuredValue = trim($configuredValue);
 
+    // An empty list trusts nobody.
     if ($configuredValue === '')
     {
         return false;
     }
 
+    // The list is separated by commas.
     $entries = explode(',', $configuredValue);
 
+    // Check every entry of the list.
     foreach ($entries as $entry)
     {
         $entry = trim($entry);
 
+        // Skip empty entries.
         if ($entry === '')
         {
             continue;
         }
 
+        // The peer is inside a trusted entry.
         if (g2ml_ipInRange($remoteAddr, $entry) === true)
         {
             return true;
@@ -2363,15 +2517,25 @@ function g2ml_isTrustedProxy(string $remoteAddr): bool
  */
 function g2ml_getClientIP(): string
 {
-    $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
+    if (isset($_SERVER['REMOTE_ADDR'])) // The web server reported the peer address.
+    {
+        $remoteAddr = $_SERVER['REMOTE_ADDR']; // Use it.
+    }
+    else // Not reported.
+    {
+        $remoteAddr = ''; // Start with an empty text.
+    }
 
+    // The value must be text; anything else is treated as empty.
     if (!is_string($remoteAddr))
     {
         $remoteAddr = '';
     }
 
+    // Remove spaces around the address.
     $remoteAddr = trim($remoteAddr);
 
+    // No address given, so use the placeholder.
     if ($remoteAddr === '')
     {
         $remoteAddr = '0.0.0.0';
@@ -2384,8 +2548,16 @@ function g2ml_getClientIP(): string
     }
 
     // REMOTE_ADDR is a configured trusted proxy: we MAY believe X-Forwarded-For.
-    $forwardedHeader = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '';
+    if (isset($_SERVER['HTTP_X_FORWARDED_FOR'])) // The proxy sent a forwarded-for header.
+    {
+        $forwardedHeader = $_SERVER['HTTP_X_FORWARDED_FOR']; // Use it.
+    }
+    else // No such header.
+    {
+        $forwardedHeader = ''; // Start with an empty text.
+    }
 
+    // A usable forwarded-for header: split it into its addresses.
     if (is_string($forwardedHeader) && trim($forwardedHeader) !== '')
     {
         $forwardedIPs = explode(',', $forwardedHeader);
@@ -2397,6 +2569,7 @@ function g2ml_getClientIP(): string
         {
             $candidate = trim($forwardedIPs[$index]);
 
+            // Skip empty entries.
             if ($candidate === '')
             {
                 continue;
@@ -2408,6 +2581,7 @@ function g2ml_getClientIP(): string
                 continue;
             }
 
+            // The first valid address that is not a trusted hop is the client.
             if (filter_var($candidate, FILTER_VALIDATE_IP) !== false)
             {
                 return $candidate;

@@ -48,7 +48,16 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'terms.php';
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -114,8 +123,10 @@ function g2ml_deriveUsernameBase(string $email): string
     $maximumBaseLength   = 50 - $suffixReserveLength;
     $minimumBaseLength   = 3;
 
+    // Find the @ that separates the local part from the domain.
     $atPosition = strpos($email, '@');
 
+    // Keep only the part before the @, or the whole text when there is no @.
     if ($atPosition === false)
     {
         $localPart = $email;
@@ -125,11 +136,13 @@ function g2ml_deriveUsernameBase(string $email): string
         $localPart = substr($email, 0, $atPosition);
     }
 
+    // Use lower case, as usernames are lower case.
     $base = strtolower($localPart);
 
     // Strip every character outside the setup wizard's allowed charset.
     $base = preg_replace('/[^a-z0-9._-]/', '', $base);
 
+    // If the cleaning failed, start from an empty text.
     if ($base === null)
     {
         $base = '';
@@ -139,6 +152,7 @@ function g2ml_deriveUsernameBase(string $email): string
     // local-part such as "a..b---c" does not smuggle in ugly long runs.
     $base = preg_replace('/[._-]{2,}/', '-', $base);
 
+    // If the cleaning failed, start from an empty text.
     if ($base === null)
     {
         $base = '';
@@ -159,6 +173,7 @@ function g2ml_deriveUsernameBase(string $email): string
     // alphanumeric characters until the schema minimum is met.
     $paddingNeeded = $minimumBaseLength - strlen($base);
 
+    // Top up a base that is too short with random characters.
     if ($paddingNeeded > 0)
     {
         $base = $base . substr(bin2hex(random_bytes($paddingNeeded)), 0, $paddingNeeded);
@@ -191,6 +206,7 @@ function g2ml_generateUniqueUsername(string $email): string
     $maximumAvailabilityTries = 5;
     $candidate                = $base;
 
+    // Try a few names; from the second try on, add a random suffix.
     for ($attempt = 1; $attempt <= $maximumAvailabilityTries; $attempt++)
     {
         if ($attempt > 1)
@@ -199,6 +215,7 @@ function g2ml_generateUniqueUsername(string $email): string
             $candidate = $base . '-' . $suffix;
         }
 
+        // Look for a user who already has this name.
         $existing = dbSelectOne(
             "SELECT userUID FROM tblUsers WHERE username = ? LIMIT 1",
             's',
@@ -213,6 +230,7 @@ function g2ml_generateUniqueUsername(string $email): string
             // the authoritative guard against a real collision.
             g2ml_serverLog('[Go2My.Link] WARNING: g2ml_generateUniqueUsername — availability check failed for candidate: ' . $candidate);
 
+            // Use the candidate as a best effort.
             return $candidate;
         }
 
@@ -299,6 +317,7 @@ function registerUser(string $email, string $password, string $firstName, string
     // Validate password strength
     $passwordCheck = validatePasswordStrength($password);
 
+    // Refuse a password that is too weak and say why.
     if (!$passwordCheck['valid'])
     {
         return [
@@ -387,6 +406,7 @@ function registerUser(string $email, string $password, string $firstName, string
     $userUID             = false;
     $username            = '';
 
+    // Try to save the account, picking a new username if the name was just taken.
     for ($attempt = 1; $attempt <= $maxUsernameAttempts; $attempt++)
     {
         $username = g2ml_generateUniqueUsername($email);
@@ -408,25 +428,30 @@ function registerUser(string $email, string $password, string $firstName, string
             [$username, $email, $passwordHash, $firstName, $lastName, $displayName, $verifyTokenHash, $verifyExpiry, $termsVersion]
         );
 
+        // Saved, so stop trying.
         if ($userUID !== false)
         {
             break;
         }
 
+        // A duplicate username: log it and try again with a new name.
         if (dbLastErrno() === $duplicateKeyErrno)
         {
             g2ml_serverLog('[Go2My.Link] WARNING: registerUser — username collision (1062) — username: ' . $username . ', attempt ' . $attempt . ' of ' . $maxUsernameAttempts);
             continue;
         }
 
+        // Any other failure is logged and ends the attempts.
         g2ml_serverLog('[Go2My.Link] ERROR: registerUser — failed to insert user (non-duplicate) for email: ' . $email);
         break;
     }
 
+    // Every attempt failed, so tell the person registration did not work.
     if ($userUID === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: registerUser — failed to insert user for email: ' . $email);
 
+        // Return the same message the person sees.
         return [
             'success' => false,
             'error'   => 'An error occurred during registration. Please try again.',
@@ -524,6 +549,7 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
             }
         }
 
+        // Give the same answer as for a wrong password, so nobody can tell whether the address exists.
         return [
             'success'     => false,
             'error'       => 'Invalid email or password.',
@@ -551,6 +577,7 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
             ]);
         }
 
+        // Refuse, and say how many minutes are left.
         return [
             'success'     => false,
             'error'       => 'Account temporarily locked due to too many failed login attempts. Please try again in ' . ceil($lockCheck['remainingSeconds'] / 60) . ' minute(s).',
@@ -575,6 +602,7 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
             ]);
         }
 
+        // Refuse, because the account is suspended.
         return [
             'success'     => false,
             'error'       => 'This account has been suspended. Please contact support.',
@@ -603,6 +631,7 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
             ]);
         }
 
+        // Refuse with the generic answer, so an inactive account is not revealed.
         return [
             'success'     => false,
             'error'       => 'Invalid email or password.',
@@ -624,12 +653,14 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
             // Lock the account
             $lockedUntil = date('Y-m-d H:i:s', time() + $lockoutSeconds);
 
+            // Lock the account until the lockout time has passed.
             dbUpdate(
                 "UPDATE tblUsers SET failedLoginAttempts = ?, lockedUntil = ? WHERE userUID = ?",
                 'isi',
                 [$newAttempts, $lockedUntil, $user['userUID']]
             );
 
+            // Log the lock-out with the number of attempts.
             logActivity('login', 'account_locked', 403, [
                 'userUID' => $user['userUID'],
                 'logData' => ['email' => $email, 'attempts' => $newAttempts],
@@ -643,12 +674,14 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
                 [$newAttempts, $user['userUID']]
             );
 
+            // Log the failed attempt with the number of attempts so far.
             logActivity('login', 'wrong_password', 401, [
                 'userUID' => $user['userUID'],
                 'logData' => ['email' => $email, 'attempts' => $newAttempts],
             ]);
         }
 
+        // Refuse with the generic answer.
         return [
             'success'     => false,
             'error'       => 'Invalid email or password.',
@@ -688,20 +721,32 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
         ];
     }
 
+    // Work out whether a password reset is forced; a missing flag counts as not forced.
+    if (isset($user['forcePasswordReset'])) // The user row carries the flag.
+    {
+        $forcePasswordResetFlag = $user['forcePasswordReset']; // Use the stored value.
+    }
+    else // The row has no flag.
+    {
+        $forcePasswordResetFlag = 0; // Treat it as not forced.
+    }
+
     // Check if forced password reset is required (e.g., after a breach response)
-    if ((int) ($user['forcePasswordReset'] ?? 0) === 1)
+    if ((int) $forcePasswordResetFlag === 1)
     {
         // Generate a fresh reset token so the user can set a new password
         $token     = g2ml_generateToken(32);
         $tokenHash = hash('sha256', $token);
         $expiry    = date('Y-m-d H:i:s', time() + (int) getSetting('auth.password_reset_expiry', 3600));
 
+        // Save the hash of the new reset token and its expiry time.
         dbUpdate(
             "UPDATE tblUsers SET passwordResetToken = ?, passwordResetExpiry = ? WHERE userUID = ?",
             'ssi',
             [$tokenHash, $expiry, $user['userUID']]
         );
 
+        // Log that a password reset was forced.
         logActivity('login', 'force_password_reset', 403, [
             'userUID' => $user['userUID'],
             'logData' => ['email' => $email],
@@ -719,6 +764,7 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
             $_SESSION['unmailed_reset_hash'] = $tokenHash;
         }
 
+        // Refuse, and tell the page to offer the password reset.
         return [
             'success'            => false,
             'error'              => 'A password reset is required for your account. Please check your email or use the link below.',
@@ -729,8 +775,17 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
     }
 
     // Reset failed login attempts and update login metadata
-    $ipAddress = g2ml_clientIpOrDefault($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    if (isset($_SERVER['REMOTE_ADDR'])) // The web server reported the visitor's address.
+    {
+        $remoteAddress = $_SERVER['REMOTE_ADDR']; // Use it.
+    }
+    else // Not reported.
+    {
+        $remoteAddress = '0.0.0.0'; // Fall back to the placeholder address.
+    }
+    $ipAddress = g2ml_clientIpOrDefault($remoteAddress); // Clean the address for storage.
 
+    // Clear the failed attempts and the lock, and record the time and address of this sign-in.
     dbUpdate(
         "UPDATE tblUsers SET failedLoginAttempts = 0, lockedUntil = NULL, lastLoginAt = NOW(), lastLoginIP = ? WHERE userUID = ?",
         'si',
@@ -743,6 +798,7 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
     {
         $newHash = g2ml_hashPassword($password);
 
+        // Save the password under the newer algorithm.
         dbUpdate(
             "UPDATE tblUsers SET passwordHash = ? WHERE userUID = ?",
             'si',
@@ -760,10 +816,12 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
     // cookie (D-100), and its length follows the role (D-099, D-101).
     $sessionToken = createUserSession((int) $user['userUID'], $staysSignedIn, (string) $user['role']);
 
+    // No session could be made, so log it and refuse.
     if ($sessionToken === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: loginUser — createUserSession failed for userUID: ' . $user['userUID']);
 
+        // Refuse with a message the person can understand.
         return [
             'success'     => false,
             'error'       => 'An error occurred during login. Please try again.',
@@ -810,7 +868,14 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
  */
 function logoutUser(): void
 {
-    $userUID = $_SESSION['user_uid'] ?? null;
+    if (isset($_SESSION['user_uid'])) // A user is signed in.
+    {
+        $userUID = $_SESSION['user_uid']; // Remember who, for the activity log.
+    }
+    else // Nobody is signed in.
+    {
+        $userUID = null; // No user to log.
+    }
 
     // The display choice in use, to keep for the rest of the visit (#354).
     $keptDisplay = null;
@@ -972,18 +1037,110 @@ function getCurrentUser(): ?array
         return null;
     }
 
+    // Read each session value, falling back to a safe default when it is missing.
+    if (isset($_SESSION['user_email'])) // The session holds the email value.
+    {
+        $currentEmail = $_SESSION['user_email']; // Use it.
+    }
+    else // The session has none.
+    {
+        $currentEmail = ''; // Fall back to the default.
+    }
+
+    if (isset($_SESSION['user_display_name'])) // The session holds the displayName value.
+    {
+        $currentDisplayName = $_SESSION['user_display_name']; // Use it.
+    }
+    else // The session has none.
+    {
+        $currentDisplayName = ''; // Fall back to the default.
+    }
+
+    if (isset($_SESSION['user_first_name'])) // The session holds the firstName value.
+    {
+        $currentFirstName = $_SESSION['user_first_name']; // Use it.
+    }
+    else // The session has none.
+    {
+        $currentFirstName = ''; // Fall back to the default.
+    }
+
+    if (isset($_SESSION['user_last_name'])) // The session holds the lastName value.
+    {
+        $currentLastName = $_SESSION['user_last_name']; // Use it.
+    }
+    else // The session has none.
+    {
+        $currentLastName = ''; // Fall back to the default.
+    }
+
+    if (isset($_SESSION['user_role'])) // The session holds the role value.
+    {
+        $currentRole = $_SESSION['user_role']; // Use it.
+    }
+    else // The session has none.
+    {
+        $currentRole = 'User'; // Fall back to the default.
+    }
+
+    if (isset($_SESSION['user_org_handle'])) // The session holds the orgHandle value.
+    {
+        $currentOrgHandle = $_SESSION['user_org_handle']; // Use it.
+    }
+    else // The session has none.
+    {
+        $currentOrgHandle = '[default]'; // Fall back to the default.
+    }
+
+    if (isset($_SESSION['user_avatar'])) // The session holds the avatar value.
+    {
+        $currentAvatar = $_SESSION['user_avatar']; // Use it.
+    }
+    else // The session has none.
+    {
+        $currentAvatar = ''; // Fall back to the default.
+    }
+
+    if (isset($_SESSION['user_timezone'])) // The session holds the timezone value.
+    {
+        $currentTimezone = $_SESSION['user_timezone']; // Use it.
+    }
+    else // The session has none.
+    {
+        $currentTimezone = 'UTC'; // Fall back to the default.
+    }
+
+    if (isset($_SESSION['email_verified'])) // The session holds the emailVerified value.
+    {
+        $currentEmailVerified = $_SESSION['email_verified']; // Use it.
+    }
+    else // The session has none.
+    {
+        $currentEmailVerified = 0; // Fall back to the default.
+    }
+
+    if (isset($_SESSION['user_account_types'])) // The session holds the accountTypes value.
+    {
+        $currentAccountTypes = $_SESSION['user_account_types']; // Use it.
+    }
+    else // The session has none.
+    {
+        $currentAccountTypes = []; // Fall back to the default.
+    }
+
+    // Build the user data array from the values read above.
     return [
         'userUID'       => (int) $_SESSION['user_uid'],
-        'email'         => $_SESSION['user_email'] ?? '',
-        'displayName'   => $_SESSION['user_display_name'] ?? '',
-        'firstName'     => $_SESSION['user_first_name'] ?? '',
-        'lastName'      => $_SESSION['user_last_name'] ?? '',
-        'role'          => $_SESSION['user_role'] ?? 'User',
-        'orgHandle'     => $_SESSION['user_org_handle'] ?? '[default]',
-        'avatar'        => $_SESSION['user_avatar'] ?? '',
-        'timezone'      => $_SESSION['user_timezone'] ?? 'UTC',
-        'emailVerified' => (int) ($_SESSION['email_verified'] ?? 0),
-        'accountTypes'  => $_SESSION['user_account_types'] ?? [],
+        'email'         => $currentEmail,
+        'displayName'   => $currentDisplayName,
+        'firstName'     => $currentFirstName,
+        'lastName'      => $currentLastName,
+        'role'          => $currentRole,
+        'orgHandle'     => $currentOrgHandle,
+        'avatar'        => $currentAvatar,
+        'timezone'      => $currentTimezone,
+        'emailVerified' => (int) $currentEmailVerified,
+        'accountTypes'  => $currentAccountTypes,
     ];
 }
 
@@ -1047,14 +1204,32 @@ function requireAuth(string $minRole = 'User'): void
     }
 
     // Check role level
-    $userRole = $_SESSION['user_role'] ?? 'User';
+    if (isset($_SESSION['user_role'])) // The session holds a role.
+    {
+        $userRole = $_SESSION['user_role']; // Use it.
+    }
+    else // No role stored.
+    {
+        $userRole = 'User'; // Treat the visitor as an ordinary user.
+    }
 
+    // Refuse a signed-in user whose role is too low.
     if (!hasMinimumRole($userRole, $minRole))
     {
         http_response_code(403);
 
+        if (isset($_SESSION['user_uid'])) // A user number is in the session.
+        {
+            $deniedUserUID = $_SESSION['user_uid']; // Log it.
+        }
+        else // None stored.
+        {
+            $deniedUserUID = null; // Log no user.
+        }
+
+        // Log the refusal with the role needed and the role held.
         logActivity('auth', 'insufficient_role', 403, [
-            'userUID' => $_SESSION['user_uid'] ?? null,
+            'userUID' => $deniedUserUID,
             'logData' => ['required' => $minRole, 'actual' => $userRole],
         ]);
 
@@ -1101,6 +1276,7 @@ function validatePasswordStrength(string $password): array
     // Minimum length
     $minLength = (int) getSetting('security.password_min_length', 8);
 
+    // Refuse a password that is too short.
     if (strlen($password) < $minLength)
     {
         $errors[] = 'Password must be at least ' . $minLength . ' characters long.';
@@ -1408,11 +1584,13 @@ function g2ml_resendVerification(string $email): string
         [strtolower(trim($email))]
     );
 
+    // A database failure: report it as failed.
     if ($user === false)
     {
         return 'failed';
     }
 
+    // No such unconfirmed account: nothing to send.
     if ($user === null)
     {
         return 'not_needed';
@@ -1428,13 +1606,16 @@ function g2ml_resendVerification(string $email): string
         return 'recently_sent';
     }
 
+    // Send the new link, and report a failure when no link could be made or sent.
     if ($token === false || !g2ml_sendVerificationEmail((string) $user['email'], (string) $user['firstName'], $token))
     {
         g2ml_serverLog('[Go2My.Link] ERROR: could not send a new verification e-mail for userUID ' . (int) $user['userUID']);
 
+        // Report the failure.
         return 'failed';
     }
 
+    // Log that a new link was sent.
     logActivity('verify_email_resend', 'success', 200, ['userUID' => (int) $user['userUID']]);
 
     return 'sent';
@@ -1479,6 +1660,7 @@ function verifyEmail(string $token): array
         return ['success' => false, 'error' => 'Verification token is required.'];
     }
 
+    // Only the hash of the token is stored, so look it up by hash.
     $tokenHash = hash('sha256', $token);
 
     // Find the user with this token
@@ -1491,6 +1673,7 @@ function verifyEmail(string $token): array
         [$tokenHash]
     );
 
+    // No such token: refuse as an invalid link.
     if ($user === null || $user === false)
     {
         return ['success' => false, 'error' => g2ml_words('verify_email.error_invalid', 'Invalid or expired verification link.')];
@@ -1532,6 +1715,7 @@ function verifyEmail(string $token): array
         return ['success' => false, 'error' => $notConfirmed];
     }
 
+    // Log that the address was confirmed.
     logActivity('verify_email', 'success', 200, [
         'userUID' => $user['userUID'],
     ]);
@@ -1678,6 +1862,7 @@ function generatePasswordResetToken(string $email): array
         $tokenHash = hash('sha256', $token);
         $expiry    = date('Y-m-d H:i:s', time() + (int) getSetting('auth.password_reset_expiry', 3600));
 
+        // Save the hash of the reset token and its expiry time.
         dbUpdate(
             "UPDATE tblUsers SET passwordResetToken = ?, passwordResetExpiry = ? WHERE userUID = ?",
             'ssi',
@@ -1689,6 +1874,7 @@ function generatePasswordResetToken(string $email): array
         // token) is shared (main_site_url.php).
         $resetURL = g2ml_accountLinkURL('/reset-password?token=' . urlencode($token));
 
+        // Send the reset link by email.
         g2ml_sendEmail(
             $user['email'],
             'Reset Your Password — ' . getSetting('site.name', 'Go2My.Link'),
@@ -1699,6 +1885,7 @@ function generatePasswordResetToken(string $email): array
             ]
         );
 
+        // Log that a reset was requested.
         logActivity('password_reset_request', 'success', 200, [
             'userUID' => $user['userUID'],
             'logData' => ['email' => $email],
@@ -1723,8 +1910,10 @@ function validatePasswordResetToken(string $token): array
         return ['valid' => false, 'userUID' => null, 'error' => 'Reset token is required.'];
     }
 
+    // Only the hash of the token is stored, so look it up by hash.
     $tokenHash = hash('sha256', $token);
 
+    // Find the account that holds this reset token.
     $user = dbSelectOne(
         "SELECT userUID, passwordResetExpiry
          FROM tblUsers
@@ -1734,11 +1923,13 @@ function validatePasswordResetToken(string $token): array
         [$tokenHash]
     );
 
+    // No account holds it: refuse as an invalid link.
     if ($user === null || $user === false)
     {
         return ['valid' => false, 'userUID' => null, 'error' => 'Invalid or expired reset link.'];
     }
 
+    // The link has passed its expiry time.
     if ($user['passwordResetExpiry'] !== null && strtotime($user['passwordResetExpiry']) < time())
     {
         return ['valid' => false, 'userUID' => null, 'error' => 'This reset link has expired. Please request a new one.'];
@@ -1764,6 +1955,7 @@ function resetPassword(string $token, string $newPassword): array
     // Validate the token
     $tokenCheck = validatePasswordResetToken($token);
 
+    // A bad token ends the reset with its reason.
     if (!$tokenCheck['valid'])
     {
         return ['success' => false, 'error' => $tokenCheck['error']];
@@ -1772,6 +1964,7 @@ function resetPassword(string $token, string $newPassword): array
     // Validate password strength
     $passwordCheck = validatePasswordStrength($newPassword);
 
+    // A weak password ends the reset with the reasons.
     if (!$passwordCheck['valid'])
     {
         return ['success' => false, 'error' => implode(' ', $passwordCheck['errors'])];
@@ -1786,6 +1979,7 @@ function resetPassword(string $token, string $newPassword): array
         return ['success' => false, 'error' => $leakError]; // Say why.
     }
 
+    // The account the token belongs to.
     $userUID = $tokenCheck['userUID'];
 
     // Hash the new password
@@ -1870,10 +2064,12 @@ function resetPassword(string $token, string $newPassword): array
         [$userUID]
     );
 
+    // Tell the account owner by email that the password changed.
     if ($user !== null && $user !== false)
     {
         $ipAddress = g2ml_clientIpOrDefault('Unknown');
 
+        // Send the email with the time and the address of the change.
         g2ml_sendEmail(
             $user['email'],
             'Your Password Has Been Changed — ' . getSetting('site.name', 'Go2My.Link'),
@@ -1886,6 +2082,7 @@ function resetPassword(string $token, string $newPassword): array
         );
     }
 
+    // Log that the password was reset.
     logActivity('password_reset', 'success', 200, [
         'userUID' => $userUID,
     ]);
@@ -1917,6 +2114,7 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
         [$userUID]
     );
 
+    // No such account: refuse.
     if ($user === null || $user === false)
     {
         return ['success' => false, 'error' => 'User not found.'];
@@ -1929,12 +2127,14 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
             'userUID' => $userUID,
         ]);
 
+        // Refuse, because the current password was wrong.
         return ['success' => false, 'error' => 'Current password is incorrect.'];
     }
 
     // Validate new password strength
     $passwordCheck = validatePasswordStrength($newPassword);
 
+    // A weak new password ends the change with the reasons.
     if (!$passwordCheck['valid'])
     {
         return ['success' => false, 'error' => implode(' ', $passwordCheck['errors'])];
@@ -1997,6 +2197,7 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
     // Send password changed notification
     $ipAddress = g2ml_clientIpOrDefault('Unknown');
 
+    // Tell the account owner by email that the password changed.
     g2ml_sendEmail(
         $user['email'],
         'Your Password Has Been Changed — ' . getSetting('site.name', 'Go2My.Link'),
@@ -2008,6 +2209,7 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
         ]
     );
 
+    // Log that the password was changed.
     logActivity('change_password', 'success', 200, [
         'userUID' => $userUID,
     ]);
@@ -2032,9 +2234,11 @@ function isAccountLocked(array $user): array
         return ['locked' => false, 'remainingSeconds' => 0];
     }
 
+    // Read when the lock ends, and the time now.
     $lockedUntil = strtotime($user['lockedUntil']);
     $now         = time();
 
+    // Still locked: say how many seconds are left.
     if ($lockedUntil > $now)
     {
         return [
@@ -2061,8 +2265,23 @@ function isAccountLocked(array $user): array
  */
 function hasMinimumRole(string $userRole, string $requiredRole): bool
 {
-    $userLevel     = G2ML_ROLE_LEVELS[$userRole] ?? 0;
-    $requiredLevel = G2ML_ROLE_LEVELS[$requiredRole] ?? 0;
+    $roleLevels = G2ML_ROLE_LEVELS; // Copy the constant table so it can be looked up by key.
+    if (isset($roleLevels[$userRole])) // The user's role is a known role.
+    {
+        $userLevel = $roleLevels[$userRole]; // Use its level.
+    }
+    else // Unknown role.
+    {
+        $userLevel = 0; // Lowest level.
+    }
+    if (isset($roleLevels[$requiredRole])) // The required role is a known role.
+    {
+        $requiredLevel = $roleLevels[$requiredRole]; // Use its level.
+    }
+    else // Unknown role.
+    {
+        $requiredLevel = 0; // Lowest level.
+    }
 
     return $userLevel >= $requiredLevel;
 }
@@ -2082,8 +2301,23 @@ function hasMinimumRole(string $userRole, string $requiredRole): bool
  */
 function _g2ml_sendNewLoginAlert(array $user): void
 {
-    $ipAddress = g2ml_clientIpOrDefault($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
-    $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? '';
+    if (isset($_SERVER['REMOTE_ADDR'])) // The web server reported the visitor's address.
+    {
+        $remoteAddress = $_SERVER['REMOTE_ADDR']; // Use it.
+    }
+    else // Not reported.
+    {
+        $remoteAddress = '0.0.0.0'; // Fall back to the placeholder address.
+    }
+    $ipAddress = g2ml_clientIpOrDefault($remoteAddress); // Clean the address for storage.
+    if (isset($_SERVER['HTTP_USER_AGENT'])) // The browser identified itself.
+    {
+        $userAgent = $_SERVER['HTTP_USER_AGENT']; // Use its description.
+    }
+    else // No user agent sent.
+    {
+        $userAgent = ''; // Leave it empty.
+    }
 
     // Check if this IP has been used before for this user (excluding the current session)
     $previousFromIP = dbSelectOne(
