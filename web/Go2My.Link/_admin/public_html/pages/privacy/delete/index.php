@@ -548,7 +548,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
                     </li>
                     <li>
                         <i class="fas fa-chart-line text-danger" aria-hidden="true"></i>
-                        <?php if (function_exists('__')) { echo __('delete.warning_analytics'); } else { echo 'Click analytics and usage data associated with your account will be anonymised.'; } ?>
+                        <?php if (function_exists('__')) { echo __('delete.warning_analytics_v2'); } else { echo 'Your IP address and browser details are removed from the click and usage records connected to your account, and so is your account number, except on records of things you did to other people\'s accounts, memberships or links. Records of clicks you made while signed in keep the country and place, the names of the browser and system, and the page you came from.'; } ?>
                     </li>
                     <li>
                         <i class="fas fa-sign-out-alt text-danger" aria-hidden="true"></i>
@@ -588,7 +588,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
                             */
                         ?>
                         <i class="fas fa-file-shield text-danger" aria-hidden="true"></i>
-                        <?php if (function_exists('__')) { echo __('delete.warning_kept_records'); } else { echo 'A few records are kept with nothing that identifies you: the record of your request to be erased, your cookie choices (without your IP address or browser details), and counts of activity and clicks that cannot be connected to you.'; } ?>
+                        <?php if (function_exists('__')) { echo __('delete.warning_kept_records_v2'); } else { echo 'A few records are kept, with your account number: the record of your request to be erased and your cookie choices (without your IP address or browser details). Records of what you did in your account are kept too, without your IP address or browser details, and without your account number except on records of things you did to other people\'s accounts, memberships or links. Counts of activity and clicks that cannot be connected to you are kept as well.'; } ?>
                     </li>
                 </ul>
 

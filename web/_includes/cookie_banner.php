@@ -127,9 +127,9 @@ elseif ($reopened && $currentChoice['functional'] === true) // Reopened after ac
 }
 elseif ($reopened && $currentChoice['functional'] === false) // Reopened after refusing.
 {
-    $statusKey  = 'cookie.current_refused'; // The "refused" sentence.
+    $statusKey  = 'cookie.current_refused_v2'; // The "refused" sentence.
     // The same sentence in English.
-    $statusText = 'At the moment, remembering your language and theme is refused.';
+    $statusText = 'At the moment, remembering your language and theme in cookies in this browser is refused. A display choice you save while signed in is still kept on your account.';
 }
 
 // What a screen reader reads out as the banner's description.

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📜 Wording that now says what the code does: erasure and contact messages and the cookie banner (#356, #373)
+
+- 🔄 Privacy Policy Section 7, account data row: it no longer says erased records are "kept only with everything that
+  identifies you removed". It now says what erasure really does: the IP address, browser details, location and
+  referring page are removed from activity records and the e-mail address is replaced in them, the account number is
+  removed except on records of things done to other people's accounts, memberships or links, the other details written
+  with each record are kept, and the cookie-choice and erasure-request records keep the account number.
+- 🔄 Delete account page: the "kept with nothing that identifies you" and "will be anonymised" sentences say the same.
+- 🔄 Privacy Policy Section 7, contact messages row: the saved message holds no IP address, but the activity records made
+  when the form is sent do, and the row now says so and points to Section 2.7.
+- 🔄 Cookie banner, reopened after refusing: it says a display choice saved on a signed-in account is still kept there.
+- ✨ New seed `134_erasure_and_contact_wording.sql` (eight new `_v2` words, INSERT IGNORE; the older rows stay, unused).
+  Every old and new sentence is in `docs/LEGAL_REVIEW.md` boxes 8, 13 and 17 for the owner's legal review (D-014).
+  The erasure code is unchanged.
+
 ### 📚 Documents for the updater and the live old-data import (#384 D1, #383 L9)
 
 - ✨ New [docs/UPDATES.md](docs/UPDATES.md): the three update routes, how a release is made and signed, the threat

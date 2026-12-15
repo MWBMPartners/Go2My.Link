@@ -335,6 +335,23 @@ test('retention wording (#253): seed 094 holds exactly the texts in the code', f
 
     // #346 replaced these two rows of seed 094; they are left there, unused.
     unset($rows['legal.privacy_retention_other_notes'], $rows['legal.privacy_retention_other_notes_api_kept']);
+
+    // Seed 134 (#356, #373) has new wording under new "_v2" names; the five older rows stay in the database, unused.
+    preg_match_all("/\\('en-GB', '(legal\\.privacy_retention_[a-z0-9_]+)', '((?:[^']|'')*)',/", g2mlLegalUnit_read('web/_sql/seeds/134_erasure_and_contact_wording.sql'), $v2, PREG_SET_ORDER);
+
+    // The five rows: two for the account text, three for the contact messages text.
+    assert_same(5, count($v2));
+
+    // Take each value in turn.
+    foreach ($v2 as $match)
+    {
+        // It must be a new name, not a replacement.
+        assert_false(isset($rows[$match[1]]), 'Not a new name: ' . $match[1]);
+        // Keep the new words.
+        $rows[$match[1]] = str_replace("''", "'", $match[2]);
+        // The old key it replaces is no longer in the code.
+        unset($rows[str_replace('_v2', '', $match[1])]);
+    }
     // The order the texts are written in does not matter.
     $texts = g2ml_privacyRetentionTexts();
     // Sort both by key: https://www.php.net/manual/en/function.ksort.php
@@ -347,7 +364,7 @@ test('retention wording (#253): seed 094 holds exactly the texts in the code', f
     assert_contains('INSERT IGNORE INTO `tblTranslations`', $seed);
 });
 
-test('retention wording (#253): both account texts keep every statement of the #247 text about what is removed', function (): void
+test('retention wording (#253, #356): both account texts keep the statements of the #247 text about organisations and links, and say what erasure keeps', function (): void
 {
     // Set $seed for the checks below.
     $seed = g2mlLegalUnit_read('web/_sql/seeds/080_erasure_complete_translations.sql');
@@ -355,21 +372,47 @@ test('retention wording (#253): both account texts keep every statement of the #
     assert_same(1, preg_match("/\\('en-GB', 'legal\\.privacy_s7_account_notes_erasure', '((?:[^']|'')*)',/", $seed, $match));
     // The older English.
     $old = str_replace("''", "'", $match[1]);
-    // Everything from the list of removed details onwards.
-    $tail = substr($old, (int) strpos($old, 'Your name, email address'));
+    // Everything from the organisation statement onwards.
+    $tail = substr($old, (int) strpos($old, 'If you are the only member of an organisation'));
 
     // Both wordings.
-    foreach (['legal.privacy_retention_account_notes', 'legal.privacy_retention_account_notes_waiting'] as $key)
+    foreach (['legal.privacy_retention_account_notes_v2', 'legal.privacy_retention_account_notes_v2_waiting'] as $key)
     {
+        // Set $text for the checks below.
+        $text = g2ml_privacyRetentionTexts()[$key];
         // The text must end with the same statements.
-        assert_true(str_ends_with(g2ml_privacyRetentionTexts()[$key], $tail), $key);
+        assert_true(str_ends_with($text, $tail), $key);
+        // The untrue promise is gone (#356).
+        assert_false(str_contains($text, 'only with everything that identifies you removed'), $key);
+        // What the code keeps is said: the account number on records of things done to other people's accounts.
+        assert_contains("except on records of things you did to other people's accounts, memberships or links", $text);
+        // The details written with each record are kept.
+        assert_contains('The other details written with each record are kept.', $text);
+        // The cookie choice and erasure request records still carry the account number.
+        assert_contains('with your account number but without your IP address or browser details', $text);
+        assert_contains('the record of your request to be erased, with your account number', $text);
+    }
+});
+
+test('retention wording (#373): the contact messages row says the activity records hold the IP address', function (): void
+{
+    // Every ending.
+    foreach (['', '_pending', '_kept'] as $ending)
+    {
+        // Set $text for the checks below.
+        $text = g2ml_privacyRetentionTexts()['legal.privacy_retention_messages_notes_v2' . $ending];
+        // The flat denial is gone.
+        assert_false(str_contains($text, 'We do not store your IP address or browser details with it.'), $ending);
+        // The saved message holds none, and the activity records do.
+        assert_contains('The saved message itself holds no IP address or browser details. Sending the form also writes records in our activity log, which do hold them;', $text);
+        assert_contains('Section 2.7', $text);
     }
 });
 
 test('retention wording (#253): erasure is promised only when the job really erases', function (): void
 {
     // The three texts about erasure.
-    foreach (['account_period', 'account_notes', 'deletion'] as $base)
+    foreach (['account_period', 'account_notes_v2', 'deletion'] as $base)
     {
         // Really erasing.
         assert_same($base, g2mlLegalUnit_key($base));
@@ -380,7 +423,7 @@ test('retention wording (#253): erasure is promised only when the job really era
     }
 
     // The waiting texts say nobody is being erased.
-    assert_contains('not being erased automatically', g2ml_privacyRetentionTexts()['legal.privacy_retention_account_notes_waiting']);
+    assert_contains('not being erased automatically', g2ml_privacyRetentionTexts()['legal.privacy_retention_account_notes_v2_waiting']);
     // The same for requests.
     assert_contains('not being carried out automatically', g2ml_privacyRetentionTexts()['legal.privacy_retention_deletion_waiting']);
 });
@@ -572,4 +615,50 @@ test('retention (#346): seed 098 holds the defaults of D-062 and never overwrite
     assert_contains('INSERT IGNORE INTO `tblSettings`', $seed);
     // The switch is not touched.
     assert_false(str_contains($seed, "('retention.enforcement_enabled'"));
+});
+
+test('seed 134 (#356, #373): eight new words, each written in the page that shows it, INSERT IGNORE, listed in the steps', function (): void
+{
+    // The seed.
+    $seed = g2mlLegalUnit_read('web/_sql/seeds/134_erasure_and_contact_wording.sql');
+    // Never replaces a row somebody edited.
+    assert_contains('INSERT IGNORE INTO `tblTranslations`', $seed);
+    assert_false(str_contains($seed, 'ON DUPLICATE KEY UPDATE'));
+    // Every row.
+    preg_match_all("/\\('en-GB', '([a-z0-9_.]+)', '((?:[^']|'')*)',/", $seed, $matches, PREG_SET_ORDER);
+    // Eight rows.
+    assert_same(8, count($matches));
+
+    // Take each value in turn.
+    foreach ($matches as $match)
+    {
+        // Every one is a new name.
+        assert_true(str_contains($match[1], '_v2'), $match[1]);
+    }
+
+    // The banner shows the new refused sentence, with the same English as the seed.
+    $banner = g2mlLegalUnit_read('web/_includes/cookie_banner.php');
+    // The key.
+    assert_contains("'cookie.current_refused_v2'", $banner);
+    // The old key is gone from the banner.
+    assert_false(str_contains($banner, "'cookie.current_refused'"));
+    // The English.
+    $english = '';
+    // Find it in the seed rows.
+    foreach ($matches as $match)
+    {
+        // The row for the banner.
+        if ($match[1] === 'cookie.current_refused_v2')
+        {
+            // Unescape the SQL quotes.
+            $english = str_replace("''", "'", $match[2]);
+        }
+    }
+    // The banner holds the same words.
+    assert_contains("'" . $english . "'", $banner);
+    // It says the account keeps a signed-in display choice.
+    assert_contains('A display choice you save while signed in is still kept on your account.', $english);
+
+    // The steps file lists the seed.
+    assert_contains('seeds/134_erasure_and_contact_wording.sql', g2mlLegalUnit_read('web/_sql/steps.json'));
 });

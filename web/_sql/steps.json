@@ -3583,6 +3583,34 @@
             "note": "The Updates screen (#384, U8): the install button's setting (off until switched on) and the words of the screen, its menu entry and its e-mails. Only adds missing rows."
         },
         {
+            "file": "seeds/134_erasure_and_contact_wording.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "delete.warning_kept_records_v2"
+                }
+            ],
+            "probeBecause": "The setting and wording checks name things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblTranslations"
+            ],
+            "after": [],
+            "note": "Plainer wording for what erasure keeps (#356), the contact messages row and the cookie banner (#373). New keys; the old rows stay unused. Only adds missing rows. New legal wording (D-014)."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",

@@ -295,6 +295,11 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   also stored on your account, whatever your cookie choice." The Display settings page says "Saved
   until you close your browser." or "Saved to your account." The banner, reopened after refusing,
   says "At the moment, remembering your language and theme is refused."
+  **Changed by #373 (seed `134`, key `cookie.current_refused_v2`; not yet reviewed).** The refused
+  sentence read as untrue for a signed-in person, whose saved display choice is kept on their account
+  whatever the banner says. **Old:** "At the moment, remembering your language and theme is refused."
+  **New:** "At the moment, remembering your language and theme in cookies in this browser is refused. A display choice you save while signed in is still kept on your account." The "allowed" and "Do Not Track" banner
+  sentences are unchanged.
 - **Owner decision:** [D-077](decisions/D-077-display-choice-storage.md) (changes D-061 in part),
   with [D-078](decisions/D-078-all-display-modes-before-launch.md),
   [D-079](decisions/D-079-short-sites-follow-the-device-only.md) and
@@ -450,6 +455,13 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   'Click/analytics data' and 'Activity/audit logs' rows in Section 7 say how long these records and
   the details in them are kept." The Section 7 "Contact form messages" row still says "We do not
   store your IP address or browser details with it", which is about the saved message only.
+  **Changed by #373 (seed `134`, keys `legal.privacy_retention_messages_notes_v2`, `_v2_pending` and
+  `_v2_kept`; not yet reviewed).** The sentence read as a flat denial although the activity records
+  made when the form is sent do hold an IP address and browser details. **Old:** "We do not store
+  your IP address or browser details with it." **New:** "The saved message itself holds no IP address
+  or browser details. Sending the form also writes records in our activity log, which do hold them;
+  Section 2.7 says what those records hold and when they are not made." The rest of the row (the
+  three variants for the clean-up being on, off or at no limit) is unchanged.
 - **Owner decision:** [D-062](decisions/D-062-retention-periods-configurable.md),
   [D-067](decisions/D-067-contact-messages-are-saved.md),
   [D-073](decisions/D-073-contact-messages-kept-12-months.md).
@@ -564,7 +576,54 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   person not yet erased is sent a new link, with a new waiting time, when their erasure is next
   tried. A person already erased cannot be sent one, because their address is no longer held, so
   their organisation's details are removed at the original deadline (D-092).
-- **Wording:** Privacy, Section 7: "Your name, email address, username, password, sign-in sessions,
+- **Wording, changed by #356 (seed `134`; not yet reviewed).** The code is the final word: erasure
+  keeps the account number on records of things the person did to other people's accounts,
+  memberships or links (`G2ML_ERASURE_AUDIT_ACTIONS`), keeps the details written with every activity
+  record (`logData`, with the person's e-mail address and LinksPage addresses replaced), and keeps
+  the account number on cookie-choice and erasure-request records. So the sentence "kept only with
+  everything that identifies you removed" was untrue, and so was "nothing that identifies you" on
+  the delete page. The wording now says what is kept; the code is unchanged. The decision to keep
+  those things is the owner's, and the question to you stays as above.
+
+  **Privacy, Section 7, account data row** (keys `legal.privacy_retention_account_notes_v2` and
+  `_v2_waiting`; the second starts "Accounts are not being erased automatically at present..."):
+  - **Old:** "...any notes our staff wrote about you, and the internet (IP) addresses and browser
+    details recorded about you are removed. Records of what was done with your account, such as
+    sign-ins and changes, are kept only with everything that identifies you removed. We keep a record
+    that you accepted or refused cookies (which kind, when, and under which version of our notice),
+    without your IP address or browser details, so that we can show we asked you properly. We also
+    keep the record of your request to be erased. If you are the only member of an organisation..."
+  - **New:** "...any notes our staff wrote about you, and the internet (IP) addresses recorded about
+    you are removed. Records of what was done with your account, such as sign-ins and changes, are
+    kept, but the IP address, browser details, location and page you came from recorded in them are
+    removed, and your email address and your LinksPage addresses are replaced wherever they appear in
+    them. Your account number is also removed from them, except on records of things you did to other
+    people's accounts, memberships or links (such as changing a member's role or inviting someone to
+    an organisation), which keep it. The other details written with each record are kept. Records of
+    clicks you made while signed in are treated a little differently: they keep the country and
+    place, the names (but not the exact versions) of the browser and system, and the page you came
+    from, which are part of the link owner's statistics. We keep a record that you accepted or
+    refused cookies (which kind, when, and under which version of our notice), with your account
+    number but without your IP address or browser details, so that we can show we asked you
+    properly. We also keep the record of your request to be erased, with your account number. If you
+    are the only member of an organisation..." (the rest is unchanged).
+
+  **Delete-account page** (seed `134`):
+  - `delete.warning_kept_records` **Old:** "A few records are kept with nothing that identifies you:
+    the record of your request to be erased, your cookie choices (without your IP address or browser
+    details), and counts of activity and clicks that cannot be connected to you." **New**
+    (`delete.warning_kept_records_v2`): "A few records are kept, with your account number: the record of your request to be erased and your cookie choices (without your IP address or browser details). Records of what you did in your account are kept too, without your IP address or browser details, and without your account number except on records of things you did to other people's accounts, memberships or links. Counts of activity and clicks that cannot be connected to you are kept as well."
+  - `delete.warning_analytics` **Old:** "Click analytics and usage data associated with your account
+    will be anonymised." **New** (`delete.warning_analytics_v2`): "Your IP address and browser details are removed from the click and usage records connected to your account, and so is your account number, except on records of things you did to other people's accounts, memberships or links. Records of clicks you made while signed in keep the country and place, the names of the browser and system, and the page you came from."
+  - Unchanged: "Your profile and personal information will be permanently removed." and "Every link
+    keeps its short code and the address it points to...".
+
+  **Not changed, for the reviewer to see:** the activity-log rows in Section 7 still end "If your
+  account is erased, the details that identify you are removed as described in the account data
+  row." That now points at the corrected row. The delete page's "Your feedback is anonymous and helps
+  us improve our service." is as before (the reason is stored with the account number, see below).
+
+- **Old wording, before #356:** Privacy, Section 7: "Your name, email address, username, password, sign-in sessions,
   API keys, any notes our staff wrote about you, and the internet (IP) addresses and browser details
   recorded about you are removed. Records of what was done with your account, such as sign-ins and
   changes, are kept only with everything that identifies you removed." The kept account number,

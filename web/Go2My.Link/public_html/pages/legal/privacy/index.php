@@ -637,7 +637,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_account'); } else { echo 'Account data'; } ?></td>
                                 <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_account_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_account_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_account_notes_v2', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_urls'); } else { echo 'Short URLs &amp; metadata'; } ?></td>
@@ -676,7 +676,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                             <tr>
                                 <td><?php /* #352: what the row is about */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_messages_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php /* #352: how long */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_messages_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td><?php /* #352: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_messages_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #352: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_messages_notes_v2', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                             <?php // #346: cookie choice records, worded from the settings. ?>
                             <tr>

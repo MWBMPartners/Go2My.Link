@@ -351,7 +351,7 @@ test('seed 080 (#247): holds exactly the new keys, safe to run twice, matching t
 
     // Since #253 the account row is filled from the settings (its wording is
     // compared with this seed in legal_facts_test.php).
-    assert_contains("g2ml_privacyRetentionText('legal.privacy_retention_account_notes'", $privacy);
+    assert_contains("g2ml_privacyRetentionText('legal.privacy_retention_account_notes_v2'", $privacy); // Worded again by seed 134 (#356).
 
     $key = 'legal.privacy_s7_urls_erasure_addresses';
     assert_contains("__('" . $key . "')", $privacy);
@@ -362,11 +362,25 @@ test('seed 080 (#247): holds exactly the new keys, safe to run twice, matching t
 
     $delete = g2ml_erasureUnitTest_read('web/Go2My.Link/_admin/public_html/pages/privacy/delete/index.php');
 
-    foreach (['delete.warning_kept_records', 'delete.links_address_note', 'delete.org_help', 'delete.org_domains_note', 'delete.org_recheck_note'] as $key)
+    foreach (['delete.links_address_note', 'delete.org_help', 'delete.org_domains_note', 'delete.org_recheck_note'] as $key)
     {
         assert_contains("__('" . $key . "')", $delete);
         assert_contains("echo '" . $inSource($key) . "';", $delete, 'The Delete Account page\'s English differs from the seed for ' . $key);
     }
+
+    // #356: the two sentences about what is kept and anonymised are worded again by seed 134, under new names; the page and the seed must agree.
+    $newer = g2ml_erasureUnitTest_read('web/_sql/seeds/134_erasure_and_contact_wording.sql');
+
+    foreach (['delete.warning_kept_records_v2', 'delete.warning_analytics_v2'] as $key)
+    {
+        assert_same(1, preg_match("/\\('en-GB', '" . preg_quote($key, '/') . "', '((?:[^']|'')*)',/", $newer, $found), 'Seed 134 has ' . $key);
+        $english = str_replace("''", "'", $found[1]);
+        assert_contains("__('" . $key . "')", $delete);
+        assert_contains("echo '" . str_replace("'", "\\'", $english) . "';", $delete, 'The Delete Account page\'s English differs from seed 134 for ' . $key);
+        assert_false(str_contains($english, 'nothing that identifies you'), $key);
+    }
+    assert_false(str_contains($delete, "__('delete.warning_kept_records')"), 'The old sentence is no longer used');
+    assert_false(str_contains($delete, "__('delete.warning_analytics')"), 'The old sentence is no longer used');
 
     assert_contains("'remove' => '" . $inSource('delete.org_option_remove') . "'", $delete);
     assert_contains("'keep'   => '" . $inSource('delete.org_option_keep') . "'", $delete);
