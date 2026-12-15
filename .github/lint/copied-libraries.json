@@ -1,10 +1,11 @@
 {
-    "about": "The third-party libraries copied into web/ (#341). Every file in a vendor/ or _libraries/ folder must be listed with its SHA-256. Update this list whenever a library is changed. The entries with no files are libraries found inside the swagger-ui and redoc bundles; that part of the list is not complete.",
+    "about": "The third-party libraries copied into web/ (#341). Every file in a vendor/ or _libraries/ folder must be listed with its SHA-256. Update this list whenever a library is changed. The entries with no files are libraries found inside the swagger-ui and redoc bundles; that part of the list is not complete. Every entry also has a \"licence\" (standard short name); one that is not on the approved list of B14 needs a \"decision\" (the owner decision that accepted it). An entry with \"kind\": \"data\" is not code and is not sent to the vulnerability database. An entry may have \"cdnNames\": other names the same library goes by in a CDN address.",
     "libraries": [
         {
             "name": "bootstrap",
             "ecosystem": "npm",
             "version": "5.3.3",
+            "licence": "MIT",
             "files": {
                 "web/G2My.Link/public_html/vendor/bootstrap/css/bootstrap.min.css": "3c8f27e6009ccfd710a905e6dcf12d0ee3c6f2ac7da05b0572d3e0d12e736fc8",
                 "web/Go2My.Link/_admin/public_html/vendor/bootstrap/css/bootstrap.min.css": "3c8f27e6009ccfd710a905e6dcf12d0ee3c6f2ac7da05b0572d3e0d12e736fc8",
@@ -22,6 +23,11 @@
             "name": "@fortawesome/fontawesome-free",
             "ecosystem": "npm",
             "version": "6.5.1",
+            "licence": "CC-BY-4.0 AND OFL-1.1",
+            "decision": "D-155",
+            "cdnNames": [
+                "font-awesome"
+            ],
             "files": {
                 "web/G2My.Link/public_html/vendor/fontawesome/css/all.min.css": "c22cfb6520a7fdbb738632834019acf47c78b1279462c0eb4cb83bae83ecb5a7",
                 "web/G2My.Link/public_html/vendor/fontawesome/webfonts/fa-solid-900.woff2": "9fc85f3a4544ab0d570c7f8f9bbb88db8d92c359b2707580ea8b07c75673eae2",
@@ -33,12 +39,14 @@
                 "web/_libraries/fontawesome/webfonts/fa-brands-400.woff2": "3a8924cd5203a28628716aedb5cef0943da4c3b44e3ffcee90ab06387b41c490",
                 "web/_libraries/fontawesome/webfonts/fa-regular-400.woff2": "2bccecf0bc7e96cd5ce4003abeb3ae9ee4a3d19158c4e6edfd2df32d2f0d5721",
                 "web/_libraries/fontawesome/webfonts/fa-solid-900.woff2": "9fc85f3a4544ab0d570c7f8f9bbb88db8d92c359b2707580ea8b07c75673eae2"
-            }
+            },
+            "note": "Icons are CC-BY-4.0 and the font files are OFL-1.1 (the code in the CSS is MIT). Neither is on the approved list, so the credit is required and the owner accepted it (D-155). The pages also load it from cdnjs.cloudflare.com under the name font-awesome."
         },
         {
             "name": "chart.js",
             "ecosystem": "npm",
             "version": "4.4.7",
+            "licence": "MIT",
             "files": {
                 "web/Go2My.Link/_admin/public_html/js/vendor/chart.umd.min.js": "206b6e8bb00fc7bba2c7ee80ca41db3e9e05ba7be0aa35abeba9cfd5357f5d0e",
                 "web/_libraries/chartjs/chart.umd.min.js": "206b6e8bb00fc7bba2c7ee80ca41db3e9e05ba7be0aa35abeba9cfd5357f5d0e"
@@ -48,6 +56,7 @@
             "name": "swagger-ui-dist",
             "ecosystem": "npm",
             "version": "5.36.0",
+            "licence": "Apache-2.0",
             "note": "Version taken from the comment in api/docs/swagger/index.php.",
             "files": {
                 "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js": "b164c5a22535e40dae08c00271674a67e437ec195098c55fcedf8ffac7ac3c88",
@@ -59,6 +68,7 @@
             "name": "redoc",
             "ecosystem": "npm",
             "version": "3.3.0",
+            "licence": "MIT",
             "note": "Version taken from the text inside the bundle. The licence file is the package's own LICENSE; the bundle keeps the licence notices of the libraries inside it.",
             "files": {
                 "web/Go2My.Link/public_html/api/docs/vendor/redoc.LICENSE.txt": "02c01d2ca84c2e845a48602cbb51c82b4fa25120b30b7e85045d940db50d15eb",
@@ -69,6 +79,7 @@
             "name": "maxmind-db/reader",
             "ecosystem": "Packagist",
             "version": "1.13.1",
+            "licence": "Apache-2.0",
             "note": "Version taken from the comment in the code that loads it.",
             "files": {
                 "web/_libraries/maxminddb/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
@@ -80,45 +91,61 @@
             }
         },
         {
+            "name": "GeoLite2-Country",
+            "ecosystem": "data",
+            "kind": "data",
+            "version": "2026 (downloaded)",
+            "licence": "MaxMind-GeoLite2-EULA",
+            "decision": "D-155",
+            "note": "The GeoLite2 country database made by MaxMind, downloaded by scripts/fetch-geoip.sh and never committed. Not a code library, so it has no files here and is not sent to the vulnerability database. Used under MaxMind's own licence, with the credit in THIRD-PARTY-NOTICES.md and on the Copyright page (D-155)."
+        },
+        {
             "name": "dompurify",
             "ecosystem": "npm",
             "version": "3.4.17",
-            "note": "Inside the swagger-ui and redoc bundles."
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui and redoc bundles. DOMPurify is offered under Apache-2.0 or MPL-2.0 (a choice); the project takes Apache-2.0."
         },
         {
             "name": "react",
             "ecosystem": "npm",
             "version": "18.3.1",
+            "licence": "MIT",
             "note": "Inside the swagger-ui bundle."
         },
         {
             "name": "react",
             "ecosystem": "npm",
             "version": "19.2.8",
+            "licence": "MIT",
             "note": "Inside the redoc bundle (react and react-dom)."
         },
         {
             "name": "core-js",
             "ecosystem": "npm",
             "version": "3.40.0",
+            "licence": "MIT",
             "note": "Inside the swagger-ui bundle."
         },
         {
             "name": "autolinker",
             "ecosystem": "npm",
             "version": "3.16.2",
+            "licence": "MIT",
             "note": "Inside the swagger-ui bundle."
         },
         {
             "name": "flexsearch",
             "ecosystem": "npm",
             "version": "0.8.212",
+            "licence": "Apache-2.0",
             "note": "Inside the redoc bundle."
         },
         {
             "name": "punycode",
             "ecosystem": "npm",
             "version": "2.3.1",
+            "licence": "MIT",
             "note": "Inside the redoc bundle."
         }
     ]

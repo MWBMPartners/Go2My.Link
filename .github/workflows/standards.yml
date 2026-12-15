@@ -18,9 +18,10 @@
 # once the owner adds it to a ruleset as a required check.
 #
 # WARNING ONLY (job-level continue-on-error: true): "JavaScript lint", "CSS
-# lint", "HTML validity" and "Third-party notices". The first three have never
-# been run on this code, so whether it passes is not known. The last would fail
-# today because THIRD-PARTY-NOTICES.md does not exist.
+# lint", "HTML validity", "Third-party notices and licences" and "Libraries
+# loaded from a CDN". The first three have never been run on this code, so
+# whether it passes is not known. The last two are offline PHP checks that pass
+# on a developer's machine (#341) but have not run on GitHub.
 #
 # TOOLS. No action is used except the checkout and Node set-up already pinned in
 # ci.yml. gitleaks is built with "go install" at one version, which Go checks
@@ -258,10 +259,15 @@ jobs:
           fi
           "${tools}/node_modules/.bin/html-validate" "${files[@]}"
 
-  # Only checks that the notices file is there and not empty, not that it is
-  # complete (B14).
+  # Two checks on the copied libraries (B14), both offline. Each is tried on a
+  # developer's machine, not yet on GitHub, so they warn only (as D-117 sets
+  # for any new check) until their first clean run there.
+  #
+  # Licences: every entry in .github/lint/copied-libraries.json has a licence;
+  # one that is not on the approved list has an owner decision number; and
+  # THIRD-PARTY-NOTICES.md names every entry with its version.
   third-party-notices:
-    name: Third-party notices (warning only)
+    name: Third-party notices and licences (warning only)
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
@@ -270,10 +276,30 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: THIRD-PARTY-NOTICES.md exists
-        run: |
-          if [ ! -s THIRD-PARTY-NOTICES.md ]
-          then
-              echo "THIRD-PARTY-NOTICES.md is missing or empty."
-              exit 1
-          fi
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+
+      - name: Licences are recorded and named in THIRD-PARTY-NOTICES.md
+        run: php scripts/ci-check-libraries.php licences
+
+  # CDN links: a library the pages load from jsDelivr or cdnjs must be an entry
+  # in the same list, with the same version.
+  library-cdn-links:
+    name: Libraries loaded from a CDN are listed (warning only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+
+      - name: Every CDN link matches a listed library
+        run: php scripts/ci-check-libraries.php cdn

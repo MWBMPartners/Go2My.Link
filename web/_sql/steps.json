@@ -3672,6 +3672,34 @@
             "note": "The leaked password check (#351, D-120): its switch (on) and the refusal sentence and Privacy Policy paragraph. Only adds missing rows."
         },
         {
+            "file": "seeds/136_maxmind_credit.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "legal.copyright_s5_maxmind"
+                }
+            ],
+            "probeBecause": "The wording check names the one sentence this file adds; when it is there, the file has run.",
+            "touches": [
+                "tblTranslations"
+            ],
+            "after": [],
+            "note": "The MaxMind GeoLite2 credit line on the Copyright page (#341, D-155). Only adds a missing row."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",

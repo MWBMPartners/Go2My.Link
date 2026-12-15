@@ -15,6 +15,11 @@
  * Usage:
  *   php scripts/ci-check-libraries.php files
  *       Compare .github/lint/copied-libraries.json with the files. No network.
+ *   php scripts/ci-check-libraries.php licences
+ *       Every entry has a licence, an unapproved one has a decision number, and
+ *       THIRD-PARTY-NOTICES.md names each entry with its version. No network.
+ *   php scripts/ci-check-libraries.php cdn
+ *       Every library loaded from a CDN in web/ is a list entry. No network.
  *   php scripts/ci-check-libraries.php vulnerabilities [saved-answer.json]
  *       Ask api.osv.dev about each listed version (no key or account). With a
  *       file name, read that saved answer instead of asking.
@@ -45,9 +50,27 @@ if (!is_array($list) || !isset($list['libraries'])) // Unreadable list.
     exit(2); // Could not run.
 }
 
-if ($mode === 'files') // The offline comparison.
+if ($mode === 'files' || $mode === 'licences' || $mode === 'cdn') // The offline checks.
 {
-    $problems = g2mlLibraries_problems($root, $list); // Compare.
+    if ($mode === 'files') // The files against the list.
+    {
+        $problems = g2mlLibraries_problems($root, $list); // Compare.
+    }
+    elseif ($mode === 'licences') // The licences and the notices file.
+    {
+        $notices = ''; // Empty when the file is missing.
+
+        if (is_file($root . '/THIRD-PARTY-NOTICES.md')) // Read it when it is there.
+        {
+            $notices = (string) file_get_contents($root . '/THIRD-PARTY-NOTICES.md'); // Its text.
+        }
+
+        $problems = g2mlLibraries_licenceProblems($list, $notices); // Compare.
+    }
+    else // The CDN links.
+    {
+        $problems = g2mlLibraries_cdnProblems($root, $list); // Compare.
+    }
 
     foreach ($problems as $problem) // Print each one.
     {
@@ -100,7 +123,7 @@ if ($mode === 'vulnerabilities') // The question to OSV.
         echo $line . PHP_EOL; // One per line.
     }
 
-    echo count($findings) . ' of ' . count($list['libraries']) . ' listed libraries have known faults.' . PHP_EOL; // The total.
+    echo count($findings) . ' of ' . count(g2mlLibraries_code($list)) . ' listed libraries have known faults.' . PHP_EOL; // The total.
 
     if (count($findings) > 0) // Anything known.
     {
@@ -110,5 +133,5 @@ if ($mode === 'vulnerabilities') // The question to OSV.
     exit(0); // Nothing known.
 }
 
-echo 'Usage: php scripts/ci-check-libraries.php files|vulnerabilities [saved-answer.json]' . PHP_EOL; // Unknown word.
+echo 'Usage: php scripts/ci-check-libraries.php files|licences|cdn|vulnerabilities [saved-answer.json]' . PHP_EOL; // Unknown word.
 exit(2); // Could not run.

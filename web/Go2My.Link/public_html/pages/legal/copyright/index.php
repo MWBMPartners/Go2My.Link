@@ -356,6 +356,10 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                             <strong>Font Awesome</strong> &mdash;
                             <?php if (function_exists('__')) { echo __('legal.copyright_s5_fontawesome'); } else { echo 'Icons licensed under CC BY 4.0, fonts under SIL OFL 1.1, and code under the MIT Licence. Copyright &copy; Fonticons, Inc.'; } ?>
                         </li>
+                        <li>
+                            <strong>MaxMind GeoLite2</strong> &mdash;
+                            <?php if (function_exists('__')) { echo __('legal.copyright_s5_maxmind'); } else { echo 'This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" rel="noopener">https://www.maxmind.com</a>.'; } ?>
+                        </li>
                     </ul>
 
                     <p>

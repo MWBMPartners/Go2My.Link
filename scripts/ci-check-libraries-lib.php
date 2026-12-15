@@ -139,7 +139,7 @@ function g2mlLibraries_query(array $list): array
 {
     $queries = array(); // One per library.
 
-    foreach ($list['libraries'] as $library) // In the list's order.
+    foreach (g2mlLibraries_code($list) as $library) // In the list's order, code only.
     {
         $queries[] = array( // OSV's own shape.
             'package' => array('ecosystem' => $library['ecosystem'], 'name' => $library['name']), // Which package.
@@ -148,6 +148,212 @@ function g2mlLibraries_query(array $list): array
     }
 
     return array('queries' => $queries); // The whole question.
+}
+
+/**
+ * The entries that are code. An entry marked "kind": "data" (such as the
+ * GeoLite2 database) is not a package, so the vulnerability database is not
+ * asked about it.
+ *
+ * @param  array<string, mixed> $list The decoded list.
+ * @return array<int, array<string, mixed>>
+ */
+function g2mlLibraries_code(array $list): array
+{
+    $code = array(); // The code entries.
+
+    foreach ($list['libraries'] as $library) // Each entry.
+    {
+        if (isset($library['kind']) && $library['kind'] === 'data') // Not a package.
+        {
+            continue; // Leave it out.
+        }
+
+        $code[] = $library; // Keep it.
+    }
+
+    return $code; // In the list's order.
+}
+
+/**
+ * The licences B14 approves without asking (.llm-rules/standards/B14-licences.md).
+ *
+ * @return array<int, string>
+ */
+function g2mlLibraries_approvedLicences(): array
+{
+    return array('MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'ISC', 'Zlib', 'Unlicense', 'CC0-1.0'); // The approved set.
+}
+
+/**
+ * The licence check (B14). Fails when an entry has no licence, when a licence is
+ * not approved and the entry names no owner decision, or when the notices file
+ * does not name the entry and its version on one line.
+ *
+ * A licence written "A AND B" needs every part approved (or a decision).
+ *
+ * @param  array<string, mixed> $list    The decoded list.
+ * @param  string               $notices The text of THIRD-PARTY-NOTICES.md.
+ * @return array<int, string>   One sentence per problem; empty when all is well.
+ */
+function g2mlLibraries_licenceProblems(array $list, string $notices): array
+{
+    $problems = array(); // What is wrong.
+
+    if (!isset($list['libraries']) || !is_array($list['libraries']) || count($list['libraries']) === 0) // Nothing to check.
+    {
+        return array('The list names no libraries.'); // Never a quiet pass.
+    }
+
+    if (trim($notices) === '') // Missing or empty file.
+    {
+        $problems[] = 'THIRD-PARTY-NOTICES.md is missing or empty.'; // Say so.
+    }
+
+    foreach ($list['libraries'] as $library) // Each entry.
+    {
+        $name = isset($library['name']) ? (string) $library['name'] : '(no name)'; // For the messages.
+        $version = isset($library['version']) ? (string) $library['version'] : ''; // For the messages.
+        $label = $name . ' ' . $version; // Name and version.
+
+        if (!isset($library['licence']) || trim((string) $library['licence']) === '') // No licence written down.
+        {
+            $problems[] = 'No licence is recorded for ' . $label; // Say so.
+        }
+        else // A licence is there.
+        {
+            $unapproved = false; // Whether any part is off the approved list.
+
+            foreach (explode(' AND ', (string) $library['licence']) as $part) // Each part.
+            {
+                if (!in_array(trim($part), g2mlLibraries_approvedLicences(), true)) // Not approved.
+                {
+                    $unapproved = true; // Note it.
+                }
+            }
+
+            if ($unapproved && (!isset($library['decision']) || preg_match('/^D-[0-9]+$/', (string) $library['decision']) !== 1)) // No decision to point to.
+            {
+                $problems[] = 'The licence ' . $library['licence'] . ' of ' . $label . ' is not approved and no decision number is recorded'; // Say so.
+            }
+        }
+
+        if (trim($notices) !== '' && $version !== '') // The notices file can be searched.
+        {
+            $named = false; // Whether one line holds both the name and the version.
+
+            foreach (explode("\n", $notices) as $line) // Each line.
+            {
+                if (str_contains($line, $name) && str_contains($line, $version)) // Both on the line.
+                {
+                    $named = true; // Found.
+                    break; // No need to look further.
+                }
+            }
+
+            if (!$named) // Not in the notices.
+            {
+                $problems[] = 'THIRD-PARTY-NOTICES.md does not name ' . $label; // Say so.
+            }
+        }
+    }
+
+    return $problems; // Everything found.
+}
+
+/**
+ * Every library link in some text: jsDelivr (cdn.jsdelivr.net/npm/name@version)
+ * and cdnjs (cdnjs.cloudflare.com/ajax/libs/name/version).
+ *
+ * @param  string $text The text of a file.
+ * @return array<int, array{0: string, 1: string}> Name and version pairs.
+ */
+function g2mlLibraries_cdnLinks(string $text): array
+{
+    $found = array(); // Name and version pairs.
+
+    if (preg_match_all('#cdn\.jsdelivr\.net/npm/((?:@[a-z0-9._-]+/)?[a-z0-9._-]+)@([0-9][A-Za-z0-9.+-]*)#', $text, $matches, PREG_SET_ORDER) > 0) // jsDelivr.
+    {
+        foreach ($matches as $match) // Each link.
+        {
+            $found[] = array($match[1], $match[2]); // Name, version.
+        }
+    }
+
+    if (preg_match_all('#cdnjs\.cloudflare\.com/ajax/libs/([a-z0-9._-]+)/([0-9][A-Za-z0-9.+-]*)#', $text, $matches, PREG_SET_ORDER) > 0) // cdnjs.
+    {
+        foreach ($matches as $match) // Each link.
+        {
+            $found[] = array($match[1], $match[2]); // Name, version.
+        }
+    }
+
+    return $found; // In the order met.
+}
+
+/**
+ * The CDN check: a library loaded from a CDN must be a list entry with that
+ * name (or one of its "cdnNames") and that version.
+ *
+ * @param  string               $root The repository root.
+ * @param  array<string, mixed> $list The decoded list.
+ * @return array<int, string>   One sentence per problem; empty when all is well.
+ */
+function g2mlLibraries_cdnProblems(string $root, array $list): array
+{
+    $problems = array(); // What is wrong.
+    $known = array(); // "name@version" for every accepted spelling.
+
+    foreach ($list['libraries'] as $library) // Each entry.
+    {
+        if (!isset($library['name'], $library['version'])) // Incomplete entry.
+        {
+            continue; // Reported elsewhere.
+        }
+
+        $names = array((string) $library['name']); // The listed name.
+
+        if (isset($library['cdnNames']) && is_array($library['cdnNames'])) // Other names for the same library.
+        {
+            $names = array_merge($names, $library['cdnNames']); // Add them.
+        }
+
+        foreach ($names as $name) // Each spelling.
+        {
+            $known[strtolower((string) $name) . '@' . $library['version']] = true; // Accept it.
+        }
+    }
+
+    $walker = new RecursiveIteratorIterator( // Walks every folder below web/.
+        new RecursiveDirectoryIterator($root . DIRECTORY_SEPARATOR . 'web', FilesystemIterator::SKIP_DOTS) // Without "." and "..".
+    );
+
+    foreach ($walker as $entry) // One file at a time.
+    {
+        $path = str_replace(DIRECTORY_SEPARATOR, '/', substr($entry->getPathname(), strlen($root) + 1)); // From the root.
+
+        if (!preg_match('/\.(php|js|html|htm|css|md)$/', $path)) // Only text that can hold a link.
+        {
+            continue; // Next file.
+        }
+
+        if (preg_match('#(^|/)(vendor|_libraries)/#', $path) === 1 && !str_ends_with($path, '.php') && !str_ends_with($path, '.md')) // A copied library's own text.
+        {
+            continue; // Its inner links are not ours.
+        }
+
+        foreach (g2mlLibraries_cdnLinks((string) file_get_contents($entry->getPathname())) as $link) // Each CDN link.
+        {
+            if (!isset($known[strtolower($link[0]) . '@' . $link[1]])) // Not on the list.
+            {
+                $problems[] = $path . ' loads ' . $link[0] . ' ' . $link[1] . ' from a CDN, and the list has no such library and version'; // Say so.
+            }
+        }
+    }
+
+    sort($problems); // The same order every run.
+
+    return array_values(array_unique($problems)); // Each once.
 }
 
 /**
@@ -165,14 +371,16 @@ function g2mlLibraries_findings(array $list, mixed $answer): ?array
         return null; // Cannot tell.
     }
 
-    if (count($answer['results']) !== count($list['libraries'])) // Results come back in query order.
+    $code = g2mlLibraries_code($list); // The entries that were asked about.
+
+    if (count($answer['results']) !== count($code)) // Results come back in query order.
     {
         return null; // Cannot match them up.
     }
 
     $lines = array(); // The findings.
 
-    foreach (array_values($list['libraries']) as $number => $library) // The same order as the query.
+    foreach ($code as $number => $library) // The same order as the query.
     {
         if (!isset($answer['results'][$number]) || !is_array($answer['results'][$number])) // A missing result.
         {

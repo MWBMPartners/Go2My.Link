@@ -32,6 +32,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the project does not use. Line length and "a comment on every line" stay with the reviewer.
 - 📌 #336 (convert all code to the stricter rules) must bring the saved list to empty, then delete the list and the script.
 - Not yet reviewed. The workflow job has not run on GitHub.
+### 📚 Licences of the copied libraries are recorded and checked (#341)
+
+- ✨ New `THIRD-PARTY-NOTICES.md` at the top of the repository: every library and the GeoLite2 data, with version, licence,
+  copyright holder, where the site uses it and a link, plus the credit text for Font Awesome and MaxMind.
+- ✨ Every entry in `.github/lint/copied-libraries.json` now has a `licence`. Font Awesome (CC-BY-4.0 and OFL-1.1) and
+  the MaxMind GeoLite2 data (MaxMind's own licence) are not on the approved list, so they point to decision D-155. The
+  GeoLite2 data is a new entry marked as data, so it is not sent to the vulnerability database.
+- ✨ Two new offline checks in `scripts/ci-check-libraries.php`. `licences` fails for a missing licence, an unapproved
+  licence with no decision, or a library missing from the notices file. `cdn` fails when a page loads a library from
+  jsDelivr or cdnjs that is not in the list at the same version. They replace the old "file exists" notices job in
+  `standards.yml` (warning only for now). Unit tests cover each failure.
+- ✨ The Copyright page's third-party list now credits MaxMind GeoLite2 (new seed `136_maxmind_credit.sql`, listed in
+  `web/_sql/steps.json` and `docs/DEPLOYMENT.md`). The Font Awesome and Bootstrap credits were already there.
+- 📝 Not checked: MaxMind's current attribution wording (its licence text is not in the repository), and the copyright
+  holders of the libraries inside the Swagger UI and Redoc bundles (taken from each project's public page).
 
 ### 📜 Wording that now says what the code does: erasure and contact messages and the cookie banner (#356, #373)
 

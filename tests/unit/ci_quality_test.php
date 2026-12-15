@@ -73,6 +73,88 @@ test('copied libraries: a changed, missing or unlisted file is reported (#341)',
     }
 });
 
+test('copied libraries: licences and the notices file are checked (#341)', function (): void
+{
+    $good = array('name' => 'a', 'ecosystem' => 'npm', 'version' => '1.2.3', 'licence' => 'MIT');
+    $notices = "| `a` | 1.2.3 | MIT |\n";
+
+    assert_same(array(), g2mlLibraries_licenceProblems(array('libraries' => array($good)), $notices), 'A clean list passes');
+
+    $none = $good;
+    unset($none['licence']);
+    assert_contains('No licence is recorded for a 1.2.3', implode(' | ', g2mlLibraries_licenceProblems(array('libraries' => array($none)), $notices)));
+
+    $odd = $good;
+    $odd['licence'] = 'GPL-3.0-only';
+    assert_contains('is not approved and no decision number is recorded', implode(' | ', g2mlLibraries_licenceProblems(array('libraries' => array($odd)), $notices)));
+
+    $odd['decision'] = 'D-155';
+    assert_same(array(), g2mlLibraries_licenceProblems(array('libraries' => array($odd)), $notices), 'A decision number accepts it');
+
+    $both = $good;
+    $both['licence'] = 'CC-BY-4.0 AND OFL-1.1';
+    assert_same(1, count(g2mlLibraries_licenceProblems(array('libraries' => array($both)), $notices)), 'Every part of a joined licence counts');
+
+    assert_contains('does not name a 1.2.3', implode(' | ', g2mlLibraries_licenceProblems(array('libraries' => array($good)), "| `a` | 9.9.9 | MIT |\n")), 'The version must be on the same line');
+    assert_contains('is missing or empty', implode(' | ', g2mlLibraries_licenceProblems(array('libraries' => array($good)), '')));
+    assert_same(1, count(g2mlLibraries_licenceProblems(array('libraries' => array()), $notices)), 'An empty list never passes');
+});
+
+test('copied libraries: the real list has licences and the real notices name every entry (#341)', function (): void
+{
+    $root = dirname(__DIR__, 2);
+    $list = json_decode((string) file_get_contents($root . '/.github/lint/copied-libraries.json'), true);
+
+    assert_same(array(), g2mlLibraries_licenceProblems($list, (string) file_get_contents($root . '/THIRD-PARTY-NOTICES.md')));
+});
+
+test('copied libraries: a CDN link that is not on the list is reported (#341)', function (): void
+{
+    $folder = sys_get_temp_dir() . '/g2ml-cdn-' . bin2hex(random_bytes(8));
+    mkdir($folder . '/web', 0700, true);
+    $file = $folder . '/web/page.php';
+    $list = array('libraries' => array(
+        array('name' => 'bootstrap', 'ecosystem' => 'npm', 'version' => '5.3.3'),
+        array('name' => '@fortawesome/fontawesome-free', 'ecosystem' => 'npm', 'version' => '6.5.1', 'cdnNames' => array('font-awesome')),
+    ));
+
+    try
+    {
+        file_put_contents($file, '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">');
+        assert_same(array(), g2mlLibraries_cdnProblems($folder, $list), 'Listed links pass');
+
+        file_put_contents($file, '<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/b.js"></script><script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/l.js"></script>');
+        $problems = implode(' | ', g2mlLibraries_cdnProblems($folder, $list));
+        assert_contains('web/page.php loads bootstrap 5.3.2 from a CDN', $problems, 'A different version is not the listed one');
+        assert_contains('loads leaflet 1.9.4 from a CDN', $problems);
+    }
+    finally
+    {
+        unlink($file);
+        rmdir($folder . '/web');
+        rmdir($folder);
+    }
+});
+
+test('copied libraries: the real pages load only listed libraries from a CDN (#341)', function (): void
+{
+    $root = dirname(__DIR__, 2);
+    $list = json_decode((string) file_get_contents($root . '/.github/lint/copied-libraries.json'), true);
+
+    assert_same(array(), g2mlLibraries_cdnProblems($root, $list));
+});
+
+test('copied libraries: a data entry is not sent to the vulnerability database (#341)', function (): void
+{
+    $list = array('libraries' => array(
+        array('name' => 'a', 'ecosystem' => 'npm', 'version' => '1.0.0'),
+        array('name' => 'Data', 'ecosystem' => 'data', 'kind' => 'data', 'version' => '1'),
+    ));
+
+    assert_same(1, count(g2mlLibraries_query($list)['queries']));
+    assert_same(array(), g2mlLibraries_findings($list, array('results' => array(array()))));
+});
+
 test('copied libraries: the vulnerability answer is read, and a broken one is never a pass (#341)', function (): void
 {
     $list = array('libraries' => array(
