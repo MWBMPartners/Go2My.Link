@@ -129,7 +129,7 @@ test('retention wording (#253): the click rows say enforced, switched off, kept 
 test('retention wording (#253): the activity log rows say deleted only when the delete step really runs', function (): void
 {
     // Take each value in turn.
-    foreach (['activity_period', 'activity_notes'] as $base)
+    foreach (['activity_period', 'activity_notes_v2'] as $base)
     {
         // The result must equal what is expected.
         assert_same($base . '_kept', g2mlLegalUnit_key($base));
@@ -149,7 +149,7 @@ test('retention wording (#253): the activity log rows say deleted only when the 
     foreach ([['ipDays' => 0], ['enforcementOn' => false]] as $changes)
     {
         // The "everything kept" note.
-        assert_same('activity_notes_kept_all', g2mlLegalUnit_key('activity_notes', $changes));
+        assert_same('activity_notes_v2_kept_all', g2mlLegalUnit_key('activity_notes_v2', $changes));
     }
 });
 
@@ -252,7 +252,7 @@ test('retention wording (#253): every choice has a text, and no {name} place is 
     }
 
     // Every text for "nothing is removed" says there is no time limit.
-    foreach (['ip_collected_kept', 'ip_collected_pending', 'clicks_notes_kept', 'clicks_notes_pending', 'activity_notes_kept_all'] as $name)
+    foreach (['ip_collected_kept', 'ip_collected_pending', 'clicks_notes_kept', 'clicks_notes_pending', 'activity_notes_v2_kept_all'] as $name)
     {
         // The plain statement.
         assert_contains('with no time limit', $texts['legal.privacy_retention_' . $name]);
@@ -336,11 +336,11 @@ test('retention wording (#253): seed 094 holds exactly the texts in the code', f
     // #346 replaced these two rows of seed 094; they are left there, unused.
     unset($rows['legal.privacy_retention_other_notes'], $rows['legal.privacy_retention_other_notes_api_kept']);
 
-    // Seed 134 (#356, #373) has new wording under new "_v2" names; the five older rows stay in the database, unused.
+    // Seed 134 (#356, #373) has new wording under new "_v2" names; the eight older rows stay in the database, unused.
     preg_match_all("/\\('en-GB', '(legal\\.privacy_retention_[a-z0-9_]+)', '((?:[^']|'')*)',/", g2mlLegalUnit_read('web/_sql/seeds/134_erasure_and_contact_wording.sql'), $v2, PREG_SET_ORDER);
 
-    // The five rows: two for the account text, three for the contact messages text.
-    assert_same(5, count($v2));
+    // The eight rows: two for the account text, three for the activity log text, three for the contact messages text.
+    assert_same(8, count($v2));
 
     // Take each value in turn.
     foreach ($v2 as $match)
@@ -387,10 +387,30 @@ test('retention wording (#253, #356): both account texts keep the statements of 
         // What the code keeps is said: the account number on records of things done to other people's accounts.
         assert_contains("except on records of things you did to other people's accounts, memberships or links", $text);
         // The details written with each record are kept.
-        assert_contains('The other details written with each record are kept.', $text);
+        assert_contains('The details of what was done, written inside each record (for example which link, organisation or role), are kept.', $text);
+        // So is the account number inside records of things other people did to the person.
+        assert_contains('Records of things other people did to you, such as changing your role in an organisation or removing you from one, also keep your account number among their details.', $text);
+        // The overstatement is gone.
+        assert_false(str_contains($text, 'The other details written with each record are kept.'), $key);
+        // The click sentence names everything a click keeps.
+        assert_contains('the type of device, the page you came from, how the link was reached (such as a QR code scan) and any tracking tags', $text);
         // The cookie choice and erasure request records still carry the account number.
         assert_contains('with your account number but without your IP address or browser details', $text);
         assert_contains('the record of your request to be erased, with your account number', $text);
+    }
+});
+
+test('retention wording (#356): the activity log rows point to the account data row instead of promising removal', function (): void
+{
+    // Every wording of the row.
+    foreach (['_kept', '_kept_all', '_purged'] as $ending)
+    {
+        // Set $text for the checks below.
+        $text = g2ml_privacyRetentionTexts()['legal.privacy_retention_activity_notes_v2' . $ending];
+        // The promise is gone.
+        assert_false(str_contains($text, 'the details that identify you are removed'), $ending);
+        // The pointer is there.
+        assert_contains('If your account is erased, what is removed from these records and what is kept is described in the account data row.', $text);
     }
 });
 
@@ -570,7 +590,7 @@ test('retention wording (#346): each of the three rows is right with the clean-u
     foreach (['faults' => 'errorDays', 'invitations' => 'invitationDays', 'consent' => 'consentYears', 'messages' => 'contactMonths'] as $row => $fact)
     {
         // Both cells of the row.
-        foreach ([$row . '_period', $row . '_notes'] as $base)
+        foreach ([$row . '_period', $row . '_notes' . (($row === 'messages') ? '_v2' : '')] as $base) // Seed 134 (#373) worded the messages note again, as messages_notes_v2.
         {
             // Deleted: by timer, by page visit, or both.
             assert_same($base, g2mlLegalUnit_key($base));
@@ -617,7 +637,7 @@ test('retention (#346): seed 098 holds the defaults of D-062 and never overwrite
     assert_false(str_contains($seed, "('retention.enforcement_enabled'"));
 });
 
-test('seed 134 (#356, #373): eight new words, each written in the page that shows it, INSERT IGNORE, listed in the steps', function (): void
+test('seed 134 (#356, #373): eleven new words, each written in the page that shows it, INSERT IGNORE, listed in the steps', function (): void
 {
     // The seed.
     $seed = g2mlLegalUnit_read('web/_sql/seeds/134_erasure_and_contact_wording.sql');
@@ -627,7 +647,7 @@ test('seed 134 (#356, #373): eight new words, each written in the page that show
     // Every row.
     preg_match_all("/\\('en-GB', '([a-z0-9_.]+)', '((?:[^']|'')*)',/", $seed, $matches, PREG_SET_ORDER);
     // Eight rows.
-    assert_same(8, count($matches));
+    assert_same(11, count($matches));
 
     // Take each value in turn.
     foreach ($matches as $match)

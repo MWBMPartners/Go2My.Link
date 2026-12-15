@@ -578,7 +578,9 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   their organisation's details are removed at the original deadline (D-092).
 - **Wording, changed by #356 (seed `134`; not yet reviewed).** The code is the final word: erasure
   keeps the account number on records of things the person did to other people's accounts,
-  memberships or links (`G2ML_ERASURE_AUDIT_ACTIONS`), keeps the details written with every activity
+  memberships or links (`G2ML_ERASURE_AUDIT_ACTIONS`), keeps the person's account number among the
+  details of records of things OTHER people did to them (removing them from an organisation, changing
+  their role, giving or taking away an account type), keeps the details written with every activity
   record (`logData`, with the person's e-mail address and LinksPage addresses replaced), and keeps
   the account number on cookie-choice and erasure-request records. So the sentence "kept only with
   everything that identifies you removed" was untrue, and so was "nothing that identifies you" on
@@ -599,10 +601,13 @@ described as being in the United Kingdom, with hosting in the United States (Dre
     removed, and your email address and your LinksPage addresses are replaced wherever they appear in
     them. Your account number is also removed from them, except on records of things you did to other
     people's accounts, memberships or links (such as changing a member's role or inviting someone to
-    an organisation), which keep it. The other details written with each record are kept. Records of
-    clicks you made while signed in are treated a little differently: they keep the country and
-    place, the names (but not the exact versions) of the browser and system, and the page you came
-    from, which are part of the link owner's statistics. We keep a record that you accepted or
+    an organisation), which keep it. Records of things other people did to you, such as changing your
+    role in an organisation or removing you from one, also keep your account number among their
+    details. The details of what was done, written inside each record (for example which link,
+    organisation or role), are kept. Records of clicks you made while signed in are treated a little
+    differently: they keep the country and place, the names (but not the exact versions) of the
+    browser and system, the type of device, the page you came from, how the link was reached (such as
+    a QR code scan) and any tracking tags, which are part of the link owner's statistics. We keep a record that you accepted or
     refused cookies (which kind, when, and under which version of our notice), with your account
     number but without your IP address or browser details, so that we can show we asked you
     properly. We also keep the record of your request to be erased, with your account number. If you
@@ -612,16 +617,24 @@ described as being in the United Kingdom, with hosting in the United States (Dre
   - `delete.warning_kept_records` **Old:** "A few records are kept with nothing that identifies you:
     the record of your request to be erased, your cookie choices (without your IP address or browser
     details), and counts of activity and clicks that cannot be connected to you." **New**
-    (`delete.warning_kept_records_v2`): "A few records are kept, with your account number: the record of your request to be erased and your cookie choices (without your IP address or browser details). Records of what you did in your account are kept too, without your IP address or browser details, and without your account number except on records of things you did to other people's accounts, memberships or links. Counts of activity and clicks that cannot be connected to you are kept as well."
+    (`delete.warning_kept_records_v2`): "A few records are kept, with your account number: the record of your request to be erased and your cookie choices (without your IP address or browser details). Records of what you did in your account are kept too, without your IP address or browser details, and without your account number except on records of things you did to other people's accounts, memberships or links. Records of things other people did to you, such as a role change or being removed from an organisation, keep your account number among their details. Counts of activity and clicks that cannot be connected to you are kept as well."
   - `delete.warning_analytics` **Old:** "Click analytics and usage data associated with your account
-    will be anonymised." **New** (`delete.warning_analytics_v2`): "Your IP address and browser details are removed from the click and usage records connected to your account, and so is your account number, except on records of things you did to other people's accounts, memberships or links. Records of clicks you made while signed in keep the country and place, the names of the browser and system, and the page you came from."
+    will be anonymised." **New** (`delete.warning_analytics_v2`): "Your IP address and browser details are removed from the click and usage records connected to your account, and so is your account number, except on records of things you did to other people's accounts, memberships or links. Records of things other people did to you, such as a role change or being removed from an organisation, keep your account number among their details. Records of clicks you made while signed in keep the country and place, the names (but not the exact versions) of the browser and system, the type of device and the page you came from."
   - Unchanged: "Your profile and personal information will be permanently removed." and "Every link
     keeps its short code and the address it points to...".
 
-  **Not changed, for the reviewer to see:** the activity-log rows in Section 7 still end "If your
-  account is erased, the details that identify you are removed as described in the account data
-  row." That now points at the corrected row. The delete page's "Your feedback is anonymous and helps
-  us improve our service." is as before (the reason is stored with the account number, see below).
+  **Privacy, Section 7, activity log row** (keys `legal.privacy_retention_activity_notes_v2_kept`,
+  `_v2_kept_all` and `_v2_purged`; only the last sentence changed, the rest of each is as seed `107`):
+  - **Old:** "If your account is erased, the details that identify you are removed as described in the
+    account data row."
+  - **New:** "If your account is erased, what is removed from these records and what is kept is
+    described in the account data row."
+
+  **Not changed, for the reviewer to see:** the delete page's "Your feedback is anonymous and helps us
+  improve our service." (the reason is stored with the account number, see below). Two things are
+  also kept as they are in the code and not mentioned in these sentences: the API keys of an
+  organisation that still has other members (switched off and renamed "[erased]"), and a referring
+  page that is the person's own LinksPage address.
 
 - **Old wording, before #356:** Privacy, Section 7: "Your name, email address, username, password, sign-in sessions,
   API keys, any notes our staff wrote about you, and the internet (IP) addresses and browser details

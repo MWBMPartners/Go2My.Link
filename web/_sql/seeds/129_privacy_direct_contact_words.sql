@@ -12,8 +12,9 @@
 -- sentence without it, under a new name. The old row is left in place and is
 -- unused. NEW LEGAL WORDING: needs legal review (D-014).
 --
--- No table change. INSERT IGNORE, so safe to run again. Without it the page
--- shows the same words from the code.
+-- No table change. INSERT IGNORE, so safe to run again. Run it BEFORE the new
+-- code is uploaded: with the code in place and these rows missing, the page
+-- shows the translation key instead of the words.
 --
 -- Dependencies: web/_sql/schema/035_translations.sql
 -- and web/_sql/seeds/005_languages.sql.

@@ -3589,8 +3589,8 @@
             "rerunnable": true,
             "rerunnableBecause": "",
             "sharedSafe": true,
-            "automaticallyApplicable": false,
-            "phase": "any",
+            "automaticallyApplicable": true,
+            "phase": "before-code",
             "rerunAfterCode": false,
             "needsMaintenance": false,
             "existingData": "untouched",
@@ -3608,7 +3608,7 @@
                 "tblTranslations"
             ],
             "after": [],
-            "note": "Plainer wording for what erasure keeps (#356), the contact messages row and the cookie banner (#373). New keys; the old rows stay unused. Only adds missing rows. New legal wording (D-014)."
+            "note": "Plainer wording for what erasure keeps (#356), the contact messages row and the cookie banner (#373). New keys; the old rows stay unused. DEPLOYMENT.md says to apply it before the code is uploaded, because the new code asks for the new words. INSERT IGNORE only: never changes a row that is already there. New legal wording (D-014)."
         },
         {
             "file": "migrations/009_cuercode_qr_integration.sql",

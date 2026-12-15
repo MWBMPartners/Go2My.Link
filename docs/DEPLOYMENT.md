@@ -1106,9 +1106,9 @@ reference. No migration is part of a new installation.
 2. 📋 All **23** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **87** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **91** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   sixty-four later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   sixty-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -1174,12 +1174,13 @@ reference. No migration is part of a new installation.
    `128_cuercode_staff_words.sql`,
    `129_privacy_direct_contact_words.sql`,
    `130_upgrade_notice_words.sql`,
-   `131_updates_screen_words.sql` (see the table below for
+   `131_updates_screen_words.sql` and
+   `134_erasure_and_contact_wording.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 90 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 91 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-01: 23 schema files, 2 stored procedures, 87 seeds,
+> 📝 Counts as at 2026-12-15: 23 schema files, 2 stored procedures, 91 seeds,
 > 42 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1366,12 +1367,13 @@ key names instead of words:
 | `126_expiry_and_signout_words.sql` | #382: two strings, the message after a refused sign-out and the reason a test site without migration `058` lists and signs out no devices. No table change | Those two places show the English written in the code |
 | `127_maintenance_mode.sql` | #383 (maintenance mode): the setting `maintenance.until` (0, no end time; added only when missing) and 7 strings for the maintenance page and the e-mail sent when an upgrade pause runs out. No table change | The page and the e-mail show the English written in the code, or for the e-mail the key names |
 | `128_cuercode_staff_words.sql` | #359 and #362: the words of the staff page for one API key's per-minute limit, its menu entry, and two words of the find-a-link page. No table change | Those places show the English written in the code, or the key name in the menu |
-| `129_privacy_direct_contact_words.sql` | D-152: the Privacy Policy sentence about who a browser contacts directly, without Redocly. New legal wording. No table change | The page shows the same words from the code |
+| `129_privacy_direct_contact_words.sql` | D-152: the Privacy Policy sentence about who a browser contacts directly, without Redocly. New legal wording. No table change | Run before the new code is uploaded; if the rows are missing the page shows the translation key instead of the words |
 | `130_upgrade_notice_words.sql` | #383 (W9): the 3 strings of the dashboard banner for waiting upgrade steps. No table change | The banner shows the same words from the code |
 | `131_updates_screen_words.sql` | #384 (U8): the setting `updates.install_button` (0, off; added only when missing) and the words of the dashboard's Updates screen, its menu entry and its e-mails. No table change | The screen shows the same words from the code, and the install button stays off |
+| `134_erasure_and_contact_wording.sql` | #356 and #373: 11 new strings (names ending `_v2`) for the Privacy Policy account data, activity log and contact messages rows of Section 7, the Delete Account page's two lists of what is kept, and the cookie banner's "refused" sentence. They say what the code does, not more. New legal wording; the older rows stay, unused. Plain `INSERT IGNORE`; apply it before the code is uploaded | Without the rows the pages show the translation keys instead of the words |
 
-All sixty-nine are safe to run more than once and safe on a database that already has them.
-Fifty-six are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All seventy are safe to run more than once and safe on a database that already has them.
+Fifty-seven are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.

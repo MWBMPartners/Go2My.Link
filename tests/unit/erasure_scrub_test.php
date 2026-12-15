@@ -378,6 +378,7 @@ test('seed 080 (#247): holds exactly the new keys, safe to run twice, matching t
         assert_contains("__('" . $key . "')", $delete);
         assert_contains("echo '" . str_replace("'", "\\'", $english) . "';", $delete, 'The Delete Account page\'s English differs from seed 134 for ' . $key);
         assert_false(str_contains($english, 'nothing that identifies you'), $key);
+        assert_contains('Records of things other people did to you, such as a role change or being removed from an organisation, keep your account number among their details.', $english);
     }
     assert_false(str_contains($delete, "__('delete.warning_kept_records')"), 'The old sentence is no longer used');
     assert_false(str_contains($delete, "__('delete.warning_analytics')"), 'The old sentence is no longer used');

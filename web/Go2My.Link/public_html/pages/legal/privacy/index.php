@@ -653,7 +653,7 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_activity'); } else { echo 'Activity/audit logs'; } ?></td>
                                 <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_activity_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_activity_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_activity_notes_v2', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                             <tr>
                                 <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_counts_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>

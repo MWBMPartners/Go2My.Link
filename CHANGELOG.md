@@ -18,7 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🔄 Privacy Policy Section 7, contact messages row: the saved message holds no IP address, but the activity records made
   when the form is sent do, and the row now says so and points to Section 2.7.
 - 🔄 Cookie banner, reopened after refusing: it says a display choice saved on a signed-in account is still kept there.
-- ✨ New seed `134_erasure_and_contact_wording.sql` (eight new `_v2` words, INSERT IGNORE; the older rows stay, unused).
+- 🔄 The wording also says that records of things other people did to you (a role change, removal from an organisation)
+  keep your account number among their details, and the activity log rows of Section 7 no longer say the details that
+  identify you are removed.
+- ✨ New seed `134_erasure_and_contact_wording.sql` (eleven new `_v2` words, INSERT IGNORE; the older rows stay, unused).
+  It must be applied before the new code is uploaded (marked so in `web/_sql/steps.json`, listed in `docs/DEPLOYMENT.md`).
   Every old and new sentence is in `docs/LEGAL_REVIEW.md` boxes 8, 13 and 17 for the owner's legal review (D-014).
   The erasure code is unchanged.
 
