@@ -314,7 +314,7 @@ $searchError = '';
 // Run the search only when something was typed.
 if ($searchText !== '')
 {
-    $parsed = g2ml_staffParseLinkSearch($searchText); // Split into a short code and maybe a domain; null when it is neither.
+    $parsed = g2ml_staffParseLinkSearch($searchText); // Split into a short code and maybe a domain; null when no single short code can be read.
 
     // A bad search text, a failed search, or the links found.
     if ($parsed === null)
@@ -323,7 +323,7 @@ if ($searchText !== '')
     }
     else
     {
-        $found = g2ml_staffFindLinks($parsed['code'], $parsed['domain']); // The links with that code; false when the search failed.
+        $found = g2ml_staffFindLinks($parsed['code'], $parsed['domain']); // The links found, and the organisation the search was narrowed to; false when the database could not be read.
 
         // The search failed, or it ran and its results are kept.
         if ($found === false)

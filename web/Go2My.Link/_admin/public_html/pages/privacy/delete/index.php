@@ -204,7 +204,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'cancel')
                 [$cancelRequestUID, $userUID]
             );
 
-            // No row (or a database failure) means the request is not this person's.
+            // No such request for this person (or the database could not be read): say it was not found.
             if ($cancelRequest === null || $cancelRequest === false)
             {
                 if (function_exists('__')) {
@@ -431,7 +431,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                     }
                     else
                     {
-                        $graceDays = 30; // The published default.
+                        $graceDays = 30; // The usual waiting period.
                     }
 
                     // Build the success message, translated when possible.
