@@ -41,6 +41,7 @@ if (function_exists('isAuthenticated') && isAuthenticated())
 // Kept out of search results (#282).
 $pageRobots = 'noindex, nofollow';
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('reset_password.title');
 } else {
@@ -88,6 +89,7 @@ if ($token === '' && $isForced && isset($_SESSION['forced_reset_token']) && is_s
     $fromSession = true;
 }
 
+// With no token there is nothing to check, so say so; otherwise ask whether the token can still be used.
 if ($token === '')
 {
     if (function_exists('__')) {
@@ -100,6 +102,7 @@ else
 {
     $tokenCheck = validatePasswordResetToken($token);
 
+    // A token that can be used lets the form work; any other gives the reason it cannot.
     if ($tokenCheck['valid'])
     {
         $tokenValid = true;
@@ -134,7 +137,14 @@ if ($fromSession)
 if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
 {
     // Validate CSRF token
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    if (isset($_POST['_csrf_token'])) // The form sent a token.
+    {
+        $csrfToken = $_POST['_csrf_token']; // Check what was sent.
+    }
+    else // The form sent no token.
+    {
+        $csrfToken = ''; // Treat it as empty.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'reset_password_form'))
     {
@@ -146,9 +156,24 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
     }
     else
     {
-        $newPassword     = $_POST['password'] ?? '';
-        $confirmPassword = $_POST['confirm_password'] ?? '';
+        if (isset($_POST['password'])) // The form sent a new password.
+        {
+            $newPassword = $_POST['password']; // Use it exactly as sent (it is never trimmed).
+        }
+        else // The form sent no new password.
+        {
+            $newPassword = ''; // Treat it as empty.
+        }
+        if (isset($_POST['confirm_password'])) // The form sent the repeated password.
+        {
+            $confirmPassword = $_POST['confirm_password']; // Use it exactly as sent (it is never trimmed).
+        }
+        else // The form sent no repeated password.
+        {
+            $confirmPassword = ''; // Treat it as empty.
+        }
 
+        // The two passwords must match before the password is changed.
         if ($newPassword !== $confirmPassword)
         {
             if (function_exists('__')) {
@@ -161,6 +186,7 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
         {
             $result = resetPassword($token, $newPassword);
 
+            // On success show the confirmation (and drop a used-up session token); otherwise show the reason it failed.
             if ($result['success'])
             {
                 $formSuccess = true;
@@ -187,7 +213,7 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
 <section class="page-header text-center" aria-labelledby="reset-heading">
     <div class="container">
         <h1 id="reset-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('reset_password.heading'); } else { echo 'Reset Password'; } ?>
+            <?php if (function_exists('__')) { echo __('reset_password.heading'); } else { echo 'Reset Password'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('reset_password.subtitle'); } else { echo 'Choose a new password for your account.'; } ?>
@@ -206,10 +232,10 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
                     <div class="card-body p-4">
                         <h2 id="form-heading" class="h5 mb-3">
                             <i class="fas fa-key" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('reset_password.form_heading'); } else { echo 'New Password'; } ?>
+                            <?php if (function_exists('__')) { echo __('reset_password.form_heading'); } else { echo 'New Password'; } // The form heading: translated, or built-in English when translation is not loaded. ?>
                         </h2>
 
-                        <?php if ($tokenError !== '') { ?>
+                        <?php if ($tokenError !== '') { // The token cannot be used: say why and offer a new link. ?>
                         <!-- Invalid/expired token -->
                         <div class="alert alert-danger" role="alert">
                             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
@@ -222,7 +248,7 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
                             </a>
                         </div>
 
-                        <?php } elseif ($formSuccess) { ?>
+                        <?php } elseif ($formSuccess) { // The password was reset: confirm it and link to sign in. ?>
                         <!-- Password reset successful -->
                         <div class="alert alert-success" role="status">
                             <i class="fas fa-check-circle" aria-hidden="true"></i>
@@ -235,10 +261,10 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
                             </a>
                         </div>
 
-                        <?php } else { ?>
+                        <?php } else { // Otherwise show the form for choosing a new password. ?>
                         <!-- Reset form -->
 
-                            <?php if ($formError !== '') { ?>
+                            <?php if ($formError !== '') { // The error shown after a refused attempt, when there is one. ?>
                             <div class="alert alert-danger" role="alert">
                                 <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                                 <?php echo g2ml_sanitiseOutput($formError); ?>
@@ -249,6 +275,7 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
                                 <?php echo g2ml_csrfField('reset_password_form'); ?>
 
                                 <?php
+                                    // The new password field's label, hint and help text, then the field itself.
                                     if (function_exists('__')) {
                                         $fieldLabel = __('reset_password.label_password');
                                     } else {
@@ -275,6 +302,7 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
                                     'helpText' => $fieldHelpText,
                                 ]);
 
+                                    // The repeated password field's label and hint, then the field itself.
                                     if (function_exists('__')) {
                                         $fieldLabel = __('reset_password.label_confirm_password');
                                     } else {
@@ -299,7 +327,7 @@ if ($tokenValid && $_SERVER['REQUEST_METHOD'] === 'POST')
                                 <div class="d-grid">
                                     <button type="submit" class="btn btn-primary btn-lg">
                                         <i class="fas fa-key" aria-hidden="true"></i>
-                                        <?php if (function_exists('__')) { echo __('reset_password.submit_button'); } else { echo 'Reset Password'; } ?>
+                                        <?php if (function_exists('__')) { echo __('reset_password.submit_button'); } else { echo 'Reset Password'; } // The submit button's words: translated, or built-in English. ?>
                                     </button>
                                 </div>
                             </form>

@@ -64,6 +64,7 @@ if (function_exists('isAuthenticated') && isAuthenticated())
 // Kept out of search results (#282).
 $pageRobots = 'noindex, nofollow';
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('login.title');
 } else {
@@ -85,11 +86,13 @@ if (function_exists('__')) {
 // With no CAPTCHA site key there is nothing to show, so nothing is counted.
 // ============================================================================
 
+// How many failed attempts from this address are allowed before the CAPTCHA is asked for (a setting, 3 unless changed).
 $captchaThreshold = (int) getSetting('auth.login_captcha_threshold', 3);
 
 // With no CAPTCHA keys there is nothing to ask for, so nothing is counted.
 $captchaConfigured = false;
 
+// Is a CAPTCHA set up? Yes unless its settings say it is off; if the CAPTCHA helper did not load, it is assumed to be set up.
 if (function_exists('g2ml_captchaConfig'))
 {
     $captchaConfigured = (g2ml_captchaConfig()['state'] !== 'off');
@@ -99,12 +102,15 @@ else
     $captchaConfigured = true;
 }
 
+// Do not show the CAPTCHA unless the checks below say so.
 $showCaptcha = false;
 
+// When a CAPTCHA is set up, show it unless the failure count says it is not needed yet.
 if ($captchaConfigured)
 {
     $showCaptcha = true;
 
+    // Let the failed-attempt count decide, when its helper is loaded; without the helper the CAPTCHA is always shown.
     if (function_exists('g2ml_loginCaptchaRequired'))
     {
         $showCaptcha = g2ml_loginCaptchaRequired($captchaThreshold);
@@ -126,6 +132,7 @@ $isUnconfirmed = false;
 // shared with the check after sign-in below.
 $redirectURL = '';
 
+// The page to go back to after signing in, if one was asked for, cleaned and checked by the safety rules.
 if (isset($_GET['redirect']) && is_string($_GET['redirect']))
 {
     $redirectURL = g2ml_safePostLoginRedirect(g2ml_sanitiseInput($_GET['redirect']));
@@ -134,6 +141,7 @@ if (isset($_GET['redirect']) && is_string($_GET['redirect']))
 // Flash message from registration or password reset
 $flashMessage = '';
 
+// The notice shown above the form after registering, resetting a password or confirming an address; built-in English when translation is not loaded.
 if (isset($_GET['registered']) && $_GET['registered'] === '1')
 {
     if (function_exists('__')) {
@@ -162,7 +170,14 @@ elseif (isset($_GET['verified']) && $_GET['verified'] === '1')
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
     // Validate CSRF token
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    if (isset($_POST['_csrf_token'])) // The form sent a token.
+    {
+        $csrfToken = $_POST['_csrf_token']; // Check what was sent.
+    }
+    else // The form sent no token.
+    {
+        $csrfToken = ''; // Treat it as empty.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'login_form'))
     {
@@ -184,6 +199,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         // once cannot all slip under the threshold (#332).
         $loginAttemptUID = null;
 
+        // Reserve this attempt in the count, when a CAPTCHA is set up and the helper is loaded, and learn whether the CAPTCHA is now needed.
         if ($captchaConfigured && function_exists('g2ml_loginAttemptReserve'))
         {
             $loginAttempt    = g2ml_loginAttemptReserve($captchaThreshold);
@@ -204,6 +220,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $captchaOutcome = g2ml_captchaCheck($_POST);
             }
 
+            // The CAPTCHA counts as answered when it passed or no keys are set.
             $captchaValid = ($captchaOutcome === 'passed' || $captchaOutcome === 'not_configured');
         }
 
@@ -215,6 +232,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 g2ml_formRateLimitRelease($loginAttemptUID);
             }
 
+            // Choose the message: one for a CAPTCHA that could not be checked at all, another for a wrong answer.
             if ($captchaOutcome === 'unavailable') {
                 $captchaMessageKey = 'captcha.error_unavailable';
                 $captchaMessage    = 'We could not check the CAPTCHA just now. Please try again in a few minutes.';
@@ -231,8 +249,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         }
         else
         {
-            $email    = trim($_POST['email'] ?? '');
-            $password = $_POST['password'] ?? '';
+            if (isset($_POST['email'])) // The form sent an address.
+            {
+                $loginPostedEmail = $_POST['email']; // Use what was sent.
+            }
+            else // The form sent no address.
+            {
+                $loginPostedEmail = ''; // Treat it as empty.
+            }
+            $email    = trim($loginPostedEmail); // Without blank characters at either end.
+            if (isset($_POST['password'])) // The form sent a password.
+            {
+                $password = $_POST['password']; // Use it exactly as sent (it is never trimmed).
+            }
+            else // The form sent no password.
+            {
+                $password = ''; // Treat it as empty.
+            }
 
             // "Keep me signed in" (D-100): only an exact "1" counts as ticked.
             $staysSignedIn = (isset($_POST['stay_signed_in']) && $_POST['stay_signed_in'] === '1');
@@ -252,6 +285,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $previousTokens[] = g2ml_signInCookieValue(); // Its token.
             }
 
+            // Try the sign-in. The result says whether it worked and, if not, why (locked, password reset needed, address not confirmed or an error message).
             $result = loginUser($email, $password, $staysSignedIn);
 
             // A successful sign-in is not counted. A forced password reset or an
@@ -282,13 +316,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 // Determine where to redirect: this copy's own address (#158).
                 $postLoginRedirect = $afterSignIn;
 
+                // No page to go back to, unless the form sent one.
                 $postRedirect = '';
 
+                // The form sent one as text: keep it only if it passes the safety rules.
                 if (isset($_POST['redirect']) && is_string($_POST['redirect']))
                 {
                     $postRedirect = g2ml_safePostLoginRedirect($_POST['redirect']);
                 }
 
+                // Use that page instead of the default one when there is one.
                 if ($postRedirect !== '')
                 {
                     $postLoginRedirect = $postRedirect;
@@ -335,11 +372,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 // CAPTCHA box and its security policy, only when this page shows the box
 $captchaWidget = ['type' => 'none', 'siteKey' => ''];
 
+// Fetch the CAPTCHA box details when the box is to be shown and the helper is loaded.
 if ($showCaptcha && function_exists('g2ml_captchaPrepareWidget'))
 {
     $captchaWidget = g2ml_captchaPrepareWidget();
 }
 
+// Hand the chosen type and site key to the page below; both site keys hold the same value and only the one for the chosen type is used.
 $captchaType      = $captchaWidget['type'];
 $turnstileSiteKey = $captchaWidget['siteKey'];
 $recaptchaSiteKey = $captchaWidget['siteKey'];
@@ -351,7 +390,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
 <section class="page-header text-center" aria-labelledby="login-heading">
     <div class="container">
         <h1 id="login-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('login.heading'); } else { echo 'Log In'; } ?>
+            <?php if (function_exists('__')) { echo __('login.heading'); } else { echo 'Log In'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('login.subtitle'); } else { echo 'Sign in to manage your short links and analytics.'; } ?>
@@ -370,10 +409,10 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                     <div class="card-body p-4">
                         <h2 id="form-heading" class="h5 mb-3">
                             <i class="fas fa-sign-in-alt" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('login.form_heading'); } else { echo 'Sign In'; } ?>
+                            <?php if (function_exists('__')) { echo __('login.form_heading'); } else { echo 'Sign In'; } // The form heading: translated, or built-in English when translation is not loaded. ?>
                         </h2>
 
-                        <?php if ($flashMessage !== '') { ?>
+                        <?php if ($flashMessage !== '') { // The notice after registering, resetting a password or confirming an address, when there is one. ?>
                         <div class="alert alert-success" role="status">
                             <i class="fas fa-check-circle" aria-hidden="true"></i>
                             <?php echo g2ml_sanitiseOutput($flashMessage); ?>
@@ -386,7 +425,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                         </div>
                         <?php } // End of the note. ?>
 
-                        <?php if ($formError !== '') { ?>
+                        <?php if ($formError !== '') { // The error shown after a refused attempt, when there is one. ?>
                         <div class="alert alert-danger" role="alert">
                             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                             <?php echo g2ml_sanitiseOutput($formError); ?>
@@ -405,21 +444,23 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                         </div>
                         <?php } // End of the offer. ?>
 
-                        <?php if ($isLocked) { ?>
+                        <?php if ($isLocked) { // The warning that the account is locked, when it is. ?>
                         <div class="alert alert-warning" role="alert">
                             <i class="fas fa-lock" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('login.locked_message'); } else { echo 'Account temporarily locked. Please try again later or reset your password.'; } ?>
                         </div>
                         <?php } ?>
 
+<?php // The form posts to /login and keeps the page to go back to in the address. ?>
                         <form action="/login<?php if ($redirectURL !== '') { echo '?redirect=' . urlencode($redirectURL); } ?>" method="POST" id="login-form" novalidate>
                             <?php echo g2ml_csrfField('login_form'); ?>
 
-                            <?php if ($redirectURL !== '') { ?>
+                            <?php if ($redirectURL !== '') { // Keep the page to go back to as a hidden field, when there is one. ?>
                             <input type="hidden" name="redirect" value="<?php echo g2ml_sanitiseOutput($redirectURL); ?>">
                             <?php } ?>
 
                             <?php
+                                // The email field's label, hint and starting value (what was typed before a refused attempt), then the field itself.
                                 if (function_exists('__')) {
                                     $fieldLabel = __('login.label_email');
                                 } else {
@@ -446,6 +487,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                 'value' => $fieldValue,
                             ]);
 
+                                // The password field's label and hint, then the field itself.
                                 if (function_exists('__')) {
                                     $fieldLabel = __('login.label_password');
                                 } else {
@@ -493,11 +535,11 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
 
                             <div class="d-flex justify-content-end mb-3">
                                 <a href="/forgot-password" class="small">
-                                    <?php if (function_exists('__')) { echo __('login.forgot_password'); } else { echo 'Forgot password?'; } ?>
+                                    <?php if (function_exists('__')) { echo __('login.forgot_password'); } else { echo 'Forgot password?'; } // The link to the password-reset page, translated or in built-in English. ?>
                                 </a>
                             </div>
 
-                            <?php if ($captchaType === 'turnstile') { ?>
+                            <?php if ($captchaType === 'turnstile') { // The CAPTCHA box for the kind in use, Cloudflare Turnstile or Google reCAPTCHA; nothing when there is none. ?>
                             <div class="cf-turnstile mb-3"
                                  data-sitekey="<?php echo g2ml_sanitiseOutput($turnstileSiteKey); ?>"
                                  data-theme="auto">
@@ -509,6 +551,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                             <?php } ?>
 
                             <div class="d-grid mb-3">
+<?php // The submit button, switched off while the account is locked. ?>
                                 <button type="submit" class="btn btn-primary btn-lg" <?php if ($isLocked) { echo 'disabled'; } ?>>
                                     <i class="fas fa-sign-in-alt" aria-hidden="true"></i>
                                     <?php if (function_exists('__')) { echo __('login.submit_button'); } else { echo 'Log In'; } ?>
@@ -516,7 +559,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                             </div>
 
                             <p class="text-center text-body-secondary small mb-0">
-                                <?php if (function_exists('__')) { echo __('login.no_account'); } else { echo "Don't have an account?"; } ?>
+                                <?php if (function_exists('__')) { echo __('login.no_account'); } else { echo "Don't have an account?"; } // The prompt to sign up, translated or in built-in English. ?>
                                 <a href="/register"><?php if (function_exists('__')) { echo __('login.register_link'); } else { echo 'Sign up'; } ?></a>
                             </p>
                         </form>

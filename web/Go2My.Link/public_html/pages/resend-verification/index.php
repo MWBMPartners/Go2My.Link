@@ -32,6 +32,7 @@
 // Kept out of search results (#282).
 $pageRobots = 'noindex, nofollow';
 
+// The page title and description for the browser, from the site's words with built-in English as the fall-back.
 $pageTitle = g2ml_words('resend.title', 'Send a New Confirmation Link');
 $pageDesc  = g2ml_words('resend.description', 'Get a new link to confirm your email address.');
 
@@ -39,6 +40,7 @@ $pageDesc  = g2ml_words('resend.description', 'Get a new link to confirm your em
 // Process form submission
 // ============================================================================
 
+// Start with no error, no success and no field error.
 $formError   = '';
 $formSuccess = false;
 $emailError  = '';
@@ -46,7 +48,14 @@ $emailError  = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
     // Validate CSRF token
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    if (isset($_POST['_csrf_token'])) // The form sent a token.
+    {
+        $csrfToken = $_POST['_csrf_token']; // Check what was sent.
+    }
+    else // The form sent no token.
+    {
+        $csrfToken = ''; // Treat it as empty.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'resend_verification_page_form'))
     {
@@ -68,6 +77,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         // if captcha.php did not load.
         $captchaOutcome = 'unavailable';
 
+        // Check the CAPTCHA when its helper is loaded; without the helper it stays "unavailable" and is refused.
         if (function_exists('g2ml_captchaCheck'))
         {
             $captchaOutcome = g2ml_captchaCheck($_POST);
@@ -86,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             // 'unavailable' (also used if the limiter is not loaded) refuses.
             $resendAttempt = 'unavailable';
 
+            // Take one place in the per-address hourly limit, when the limiter is loaded; without it the request is refused.
             if (function_exists('g2ml_formRateLimitTake'))
             {
                 $resendAttempt = g2ml_formRateLimitTake(
@@ -94,6 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 );
             }
 
+            // Say why the request was refused, or carry on when the limit allows it.
             if ($resendAttempt === 'unavailable')
             {
                 $formError = g2ml_words('form.error_unavailable', 'We cannot process this form just now. Please try again later.');
@@ -131,11 +143,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 // CAPTCHA box, and the security policy that lets the browser load it
 $captchaWidget = ['type' => 'none', 'siteKey' => ''];
 
+// Fetch the CAPTCHA box details when the helper is loaded.
 if (function_exists('g2ml_captchaPrepareWidget'))
 {
     $captchaWidget = g2ml_captchaPrepareWidget();
 }
 
+// Hand the chosen type and site key to the page below.
 $captchaType = $captchaWidget['type'];
 $captchaKey  = $captchaWidget['siteKey'];
 ?>
@@ -143,7 +157,7 @@ $captchaKey  = $captchaWidget['siteKey'];
 <section class="page-header text-center" aria-labelledby="resend-heading">
     <div class="container">
         <h1 id="resend-heading" class="display-4 fw-bold">
-            <?php echo g2ml_sanitiseOutput(g2ml_words('resend.heading', 'Confirm Your Email')); ?>
+            <?php echo g2ml_sanitiseOutput(g2ml_words('resend.heading', 'Confirm Your Email')); // The page heading, from the site's words with built-in English as the fall-back. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php echo g2ml_sanitiseOutput(g2ml_words('resend.subtitle', 'Enter the email address you registered with.')); ?>
@@ -159,10 +173,10 @@ $captchaKey  = $captchaWidget['siteKey'];
                     <div class="card-body p-4">
                         <h2 id="resend-form-heading" class="h5 mb-3">
                             <i class="fas fa-paper-plane" aria-hidden="true"></i>
-                            <?php echo g2ml_sanitiseOutput(g2ml_words('resend.title', 'Send a New Confirmation Link')); ?>
+                            <?php echo g2ml_sanitiseOutput(g2ml_words('resend.title', 'Send a New Confirmation Link')); // The form heading, from the site's words with built-in English as the fall-back. ?>
                         </h2>
 
-                        <?php if ($formSuccess) { ?>
+                        <?php if ($formSuccess) { // After a request that was accepted, show the confirmation and the buttons that follow; otherwise show the form. ?>
                         <div class="alert alert-success" role="status">
                             <i class="fas fa-check-circle" aria-hidden="true"></i>
                             <?php echo g2ml_sanitiseOutput(g2ml_words('resend.success_wait', 'If an account with that address is waiting to be confirmed, we send it a new link, unless one was sent in the last few minutes. Please check your inbox and spam folder. If nothing arrives, wait a few minutes and try again, or contact us.')); ?>
@@ -178,7 +192,7 @@ $captchaKey  = $captchaWidget['siteKey'];
                         </div>
                         <?php } else { ?>
 
-                            <?php if ($formError !== '') { ?>
+                            <?php if ($formError !== '') { // The error shown after a refused attempt, when there is one. ?>
                             <div class="alert alert-danger" role="alert">
                                 <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                                 <?php echo g2ml_sanitiseOutput($formError); ?>
@@ -186,9 +200,10 @@ $captchaKey  = $captchaWidget['siteKey'];
                             <?php } ?>
 
                             <form action="/resend-verification" method="POST" id="resend-verification-form" novalidate>
-                                <?php echo g2ml_csrfField('resend_verification_page_form'); ?>
+                                <?php echo g2ml_csrfField('resend_verification_page_form'); // The hidden security token that proves the form came from this site. ?>
 
                                 <?php
+                                // The e-mail address field, filled with what was typed before a refused attempt.
                                 echo formField([
                                     'id'           => 'resend-email',
                                     'name'         => 'email',
@@ -201,7 +216,7 @@ $captchaKey  = $captchaWidget['siteKey'];
                                 ]);
                                 ?>
 
-                                <?php if ($captchaType === 'turnstile') { ?>
+                                <?php if ($captchaType === 'turnstile') { // The CAPTCHA box for the kind in use, Cloudflare Turnstile or Google reCAPTCHA; nothing when there is none. ?>
                                 <div class="cf-turnstile mb-3"
                                      data-sitekey="<?php echo g2ml_sanitiseOutput($captchaKey); ?>"
                                      data-theme="auto">
@@ -215,7 +230,7 @@ $captchaKey  = $captchaWidget['siteKey'];
                                 <div class="d-grid">
                                     <button type="submit" class="btn btn-primary btn-lg">
                                         <i class="fas fa-paper-plane" aria-hidden="true"></i>
-                                        <?php echo g2ml_sanitiseOutput(g2ml_words('resend.submit', 'Send New Link')); ?>
+                                        <?php echo g2ml_sanitiseOutput(g2ml_words('resend.submit', 'Send New Link')); // The submit button's words, from the site's words with built-in English as the fall-back. ?>
                                     </button>
                                 </div>
                             </form>

@@ -22,6 +22,7 @@
  * ============================================================================
  */
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('about.title');
 } else {
@@ -40,7 +41,7 @@ if (function_exists('__')) {
 <section class="page-header text-center" aria-labelledby="about-heading">
     <div class="container">
         <h1 id="about-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('about.heading'); } else { echo 'About Go2My.Link'; } ?>
+            <?php if (function_exists('__')) { echo __('about.heading'); } else { echo 'About Go2My.Link'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('about.subtitle'); } else { echo 'Smarter links for a connected world.'; } ?>
@@ -56,7 +57,7 @@ if (function_exists('__')) {
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="mission-heading" class="h3 mb-3">
-                    <?php if (function_exists('__')) { echo __('about.mission_heading'); } else { echo 'Our Mission'; } ?>
+                    <?php if (function_exists('__')) { echo __('about.mission_heading'); } else { echo 'Our Mission'; } // The mission heading: translated, or built-in English when translation is not loaded. ?>
                 </h2>
                 <p class="text-body-secondary">
                     <?php if (function_exists('__')) { echo __('about.mission_text_v2'); } else { echo 'Go2My.Link was built to make link management simple, secure, and powerful. Whether you\'re sharing a single web address or looking after links with your organisation, we provide tools to shorten, track, and manage your links with confidence.'; } ?>
@@ -151,7 +152,7 @@ if (function_exists('__')) {
         <div class="row justify-content-center">
             <div class="col-lg-8 text-center">
                 <h2 id="team-heading" class="h3 mb-3">
-                    <?php if (function_exists('__')) { echo __('about.team_heading'); } else { echo 'Built by MWBM Partners'; } ?>
+                    <?php if (function_exists('__')) { echo __('about.team_heading'); } else { echo 'Built by MWBM Partners'; } // The team heading: translated, or built-in English when translation is not loaded. ?>
                 </h2>
                 <p class="text-body-secondary">
                     <?php if (function_exists('__')) { echo __('about.team_text'); } else { echo 'Go2My.Link is developed and maintained by MWBM Partners Ltd (t/a MWservices), a technology company focused on building practical, reliable web tools. We believe in clean architecture, strong security, and accessible design.'; } ?>

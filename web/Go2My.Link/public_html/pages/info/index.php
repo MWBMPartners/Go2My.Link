@@ -31,6 +31,7 @@
 // Kept out of search results (#282).
 $pageRobots = 'noindex, nofollow';
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('info.title');
 } else {
@@ -52,6 +53,7 @@ if (function_exists('__')) {
 //   /info?code=CODE     — direct query parameter
 // ============================================================================
 
+// Start with no short code, no link, no error and no domain of an organisation's own.
 $shortCode  = '';
 $linkData   = null;
 $infoError  = '';
@@ -123,6 +125,7 @@ elseif (isset($_GET['url']) && is_string($_GET['url']) && $_GET['url'] !== '')
             // loop already reports as the existing "invalid URL" error.
             $normalisedCodePart = g2ml_infoNormaliseShortCode($codePart);
 
+            // Keep the code only if it passes the character check, and remember an organisation's own domain so the lookup uses that organisation's links.
             if ($normalisedCodePart !== null)
             {
                 $shortCode = $normalisedCodePart;
@@ -144,12 +147,14 @@ elseif (isset($_GET['url']) && is_string($_GET['url']) && $_GET['url'] !== '')
     {
         $normalisedBareCode = g2ml_infoNormaliseShortCode($inputURL);
 
+        // Keep the bare code only if it passes the character check.
         if ($normalisedBareCode !== null)
         {
             $shortCode = $normalisedBareCode;
         }
     }
 
+    // No usable code was found in what was typed: say so.
     if ($shortCode === '')
     {
         if (function_exists('__')) {
@@ -176,11 +181,13 @@ if ($shortCode !== '')
     // domain. See g2ml_findLinkForInfo() in shorturl_create.php.
     $linkData = null;
 
+    // Look the link up when the lookup helper is loaded; without it nothing is found.
     if (function_exists('g2ml_findLinkForInfo'))
     {
         $linkData = g2ml_findLinkForInfo($shortCode, $infoLookupDomain);
     }
 
+    // Nothing was found for that code: say so.
     if ($linkData === null)
     {
         if (function_exists('__')) {
@@ -204,13 +211,16 @@ if ($shortCode !== '')
 // text at the point of output below.
 // ============================================================================
 
+// Treat the viewer as not signed in until the check below says otherwise.
 $isViewerAuthenticated = false;
 
+// Ask whether the viewer is signed in, when the helper is loaded.
 if (function_exists('isAuthenticated'))
 {
     $isViewerAuthenticated = isAuthenticated();
 }
 
+// The destination text to show; empty until it is worked out.
 $destinationDisplay = '';
 
 // A link staff have switched off (#325, D-027): its destination is not shown to
@@ -218,11 +228,13 @@ $destinationDisplay = '';
 // and which may repeat the address.
 $staffBlocked = ($linkData !== null && !empty($linkData['staffDisabledAt']));
 
+// A link switched off by staff shows no destination or title to anybody; any other link shows what this viewer may see.
 if ($staffBlocked)
 {
     $linkData['destinationURL'] = null;
     $linkData['title']          = null;
 
+    // The words for a link switched off by staff: translated, or built-in English when translation is not loaded.
     if (function_exists('__'))
     {
         $destinationDisplay = __('info.staff_blocked_destination');
@@ -247,6 +259,7 @@ elseif ($linkData !== null && function_exists('g2ml_infoDisplayDestination'))
 // g2ml_destinationCheckIsOn() in the redirect component: true, 1 or '1'.
 // ============================================================================
 
+// Treat the destination as acceptable until the check below says otherwise.
 $destinationRefused = false;
 
 // Only a plain address link is checked here. An alias link keeps its real
@@ -255,28 +268,34 @@ $destinationRefused = false;
 // An empty destination is also left alone: it showed nothing before.
 $destinationType = 'url';
 
+// Use the link's own destination type when it has a text one.
 if ($linkData !== null && isset($linkData['destinationType']) && is_string($linkData['destinationType']))
 {
     $destinationType = $linkData['destinationType'];
 }
 
+// The address to check; empty unless the link has one.
 $destinationToCheck = '';
 
+// Use the link's own destination address when it is text.
 if ($linkData !== null && isset($linkData['destinationURL']) && is_string($linkData['destinationURL']))
 {
     $destinationToCheck = $linkData['destinationURL'];
 }
 
+// Check the destination only for a plain address link that has an address, when the settings and checking helpers are loaded.
 if ($linkData !== null && $destinationType !== 'alias' && $destinationToCheck !== ''
     && function_exists('getSetting') && function_exists('g2ml_destinationProblem'))
 {
     $enforceValue = getSetting('redirect.enforce_destination_check', '0');
 
+    // When checking is switched on and the destination fails it, the link will not open, so the page says so.
     if (($enforceValue === true || $enforceValue === 1 || $enforceValue === '1')
         && g2ml_destinationProblem($destinationToCheck) !== null)
     {
         $destinationRefused = true;
 
+        // The words for a refused destination: translated, or built-in English when translation is not loaded.
         if (function_exists('__'))
         {
             $destinationDisplay = __('info.destination_refused');
@@ -292,13 +311,16 @@ if ($linkData !== null && $destinationType !== 'alias' && $destinationToCheck !=
 // Determine link status for display
 // ============================================================================
 
+// The label and colour for the link's status; empty until worked out.
 $statusBadge = '';
 $statusClass = '';
 
+// Work out the status label and colour; there is none without a link.
 if ($linkData !== null)
 {
     $now = time();
 
+    // In this order: switched off by staff, inactive, past its end date, not yet started, otherwise active.
     if ($staffBlocked)
     {
         if (function_exists('__')) {
@@ -369,7 +391,7 @@ if ($linkData !== null)
 <section class="page-header text-center" aria-labelledby="info-heading">
     <div class="container">
         <h1 id="info-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('info.heading'); } else { echo 'Link Info'; } ?>
+            <?php if (function_exists('__')) { echo __('info.heading'); } else { echo 'Link Info'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('info.subtitle'); } else { echo 'Preview a short link before visiting.'; } ?>
@@ -388,11 +410,12 @@ if ($linkData !== null)
                     <div class="card-body p-4">
                         <h2 id="search-heading" class="h5 mb-3">
                             <i class="fas fa-search" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('info.search_heading'); } else { echo 'Look Up a Link'; } ?>
+                            <?php if (function_exists('__')) { echo __('info.search_heading'); } else { echo 'Look Up a Link'; } // The search heading: translated, or built-in English when translation is not loaded. ?>
                         </h2>
 
                         <form action="/info" method="GET" id="info-search-form">
                             <?php
+                                // The search field's label, help text and starting value (the address or code typed), then the field itself.
                                 if (function_exists('__')) {
                                     $fieldLabel = __('info.search_label');
                                 } else {
@@ -423,7 +446,7 @@ if ($linkData !== null)
                             <div class="d-grid">
                                 <button type="submit" class="btn btn-primary">
                                     <i class="fas fa-search" aria-hidden="true"></i>
-                                    <?php if (function_exists('__')) { echo __('info.search_button'); } else { echo 'Look Up'; } ?>
+                                    <?php if (function_exists('__')) { echo __('info.search_button'); } else { echo 'Look Up'; } // The search button's words: translated, or built-in English. ?>
                                 </button>
                             </div>
                         </form>
@@ -434,7 +457,7 @@ if ($linkData !== null)
     </div>
 </section>
 
-<?php if ($infoError !== '') { ?>
+<?php if ($infoError !== '') { // The error for a lookup that failed, when there is one. ?>
 <!-- ====================================================================== -->
 <!-- Error Message                                                           -->
 <!-- ====================================================================== -->
@@ -452,7 +475,7 @@ if ($linkData !== null)
 </section>
 <?php } ?>
 
-<?php if ($linkData !== null) { ?>
+<?php if ($linkData !== null) { // The card of link details, shown when a link was found. ?>
 <!-- ====================================================================== -->
 <!-- Link Information Card                                                   -->
 <!-- ====================================================================== -->
@@ -470,7 +493,7 @@ if ($linkData !== null)
                         <dl class="row mb-0">
                             <!-- Short URL -->
                             <dt class="col-sm-4 text-body-secondary">
-                                <?php if (function_exists('__')) { echo __('info.label_short_url'); } else { echo 'Short URL'; } ?>
+                                <?php if (function_exists('__')) { echo __('info.label_short_url'); } else { echo 'Short URL'; } // The label for the short address. ?>
                             </dt>
                             <dd class="col-sm-8">
                                 <a href="<?php echo g2ml_sanitiseOutput($shortURL); ?>"
@@ -482,7 +505,7 @@ if ($linkData !== null)
 
                             <!-- Destination -->
                             <dt class="col-sm-4 text-body-secondary">
-                                <?php if (function_exists('__')) { echo __('info.label_destination'); } else { echo 'Destination'; } ?>
+                                <?php if (function_exists('__')) { echo __('info.label_destination'); } else { echo 'Destination'; } // The label for the destination. ?>
                             </dt>
                             <dd class="col-sm-8">
                                 <i class="fas fa-external-link-alt text-body-secondary" aria-hidden="true"></i>
@@ -499,7 +522,7 @@ if ($linkData !== null)
 
                             <!-- Status -->
                             <dt class="col-sm-4 text-body-secondary">
-                                <?php if (function_exists('__')) { echo __('info.label_status'); } else { echo 'Status'; } ?>
+                                <?php if (function_exists('__')) { echo __('info.label_status'); } else { echo 'Status'; } // The label for the status. ?>
                             </dt>
                             <dd class="col-sm-8">
                                 <span class="badge <?php echo $statusClass; ?>">
@@ -508,7 +531,7 @@ if ($linkData !== null)
                             </dd>
 
                             <!-- Title (if set) -->
-                            <?php if (!empty($linkData['title'])) { ?>
+                            <?php if (!empty($linkData['title'])) { // The title, when the link has one. ?>
                             <dt class="col-sm-4 text-body-secondary">
                                 <?php if (function_exists('__')) { echo __('info.label_title'); } else { echo 'Title'; } ?>
                             </dt>
@@ -518,7 +541,7 @@ if ($linkData !== null)
                             <?php } ?>
 
                             <!-- Category (if set) -->
-                            <?php if (!empty($linkData['categoryName'])) { ?>
+                            <?php if (!empty($linkData['categoryName'])) { // The category, when the link has one. ?>
                             <dt class="col-sm-4 text-body-secondary">
                                 <?php if (function_exists('__')) { echo __('info.label_category'); } else { echo 'Category'; } ?>
                             </dt>
@@ -566,6 +589,7 @@ if ($linkData !== null)
 
                     <!-- Action Footer -->
                     <div class="card-footer bg-transparent text-center py-3">
+<?php // The button that opens the short link in a new tab. ?>
                         <a href="<?php echo g2ml_sanitiseOutput($shortURL); ?>"
                            class="btn btn-primary"
                            target="_blank" rel="noopener noreferrer">
@@ -584,7 +608,7 @@ if ($linkData !== null)
 </section>
 <?php } ?>
 
-<?php if ($shortCode === '' && $infoError === '') { ?>
+<?php if ($shortCode === '' && $infoError === '') { // The "how it works" explanation, shown only before any lookup was made. ?>
 <!-- ====================================================================== -->
 <!-- How It Works (shown when no search has been performed)                   -->
 <!-- ====================================================================== -->

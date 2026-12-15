@@ -47,6 +47,7 @@ if (function_exists('header_remove'))
 // 📖 Reference: https://www.php.net/manual/en/function.require-once.php
 // ============================================================================
 
+// The path of this component's own credentials file, in the .auth folder beside public_html.
 $componentAuthPath = dirname(__DIR__)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
@@ -67,6 +68,7 @@ else
 // These constants identify the current component throughout the application.
 // ============================================================================
 
+// Name this component for the rest of the application: its letter, its name and its domain.
 define('G2ML_COMPONENT',        'A');
 define('G2ML_COMPONENT_NAME',   'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');
@@ -106,14 +108,17 @@ require_once G2ML_INCLUDES
 // Component-specific functions for URL creation, etc.
 // ============================================================================
 
+// The folder of this component's own function files, beside public_html.
 $componentFunctionsDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions';
 
+// Load this component's own function files, when that folder exists.
 if (is_dir($componentFunctionsDir))
 {
     $componentFunctionFiles = glob(
         $componentFunctionsDir . DIRECTORY_SEPARATOR . '*.php'
     );
 
+    // glob() gives false when it fails; otherwise load each file once.
     if ($componentFunctionFiles !== false)
     {
         foreach ($componentFunctionFiles as $funcFile)
@@ -130,7 +135,14 @@ if (is_dir($componentFunctionsDir))
 // The router maps route segments to files in the pages/ directory.
 // ============================================================================
 
-$route    = $_GET['route'] ?? '';
+if (isset($_GET['route'])) // The web server passed a route.
+{
+    $route = $_GET['route']; // Use it.
+}
+else // No route was passed.
+{
+    $route = ''; // Treat it as empty, which is the home page.
+}
 $pagesDir = __DIR__ . DIRECTORY_SEPARATOR . 'pages';
 $resolved = resolveRoute($route, $pagesDir);
 
@@ -164,6 +176,7 @@ else
         'logData' => ['route' => $route],
     ]);
 
+    // The 404 page's title: translated, or built-in English when translation is not loaded.
     if (function_exists('__'))
     {
         $pageTitle = __('error.404_title');
@@ -179,6 +192,7 @@ else
     // Buffered before the header, like a normal page (#278).
     $custom404 = $pagesDir . DIRECTORY_SEPARATOR . 'errors' . DIRECTORY_SEPARATOR . '404' . DIRECTORY_SEPARATOR . 'index.php';
 
+    // Run the 404 page into a buffer, like a normal page, so the header can be printed first.
     ob_start();
 
     if (file_exists($custom404))
@@ -195,8 +209,10 @@ else
         echo '</div>';
     }
 
+    // Take what the page printed, so it can follow the header.
     $pageHtml = ob_get_clean();
 
+    // Print the header and navigation, then the page, then the footer.
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'header.php';
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'nav.php';
     echo $pageHtml;

@@ -25,6 +25,7 @@
 // Kept out of search results (#282).
 $pageRobots = 'noindex, nofollow';
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('error.500_title');
 } else {
@@ -36,6 +37,7 @@ if (function_exists('__')) {
     $pageDesc = 'Something went wrong on our end.';
 }
 
+// Tell the browser and search engines that this page is an error: status 500.
 http_response_code(500);
 ?>
 
@@ -47,7 +49,7 @@ http_response_code(500);
             </div>
             <h1 id="error-heading" class="display-4 fw-bold mb-3">500</h1>
             <h2 class="h4 mb-3">
-                <?php if (function_exists('__')) { echo __('error.500_heading'); } else { echo 'Something Went Wrong'; } ?>
+                <?php if (function_exists('__')) { echo __('error.500_heading'); } else { echo 'Something Went Wrong'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
             </h2>
             <p class="text-body-secondary mb-4">
                 <?php if (function_exists('__')) { echo __('error.500_message'); } else { echo 'We encountered an unexpected error. Our team has been notified. Please try again later.'; } ?>

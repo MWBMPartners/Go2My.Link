@@ -38,15 +38,18 @@ if (function_exists('header_remove'))
     header_remove('X-Powered-By');
 }
 
+// The path of this component's own credentials file, in the .auth folder beside public_html.
 $componentAuthPath = dirname(__DIR__)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
 
+// Load that file when it exists.
 if (file_exists($componentAuthPath))
 {
     require_once $componentAuthPath;
 }
 
+// Name this component for the rest of the application: its letter, its name and its domain.
 define('G2ML_COMPONENT',        'A');
 define('G2ML_COMPONENT_NAME',   'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');

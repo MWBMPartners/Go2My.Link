@@ -28,6 +28,7 @@
 // Kept out of search results (#282).
 $pageRobots = 'noindex, nofollow';
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('invite.page_title');
 } else {
@@ -39,7 +40,15 @@ if (function_exists('__')) {
     $pageDesc = 'Join an organisation on Go2My.Link.';
 }
 
-$token       = trim($_GET['token'] ?? '');
+if (isset($_GET['token'])) // The address carries a token.
+{
+    $inviteQueryToken = $_GET['token']; // Use what was sent.
+}
+else // The address carries no token.
+{
+    $inviteQueryToken = ''; // Treat it as empty.
+}
+$token       = trim($inviteQueryToken); // Without blank characters at either end.
 $isLoggedIn  = isset($_SESSION['user_uid']) && $_SESSION['user_uid'] > 0;
 $error       = '';
 $success     = false;
@@ -49,6 +58,7 @@ $orgName     = '';
 // Validate token presence
 // ============================================================================
 
+// Without a token there is no invitation to accept.
 if ($token === '')
 {
     $error = 'No invitation token provided. Please check the link in your email.';
@@ -58,6 +68,7 @@ if ($token === '')
 // If not logged in, redirect to login with return URL
 // ============================================================================
 
+// Someone not signed in is sent to sign in first, and brought back to this link afterwards.
 if ($error === '' && !$isLoggedIn)
 {
     $returnURL = '/invite?token=' . urlencode($token);
@@ -71,10 +82,12 @@ if ($error === '' && !$isLoggedIn)
 // (the "not logged in" branch above always exit()s, so by this point
 // $isLoggedIn is guaranteed true — no need to re-check it here.)
 
+// Look up the signed-in person's account and check they are free to join an organisation.
 if ($error === '')
 {
     $currentUser = getCurrentUser();
 
+    // No account found: ask them to sign in again; or refuse when they already belong to an organisation other than the default one.
     if ($currentUser === null)
     {
         $error = 'Unable to load your account. Please log in again.';
@@ -93,6 +106,7 @@ if ($error === '')
 // (the "not logged in" branch above always exit()s, so by this point
 // $isLoggedIn is guaranteed true — no need to re-check it here.)
 
+// Accept the invitation: ask for it to be accepted, then show the result.
 if ($error === '')
 {
     $result = acceptInvitation($token);
@@ -100,11 +114,25 @@ if ($error === '')
     if ($result['success'])
     {
         $success = true;
-        $orgName = $result['orgName'] ?? '';
+        if (isset($result['orgName'])) // The answer names the organisation.
+        {
+            $orgName = $result['orgName']; // Show that name.
+        }
+        else // The answer does not name the organisation.
+        {
+            $orgName = ''; // Treat it as empty.
+        }
     }
     else
     {
-        $error = $result['error'] ?? 'Unable to accept invitation. The link may have expired or already been used.';
+        if (isset($result['error'])) // The answer says what went wrong.
+        {
+            $error = $result['error']; // Show that reason.
+        }
+        else // The answer says nothing about what went wrong.
+        {
+            $error = 'Unable to accept invitation. The link may have expired or already been used.'; // Use the general message.
+        }
     }
 }
 ?>
@@ -112,7 +140,7 @@ if ($error === '')
 <section class="py-5" aria-labelledby="invite-heading">
     <div class="container" style="max-width:600px;">
 
-        <?php if ($success) { ?>
+        <?php if ($success) { // The invitation was accepted: welcome the person. ?>
         <!-- ================================================================ -->
         <!-- Success State                                                     -->
         <!-- ================================================================ -->
@@ -134,7 +162,7 @@ if ($error === '')
             </div>
         </div>
 
-        <?php } else { ?>
+        <?php } else { // The invitation was not accepted: show the reason and what to do next. ?>
         <!-- ================================================================ -->
         <!-- Error State                                                       -->
         <!-- ================================================================ -->

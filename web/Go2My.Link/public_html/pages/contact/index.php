@@ -23,6 +23,7 @@
  * ============================================================================
  */
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('contact.title');
 } else {
@@ -61,6 +62,7 @@ $postedValues = [
 // Problems tied to one field, shown under that field (#293).
 $fieldErrors = [];
 
+// Only a sent form needs work: keep what was typed, check the security token, then check and send the message.
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
     foreach (array_keys($postedValues) as $postedKey)
@@ -72,7 +74,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
 
     // Validate CSRF token
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    if (isset($_POST['_csrf_token'])) // The form sent a token.
+    {
+        $csrfToken = $_POST['_csrf_token']; // Check what was sent.
+    }
+    else // The form sent no token.
+    {
+        $csrfToken = ''; // Treat it as empty.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'contact_form'))
     {
@@ -98,23 +107,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     else
     {
         // Extract and validate fields
-        $contactName    = trim(g2ml_sanitiseInput($_POST['contact_name'] ?? ''));
-        $contactEmail   = trim(g2ml_sanitiseInput($_POST['contact_email'] ?? ''));
-        $contactSubject = trim(g2ml_sanitiseInput($_POST['contact_subject'] ?? ''));
-        $contactMessage = trim(g2ml_sanitiseInput($_POST['contact_message'] ?? ''));
+        if (isset($_POST['contact_name'])) // The form sent a name.
+        {
+            $postedContactName = $_POST['contact_name']; // Use what was sent.
+        }
+        else // The form sent no name.
+        {
+            $postedContactName = ''; // Treat it as empty.
+        }
+        $contactName = trim(g2ml_sanitiseInput($postedContactName)); // The input cleaner removes tags, then blank characters at either end are removed.
+        if (isset($_POST['contact_email'])) // The form sent an e-mail address.
+        {
+            $postedContactEmail = $_POST['contact_email']; // Use what was sent.
+        }
+        else // The form sent no e-mail address.
+        {
+            $postedContactEmail = ''; // Treat it as empty.
+        }
+        $contactEmail = trim(g2ml_sanitiseInput($postedContactEmail)); // The input cleaner removes tags, then blank characters at either end are removed.
+        if (isset($_POST['contact_subject'])) // The form sent a subject.
+        {
+            $postedContactSubject = $_POST['contact_subject']; // Use what was sent.
+        }
+        else // The form sent no subject.
+        {
+            $postedContactSubject = ''; // Treat it as empty.
+        }
+        $contactSubject = trim(g2ml_sanitiseInput($postedContactSubject)); // The input cleaner removes tags, then blank characters at either end are removed.
+        if (isset($_POST['contact_message'])) // The form sent a message.
+        {
+            $postedContactMessage = $_POST['contact_message']; // Use what was sent.
+        }
+        else // The form sent no message.
+        {
+            $postedContactMessage = ''; // Treat it as empty.
+        }
+        $contactMessage = trim(g2ml_sanitiseInput($postedContactMessage)); // The input cleaner removes tags, then blank characters at either end are removed.
 
         // 🤖 Server-side CAPTCHA verification (web/_functions/captcha.php).
         // Refused unless it passed or no keys are set; also refused if that
         // file did not load.
         $captchaOutcome = 'unavailable';
 
+        // Check the CAPTCHA when its helper is loaded; without the helper it stays "unavailable" and is refused.
         if (function_exists('g2ml_captchaCheck'))
         {
             $captchaOutcome = g2ml_captchaCheck($_POST);
         }
 
+        // No CAPTCHA problem unless the check below finds one.
         $captchaError = '';
 
+        // Refuse unless the CAPTCHA passed or no keys are set.
         if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
         {
             if ($captchaOutcome === 'unavailable') {
@@ -125,6 +169,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 $captchaMessage    = 'CAPTCHA verification failed. Please try again.';
             }
 
+            // The CAPTCHA problem to show: translated, or built-in English when translation is not loaded.
             if (function_exists('__')) {
                 $captchaError = __($captchaMessageKey);
             } else {
@@ -132,6 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             }
         }
 
+        // Decide what to do, in this order: a CAPTCHA problem, a missing field, a bad address, something too long, or go on to the rate limit and sending.
         if ($captchaError !== '')
         {
             $formError = $captchaError;
@@ -146,6 +192,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 }
             }
 
+            // The notice above the form for a missing field: translated, or built-in English when translation is not loaded.
             if (function_exists('__')) {
                 $formError = __('contact.error_required');
             } else {
@@ -202,6 +249,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             // 'unavailable' (also used if the limiter is not loaded) refuses.
             $contactAttempt = 'unavailable';
 
+            // Take one place in the per-address hourly limit, when the limiter is loaded; without it the request is refused.
             if (function_exists('g2ml_formRateLimitTake'))
             {
                 $contactAttempt = g2ml_formRateLimitTake(
@@ -234,6 +282,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 // Strip CR/LF/NUL from the subject to prevent mail header injection.
                 $safeSubject = str_replace(["\r", "\n", "\0"], '', $contactSubject);
 
+                // The e-mail's subject: the visitor's subject after a fixed prefix, or a plain one when they gave none.
                 if ($safeSubject !== '')
                 {
                     $subject = '[Go2My.Link Contact] ' . $safeSubject;
@@ -343,11 +392,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 // CAPTCHA box, and the security policy that lets the browser load it
 $captchaWidget = ['type' => 'none', 'siteKey' => ''];
 
+// Fetch the CAPTCHA box details when the helper is loaded.
 if (function_exists('g2ml_captchaPrepareWidget'))
 {
     $captchaWidget = g2ml_captchaPrepareWidget();
 }
 
+// Hand the chosen type and site key to the page below; both site keys hold the same value and only the one for the chosen type is used.
 $captchaType      = $captchaWidget['type'];
 $turnstileSiteKey = $captchaWidget['siteKey'];
 $recaptchaSiteKey = $captchaWidget['siteKey'];
@@ -359,7 +410,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
 <section class="page-header text-center" aria-labelledby="contact-heading">
     <div class="container">
         <h1 id="contact-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('contact.heading'); } else { echo 'Contact Us'; } ?>
+            <?php if (function_exists('__')) { echo __('contact.heading'); } else { echo 'Contact Us'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('contact.subtitle'); } else { echo 'Have a question or feedback? We\'d love to hear from you.'; } ?>
@@ -378,7 +429,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                     <div class="card-body p-4">
                         <h2 id="form-heading" class="h5 mb-3">
                             <i class="fas fa-envelope" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('contact.form_heading'); } else { echo 'Send a Message'; } ?>
+                            <?php if (function_exists('__')) { echo __('contact.form_heading'); } else { echo 'Send a Message'; } // The form heading: translated, or built-in English when translation is not loaded. ?>
                         </h2>
 
                         <?php if ($formSuccess) { ?>
@@ -388,7 +439,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                         </div>
                         <?php } else { ?>
 
-                            <?php if ($formError !== '') { ?>
+                            <?php if ($formError !== '') { // The error shown after a refused attempt, when there is one. ?>
                             <div class="alert alert-danger" role="alert">
                                 <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                                 <?php echo g2ml_sanitiseOutput($formError); ?>
@@ -396,7 +447,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                             <?php } ?>
 
                             <form action="/contact" method="POST" id="contact-form">
-                                <?php echo g2ml_csrfField('contact_form'); ?>
+                                <?php echo g2ml_csrfField('contact_form'); // The hidden security token that proves the form came from this site. ?>
 
                                 <?php
                                     if (function_exists('__')) {
@@ -409,6 +460,14 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     } else {
                                         $fieldPlaceholder = 'John Doe';
                                     }
+                                if (isset($fieldErrors['contact_name'])) // This field has a problem to show.
+                                {
+                                    $contactNameFieldError = $fieldErrors['contact_name']; // Show it under the field.
+                                }
+                                else // No problem with this field.
+                                {
+                                    $contactNameFieldError = ''; // Show nothing.
+                                }
                                 echo formField([
                                     'id'           => 'contact-name',
                                     'name'         => 'contact_name',
@@ -419,7 +478,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'autocomplete' => 'name',
                                     'maxlength'    => G2ML_CONTACT_NAME_MAX, // The browser's limit (#352).
                                     'value'        => $postedValues['contact_name'],
-                                    'error'        => $fieldErrors['contact_name'] ?? '',
+                                    'error'        => $contactNameFieldError,
                                 ]);
 
                                     if (function_exists('__')) {
@@ -432,6 +491,14 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     } else {
                                         $fieldPlaceholder = 'you@example.com';
                                     }
+                                if (isset($fieldErrors['contact_email'])) // This field has a problem to show.
+                                {
+                                    $contactEmailFieldError = $fieldErrors['contact_email']; // Show it under the field.
+                                }
+                                else // No problem with this field.
+                                {
+                                    $contactEmailFieldError = ''; // Show nothing.
+                                }
                                 echo formField([
                                     'id'           => 'contact-email',
                                     'name'         => 'contact_email',
@@ -442,7 +509,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'autocomplete' => 'email',
                                     'maxlength'    => G2ML_CONTACT_EMAIL_MAX, // The browser's limit (#352).
                                     'value'        => $postedValues['contact_email'],
-                                    'error'        => $fieldErrors['contact_email'] ?? '',
+                                    'error'        => $contactEmailFieldError,
                                 ]);
 
                                     if (function_exists('__')) {
@@ -455,6 +522,14 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     } else {
                                         $fieldPlaceholder = 'How can we help?';
                                     }
+                                if (isset($fieldErrors['contact_subject'])) // This field has a problem to show.
+                                {
+                                    $contactSubjectFieldError = $fieldErrors['contact_subject']; // Show it under the field.
+                                }
+                                else // No problem with this field.
+                                {
+                                    $contactSubjectFieldError = ''; // Show nothing.
+                                }
                                 echo formField([
                                     'id'          => 'contact-subject',
                                     'name'        => 'contact_subject',
@@ -464,7 +539,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'required'    => false,
                                     'maxlength'    => G2ML_CONTACT_SUBJECT_MAX, // The browser's limit (#352).
                                     'value'       => $postedValues['contact_subject'],
-                                    'error'        => $fieldErrors['contact_subject'] ?? '',
+                                    'error'        => $contactSubjectFieldError,
                                 ]);
 
                                     if (function_exists('__')) {
@@ -477,6 +552,14 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     } else {
                                         $fieldPlaceholder = 'Your message...';
                                     }
+                                if (isset($fieldErrors['contact_message'])) // This field has a problem to show.
+                                {
+                                    $contactMessageFieldError = $fieldErrors['contact_message']; // Show it under the field.
+                                }
+                                else // No problem with this field.
+                                {
+                                    $contactMessageFieldError = ''; // Show nothing.
+                                }
                                 echo formField([
                                     'id'          => 'contact-message',
                                     'name'        => 'contact_message',
@@ -487,11 +570,11 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'rows'        => 5,
                                     'maxlength'    => G2ML_CONTACT_MESSAGE_MAX, // The browser's limit (#352).
                                     'value'       => $postedValues['contact_message'],
-                                    'error'        => $fieldErrors['contact_message'] ?? '',
+                                    'error'        => $contactMessageFieldError,
                                 ]);
                                 ?>
 
-                                <?php if ($captchaType === 'turnstile') { ?>
+                                <?php if ($captchaType === 'turnstile') { // The CAPTCHA box for the kind in use, Cloudflare Turnstile or Google reCAPTCHA; nothing when there is none. ?>
                                 <div class="cf-turnstile mb-3"
                                      data-sitekey="<?php echo g2ml_sanitiseOutput($turnstileSiteKey); ?>"
                                      data-theme="auto">
@@ -505,7 +588,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                 <div class="d-grid">
                                     <button type="submit" class="btn btn-primary btn-lg">
                                         <i class="fas fa-paper-plane" aria-hidden="true"></i>
-                                        <?php if (function_exists('__')) { echo __('contact.send_button'); } else { echo 'Send Message'; } ?>
+                                        <?php if (function_exists('__')) { echo __('contact.send_button'); } else { echo 'Send Message'; } // The send button's words: translated, or built-in English. ?>
                                     </button>
                                 </div>
                             </form>

@@ -22,6 +22,7 @@
  * ============================================================================
  */
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('features.title');
 } else {
@@ -40,7 +41,7 @@ if (function_exists('__')) {
 <section class="page-header text-center" aria-labelledby="features-heading">
     <div class="container">
         <h1 id="features-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('features.heading'); } else { echo 'Features'; } ?>
+            <?php if (function_exists('__')) { echo __('features.heading'); } else { echo 'Features'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('features.subtitle'); } else { echo 'Everything you need to shorten, track, and manage your links.'; } ?>
@@ -54,7 +55,7 @@ if (function_exists('__')) {
 <section class="py-5" aria-labelledby="feature-grid-heading">
     <div class="container">
         <h2 id="feature-grid-heading" class="visually-hidden">
-            <?php if (function_exists('__')) { echo __('features.grid_heading'); } else { echo 'Feature List'; } ?>
+            <?php if (function_exists('__')) { echo __('features.grid_heading'); } else { echo 'Feature List'; } // The feature list heading: translated, or built-in English when translation is not loaded. ?>
         </h2>
         <div class="row g-4">
 
@@ -65,7 +66,7 @@ if (function_exists('__')) {
                         <div class="feature-icon bg-primary bg-opacity-10 text-primary mx-auto mb-3">
                             <i class="fas fa-link" aria-hidden="true"></i>
                         </div>
-                        <h3 class="h5"><?php if (function_exists('__')) { echo __('features.shorten_title'); } else { echo 'URL Shortening'; } ?></h3>
+                        <h3 class="h5"><?php if (function_exists('__')) { echo __('features.shorten_title'); } else { echo 'URL Shortening'; } // The first feature's title: translated, or built-in English when translation is not loaded. ?></h3>
                         <p class="text-body-secondary mb-0">
                             <?php if (function_exists('__')) { echo __('features.shorten_desc'); } else { echo 'Create short, memorable links from any URL. Supports custom short codes for registered users.'; } ?>
                         </p>
@@ -101,7 +102,7 @@ if (function_exists('__')) {
                         <div class="feature-icon bg-info bg-opacity-10 text-info mx-auto mb-3">
                             <i class="fas fa-globe" aria-hidden="true"></i>
                         </div>
-                        <h3 class="h5"><?php if (function_exists('__')) { echo __('features.domains_title'); } else { echo 'Custom Domains'; } ?></h3>
+                        <h3 class="h5"><?php if (function_exists('__')) { echo __('features.domains_title'); } else { echo 'Custom Domains'; } // The custom domains feature's title: translated, or built-in English when translation is not loaded. ?></h3>
                         <p class="text-body-secondary mb-0">
                             <?php if (function_exists('__')) { echo __('features.domains_desc_v2'); } else { echo 'Organisations can use their own short domain instead of g2my.link. This is not part of the Free plan. Paid plans are coming and cannot be bought yet.'; } ?>
                         </p>
@@ -116,7 +117,7 @@ if (function_exists('__')) {
                         <div class="feature-icon bg-warning bg-opacity-10 text-warning mx-auto mb-3">
                             <i class="fas fa-users" aria-hidden="true"></i>
                         </div>
-                        <h3 class="h5"><?php if (function_exists('__')) { echo __('features.teams_title'); } else { echo 'Team Management'; } ?></h3>
+                        <h3 class="h5"><?php if (function_exists('__')) { echo __('features.teams_title'); } else { echo 'Team Management'; } // The team management feature's title: translated, or built-in English when translation is not loaded. ?></h3>
                         <p class="text-body-secondary mb-0">
                             <?php if (function_exists('__')) { echo __('features.teams_desc_v2'); } else { echo 'Invite people to your organisation by email. Each one is an admin or a user. Admins manage members, organisation settings and API keys. Users create and manage their own links.'; } ?>
                         </p>
@@ -131,7 +132,7 @@ if (function_exists('__')) {
                         <div class="feature-icon bg-secondary bg-opacity-10 text-secondary mx-auto mb-3">
                             <i class="fas fa-code" aria-hidden="true"></i>
                         </div>
-                        <h3 class="h5"><?php if (function_exists('__')) { echo __('features.api_title'); } else { echo 'REST API'; } ?></h3>
+                        <h3 class="h5"><?php if (function_exists('__')) { echo __('features.api_title'); } else { echo 'REST API'; } // The API feature's title: translated, or built-in English when translation is not loaded. ?></h3>
                         <p class="text-body-secondary mb-0">
                             <?php if (function_exists('__')) { echo __('features.api_desc'); } else { echo 'Integrate URL shortening into your own applications with our RESTful API. Full documentation included.'; } ?>
                         </p>
@@ -204,7 +205,7 @@ if (function_exists('__')) {
 <section class="py-5 bg-body-tertiary text-center" aria-labelledby="features-cta-heading">
     <div class="container">
         <h2 id="features-cta-heading" class="h3 mb-3">
-            <?php if (function_exists('__')) { echo __('features.cta_heading'); } else { echo 'Ready to get started?'; } ?>
+            <?php if (function_exists('__')) { echo __('features.cta_heading'); } else { echo 'Ready to get started?'; } // The closing call to action heading: translated, or built-in English when translation is not loaded. ?>
         </h2>
         <p class="text-body-secondary mb-4">
             <?php if (function_exists('__')) { echo __('features.cta_text'); } else { echo 'Start shortening URLs for free — no account required.'; } ?>

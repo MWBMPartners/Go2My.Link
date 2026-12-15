@@ -332,7 +332,7 @@ $siteName = 'Go2My.Link';
     </main>
 
     <footer>
-        <p>&copy; <?php echo date('Y'); ?> <a href="https://www.MWBMPartners.ltd">MWBM Partners Ltd</a> (t/a MWservices). All rights reserved.</p>
+        <p>&copy; <?php echo date('Y'); // The current year for the copyright line. ?> <a href="https://www.MWBMPartners.ltd">MWBM Partners Ltd</a> (t/a MWservices). All rights reserved.</p>
     </footer>
 </body>
 </html>

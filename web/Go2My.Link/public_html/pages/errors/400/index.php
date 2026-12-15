@@ -25,6 +25,7 @@
 // Kept out of search results (#282).
 $pageRobots = 'noindex, nofollow';
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('error.400_title');
 } else {
@@ -36,6 +37,7 @@ if (function_exists('__')) {
     $pageDesc = 'The request could not be understood by the server.';
 }
 
+// Tell the browser and search engines that this page is an error: status 400.
 http_response_code(400);
 ?>
 
@@ -47,7 +49,7 @@ http_response_code(400);
             </div>
             <h1 id="error-heading" class="display-4 fw-bold mb-3">400</h1>
             <h2 class="h4 mb-3">
-                <?php if (function_exists('__')) { echo __('error.400_heading'); } else { echo 'Bad Request'; } ?>
+                <?php if (function_exists('__')) { echo __('error.400_heading'); } else { echo 'Bad Request'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
             </h2>
             <p class="text-body-secondary mb-4">
                 <?php if (function_exists('__')) { echo __('error.400_message'); } else { echo 'The server could not understand your request. Please check the URL and try again.'; } ?>

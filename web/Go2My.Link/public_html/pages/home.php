@@ -40,11 +40,13 @@ if (function_exists('__')) {
 // 🤖 Bot protection box, and the security policy that lets the browser load it
 $captchaWidget = ['type' => 'none', 'siteKey' => ''];
 
+// Fetch the bot-protection box details when the helper is loaded.
 if (function_exists('g2ml_captchaPrepareWidget'))
 {
     $captchaWidget = g2ml_captchaPrepareWidget();
 }
 
+// Hand the chosen type and site key to the page below; both site keys hold the same value and only the one for the chosen type is used.
 $captchaType      = $captchaWidget['type'];
 $turnstileSiteKey = $captchaWidget['siteKey'];
 $recaptchaSiteKey = $captchaWidget['siteKey'];
@@ -72,7 +74,7 @@ $errorMsg = g2ml_flashTake('shorten_error');
 <section class="py-5 text-center" aria-labelledby="hero-heading">
     <div class="container">
         <h1 id="hero-heading" class="display-3 fw-bold">
-            <?php echo g2ml_sanitiseOutput(getSetting('site.name', 'Go2My.Link')); ?>
+            <?php echo g2ml_sanitiseOutput(getSetting('site.name', 'Go2My.Link')); // The site's name from the settings, made safe for the page, shown as the main heading. ?>
         </h1>
         <p class="lead text-body-secondary mb-4">
             <?php echo g2ml_sanitiseOutput(getSetting('site.tagline', 'Shorten. Track. Manage.')); ?>
@@ -91,7 +93,7 @@ $errorMsg = g2ml_flashTake('shorten_error');
                     <div class="card-body p-4">
                         <h2 id="shorten-heading" class="h5 mb-3">
                             <i class="fas fa-link" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('home.shorten_url'); } else { echo 'Shorten a URL'; } ?>
+                            <?php if (function_exists('__')) { echo __('home.shorten_url'); } else { echo 'Shorten a URL'; } // The form heading: translated, or built-in English when translation is not loaded. ?>
                         </h2>
 
                         <?php
@@ -114,7 +116,7 @@ $errorMsg = g2ml_flashTake('shorten_error');
                         </div>
                         <?php } ?>
 
-                        <?php if ($errorMsg !== '') { ?>
+                        <?php if ($errorMsg !== '') { // The error handed over from a failed shorten without JavaScript, when there is one. ?>
                         <div class="alert alert-danger" role="alert">
                             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                             <?php echo g2ml_sanitiseOutput($errorMsg); ?>
@@ -125,11 +127,12 @@ $errorMsg = g2ml_flashTake('shorten_error');
                         <form action="/api/create/" method="POST"
                               id="shorten-form"
                               data-g2ml-no-busy="true"
-                              data-captcha-type="<?php echo g2ml_sanitiseOutput($captchaType); ?>">
+                              data-captcha-type="<?php echo g2ml_sanitiseOutput($captchaType); // The form's CAPTCHA kind, made safe for the page, for the page's script to read. ?>">
 
-                            <?php echo g2ml_csrfField('shorten_url'); ?>
+                            <?php echo g2ml_csrfField('shorten_url'); // The hidden security token that proves the form came from this site. ?>
 
                             <?php
+                                // The URL field's label and help text, then the field itself.
                                 if (function_exists('__')) {
                                     $fieldLabel = __('home.url_label');
                                 } else {
@@ -152,7 +155,7 @@ $errorMsg = g2ml_flashTake('shorten_error');
                             ]);
                             ?>
 
-                            <?php if ($captchaType === 'turnstile') { ?>
+                            <?php if ($captchaType === 'turnstile') { // The CAPTCHA box for the kind in use, Cloudflare Turnstile or Google reCAPTCHA; nothing when there is none. ?>
                             <!-- ☁️ Cloudflare Turnstile Widget -->
                             <div class="cf-turnstile mb-3"
                                  data-sitekey="<?php echo g2ml_sanitiseOutput($turnstileSiteKey); ?>"
@@ -173,7 +176,7 @@ $errorMsg = g2ml_flashTake('shorten_error');
                                 <button type="submit" class="btn btn-primary btn-lg"
                                         id="shorten-submit">
                                     <i class="fas fa-magic" aria-hidden="true"></i>
-                                    <?php if (function_exists('__')) { echo __('home.shorten_button'); } else { echo 'Shorten URL'; } ?>
+                                    <?php if (function_exists('__')) { echo __('home.shorten_button'); } else { echo 'Shorten URL'; } // The submit button's words: translated, or built-in English. ?>
                                 </button>
                             </div>
                         </form>

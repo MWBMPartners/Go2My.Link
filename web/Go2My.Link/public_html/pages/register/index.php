@@ -41,6 +41,7 @@ if (function_exists('isAuthenticated') && isAuthenticated())
 // Kept out of search results (#282).
 $pageRobots = 'noindex, nofollow';
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('register.title');
 } else {
@@ -75,7 +76,14 @@ $verificationSent = true;
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
     // Validate CSRF token
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    if (isset($_POST['_csrf_token'])) // The form sent a token.
+    {
+        $csrfToken = $_POST['_csrf_token']; // Check what was sent.
+    }
+    else // The form sent no token.
+    {
+        $csrfToken = ''; // Treat it as empty.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'register_form'))
     {
@@ -103,11 +111,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         // not load.
         $captchaOutcome = 'unavailable';
 
+        // Check the CAPTCHA when its helper is loaded; without the helper it stays "unavailable" and is refused.
         if (function_exists('g2ml_captchaCheck'))
         {
             $captchaOutcome = g2ml_captchaCheck($_POST);
         }
 
+        // Refuse unless the CAPTCHA passed or no keys are set.
         if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
         {
             if ($captchaOutcome === 'unavailable') {
@@ -137,6 +147,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             // 'unavailable' (also used if the limiter is not loaded) refuses.
             $registerAttempt = 'unavailable';
 
+            // Take one place in the per-address hourly limit, when the limiter is loaded; without it the request is refused.
             if (function_exists('g2ml_formRateLimitTake'))
             {
                 $registerAttempt = g2ml_formRateLimitTake(
@@ -164,11 +175,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             else
             {
                 // Extract fields
-                $firstName       = trim(g2ml_sanitiseInput($_POST['first_name'] ?? ''));
-                $lastName         = trim(g2ml_sanitiseInput($_POST['last_name'] ?? ''));
-                $email           = trim($_POST['email'] ?? '');
-                $password        = $_POST['password'] ?? '';
-                $confirmPassword = $_POST['confirm_password'] ?? '';
+                if (isset($_POST['first_name'])) // The form sent a first name.
+                {
+                    $registerPostedFirstName = $_POST['first_name']; // Use what was sent.
+                }
+                else // The form sent no first name.
+                {
+                    $registerPostedFirstName = ''; // Treat it as empty.
+                }
+                $firstName = trim(g2ml_sanitiseInput($registerPostedFirstName)); // The input cleaner removes tags, then blank characters at either end are removed.
+                if (isset($_POST['last_name'])) // The form sent a last name.
+                {
+                    $registerPostedLastName = $_POST['last_name']; // Use what was sent.
+                }
+                else // The form sent no last name.
+                {
+                    $registerPostedLastName = ''; // Treat it as empty.
+                }
+                $lastName = trim(g2ml_sanitiseInput($registerPostedLastName)); // The input cleaner removes tags, then blank characters at either end are removed.
+                if (isset($_POST['email'])) // The form sent an address.
+                {
+                    $registerPostedEmail = $_POST['email']; // Use what was sent.
+                }
+                else // The form sent no address.
+                {
+                    $registerPostedEmail = ''; // Treat it as empty.
+                }
+                $email = trim($registerPostedEmail); // Without blank characters at either end.
+                if (isset($_POST['password'])) // The form sent a password.
+                {
+                    $password = $_POST['password']; // Use it exactly as sent (it is never trimmed).
+                }
+                else // The form sent no password.
+                {
+                    $password = ''; // Treat it as empty.
+                }
+                if (isset($_POST['confirm_password'])) // The form sent the repeated password.
+                {
+                    $confirmPassword = $_POST['confirm_password']; // Use it exactly as sent (it is never trimmed).
+                }
+                else // The form sent no repeated password.
+                {
+                    $confirmPassword = ''; // Treat it as empty.
+                }
 
                 // Every problem found below, so all are said at once.
                 $fieldErrors = [];
@@ -217,6 +266,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                         // (#350), so a failure has to be said.
                         $verificationSent = g2ml_sendVerificationEmail($email, $firstName, $result['verifyToken']);
 
+                        // The account was made: show the confirmation instead of the form.
                         $formSuccess = true;
                     }
                     else
@@ -232,11 +282,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 // CAPTCHA box, and the security policy that lets the browser load it
 $captchaWidget = ['type' => 'none', 'siteKey' => ''];
 
+// Fetch the CAPTCHA box details when the helper is loaded.
 if (function_exists('g2ml_captchaPrepareWidget'))
 {
     $captchaWidget = g2ml_captchaPrepareWidget();
 }
 
+// Hand the chosen type and site key to the page below; both site keys hold the same value and only the one for the chosen type is used.
 $captchaType      = $captchaWidget['type'];
 $turnstileSiteKey = $captchaWidget['siteKey'];
 $recaptchaSiteKey = $captchaWidget['siteKey'];
@@ -248,7 +300,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
 <section class="page-header text-center" aria-labelledby="register-heading">
     <div class="container">
         <h1 id="register-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('register.heading'); } else { echo 'Create Your Account'; } ?>
+            <?php if (function_exists('__')) { echo __('register.heading'); } else { echo 'Create Your Account'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('register.subtitle'); } else { echo 'Sign up to manage your short links, view analytics, and more.'; } ?>
@@ -267,7 +319,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                     <div class="card-body p-4">
                         <h2 id="form-heading" class="h5 mb-3">
                             <i class="fas fa-user-plus" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('register.form_heading'); } else { echo 'Sign Up'; } ?>
+                            <?php if (function_exists('__')) { echo __('register.form_heading'); } else { echo 'Sign Up'; } // The form heading: translated, or built-in English when translation is not loaded. ?>
                         </h2>
 
                         <?php if ($formSuccess) { ?>
@@ -299,7 +351,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                         </div>
                         <?php } else { ?>
 
-                            <?php if ($formError !== '') { ?>
+                            <?php if ($formError !== '') { // The error shown after a refused attempt, when there is one. ?>
                             <div class="alert alert-danger" role="alert">
                                 <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                                 <?php echo g2ml_sanitiseOutput($formError); ?>
@@ -307,11 +359,12 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                             <?php } ?>
 
                             <form action="/register" method="POST" id="register-form" novalidate>
-                                <?php echo g2ml_csrfField('register_form'); ?>
+                                <?php echo g2ml_csrfField('register_form'); // The hidden security token that proves the form came from this site. ?>
 
                                 <div class="row">
                                     <div class="col-md-6">
                                         <?php
+                                            // The first name field's label, hint and starting value (what was typed before a refused attempt), then the field itself.
                                             if (function_exists('__')) {
                                                 $fieldLabel = __('register.label_first_name');
                                             } else {
@@ -371,6 +424,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                 </div>
 
                                 <?php
+                                    // The email field's label, hint and starting value (what was typed before a refused attempt), then the field itself.
                                     if (function_exists('__')) {
                                         $fieldLabel = __('register.label_email');
                                     } else {
@@ -397,6 +451,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'value' => $fieldValue,
                                 ]);
 
+                                    // The password field's label, hint and help text, then the field itself.
                                     if (function_exists('__')) {
                                         $fieldLabel = __('register.label_password');
                                     } else {
@@ -423,6 +478,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                     'helpText' => $fieldHelpText,
                                 ]);
 
+                                    // The repeated password field's label and hint, then the field itself.
                                     if (function_exists('__')) {
                                         $fieldLabel = __('register.label_confirm_password');
                                     } else {
@@ -509,7 +565,7 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                 }
                                 ?>
 
-                                <?php if ($captchaType === 'turnstile') { ?>
+                                <?php if ($captchaType === 'turnstile') { // The CAPTCHA box for the kind in use, Cloudflare Turnstile or Google reCAPTCHA; nothing when there is none. ?>
                                 <div class="cf-turnstile mb-3"
                                      data-sitekey="<?php echo g2ml_sanitiseOutput($turnstileSiteKey); ?>"
                                      data-theme="auto">
@@ -523,12 +579,12 @@ $recaptchaSiteKey = $captchaWidget['siteKey'];
                                 <div class="d-grid mb-3">
                                     <button type="submit" class="btn btn-primary btn-lg">
                                         <i class="fas fa-user-plus" aria-hidden="true"></i>
-                                        <?php if (function_exists('__')) { echo __('register.submit_button'); } else { echo 'Create Account'; } ?>
+                                        <?php if (function_exists('__')) { echo __('register.submit_button'); } else { echo 'Create Account'; } // The submit button's words: translated, or built-in English. ?>
                                     </button>
                                 </div>
 
                                 <p class="text-center text-body-secondary small mb-0">
-                                    <?php if (function_exists('__')) { echo __('register.has_account'); } else { echo 'Already have an account?'; } ?>
+                                    <?php if (function_exists('__')) { echo __('register.has_account'); } else { echo 'Already have an account?'; } // The prompt to sign in instead, with its link, translated or in built-in English. ?>
                                     <a href="/login"><?php if (function_exists('__')) { echo __('register.login_link'); } else { echo 'Log in'; } ?></a>
                                 </p>
                             </form>

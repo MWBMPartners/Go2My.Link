@@ -78,6 +78,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   D-156): a comment on every group of lines (986 added; nothing else was wrong in them). Only comment lines were added,
   and the code itself, every SQL statement and every message are unchanged (checked by comparing the code with the
   comments left out, before and after). The saved house-style list went down from 14,223 to 13,237.
+- 🔄 Piece 9b: the sign-up, sign-in, recovery and contact pages (`login`, `register`, `forgot-password`,
+  `reset-password`, `resend-verification`, `verify-email`, `invite`, `organisation-choice`, `contact`), the public pages
+  (`info`, `features`, `pricing`, `about`, `home.php`, and the 400, 403, 404 and 500 error pages), the two root files of
+  `public_html` and the landing page now follow the house style completely (D-053, D-156): no `??` (30 gone) and a
+  comment on every group of lines (242 added). The behaviour is meant to be exactly the same. The pages were drawn before
+  and after in about 280 situations (signed out, bad or missing form token, missing fields, CAPTCHA and rate limit
+  outcomes and more) with identical output. The saved house-style list went down from 13,775 to 13,503.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

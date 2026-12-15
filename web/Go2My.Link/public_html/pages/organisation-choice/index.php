@@ -48,8 +48,10 @@
  * ============================================================================
  */
 
+// Kept out of search results.
 $pageRobots = 'noindex, nofollow';
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('org_choice.title');
 } else {
@@ -61,13 +63,16 @@ if (function_exists('__')) {
     $pageDesc = 'Choose what happens to the details of your organisation.';
 }
 
+// The token from the e-mailed link; empty until a plain-text one is found.
 $token = '';
 
+// Only plain text counts as a token, and blank characters at either end are removed.
 if (isset($_GET['token']) && is_string($_GET['token']))
 {
     $token = trim($_GET['token']);
 }
 
+// Start with no question, no errors and no answer.
 $question    = null;
 $pageError   = '';
 $formError   = '';
@@ -77,11 +82,13 @@ $answerState = '';
 // guessed by trying many.
 $attempt = 'unavailable';
 
+// Count this visit against the per-address hourly limit when it carries a token and the limiter is loaded; otherwise the attempt stays "unavailable".
 if ($token !== '' && function_exists('g2ml_formRateLimitTake'))
 {
     $attempt = g2ml_formRateLimitTake('org_choice', (int) getSetting('security.org_choice_max_per_ip_per_hour', 10));
 }
 
+// Decide what the page shows: no token, too many tries, no allowance to go on, or look the question up.
 if ($token === '')
 {
     if (function_exists('__')) {
@@ -181,15 +188,25 @@ else
 
 if ($question !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    if (isset($_POST['_csrf_token'])) // The form sent a token.
+    {
+        $csrfToken = $_POST['_csrf_token']; // Check what was sent.
+    }
+    else // The form sent no token.
+    {
+        $csrfToken = ''; // Treat it as empty.
+    }
 
+    // No choice yet, unless the form sent one.
     $postedChoice = '';
 
+    // Keep the choice only if it is plain text.
     if (isset($_POST['org_choice']) && is_string($_POST['org_choice']))
     {
         $postedChoice = $_POST['org_choice'];
     }
 
+    // Refuse a form with a bad security token or a choice that is not allowed; otherwise record the answer.
     if (!g2ml_validateCSRFToken($csrfToken, 'org_choice_form'))
     {
         if (function_exists('__')) {
@@ -243,6 +260,7 @@ if ($question !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
             }
         }
 
+        // Once an answer has been tried, the form is not shown again, whatever the outcome.
         $question = null;
     }
 }
@@ -254,7 +272,7 @@ if ($question !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
 <section class="page-header text-center" aria-labelledby="org-choice-heading">
     <div class="container">
         <h1 id="org-choice-heading" class="display-5 fw-bold">
-            <?php if (function_exists('__')) { echo __('org_choice.heading'); } else { echo 'Your organisation'; } ?>
+            <?php if (function_exists('__')) { echo __('org_choice.heading'); } else { echo 'Your organisation'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
     </div>
 </section>
@@ -266,10 +284,10 @@ if ($question !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                 <div class="card shadow-sm">
                     <div class="card-body p-4">
                         <h2 id="org-choice-form-heading" class="h5 mb-3">
-                            <?php if (function_exists('__')) { echo __('org_choice.form_heading'); } else { echo 'What should happen to its details?'; } ?>
+                            <?php if (function_exists('__')) { echo __('org_choice.form_heading'); } else { echo 'What should happen to its details?'; } // The form heading: translated, or built-in English when translation is not loaded. ?>
                         </h2>
 
-                        <?php if ($answerState === 'removed') { ?>
+                        <?php if ($answerState === 'removed') { // Show what applies: what the answer did, an error, or the form itself. ?>
                         <div class="alert alert-success" role="status">
                             <?php if (function_exists('__')) { echo __('org_choice.done_remove'); } else { echo 'Thank you. Your organisation\'s details have been removed.'; } ?>
                         </div>
@@ -311,16 +329,17 @@ if ($question !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                         </div>
                         <?php } elseif ($question !== null) { ?>
 
-                        <?php if ($formError !== '') { ?>
+                        <?php if ($formError !== '') { // The error shown after a refused attempt, when there is one. ?>
                         <div class="alert alert-danger" role="alert">
                             <?php echo g2ml_sanitiseOutput($formError); ?>
                         </div>
                         <?php } ?>
 
                         <p>
-                            <?php if (function_exists('__')) { echo __('org_choice.intro', ['orgName' => g2ml_sanitiseOutput($question['orgName'])]); } else { echo 'Your account is being erased, as you asked. You are the only member of the organisation ' . g2ml_sanitiseOutput($question['orgName']) . ', so you decide what happens to its name, description, notes, web addresses and custom domains.'; } ?>
+                            <?php if (function_exists('__')) { echo __('org_choice.intro', ['orgName' => g2ml_sanitiseOutput($question['orgName'])]); } else { echo 'Your account is being erased, as you asked. You are the only member of the organisation ' . g2ml_sanitiseOutput($question['orgName']) . ', so you decide what happens to its name, description, notes, web addresses and custom domains.'; } // The introduction, naming the organisation. ?>
                         </p>
 
+<?php // The form that sends the choice, with the link's token in the address. ?>
                         <form action="/organisation-choice?token=<?php echo urlencode($token); ?>" method="POST" novalidate>
                             <?php echo g2ml_csrfField('org_choice_form'); ?>
                             <fieldset class="mb-3" aria-describedby="org-choice-page-domains org-choice-page-deadline">
@@ -333,6 +352,7 @@ if ($question !== null && $_SERVER['REQUEST_METHOD'] === 'POST')
                                     'keep'   => 'Keep its details',
                                 ];
 
+                                // One radio button for each choice; "remove" is ticked to begin with.
                                 foreach ($orgChoiceLabels as $orgChoiceValue => $orgChoiceFallback)
                                 {
                                 ?>

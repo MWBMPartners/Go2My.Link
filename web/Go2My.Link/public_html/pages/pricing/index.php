@@ -30,6 +30,7 @@
  * ============================================================================
  */
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('pricing.title');
 } else {
@@ -48,7 +49,7 @@ if (function_exists('__')) {
 <section class="page-header text-center" aria-labelledby="pricing-heading">
     <div class="container">
         <h1 id="pricing-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('pricing.heading'); } else { echo 'Pricing'; } ?>
+            <?php if (function_exists('__')) { echo __('pricing.heading'); } else { echo 'Pricing'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('pricing.subtitle_v2'); } else { echo 'The Free plan is available now. Paid plans are coming.'; } ?>
@@ -62,7 +63,7 @@ if (function_exists('__')) {
 <section class="py-5" aria-labelledby="tiers-heading">
     <div class="container">
         <h2 id="tiers-heading" class="visually-hidden">
-            <?php if (function_exists('__')) { echo __('pricing.tiers_heading'); } else { echo 'Plans'; } ?>
+            <?php if (function_exists('__')) { echo __('pricing.tiers_heading'); } else { echo 'Plans'; } // The plans heading: translated, or built-in English when translation is not loaded. ?>
         </h2>
         <div class="row g-4 justify-content-center">
 
@@ -70,7 +71,7 @@ if (function_exists('__')) {
             <div class="col-md-6 col-lg-5">
                 <div class="card h-100 border-primary shadow">
                     <div class="card-body text-center p-4">
-                        <h3 class="h4"><?php if (function_exists('__')) { echo __('pricing.tier_free'); } else { echo 'Free'; } ?></h3>
+                        <h3 class="h4"><?php if (function_exists('__')) { echo __('pricing.tier_free'); } else { echo 'Free'; } // The Free plan's name: translated, or built-in English when translation is not loaded. ?></h3>
                         <p class="text-body-secondary">
                             <?php if (function_exists('__')) { echo __('pricing.free_desc_v2'); } else { echo 'For shortening and looking after your links.'; } ?>
                         </p>
@@ -91,7 +92,7 @@ if (function_exists('__')) {
             <div class="col-md-6 col-lg-5">
                 <div class="card h-100 border-0 shadow-sm">
                     <div class="card-body text-center p-4">
-                        <h3 class="h4"><?php if (function_exists('__')) { echo __('pricing.paid_heading'); } else { echo 'Paid plans'; } ?></h3>
+                        <h3 class="h4"><?php if (function_exists('__')) { echo __('pricing.paid_heading'); } else { echo 'Paid plans'; } // The paid plans heading: translated, or built-in English when translation is not loaded. ?></h3>
                         <p class="text-body-secondary mb-0">
                             <?php if (function_exists('__')) { echo __('pricing.paid_text'); } else { echo 'Paid plans are coming. They cannot be bought yet.'; } ?>
                         </p>
@@ -106,7 +107,7 @@ if (function_exists('__')) {
             <div class="col-lg-8 text-center">
                 <div class="alert alert-info" role="note">
                     <i class="fas fa-info-circle" aria-hidden="true"></i>
-                    <?php if (function_exists('__')) { echo __('pricing.anonymous_note'); } else { echo 'You can also shorten links on the home page without an account. Hourly and daily limits apply.'; } ?>
+                    <?php if (function_exists('__')) { echo __('pricing.anonymous_note'); } else { echo 'You can also shorten links on the home page without an account. Hourly and daily limits apply.'; } // The note about shortening links without an account: translated, or built-in English when translation is not loaded. ?>
                 </div>
             </div>
         </div>
