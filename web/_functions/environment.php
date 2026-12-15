@@ -45,7 +45,16 @@
 // ============================================================================
 // Compares the real resolved paths, not just the file names (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -70,10 +79,12 @@ function g2ml_environmentForHost(string $hostname): string
     // our own domains, or of a local name. Any other domain has none.
     $testPart = '';
 
+    // Try each of our own domains and local names in turn, looking for the one the host name ends with.
     foreach (['go2my.link', 'g2my.link', 'lnks.page', 'localhost', 'local'] as $ownDomain)
     {
         $suffix = '.' . $ownDomain;
 
+        // When the name ends with this domain, keep only the part in front of it and stop looking.
         if (str_ends_with($name, $suffix))
         {
             $testPart = substr($name, 0, -strlen($suffix));
@@ -81,8 +92,10 @@ function g2ml_environmentForHost(string $hostname): string
         }
     }
 
+    // Split the part in front of the domain into its dot-separated labels.
     $labels = explode('.', $testPart);
 
+    // A label that is exactly alpha, beta or rc marks a test copy, so report that name.
     foreach (['alpha', 'beta', 'rc'] as $testName)
     {
         if (in_array($testName, $labels, true))
@@ -98,6 +111,7 @@ function g2ml_environmentForHost(string $hostname): string
         return 'local';
     }
 
+    // A name ending in .local is a local development address.
     if (preg_match('/\.local$/', $hostname) === 1)
     {
         return 'local';
@@ -128,20 +142,25 @@ function g2ml_copyChannel(string $root): string
     // A folder named after a test copy wins over anything written inside it.
     $folder = basename($root);
 
+    // A folder named after a test copy decides the channel straight away.
     if (g2ml_isTestEnvironment($folder))
     {
         return $folder;
     }
 
+    // The marker file that the upload or installer writes at the top of the copy.
     $markerFile = $root . DIRECTORY_SEPARATOR . '.g2ml-channel';
 
+    // A missing or unreadable marker file means nothing identifies this copy.
     if (!is_file($markerFile) || !is_readable($markerFile))
     {
         return 'unknown';
     }
 
+    // Read the single word the marker file holds.
     $channel = trim((string) file_get_contents($markerFile));
 
+    // Only the words live, alpha, beta or rc are accepted; anything else is treated as unknown.
     if ($channel === 'live' || g2ml_isTestEnvironment($channel))
     {
         return $channel;
@@ -211,6 +230,7 @@ function g2ml_cleanupAllowed(): bool
 {
     $environment = 'production';
 
+    // If page start-up has worked out the environment, use it instead of the live default.
     if (function_exists('g2ml_getEnvironment'))
     {
         $environment = g2ml_getEnvironment();
@@ -368,19 +388,38 @@ function g2ml_sessionCookieSecure(string $environment, array $server): bool
         return true;
     }
 
+    // A local address is never marked Secure.
     if (!g2ml_isTestEnvironment($environment))
     {
         return false;
     }
 
-    $https = strtolower((string) ($server['HTTPS'] ?? ''));
+    if (isset($server['HTTPS'])) // The server reported whether HTTPS was used.
+    {
+        $httpsRaw = $server['HTTPS']; // Use the reported value.
+    }
+    else // Not reported.
+    {
+        $httpsRaw = ''; // Treat it as empty, meaning not HTTPS.
+    }
+    $https = strtolower((string) $httpsRaw); // Lower case so "ON" and "on" compare alike.
 
+    // Any HTTPS value other than empty or off means the request came over HTTPS.
     if ($https !== '' && $https !== 'off')
     {
         return true;
     }
 
-    return (($server['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    if (isset($server['HTTP_X_FORWARDED_PROTO'])) // A proxy told us the original protocol.
+    {
+        $forwardedProto = $server['HTTP_X_FORWARDED_PROTO']; // Use what it said.
+    }
+    else // No proxy header.
+    {
+        $forwardedProto = ''; // Nothing said, so not HTTPS.
+    }
+
+    return ($forwardedProto === 'https'); // Secure only when the proxy says the visitor used HTTPS.
 }
 
 /**
@@ -396,6 +435,7 @@ function g2ml_isLiveAddress(string $hostname): bool
     $name = (string) preg_replace('/:[0-9]+$/', '', $name);
     $name = rtrim($name, '.');
 
+    // The addresses that count as the live site itself.
     $liveNames = [
         'go2my.link', 'www.go2my.link', 'admin.go2my.link',
         'g2my.link', 'www.g2my.link',
@@ -422,6 +462,7 @@ function g2ml_installerMarkCopy(string $copyRoot, string $hostname): string
         return '';
     }
 
+    // Without a live folder name or a live address, refuse to mark the copy and tell the installer why.
     if (basename($copyRoot) !== 'live' && !g2ml_isLiveAddress($hostname))
     {
         return 'web/.g2ml-channel was not written, because this is neither a folder named "live" nor a live address. '
@@ -429,14 +470,17 @@ function g2ml_installerMarkCopy(string $copyRoot, string $hostname): string
             . 'and clean-ups (including account erasure and data retention) never run.';
     }
 
+    // Where the marker file goes.
     $markerFile = $copyRoot . DIRECTORY_SEPARATOR . '.g2ml-channel';
 
+    // If the file cannot be written, tell the person installing so they can create it by hand.
     if (@file_put_contents($markerFile, "live\n") === false)
     {
         return 'Could not write web/.g2ml-channel. Create it containing the single word live, or timed jobs and '
             . 'clean-ups (including account erasure and data retention) will not run.';
     }
 
+    // Make the marker file readable by the web server, ignoring any failure.
     @chmod($markerFile, 0644);
 
     return '';

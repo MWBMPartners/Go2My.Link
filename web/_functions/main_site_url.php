@@ -47,7 +47,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -102,8 +111,16 @@ function g2ml_siteBaseURL(string $site, string $environment): string
         'linkspage' => 'lnks.page',
     ];
 
-    $host = $hosts[$site] ?? 'go2my.link';
+    if (isset($hosts[$site])) // This is one of the known sites.
+    {
+        $host = $hosts[$site]; // Use its address.
+    }
+    else // Unknown site name.
+    {
+        $host = 'go2my.link'; // Fall back to the main site.
+    }
 
+    // A test copy puts its name in front of the address (alpha.go2my.link and so on).
     if (in_array($environment, ['alpha', 'beta', 'rc'], true))
     {
         $host = $environment . '.' . $host;
@@ -126,6 +143,7 @@ function g2ml_currentSiteURL(string $site, string $path = ''): string
 {
     $environment = 'production';
 
+    // Use the environment page start-up has worked out, when there is one.
     if (defined('G2ML_ENVIRONMENT'))
     {
         $environment = (string) constant('G2ML_ENVIRONMENT');

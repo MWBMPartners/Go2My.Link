@@ -46,7 +46,16 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -73,8 +82,10 @@ function g2ml_startOutputGuard(): void
         return;
     }
 
+    // Remember how many output buffers were open before ours, so only ours is closed later.
     $level = ob_get_level();
 
+    // Start our own buffer and note the level only if PHP agreed to start it.
     if (ob_start())
     {
         $GLOBALS['_g2ml_output_guard_level'] = $level;
@@ -94,6 +105,7 @@ function g2ml_stopOutputGuard(): void
         return;
     }
 
+    // Send and close every buffer opened since the guard started, stopping if one cannot be closed.
     while (ob_get_level() > $GLOBALS['_g2ml_output_guard_level'])
     {
         if (!@ob_end_flush())
@@ -102,6 +114,7 @@ function g2ml_stopOutputGuard(): void
         }
     }
 
+    // The guard is finished, so forget its level.
     unset($GLOBALS['_g2ml_output_guard_level']);
 }
 
@@ -160,8 +173,24 @@ function g2ml_errorPageText(string $key, string $english, bool $useDatabase): st
         }
         else
         {
-            $locale     = (string) ($GLOBALS['_g2ml_locale'] ?? 'en-GB');
-            $translated = $GLOBALS['_g2ml_translations'][$locale][$key] ?? null;
+            if (isset($GLOBALS['_g2ml_locale'])) // A language has been chosen for this request.
+            {
+                $localeRaw = $GLOBALS['_g2ml_locale']; // Use it.
+            }
+            else // No language chosen yet.
+            {
+                $localeRaw = 'en-GB'; // Fall back to British English.
+            }
+            $locale = (string) $localeRaw; // Always text, for use as a lookup key.
+
+            if (isset($GLOBALS['_g2ml_translations'][$locale][$key])) // The loaded translations have this text.
+            {
+                $translated = $GLOBALS['_g2ml_translations'][$locale][$key]; // Use it.
+            }
+            else // Not loaded, so the English text is used by the caller.
+            {
+                $translated = null; // No translation.
+            }
         }
 
         if (is_string($translated) && $translated !== '' && $translated !== $key)
@@ -194,11 +223,13 @@ function g2ml_failureResponseKind(): string
 {
     $format = '';
 
+    // An entry point may declare the kind of answer it gives.
     if (defined('G2ML_ERROR_FORMAT'))
     {
         $format = (string) constant('G2ML_ERROR_FORMAT');
     }
 
+    // These two kinds are used exactly as declared.
     if ($format === 'api-v1' || $format === 'text')
     {
         return $format;
@@ -207,25 +238,55 @@ function g2ml_failureResponseKind(): string
     if ($format === 'api-create')
     {
         // The home page form, sent without JavaScript, wants a page.
-        $isAjax = (strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest');
-        $accept = (string) ($_SERVER['HTTP_ACCEPT'] ?? '');
+        if (isset($_SERVER['HTTP_X_REQUESTED_WITH'])) // The browser sent the AJAX marker header.
+        {
+            $requestedWith = $_SERVER['HTTP_X_REQUESTED_WITH']; // Use it.
+        }
+        else // Header not sent.
+        {
+            $requestedWith = ''; // Not an AJAX request.
+        }
 
+        if (isset($_SERVER['HTTP_ACCEPT'])) // The browser said which answers it accepts.
+        {
+            $acceptRaw = $_SERVER['HTTP_ACCEPT']; // Use it.
+        }
+        else // Header not sent.
+        {
+            $acceptRaw = ''; // No preference stated.
+        }
+        $isAjax = (strtolower((string) $requestedWith) === 'xmlhttprequest'); // True for a script-made request.
+        $accept = (string) $acceptRaw; // Always text for the check below.
+
+        // A form sent without JavaScript wants a page, unless the sender asked for a structured answer.
         if (function_exists('g2ml_apiCreateWantsStructured') && !g2ml_apiCreateWantsStructured($isAjax, $_GET, $accept))
         {
             return 'page';
         }
 
+        // Otherwise answer in the flat form the create endpoint uses.
         return 'api-flat';
     }
 
     if ($format === 'api-consent')
     {
         // The cookie banner's plain form wants a page.
-        if (stripos((string) ($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') === false)
+        if (isset($_SERVER['CONTENT_TYPE'])) // The request declared its content type.
+        {
+            $contentType = $_SERVER['CONTENT_TYPE']; // Use it.
+        }
+        else // Not declared.
+        {
+            $contentType = ''; // Treat as empty.
+        }
+
+        // A plain form post is not JSON, so it wants a page.
+        if (stripos((string) $contentType, 'application/json') === false)
         {
             return 'page';
         }
 
+        // A JSON request gets the flat answer.
         return 'api-flat';
     }
 
@@ -246,6 +307,7 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true, ?array 
 {
     g2ml_discardOutput();
 
+    // Once headers have gone out nothing more can be changed, so leave the output alone.
     if (headers_sent())
     {
         return;
@@ -260,6 +322,7 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true, ?array 
         $useDatabase = false;
     }
 
+    // Tell the web server which status this answer carries.
     http_response_code($status);
 
     // Headers the unfinished request may have set, which would make a browser
@@ -268,6 +331,7 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true, ?array 
     header_remove('Content-Disposition');
     header_remove('Content-Length');
 
+    // This answer must never be stored by a browser or a shared cache.
     header('Cache-Control: no-store, private');
 
     if ($status === 503)
@@ -279,11 +343,14 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true, ?array 
             $retryAfter = (int) $words['retryAfter']; // Its wait.
         }
 
+        // Tell clients and search engines when to try again.
         header('Retry-After: ' . $retryAfter);
     }
 
+    // Work out what shape of answer this request expects.
     $kind = g2ml_failureResponseKind();
 
+    // A visitor on a page gets a styled error page that search engines are asked to skip.
     if ($kind === 'page')
     {
         header('Content-Type: text/html; charset=UTF-8');
@@ -292,10 +359,12 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true, ?array 
         return;
     }
 
+    // A plain text answer is just the short status name.
     if ($kind === 'text')
     {
         header('Content-Type: text/plain; charset=UTF-8');
 
+        // Pick the text that matches the status.
         if ($status === 503)
         {
             echo 'Service Unavailable';
@@ -305,6 +374,7 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true, ?array 
             echo 'Internal Server Error';
         }
 
+        // Nothing more to send for a text answer.
         return;
     }
 
@@ -360,11 +430,21 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true, ?array 
             $message = (string) $words['message']; // Its sentence.
         }
 
+        // The structured body every API client reads.
         $body = ['success' => false, 'error' => $message];
     }
 
-    $accept = (string) ($_SERVER['HTTP_ACCEPT'] ?? '');
+    if (isset($_SERVER['HTTP_ACCEPT'])) // The browser said which answers it accepts.
+    {
+        $acceptRaw = $_SERVER['HTTP_ACCEPT']; // Use it.
+    }
+    else // Header not sent.
+    {
+        $acceptRaw = ''; // No preference stated.
+    }
+    $accept = (string) $acceptRaw; // Always text for the checks below.
 
+    // A client that asked for XML gets the same body as an XML document.
     if (function_exists('g2ml_apiWantsXml') && function_exists('g2ml_buildApiXmlDocument') && g2ml_apiWantsXml($_GET, $accept))
     {
         header('Content-Type: application/xml; charset=UTF-8');
@@ -372,6 +452,7 @@ function g2ml_sendFailureResponse(int $status, bool $useDatabase = true, ?array 
         return;
     }
 
+    // Everyone else gets JSON.
     header('Content-Type: application/json; charset=UTF-8');
     echo json_encode($body);
 }
@@ -459,6 +540,7 @@ function g2ml_buildFailurePage(int $status, bool $useDatabase, ?array $words = n
         $message = (string) $words['message']; // Sentence.
     }
 
+    // The texts of the two buttons, in the visitor's language where one is available.
     $retry = g2ml_errorPageText('errorpage.retry', 'Try again', $useDatabase);
     $home  = g2ml_errorPageText('errorpage.home', 'Go to the home page', $useDatabase);
 
@@ -466,13 +548,31 @@ function g2ml_buildFailurePage(int $status, bool $useDatabase, ?array $words = n
     // main site and the dashboard have a home page of their own.
     $homeAddress = '/';
 
+    // The short-link and LinksPage sites send people to the main site's home page.
     if (defined('G2ML_COMPONENT') && (constant('G2ML_COMPONENT') === 'B' || constant('G2ML_COMPONENT') === 'C'))
     {
         $homeAddress = 'https://go2my.link/';
     }
 
-    $locale    = (string) ($GLOBALS['_g2ml_locale'] ?? 'en-GB');
-    $direction = (string) ($GLOBALS['_g2ml_text_direction'] ?? 'ltr');
+    if (isset($GLOBALS['_g2ml_locale'])) // A language has been chosen for this request.
+    {
+        $localeRaw = $GLOBALS['_g2ml_locale']; // Use it.
+    }
+    else // No language chosen yet.
+    {
+        $localeRaw = 'en-GB'; // Fall back to British English.
+    }
+
+    if (isset($GLOBALS['_g2ml_text_direction'])) // The language set a reading direction.
+    {
+        $directionRaw = $GLOBALS['_g2ml_text_direction']; // Use it.
+    }
+    else // None set.
+    {
+        $directionRaw = 'ltr'; // Left to right.
+    }
+    $locale    = (string) $localeRaw; // Always text for the page's language attribute.
+    $direction = (string) $directionRaw; // Always text for the page's direction attribute.
 
     // The saved choices (#354).
     $display = g2ml_errorPageDisplay();
@@ -505,11 +605,13 @@ function g2ml_buildFailurePage(int $status, bool $useDatabase, ?array $words = n
         $themeAttribute .= ' data-g2ml-motion="reduce"'; // Movement.
     }
 
+    // A small helper that makes text safe to place inside the page's HTML.
     $escape = static function (string $text): string
     {
         return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     };
 
+    // The colour values used in dark mode.
     $darkColours = '--g2ml-error-background: #121416; --g2ml-error-text: #e9ecef; '
         . '--g2ml-error-muted: #ced4da; --g2ml-error-link: #90caf9;';
 

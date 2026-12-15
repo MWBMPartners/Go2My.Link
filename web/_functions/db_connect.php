@@ -41,7 +41,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -80,6 +89,7 @@ function g2ml_dbConnectionIsAlive(mysqli $db): bool
         4031, // The server disconnected this client for being idle too long.
     ];
 
+    // Send the cheapest possible statement; a lost connection shows up as an exception.
     try
     {
         $answer = $db->query('DO 1');
@@ -91,9 +101,11 @@ function g2ml_dbConnectionIsAlive(mysqli $db): bool
             return false;
         }
 
+        // Any other database error is a real fault, so pass it on instead of hiding it.
         throw $exception;
     }
 
+    // A failed statement without an exception also means the connection did not answer.
     if ($answer === false)
     {
         return false;
@@ -139,6 +151,7 @@ function getDB(): ?mysqli
     // Verify required constants are defined
     $requiredConstants = ['DB_HOST', 'DB_USER', 'DB_PASS', 'DB_NAME'];
 
+    // Stop with a logged error if any connection setting is missing.
     foreach ($requiredConstants as $constant)
     {
         if (!defined($constant))
@@ -152,12 +165,14 @@ function getDB(): ?mysqli
     // 📖 Reference: https://www.php.net/manual/en/mysqli.construct.php
     mysqli_report(MYSQLI_REPORT_OFF);
 
+    // Use the configured port, or the standard MySQL port when none is set.
     if (defined('DB_PORT')) {
         $dbPort = DB_PORT;
     } else {
         $dbPort = 3306;
     }
 
+    // Open the connection quietly; failures are checked just below.
     $db = @new mysqli(
         DB_HOST,
         DB_USER,
@@ -186,6 +201,7 @@ function getDB(): ?mysqli
         $charset = 'utf8mb4';
     }
 
+    // Warn in the log if the character set could not be set; the connection still works.
     if (!$db->set_charset($charset))
     {
         g2ml_serverLog('[Go2My.Link] WARNING: Failed to set charset to ' . $charset . ': ' . $db->error);
@@ -208,6 +224,7 @@ function getDB(): ?mysqli
     // 📖 Reference: https://www.php.net/manual/en/function.register-shutdown-function.php
     static $shutdownRegistered = false;
 
+    // Register the closing function only the first time.
     if (!$shutdownRegistered)
     {
         register_shutdown_function('closeDB');
@@ -251,6 +268,7 @@ function isDBConnected(): bool
 {
     $db = getDB();
 
+    // No connection at all means it is not connected.
     if ($db === null)
     {
         return false;

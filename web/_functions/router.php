@@ -46,7 +46,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -89,6 +98,7 @@ function resolveRoute(string $route, string $pagesDir): array
     {
         $homeFile = $pagesDir . DIRECTORY_SEPARATOR . 'home.php';
 
+        // Use the home page file when it exists.
         if (file_exists($homeFile))
         {
             return [
@@ -101,6 +111,7 @@ function resolveRoute(string $route, string $pagesDir): array
         // Fall back to index.php in the pages directory
         $indexFile = $pagesDir . DIRECTORY_SEPARATOR . 'index.php';
 
+        // Otherwise use the index file in the pages folder.
         if (file_exists($indexFile))
         {
             return [
@@ -110,6 +121,7 @@ function resolveRoute(string $route, string $pagesDir): array
             ];
         }
 
+        // Neither file exists, so there is no page for the home route.
         return [
             'file'     => null,
             'status'   => 404,
@@ -139,6 +151,7 @@ function resolveRoute(string $route, string $pagesDir): array
             ];
         }
 
+        // Keep the cleaned segment.
         $sanitisedSegments[] = $clean;
     }
 
@@ -148,6 +161,7 @@ function resolveRoute(string $route, string $pagesDir): array
     // Try as a direct .php file first (e.g., pages/about.php)
     $directFile = $pagesDir . DIRECTORY_SEPARATOR . $relativePath . '.php';
 
+    // A page file named after the route exists, so use it.
     if (file_exists($directFile))
     {
         return [
@@ -160,6 +174,7 @@ function resolveRoute(string $route, string $pagesDir): array
     // Try as a directory with index.php (e.g., pages/about/index.php)
     $indexFile = $pagesDir . DIRECTORY_SEPARATOR . $relativePath . DIRECTORY_SEPARATOR . 'index.php';
 
+    // A folder named after the route has an index file, so use that.
     if (file_exists($indexFile))
     {
         return [
@@ -184,7 +199,16 @@ function resolveRoute(string $route, string $pagesDir): array
  */
 function getCurrentRoute(): string
 {
-    return trim($_GET['route'] ?? '', '/ ');
+    if (isset($_GET['route'])) // The request carries a route.
+    {
+        $routeRaw = $_GET['route']; // Use it.
+    }
+    else // No route given: the home page.
+    {
+        $routeRaw = ''; // Empty means the home page.
+    }
+
+    return trim($routeRaw, '/ '); // Drop leading and trailing slashes and spaces.
 }
 
 /**
