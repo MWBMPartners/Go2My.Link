@@ -172,7 +172,7 @@ const G2ML_UPDATE_PASS_MARKER = '# G2ML-TEST-PASS-RULE';
 /** The end of the name of a new copy that is still being made. Only staged.json names a finished one. */
 const G2ML_UPDATE_PARTIAL_SUFFIX = '.partial';
 
-/** How many finished copies are kept: the newest and the one before it. The code in g2ml_updateRecordAndRename() keeps exactly these two. */
+/** How many finished copies are kept: the newest and the one before it. */
 const G2ML_UPDATE_KEEP_COPIES = 2;
 
 /** A log file (error_log, *.log) bigger than this, 5 MiB, is not carried into a new copy; the old copy keeps it. */
@@ -2925,6 +2925,20 @@ function g2ml_updateCheckDiskRoom(int|float|false $free, int $archiveBytes, int 
 }
 
 /**
+ * Whether one more finished copy may be kept, so that no more than
+ * G2ML_UPDATE_KEEP_COPIES are ever kept. A function of its own, so the limit
+ * is still obeyed if the number is ever lowered (the analyser would otherwise
+ * call the check pointless while the number is 2).
+ *
+ * @param  array $kept The copies kept so far, newest first.
+ * @return bool        True when there is room for one more.
+ */
+function g2ml_updateRoomToKeep(array $kept): bool
+{
+    return (count($kept) < G2ML_UPDATE_KEEP_COPIES); // Fewer than the limit so far.
+}
+
+/**
  * Record a finished copy in staged.json, then give its folder its finished
  * name. Only staged.json names a finished copy; a folder that still ends
  * ".partial" was never finished. If the rename fails, the old record is put
@@ -2950,7 +2964,7 @@ function g2ml_updateRecordAndRename(array $paths, string $staging, string $final
     {
         $before = $paths['staging'] . DIRECTORY_SEPARATOR . $previous['folder']; // Its folder.
 
-        if (is_dir($before) && !is_link($before)) // Still there (the newest plus this one are the two kept, G2ML_UPDATE_KEEP_COPIES).
+        if (is_dir($before) && !is_link($before) && g2ml_updateRoomToKeep($kept)) // Still there, and room to keep it.
         {
             $kept[] = $previous['folder']; // Kept.
         }
