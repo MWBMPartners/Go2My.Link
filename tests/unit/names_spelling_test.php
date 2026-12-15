@@ -17,13 +17,16 @@
  * (the folder called Lnks.page) are not names in text and do not change.
  *
  * This test reads the places where readable text lives (everything under web/
- * except third-party code, the markdown files in docs/, the README, the
- * changelog and the developer notes) and fails on "Go2My.link" or "Lnks.page"
+ * except third-party code, docs/ except its history and decisions folders,
+ * the top-level assets/ brand kit, the README, the changelog and the
+ * developer notes) and fails on "Go2My.link" or "Lnks.page"
  * written as a name. These are NOT counted, so the check has no false alarms:
  *   - a spelling that is part of an address, e-mail address, file name or
  *     folder path: it follows "/", "@", ".", "-", "_" or a letter or digit, or
- *     it is followed by "/", "_" or a letter, or by "." and a letter;
- *   - a folder name on its own in quotes or backticks ('Lnks.page');
+ *     it is followed by "/", "_" or a letter, or by "." and a letter, or it
+ *     starts a brand kit file name (Go2My.link-Logo-...); in a markdown file
+ *     a folder name alone in backticks also passes. A name in quotes is
+ *     counted, so a folder name in quotes goes on the allow list;
  *   - a line listed in tests/unit/names_spelling_allow.txt (each entry is the
  *     file path, a "|" and a piece of the line; blank lines and lines starting
  *     with "#" are ignored).
@@ -44,55 +47,78 @@ declare(strict_types=1);
 /**
  * Finds the wrong spellings of the product names in one line of text.
  *
- * @param  string $line  One line of a file.
+ * A name is NOT counted when it is part of an address, e-mail address, file
+ * name or folder path. A name in quotes IS counted: a quoted name is usually
+ * text that is shown (a title, a manifest value, a default site name). A
+ * folder name in quotes belongs on the allow list instead.
+ *
+ * @param  string $line        One line of a file.
+ * @param  bool   $isMarkdown  True for a markdown file, where a name alone in backticks is a folder name.
  * @return array<int, string>  Each wrong spelling found, as written.
  */
-function _g2mlNamesSpellingTestFindInLine(string $line): array
+function _g2mlNamesSpellingTestFindInLine(string $line, bool $isMarkdown = false): array
 {
-    $found = array();
+    $found = array(); // The wrong spellings found on this line.
 
+    // Look for both wrong spellings, with their positions.
     if (preg_match_all('/Go2My\.link|Lnks\.page/', $line, $matches, PREG_OFFSET_CAPTURE) === 0)
     {
-        return $found;
+        return $found; // Nothing on this line.
     }
 
     foreach ($matches[0] as $match)
     {
-        $word   = $match[0];
-        $start  = (int) $match[1];
-        $end    = $start + strlen($word);
-        $before = ($start > 0) ? $line[$start - 1] : '';
-        $after  = ($end < strlen($line)) ? $line[$end] : '';
-        $next   = ($end + 1 < strlen($line)) ? $line[$end + 1] : '';
+        $word   = $match[0]; // The spelling as written.
+        $start  = (int) $match[1]; // Where it starts.
+        $end    = $start + strlen($word); // Where it ends.
+        $before = ''; // The character before it, if any.
+        $after  = ''; // The character after it, if any.
+        $next   = ''; // The character after that, if any.
+
+        if ($start > 0)
+        {
+            $before = $line[$start - 1]; // Read the character before.
+        }
+
+        if ($end < strlen($line))
+        {
+            $after = $line[$end]; // Read the character after.
+        }
+
+        if ($end + 1 < strlen($line))
+        {
+            $next = $line[$end + 1]; // Read the one after that.
+        }
 
         // Part of an address, e-mail address, file name or folder path.
         if ($before !== '' && preg_match('/[A-Za-z0-9\/@.\-_]/', $before) === 1)
         {
-            continue;
+            continue; // Not a name in a sentence.
         }
 
         if ($after === '/' || $after === '_' || ($after !== '' && preg_match('/[A-Za-z0-9]/', $after) === 1))
         {
-            continue;
+            continue; // A folder path or a longer word.
         }
 
         if ($after === '.' && preg_match('/[A-Za-z]/', $next) === 1)
         {
-            continue;
+            continue; // An address such as Go2My.link.example.
         }
 
-        if ($after === '-' && preg_match('/[A-Za-z]/', $next) === 1)
+        // A brand kit file name such as Go2My.link-Logo-Dark.svg.
+        if ($after === '-' && preg_match('/^-(Logo|Favicon|AppIcon|Icon)/', substr($line, $end)) === 1)
         {
-            continue;
+            continue; // A file name.
         }
 
-        // A folder name standing alone in quotes or backticks.
-        if (($before === "'" || $before === '"' || $before === '`') && $after === $before)
+        // In a markdown file, a folder name alone in backticks.
+        if ($isMarkdown && $before === '`' && $after === '`')
         {
-            continue;
+            continue; // A folder name in a document.
         }
 
-        $found[] = $word;
+        $found[] = $word; // Counted as a wrong spelling.
     }
 
     return $found;
@@ -106,35 +132,39 @@ function _g2mlNamesSpellingTestFindInLine(string $line): array
  */
 function _g2mlNamesSpellingTestFiles(): array
 {
-    $root  = dirname(__DIR__, 2);
-    $files = array('README.md', 'CHANGELOG.md', 'DEV_NOTES.md');
+    $root       = dirname(__DIR__, 2); // The repository root.
+    $files      = array('README.md', 'CHANGELOG.md', 'DEV_NOTES.md'); // Top-level documents.
+    $extensions = array('php', 'sql', 'json', 'html', 'md', 'txt', 'js', 'xml', 'htaccess'); // Text file types.
 
-    foreach (glob($root . '/docs/*.md') as $path)
+    // The documents, the brand kit at the top level and the web files.
+    foreach (array('docs', 'assets', 'web') as $folder)
     {
-        $files[] = 'docs/' . basename($path);
-    }
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($root . '/' . $folder, FilesystemIterator::SKIP_DOTS)
+        );
 
-    $extensions = array('php', 'sql', 'json', 'html', 'md', 'txt', 'js', 'xml', 'htaccess');
-    $iterator   = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($root . '/web', FilesystemIterator::SKIP_DOTS)
-    );
-
-    foreach ($iterator as $fileInfo)
-    {
-        $relative  = str_replace(DIRECTORY_SEPARATOR, '/', substr($fileInfo->getPathname(), strlen($root) + 1));
-        $extension = strtolower(pathinfo($relative, PATHINFO_EXTENSION));
-
-        if (!in_array($extension, $extensions, true))
+        foreach ($iterator as $fileInfo)
         {
-            continue;
-        }
+            $relative  = str_replace(DIRECTORY_SEPARATOR, '/', substr($fileInfo->getPathname(), strlen($root) + 1)); // Path from the root.
+            $extension = strtolower(pathinfo($relative, PATHINFO_EXTENSION)); // File type.
 
-        if (preg_match('#(^|/)(_libraries|vendor)/#', $relative) === 1)
-        {
-            continue;
-        }
+            if (!in_array($extension, $extensions, true))
+            {
+                continue; // Not a text file we read.
+            }
 
-        $files[] = $relative;
+            if (preg_match('#(^|/)(_libraries|vendor)/#', $relative) === 1)
+            {
+                continue; // Third-party code.
+            }
+
+            if (strpos($relative, 'docs/history/') === 0 || strpos($relative, 'docs/decisions/') === 0)
+            {
+                continue; // Past records are never rewritten.
+            }
+
+            $files[] = $relative; // Read this file.
+        }
     }
 
     sort($files);
@@ -175,8 +205,14 @@ test('names spelling: the finder counts names in sentences and skips addresses a
     assert_same(array(), _g2mlNamesSpellingTestFindInLine('see web/Lnks.page/public_html/index.php'));
     assert_same(array(), _g2mlNamesSpellingTestFindInLine('logos/svg/Go2My.link-Logo-Dark.svg'));
     assert_same(array(), _g2mlNamesSpellingTestFindInLine('write to help@Go2My.link'));
-    assert_same(array(), _g2mlNamesSpellingTestFindInLine("foreach (array('Go2My.Link', 'Lnks.page') as \$x)"));
-    assert_same(array(), _g2mlNamesSpellingTestFindInLine('the `Lnks.page` folder'));
+    assert_same(array('Go2My.link'), _g2mlNamesSpellingTestFindInLine('"name": "Go2My.link",'));
+    assert_same(array('Go2My.link'), _g2mlNamesSpellingTestFindInLine("\$siteName = 'Go2My.link';"));
+    assert_same(array('Lnks.page'), _g2mlNamesSpellingTestFindInLine("getSetting('site.name', 'Lnks.page')"));
+    assert_same(array('Go2My.link'), _g2mlNamesSpellingTestFindInLine('<img alt="Go2My.link">'));
+    assert_same(array('Go2My.link'), _g2mlNamesSpellingTestFindInLine('a Go2My.link-based page'));
+    assert_same(array(), _g2mlNamesSpellingTestFindInLine('logos/svg/Go2My.link-Logo-Dark.svg'));
+    assert_same(array(), _g2mlNamesSpellingTestFindInLine('the `Lnks.page` folder', true));
+    assert_same(array('Lnks.page'), _g2mlNamesSpellingTestFindInLine('the `Lnks.page` folder', false));
     assert_same(array(), _g2mlNamesSpellingTestFindInLine('Lnks.page/_functions'));
     assert_same(array(), _g2mlNamesSpellingTestFindInLine('https://www.Lnks.page/x'));
 });
@@ -198,7 +234,7 @@ test('names spelling: no Go2My.link or Lnks.page written as a name in text peopl
 
         foreach ($lines as $number => $line)
         {
-            if (_g2mlNamesSpellingTestFindInLine($line) === array())
+            if (_g2mlNamesSpellingTestFindInLine($line, substr($relative, -3) === '.md') === array())
             {
                 continue;
             }
