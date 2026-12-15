@@ -264,7 +264,8 @@ test('House style: the baseline of a branch is compared with the target branch, 
     $real    = g2mlHouseStyle_decode((string) file_get_contents($root . '/.github/lint/house-style-baseline.json')); // This branch's baseline.
     $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($base); // The script.
 
-    file_put_contents($base, g2mlHouseStyle_encode($real)); // The same baseline.
+    $version = g2mlHouseStyle_rulesVersion((string) file_get_contents($root . '/.github/lint/house-style-baseline.json')); // The same rules version, so a rise cannot be excused.
+    file_put_contents($base, g2mlHouseStyle_encode($real, '', $version)); // The same baseline.
     exec($command . ' 2>&1', $output, $status); // Compare.
     assert_same(0, $status, 'The same baseline must pass: ' . implode(' ', $output)); // Passes.
 
@@ -272,13 +273,13 @@ test('House style: the baseline of a branch is compared with the target branch, 
     $key   = array_key_first($lower); // Any file.
     $kind  = array_key_first($lower[$key]); // Any kind.
     $lower[$key][$kind] = $lower[$key][$kind] - 1; // One less on the target.
-    file_put_contents($base, g2mlHouseStyle_encode($lower)); // Save it.
+    file_put_contents($base, g2mlHouseStyle_encode($lower, '', $version)); // Save it.
     exec($command . ' 2>&1', $output2, $status2); // Compare.
     assert_same(1, $status2, 'A rise over the target branch must fail.'); // Fails.
 
     $higher = $real; // A target branch with a higher number.
     $higher[$key][$kind] = $higher[$key][$kind] + 5; // Five more on the target.
-    file_put_contents($base, g2mlHouseStyle_encode($higher)); // Save it.
+    file_put_contents($base, g2mlHouseStyle_encode($higher, '', $version)); // Save it.
     exec($command . ' 2>&1', $output3, $status3); // Compare.
     assert_same(0, $status3, 'A fall must pass.'); // Passes.
 
@@ -287,6 +288,137 @@ test('House style: the baseline of a branch is compared with the target branch, 
     assert_contains('--compare-base=', $workflow); // The job runs the comparison.
     assert_contains('origin/${BASE}:.github/lint/house-style-baseline.json', $workflow); // Against the target branch.
     assert_contains('fetch-depth: 0', $workflow); // With its history.
+});
+
+/**
+ * Make a scratch copy of the script and library with its own baseline, so --write-baseline can be tried safely.
+ *
+ * @param  string $baselineText The baseline to start with, or an empty string for none.
+ * @return string The scratch root folder.
+ */
+function _g2mlHouseStyleTestScratch(string $baselineText): string
+{
+    $root    = dirname(__DIR__, 2); // The real repository root.
+    $scratch = sys_get_temp_dir() . '/g2mlhs_' . bin2hex(random_bytes(6)); // A new folder.
+
+    mkdir($scratch . '/scripts', 0777, true); // Its scripts folder.
+    mkdir($scratch . '/.github/lint', 0777, true); // Its baseline folder.
+    copy($root . '/scripts/ci-house-style.php', $scratch . '/scripts/ci-house-style.php'); // The script.
+    copy($root . '/scripts/ci-house-style-lib.php', $scratch . '/scripts/ci-house-style-lib.php'); // The library.
+
+    if ($baselineText !== '') // A baseline was given.
+    {
+        file_put_contents($scratch . '/.github/lint/house-style-baseline.json', $baselineText); // Save it.
+    }
+
+    return (string) realpath($scratch); // Done, with symbolic links resolved so paths match the script's own.
+}
+
+/**
+ * Run the scratch copy of the script with a made-up report that has the given number of findings in one file.
+ *
+ * @param  string        $scratch The scratch root.
+ * @param  int           $found   Findings in web/x.php.
+ * @param  array<string> $options Extra options.
+ * @return array{0: int, 1: string} Exit status and output.
+ */
+function _g2mlHouseStyleTestWrite(string $scratch, int $found, array $options): array
+{
+    $messages = array(); // The report's messages.
+
+    for ($n = 0; $n < $found; $n = $n + 1) // One per finding.
+    {
+        $messages[] = array('source' => 'HouseStyle.Comments.GroupComment.Missing'); // A finding.
+    }
+
+    $report = $scratch . '/report.json'; // Where to put it.
+    file_put_contents($report, json_encode(array('files' => array($scratch . '/web/x.php' => array('messages' => $messages))))); // Save it.
+
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scratch . '/scripts/ci-house-style.php') . ' --report=' . escapeshellarg($report) . ' --write-baseline'; // The command.
+
+    foreach ($options as $option) // Each extra option.
+    {
+        $command = $command . ' ' . escapeshellarg($option); // Add it.
+    }
+
+    exec($command . ' 2>&1', $output, $status); // Run it.
+
+    return array($status, implode(' ', $output)); // The result.
+}
+
+test('House style: --write-baseline refuses a rise unless the rules version goes up, and keeps notes (#336)', function (): void
+{
+    $some    = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 2)); // Two findings allowed.
+    $scratch = _g2mlHouseStyleTestScratch(g2mlHouseStyle_encode($some, 'Kept note.', 1, 'Version 1 note.')); // At rules version 1.
+    $path    = $scratch . '/.github/lint/house-style-baseline.json'; // The baseline.
+
+    $result = _g2mlHouseStyleTestWrite($scratch, 3, array()); // A rise, no new version.
+    assert_same(1, $result[0], 'A rise with no new version must be refused.'); // Refused.
+
+    $result = _g2mlHouseStyleTestWrite($scratch, 3, array('--new-rules-version=1', '--rules-note=Same version.')); // A rise, same version.
+    assert_same(1, $result[0], 'A rise with the same version must be refused.'); // Refused.
+
+    $result = _g2mlHouseStyleTestWrite($scratch, 3, array('--new-rules-version=0')); // A rise, lower version.
+    assert_same(1, $result[0], 'A rise with a lower version must be refused.'); // Refused.
+    assert_same(2, g2mlHouseStyle_decode((string) file_get_contents($path))['web/x.php']['HouseStyle.Comments.GroupComment.Missing'], 'Nothing was written.'); // Unchanged.
+
+    $result = _g2mlHouseStyleTestWrite($scratch, 1, array()); // A fall.
+    assert_same(0, $result[0], 'A fall is written: ' . $result[1]); // Written.
+    $text = (string) file_get_contents($path); // The new text.
+    assert_same('Kept note.', g2mlHouseStyle_note($text)); // Note kept.
+    assert_same(1, g2mlHouseStyle_rulesVersion($text)); // Version kept.
+    assert_same('Version 1 note.', g2mlHouseStyle_rulesNote($text)); // Rules note kept.
+
+    $result = _g2mlHouseStyleTestWrite($scratch, 5, array('--new-rules-version=2', '--rules-note=Version 2 note.')); // A rise with a higher version.
+    assert_same(0, $result[0], 'A rise with a higher version is written: ' . $result[1]); // Written.
+    $text = (string) file_get_contents($path); // The new text.
+    assert_same(2, g2mlHouseStyle_rulesVersion($text)); // New version.
+    assert_same('Version 2 note.', g2mlHouseStyle_rulesNote($text)); // New note.
+    assert_same('Kept note.', g2mlHouseStyle_note($text)); // Note still kept.
+
+    $result = _g2mlHouseStyleTestWrite($scratch, 6, array()); // Another rise with no new version.
+    assert_same(1, $result[0], 'Once written, a later rise is refused again.'); // Refused.
+
+    $none = _g2mlHouseStyleTestScratch(g2mlHouseStyle_encode($some)); // A baseline with no version at all.
+    $result = _g2mlHouseStyleTestWrite($none, 3, array('--new-rules-version=1', '--rules-note=First.')); // Version 1 over a missing one (0).
+    assert_same(0, $result[0], 'A missing version counts as 0, so 1 is higher: ' . $result[1]); // Written.
+});
+
+test('House style: a rise over the target branch passes only when the rules version is higher (#336)', function (): void
+{
+    $some   = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 2)); // The target branch's counts.
+    $more   = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 3)); // This branch's counts: a rise.
+    $theirs = tempnam(sys_get_temp_dir(), 'g2mlbase'); // The target's copy.
+    $cases  = array(
+        array('equal version, a rise', 1, 1, 1), // Fails.
+        array('higher version, a rise', 1, 2, 0), // Passes.
+        array('lower version, a rise', 2, 1, 1), // Fails.
+        array('both missing, a rise', 0, 0, 1), // Fails.
+        array('missing on the target, version 1 here', 0, 1, 0), // Passes: missing counts as 0.
+    );
+
+    foreach ($cases as $case) // Each case.
+    {
+        $scratch = _g2mlHouseStyleTestScratch(g2mlHouseStyle_encode($more, '', $case[2], 'Rules changed.')); // This branch.
+        file_put_contents($theirs, g2mlHouseStyle_encode($some, '', $case[1], 'Target.')); // The target.
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scratch . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($theirs) . ' 2>&1', $output, $status); // Compare.
+        assert_same($case[3], $status, $case[0] . ': ' . implode(' ', $output)); // As expected.
+        $output = array(); // Reset for the next case.
+    }
+
+    $scratch = _g2mlHouseStyleTestScratch(g2mlHouseStyle_encode($more, '', 2, 'Rules changed.')); // Higher version, with a rise.
+    file_put_contents($theirs, g2mlHouseStyle_encode($some, '', 1, 'Target.')); // Lower version on the target.
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scratch . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($theirs) . ' 2>&1', $output2, $status2); // Compare.
+    assert_contains('rules version', implode(' ', $output2)); // It says the rules changed.
+    assert_contains('reviewer', implode(' ', $output2)); // And that a person must look.
+
+    $fall = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 1)); // A fall.
+    file_put_contents($theirs, g2mlHouseStyle_encode($some, '', 1, 'Target.')); // The target.
+    $scratch = _g2mlHouseStyleTestScratch(g2mlHouseStyle_encode($fall, '', 1, 'Same.')); // This branch, equal version, lower counts.
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($scratch . '/scripts/ci-house-style.php') . ' --compare-base=' . escapeshellarg($theirs) . ' 2>&1', $output3, $status3); // Compare.
+    assert_same(0, $status3, 'A fall passes.'); // Passes.
+
+    unlink($theirs); // Tidy up.
 });
 
 test('House style: the file header check, the function doc block check and the group comment check find what they should (#336)', function (): void

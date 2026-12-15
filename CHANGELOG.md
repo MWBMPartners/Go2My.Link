@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🔄 Reading the rules more exactly: empty lines inside plain HTML count as blank lines (so each block of a page
   template needs its own comment); a header may follow `declare(strict_types=1);`; `scripts/` is scanned too; and groups
   that only hold `declare`/`use`/`require` lines, a lone final `return`, or closers such as `});` need no comment.
+- ✨ The baseline file now has a `rulesVersion` (now 2) and a `rulesNote`. When the check's own rules change, a rise is
+  allowed only with a higher version (`--new-rules-version=N`), and the comparison with the target branch lets a rise
+  pass only when this branch's version is higher, saying so for the reviewer. Equal versions: any rise fails. The baseline
+  was written once under version 2 (now 17,546).
 - 🔄 The job is now named "House style (shorthand, headers and comments baseline)".
 - 🔧 `web/assets/index.php` and `web/assets/BrandKit/index.php` now carry the standard copyright header.
 - ✨ New unit tests for each kind and for the wider scan. The tests that run PHP_CodeSniffer say NOT RUN when no phar is

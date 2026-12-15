@@ -20,10 +20,15 @@
  *   php scripts/ci-house-style.php --write-baseline [same options]
  *       Save the current counts as the baseline. Creates it if missing.
  *       Refuses when any count is higher than the existing baseline.
+ *   php scripts/ci-house-style.php --write-baseline --new-rules-version=N --rules-note="What changed"
+ *       Writes a baseline that has rises, but ONLY when N is higher than the
+ *       rulesVersion already in the file (a missing one counts as 0). Use it
+ *       when a change to the check's own rules makes the counts rise.
  *   php scripts/ci-house-style.php --compare-base=<file>
  *       Compare the baseline in this branch with the baseline of the target
- *       branch (a copy saved in <file>). Fails when any count is higher, so a
- *       raised baseline cannot get through. Needs no PHP_CodeSniffer.
+ *       branch (a copy saved in <file>). Fails when any count is higher, unless
+ *       this branch's rulesVersion is higher than the target's (the rules
+ *       changed; the reviewer then looks at the rise). Needs no PHP_CodeSniffer.
  *
  * Exit status: 0 nothing wrong, 1 problems found, 2 the check could not run.
  *
@@ -41,6 +46,8 @@ $baselinePath = $root . '/.github/lint/house-style-baseline.json'; // The saved 
 $phpcs        = 'phpcs.phar'; // Where PHP_CodeSniffer is.
 $reportPath   = ''; // A report already made, if given.
 $write        = false; // Whether to write the baseline.
+$newVersion   = -1; // The rules version given for a reviewed rise, if any.
+$rulesNote    = ''; // What changed in the rules, if given.
 $compareBase  = ''; // A copy of the target branch's baseline, if given.
 
 foreach (array_slice($argv, 1) as $argument) // Each word after the script name.
@@ -48,6 +55,14 @@ foreach (array_slice($argv, 1) as $argument) // Each word after the script name.
     if ($argument === '--write-baseline') // Write instead of compare.
     {
         $write = true; // Remember.
+    }
+    elseif (strncmp($argument, '--new-rules-version=', 20) === 0) // A new version of the rules.
+    {
+        $newVersion = (int) substr($argument, 20); // Take the number.
+    }
+    elseif (strncmp($argument, '--rules-note=', 13) === 0) // What changed.
+    {
+        $rulesNote = substr($argument, 13); // Take the text.
     }
     elseif (strncmp($argument, '--compare-base=', 15) === 0) // The target branch's baseline.
     {
@@ -70,8 +85,10 @@ foreach (array_slice($argv, 1) as $argument) // Each word after the script name.
 
 if ($compareBase !== '') // Only compare the two baseline files.
 {
-    $mine   = g2mlHouseStyle_decode((string) file_get_contents($baselinePath)); // This branch's baseline.
-    $theirs = g2mlHouseStyle_decode((string) file_get_contents($compareBase)); // The target branch's baseline.
+    $mineText   = (string) file_get_contents($baselinePath); // This branch's baseline text.
+    $theirsText = (string) file_get_contents($compareBase); // The target branch's baseline text.
+    $mine       = g2mlHouseStyle_decode($mineText); // This branch's baseline.
+    $theirs     = g2mlHouseStyle_decode($theirsText); // The target branch's baseline.
 
     if ($mine === null || $theirs === null) // One could not be read.
     {
@@ -87,6 +104,12 @@ if ($compareBase !== '') // Only compare the two baseline files.
     }
 
     echo count($raises) . ' count(s) in the baseline are higher than on the target branch.' . PHP_EOL; // The total.
+
+    if (count($raises) > 0 && g2mlHouseStyle_rulesChanged(g2mlHouseStyle_rulesVersion($theirsText), g2mlHouseStyle_rulesVersion($mineText))) // Rises, but the rules changed.
+    {
+        echo 'The rules version went from ' . g2mlHouseStyle_rulesVersion($theirsText) . ' to ' . g2mlHouseStyle_rulesVersion($mineText) . ' (' . g2mlHouseStyle_rulesNote($mineText) . '). The rises come from changed rules and need the reviewer\'s eye.' . PHP_EOL; // Say so.
+        exit(0); // Allowed.
+    }
 
     if (count($raises) > 0) // Something rose.
     {
@@ -140,6 +163,11 @@ if ($write) // Asked to save the counts.
     {
         $raises = g2mlHouseStyle_raises($baseline, $current); // Anything higher than before.
 
+        if (count($raises) > 0 && $newVersion >= 0 && g2mlHouseStyle_rulesChanged(g2mlHouseStyle_rulesVersion((string) file_get_contents($baselinePath)), $newVersion)) // A reviewed change of the rules.
+        {
+            $raises = array(); // Allowed.
+        }
+
         if (count($raises) > 0) // Refuse.
         {
             foreach ($raises as $line) // Show each.
@@ -152,14 +180,25 @@ if ($write) // Asked to save the counts.
         }
     }
 
-    $note = ''; // The note to keep.
+    $note    = ''; // The note to keep.
+$version = 0; // The rules version to keep.
+$oldNote = ''; // The rules note to keep.
 
 if (is_file($baselinePath)) // A baseline exists.
 {
-    $note = g2mlHouseStyle_note((string) file_get_contents($baselinePath)); // Keep its note.
+    $oldText = (string) file_get_contents($baselinePath); // Its text.
+    $note    = g2mlHouseStyle_note($oldText); // Keep its note.
+    $version = g2mlHouseStyle_rulesVersion($oldText); // And its rules version.
+    $oldNote = g2mlHouseStyle_rulesNote($oldText); // And its rules note.
 }
 
-file_put_contents($baselinePath, g2mlHouseStyle_encode($current, $note)); // Save it.
+if ($newVersion >= 0 && g2mlHouseStyle_rulesChanged($version, $newVersion)) // A newer version was given and is higher.
+{
+    $version = $newVersion; // Use it.
+    $oldNote = $rulesNote; // With its note.
+}
+
+file_put_contents($baselinePath, g2mlHouseStyle_encode($current, $note, $version, $oldNote)); // Save it.
     echo 'Baseline written to .github/lint/house-style-baseline.json.' . PHP_EOL; // Say so.
     exit(0); // Done.
 }

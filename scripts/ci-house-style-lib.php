@@ -179,10 +179,12 @@ function g2mlHouseStyle_raises(array $existing, array $new): array
  * Turn counts into the text saved in the baseline file.
  *
  * @param  array<string, array<string, int>> $counts File => (kind => count).
- * @param  string                            $note   The note to keep (from the existing file); empty for the standard one.
+ * @param  string                            $note         The note to keep (from the existing file); empty for the standard one.
+ * @param  int                               $rulesVersion Which version of the check's rules the counts were taken with.
+ * @param  string                            $rulesNote    One line saying what changed in the rules (kept like the note).
  * @return string
  */
-function g2mlHouseStyle_encode(array $counts, string $note = ''): string
+function g2mlHouseStyle_encode(array $counts, string $note = '', int $rulesVersion = 0, string $rulesNote = ''): string
 {
     $total = 0; // All problems together.
 
@@ -199,9 +201,11 @@ function g2mlHouseStyle_encode(array $counts, string $note = ''): string
     }
 
     $document = array(
-        'note'  => $note, // What this file is.
-        'total' => $total, // For a quick look.
-        'files' => (object) $counts, // An empty list must stay {} and not [].
+        'note'         => $note, // What this file is.
+        'rulesVersion' => $rulesVersion, // Which rules the counts were taken with.
+        'rulesNote'    => $rulesNote, // What changed in them last.
+        'total'        => $total, // For a quick look.
+        'files'        => (object) $counts, // An empty list must stay {} and not [].
     );
 
     return json_encode($document, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n"; // The text.
@@ -223,6 +227,55 @@ function g2mlHouseStyle_note(string $text): string
     }
 
     return ''; // None.
+}
+
+/**
+ * The rules version saved in a baseline file's text. A file without the field is version 0.
+ *
+ * @param  string $text The file's text.
+ * @return int
+ */
+function g2mlHouseStyle_rulesVersion(string $text): int
+{
+    $document = json_decode($text, true); // Read it.
+
+    if (is_array($document) && isset($document['rulesVersion']) && is_int($document['rulesVersion'])) // The field is there.
+    {
+        return $document['rulesVersion']; // Give it back.
+    }
+
+    return 0; // Missing counts as 0.
+}
+
+/**
+ * The rules note saved in a baseline file's text, so a rewrite can keep it.
+ *
+ * @param  string $text The file's text.
+ * @return string
+ */
+function g2mlHouseStyle_rulesNote(string $text): string
+{
+    $document = json_decode($text, true); // Read it.
+
+    if (is_array($document) && isset($document['rulesNote']) && is_string($document['rulesNote'])) // The field is there.
+    {
+        return $document['rulesNote']; // Give it back.
+    }
+
+    return ''; // None.
+}
+
+/**
+ * Whether a rise in the counts is allowed because the rules changed: the new
+ * rules version must be higher than the old one.
+ *
+ * @param  int $oldVersion The rules version already in force.
+ * @param  int $newVersion The rules version of the new counts.
+ * @return bool
+ */
+function g2mlHouseStyle_rulesChanged(int $oldVersion, int $newVersion): bool
+{
+    return $newVersion > $oldVersion; // Only a higher version counts.
 }
 
 /**
