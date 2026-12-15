@@ -423,7 +423,7 @@ test('W7a limits: the file counts a guess before it is checked, and a damaged fi
     $file   = $folder . '/.setup_attempts';
     $now    = time();
 
-    // Make a new record and note the time.
+    // Make a new record; it must be private to the site.
     try
     {
         $record = g2ml_wizardAttemptsUpdate($file, null, $now);

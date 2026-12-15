@@ -35,7 +35,7 @@ function _g2mlUnfinishedRead(string $path): string
 {
     $text = file_get_contents(dirname(__DIR__, 2) . '/' . $path);
 
-    // Give back the text as a string.
+    // Fail when the file could not be read; otherwise give back its text.
     assert_true($text !== false, 'Could not read ' . $path);
 
     return (string) $text;
@@ -303,7 +303,7 @@ test('#293: seed 093 holds every new text, word for word as the code writes it',
     $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__, 2) . '/web', FilesystemIterator::SKIP_DOTS));
     $used     = array();
 
-    // Skip files that are not PHP.
+    // Go through every file, skipping any that is not PHP.
     foreach ($iterator as $entry)
     {
         if ($entry->getExtension() !== 'php')

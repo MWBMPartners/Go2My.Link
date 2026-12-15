@@ -573,7 +573,7 @@ test('timed jobs page: a new token is shown once, only its hash is stored, and n
     // The old token, the hash and the creation time must be written, in that order.
     assert_same(['cron.dispatch_token', 'cron.dispatch_token_hash', 'cron.dispatch_token_created_at'], _g2mlTimedJobsTestWrittenSettings($page));
 
-    // The stored value must be a 64-letter hash, and the old token must be cleared.
+    // The stored value must be a 64-character hash, and the old token must be cleared.
     $hash = $page['writes'][1][1];
     assert_true(preg_match('/^[0-9a-f]{64}$/', (string) $hash) === 1, 'A hash is stored');
     assert_same(null, $page['writes'][0][1], 'The older hand-set token is cleared');

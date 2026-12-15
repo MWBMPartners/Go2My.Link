@@ -552,7 +552,7 @@ test('#383 L5 the new connection gets its own time zone and mode back when the c
     assert_same('+03:00', (string) $now[0], 'still put back after a whole run');
     assert_same('NO_ENGINE_SUBSTITUTION', (string) $now[1]);
 
-    // Put the old time zone back for the next test.
+    // Put this connection back on UTC, as it was before this test, for the tests that follow.
     mysqli_query($connection, "SET SESSION time_zone = '+00:00'");
 });
 

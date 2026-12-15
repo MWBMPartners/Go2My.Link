@@ -728,7 +728,7 @@ function _g2mlCiWorkflowTestRuleProblems(string $ciText, string $sftpText, strin
         // Find the step that sets up PHP.
         $setupStep = _g2mlCiWorkflowTestStepBlock($block, 'Setup PHP');
 
-        // Record a problem when that step also runs for the in-image entry.
+        // Record a problem when that step is not skipped for the in-image entry.
         if (str_contains($setupStep, 'if: ${{ !matrix.in-image }}') === false)
         {
             $problems[] = 'the "' . $jobKey . '" job runs setup-php for the in-image entry too (the "Setup PHP" step needs if: ${{ !matrix.in-image }})';
