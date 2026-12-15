@@ -174,3 +174,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-151](D-151-the-api-manual-is-rebuilt-on-redoc-3.md) | 2026-12-14 | The API reference manual is rebuilt on Redoc 3 | In force |
 | [D-152](D-152-the-api-manual-asks-nothing-of-other-companies.md) | 2026-12-14 | The API manual has no outside menu and fetches no outside logo | In force |
 | [D-153](D-153-the-repository-stays-public.md) | 2026-12-15 | The repository stays public (replaces the "private" part of D-142) | In force |
+| [D-154](D-154-public-for-now-owner-makes-it-private-later.md) | 2026-12-15 | Public for now; the owner will make it private later | In force |
