@@ -48,10 +48,12 @@ if (function_exists('header_remove'))
 // 📦 Bootstrap — Minimal application loading
 // ============================================================================
 
+// Where this component's shared database settings file would be.
 $componentAuthPath = dirname(__DIR__)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
 
+// Load the settings file only when it exists, so a missing file does not stop the page.
 if (file_exists($componentAuthPath))
 {
     require_once $componentAuthPath;
@@ -83,6 +85,7 @@ require_once G2ML_ROOT
 // Check if robots.txt serving is enabled
 $allowRobots = getSetting('indexer.allow_robots_txt', true);
 
+// When the setting switches robots.txt off, answer as if the file does not exist.
 if (!$allowRobots)
 {
     http_response_code(404);
@@ -101,6 +104,7 @@ header('Cache-Control: public, max-age=86400'); // Cache for 24 hours
 // Allow the homepage only.
 // ============================================================================
 
+// Print the rules for every crawler: keep out of every path except the homepage.
 echo 'User-agent: *' . PHP_EOL;
 echo 'Disallow: /' . PHP_EOL;
 echo 'Allow: /$' . PHP_EOL;
@@ -116,10 +120,13 @@ echo PHP_EOL;
 // 📖 Reference: https://www.robotstxt.org/db.html
 // ============================================================================
 
+// Read the setting that switches the extra block list on or off.
 $blockSuspicious = getSetting('indexer.block_suspicious', false);
 
+// Only when the setting is on, print one block rule for each crawler in the list.
 if ($blockSuspicious)
 {
+    // The names of the crawlers to block.
     $suspiciousBots = [
         'AhrefsBot',
         'SemrushBot',
@@ -131,8 +138,10 @@ if ($blockSuspicious)
         'Bytespider',
     ];
 
+    // A heading line so a person reading the file knows why the rules follow.
     echo '# Block suspicious/aggressive bots' . PHP_EOL;
 
+    // One rule per crawler: its name, a ban on every path, then a blank line.
     foreach ($suspiciousBots as $bot)
     {
         echo 'User-agent: ' . $bot . PHP_EOL;
@@ -144,7 +153,9 @@ if ($blockSuspicious)
 // ============================================================================
 // 🗺️ Sitemap reference (Component A, not B)
 // ============================================================================
+// Point crawlers at the sitemap, which is kept on the main website.
 echo '# Sitemap on the main website' . PHP_EOL;
 echo 'Sitemap: https://go2my.link/sitemap.xml' . PHP_EOL;
 
+// Stop here so nothing else is added to the file.
 exit;

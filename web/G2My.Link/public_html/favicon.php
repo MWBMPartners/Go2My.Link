@@ -44,10 +44,12 @@ if (function_exists('header_remove'))
 // 📦 Bootstrap — Minimal application loading
 // ============================================================================
 
+// Where this component's shared database settings file would be.
 $componentAuthPath = dirname(__DIR__)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
 
+// Load the settings file only when it exists, so a missing file does not stop the page.
 if (file_exists($componentAuthPath))
 {
     require_once $componentAuthPath;
@@ -83,6 +85,7 @@ require_once $componentFunctionsDir . DIRECTORY_SEPARATOR . 'domain_resolver.php
 // Check if favicon serving is enabled
 $allowFavicon = getSetting('indexer.allow_favicon', true);
 
+// When the setting switches favicon serving off, answer as if the file does not exist.
 if (!$allowFavicon)
 {
     http_response_code(404);
@@ -93,7 +96,15 @@ if (!$allowFavicon)
 // 🌐 Determine the requesting domain's organisation
 // ============================================================================
 
-$requestDomain = $_SERVER['HTTP_HOST'] ?? 'g2my.link';
+// The host name the visitor asked for; the short-link domain when the request names none.
+if (isset($_SERVER['HTTP_HOST']))
+{
+    $requestDomain = $_SERVER['HTTP_HOST'];
+}
+else
+{
+    $requestDomain = 'g2my.link';
+}
 
 // Strip port number if present
 // 📖 Reference: https://www.php.net/manual/en/function.strpos.php
@@ -102,6 +113,7 @@ if (strpos($requestDomain, ':') !== false)
     $requestDomain = explode(':', $requestDomain)[0];
 }
 
+// Find the organisation that owns this host name (null when it is not verified yet).
 $orgHandle = getOrgByDomain($requestDomain);
 
 // ============================================================================
@@ -112,6 +124,7 @@ $orgHandle = getOrgByDomain($requestDomain);
 // Treat that exactly like '[default]' here — fall through to the site-wide
 // favicon rather than guessing at branding for an unverified claim.
 
+// Only a verified, non-default organisation can have its own favicon.
 if ($orgHandle !== null && $orgHandle !== '[default]')
 {
     $orgFaviconPath = getOrgFavicon($orgHandle);
@@ -138,15 +151,19 @@ if ($orgHandle !== null && $orgHandle !== '[default]')
         $safeName    = basename($orgFaviconPath);
         $faviconFile = $uploadsDir . DIRECTORY_SEPARATOR . $safeName;
 
+        // The real paths of the uploads folder and the file; false when either does not exist.
         $resolvedUploadsDir = realpath($uploadsDir);
         $resolvedFavicon    = realpath($faviconFile);
 
+        // Assume the file is outside the uploads folder until the check below shows otherwise.
         $isConfined = false;
 
+        // Both paths must exist before the file's location can be compared with the folder's.
         if ($resolvedUploadsDir !== false && $resolvedFavicon !== false)
         {
             $prefix = $resolvedUploadsDir . DIRECTORY_SEPARATOR;
 
+            // The file counts as inside the folder only when its path starts with the folder's path.
             if (strncmp($resolvedFavicon, $prefix, strlen($prefix)) === 0)
             {
                 $isConfined = true;
@@ -159,6 +176,7 @@ if ($orgHandle !== null && $orgHandle !== '[default]')
             // 📖 Reference: https://www.php.net/manual/en/function.mime-content-type.php
             $mimeType = mime_content_type($faviconFile);
 
+            // When the type cannot be worked out, fall back to the icon type.
             if ($mimeType === false)
             {
                 $mimeType = 'image/x-icon';
@@ -177,6 +195,7 @@ if ($orgHandle !== null && $orgHandle !== '[default]')
 // 🔗 Serve default favicon
 // ============================================================================
 
+// The icon that ships with the site.
 $defaultFavicon = __DIR__ . DIRECTORY_SEPARATOR . 'favicon_default.ico';
 
 if (file_exists($defaultFavicon) && is_file($defaultFavicon))
@@ -195,5 +214,6 @@ if (file_exists($defaultFavicon) && is_file($defaultFavicon))
 // ❌ No favicon available
 // ============================================================================
 
+// No favicon of any kind: answer 404 and stop.
 http_response_code(404);
 exit;

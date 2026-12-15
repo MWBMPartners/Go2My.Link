@@ -120,14 +120,14 @@ $poweredByLabel = g2ml_shortlinkText('error.powered_by', 'Powered by');
         </div>
 
         <!-- 📋 Error Title -->
-        <h1 class="h3 mb-3"><?php echo htmlspecialchars($errorTitle, ENT_QUOTES, 'UTF-8'); ?></h1>
+        <h1 class="h3 mb-3"><?php echo htmlspecialchars($errorTitle, ENT_QUOTES, 'UTF-8'); // The heading, made safe for HTML. ?></h1>
 
         <!-- 📋 Error Message -->
-        <p class="text-body-secondary mb-4"><?php echo htmlspecialchars($errorMessage, ENT_QUOTES, 'UTF-8'); ?></p>
+        <p class="text-body-secondary mb-4"><?php echo htmlspecialchars($errorMessage, ENT_QUOTES, 'UTF-8'); // The explanation, made safe for HTML. ?></p>
 
         <!-- 🔗 CTA Button -->
         <div class="mb-4">
-            <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); ?>"
+            <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); // The main site address, made safe for HTML. ?>"
                class="btn btn-primary btn-lg">
                 <i class="fas fa-home" aria-hidden="true"></i>
                 <?php echo htmlspecialchars($homeLinkLabel, ENT_QUOTES, 'UTF-8'); ?>
@@ -136,7 +136,7 @@ $poweredByLabel = g2ml_shortlinkText('error.powered_by', 'Powered by');
 
         <!-- 📋 Powered By -->
         <p class="text-body-secondary small">
-            <?php echo htmlspecialchars($poweredByLabel, ENT_QUOTES, 'UTF-8'); ?>
+            <?php echo htmlspecialchars($poweredByLabel, ENT_QUOTES, 'UTF-8'); // The words before the site name, made safe for HTML. ?>
             <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); ?>">
                 <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
             </a>

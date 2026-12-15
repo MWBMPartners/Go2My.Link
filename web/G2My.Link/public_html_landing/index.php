@@ -268,7 +268,7 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
     </main>
 
     <footer>
-        <p>&copy; <?php echo date('Y'); ?> <a href="https://www.MWBMpartners.LTD">MWBM Partners Ltd</a> (MWservices)</p>
+        <p>&copy; <?php echo date('Y'); // The current year, for the copyright line. ?> <a href="https://www.MWBMpartners.LTD">MWBM Partners Ltd</a> (MWservices)</p>
     </footer>
 
 </body>

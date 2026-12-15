@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   short-link redirect path) now follow the house style completely (D-053, D-156): no `??` (16 gone), a comment block
   above every function (13 added) and a comment on every group of lines (74 added). The behaviour is meant to be
   exactly the same. The saved house-style list went down from 15,753 to 15,650.
+- 🔄 Piece 7c: the short-link site's pages (`403.php`, `404.php`, `500.php`, `expired.php`, `favicon.php`, `index.php`,
+  `robots.php`, `validating.php`) and the landing page `public_html_landing/index.php` now follow the house style
+  completely (D-053, D-156): no `??` (8 gone) and a comment on every group of lines (103 added). The behaviour is
+  meant to be exactly the same; the pages were rendered before and after for 41 situations and the output matched
+  byte for byte. The saved house-style list went down from 14,886 to 14,775.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

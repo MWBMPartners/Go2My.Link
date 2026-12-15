@@ -67,6 +67,7 @@ if (function_exists('header_remove'))
 // 📦 Step 1: Load Component Auth Credentials
 // ============================================================================
 
+// Where this component's shared database settings file would be.
 $componentAuthPath = dirname(__DIR__)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
@@ -85,6 +86,7 @@ else
 // 🏷️ Step 2: Define Component Constants
 // ============================================================================
 
+// Say which component this is (the short-link redirect) and which domain it serves.
 define('G2ML_COMPONENT',        'B');
 define('G2ML_COMPONENT_NAME',   'Shortlink Redirect');
 define('G2ML_COMPONENT_DOMAIN', 'g2my.link');
@@ -132,26 +134,39 @@ require_once dirname(__DIR__)
 // successful-redirect hot path.
 // ============================================================================
 
-$httpErrorCode = $_GET['http_error'] ?? '';
+// The error code Apache passed on in the address; empty when there is none.
+if (isset($_GET['http_error']))
+{
+    $httpErrorCode = $_GET['http_error'];
+}
+else
+{
+    $httpErrorCode = '';
+}
 
+// Only the three codes that have a page here are handled; any other request skips this block.
 if ($httpErrorCode === '403' || $httpErrorCode === '404' || $httpErrorCode === '500')
 {
     if ($httpErrorCode === '403')
     {
         http_response_code(403);
 
+        // The words for the 403 page.
         $errorTitle   = g2ml_shortlinkText('error.403_title', '403 — Forbidden');
         $errorMessage = g2ml_shortlinkText('error.403_message', 'You do not have permission to access this resource.');
 
+        // Show the 403 page.
         require __DIR__ . DIRECTORY_SEPARATOR . '403.php';
     }
     elseif ($httpErrorCode === '500')
     {
         http_response_code(500);
 
+        // The words for the 500 page.
         $errorTitle   = g2ml_shortlinkText('error.500_title', '500 — Server Error');
         $errorMessage = g2ml_shortlinkText('error.500_message', 'Something went wrong on our end. Please try again later.');
 
+        // Show the 500 page.
         require __DIR__ . DIRECTORY_SEPARATOR . '500.php';
     }
     else
@@ -166,6 +181,7 @@ if ($httpErrorCode === '403' || $httpErrorCode === '404' || $httpErrorCode === '
         require __DIR__ . DIRECTORY_SEPARATOR . '404.php';
     }
 
+    // The error page has been shown, so stop here.
     exit;
 }
 
@@ -173,6 +189,7 @@ if ($httpErrorCode === '403' || $httpErrorCode === '404' || $httpErrorCode === '
 // 📦 Step 4: Load Component B Function Files
 // ============================================================================
 
+// The folder that holds this component's own function files.
 $componentFunctionsDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions';
 
 require_once $componentFunctionsDir
@@ -199,6 +216,7 @@ require_once $componentFunctionsDir
 // 📖 Reference: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/DNT
 // ============================================================================
 
+// Decide whether this visit may be recorded: use the shared test when it is loaded, otherwise work it out here.
 if (function_exists('g2ml_redirectShouldLog'))
 {
     $shouldLog = g2ml_redirectShouldLog();
@@ -209,6 +227,7 @@ else
     $respectDNT = getSetting('analytics.respect_dnt', true);
     $isDNT = (isset($_SERVER['HTTP_DNT']) && $_SERVER['HTTP_DNT'] === '1');
 
+    // A visitor who asked not to be tracked is not recorded, when the site is set to respect that.
     if ($respectDNT && $isDNT)
     {
         $shouldLog = false;
@@ -229,7 +248,15 @@ else
 // unconditionally on every request either way.
 // ============================================================================
 
-$requestDomain = $_SERVER['HTTP_HOST'] ?? 'g2my.link';
+// The host name the visitor asked for; the short-link domain when the request names none.
+if (isset($_SERVER['HTTP_HOST']))
+{
+    $requestDomain = $_SERVER['HTTP_HOST'];
+}
+else
+{
+    $requestDomain = 'g2my.link';
+}
 
 // Strip port number if present (e.g., localhost:8080)
 // 📖 Reference: https://www.php.net/manual/en/function.strpos.php
@@ -242,8 +269,17 @@ if (strpos($requestDomain, ':') !== false)
 // 🔀 Step 7: Extract Short Code
 // ============================================================================
 
-$shortCode = $_GET['code'] ?? '';
+// The short code from the address; empty when there is none.
+if (isset($_GET['code']))
+{
+    $shortCode = $_GET['code'];
+}
+else
+{
+    $shortCode = '';
+}
 
+// Anything that is not text (such as a list) counts as no code at all.
 if (!is_string($shortCode))
 {
     $shortCode = '';
@@ -272,6 +308,7 @@ if ($shortCode === '')
     // ------------------------------------------------------------------------
     require_once $componentFunctionsDir . DIRECTORY_SEPARATOR . 'linkspage_fallback.php';
 
+    // Show this domain's LinksPage when it has one set up; if not, carry on to the fallback address below.
     if (g2ml_renderCustomDomainLinksPageFallback($requestDomain))
     {
         if ($shouldLog)
@@ -281,11 +318,14 @@ if ($shortCode === '')
             ]);
         }
 
+        // The LinksPage has been shown, so stop here.
         exit;
     }
 
+    // Where an empty request goes: the fallback address setting, or the main site.
     $fallbackURL = getSetting('redirect.fallback_url', 'https://go2my.link');
 
+    // Record the empty request when logging is on.
     if ($shouldLog)
     {
         logActivity('redirect', 'no_code', 302, [
@@ -317,8 +357,10 @@ if ($shortCode === '')
 // be kept by a browser or listed by a search engine (#363).
 g2ml_shortlinkNoStoreHeaders();
 
+// Look the short code up for this domain.
 $result = resolveShortCode($requestDomain, $shortCode);
 
+// Pick out the parts of the answer that are used below.
 $destination = $result['destination'];
 $status      = $result['status'];
 $orgHandle   = $result['orgHandle'];
@@ -334,6 +376,7 @@ if ($status === 'staff_disabled')
 // ❌ Handle SP Error (database failure)
 // ============================================================================
 
+// The lookup itself failed (a database fault): log it when logging is on, and answer 503.
 if ($status === 'error')
 {
     if ($shouldLog)
@@ -351,6 +394,7 @@ if ($status === 'error')
     header('Retry-After: 120');
     header('Cache-Control: no-store, private');
 
+    // The words for the 503 answer, then show the page and stop.
     $errorTitle   = g2ml_shortlinkText('shortlink.unavailable_title', 'Service Temporarily Unavailable');
     $errorMessage = g2ml_shortlinkText('shortlink.unavailable_message', 'We cannot look up this link just now. Please try again in a few minutes.');
     require __DIR__ . DIRECTORY_SEPARATOR . '404.php';
@@ -402,8 +446,10 @@ if ($status === 'success' && $destination !== null && $destination !== '')
             ]);
         }
 
+        // Answer 404, because the destination was refused.
         http_response_code(404);
 
+        // Use the translated words when the translation function is loaded, otherwise plain English.
         if (function_exists('__'))
         {
             $errorTitle   = __('redirect.destination_refused_title');
@@ -415,6 +461,7 @@ if ($status === 'success' && $destination !== null && $destination !== '')
             $errorMessage = 'This short link\'s destination address is not valid, so we cannot send you there.';
         }
 
+        // Show the not-found page and stop.
         require __DIR__ . DIRECTORY_SEPARATOR . '404.php';
         exit;
     }
@@ -424,10 +471,12 @@ if ($status === 'success' && $destination !== null && $destination !== '')
     // 📖 Reference: web/G2My.Link/_functions/redirect_resolver.php — validateDestination()
     $shouldValidate = getSetting('redirect.validate_destination', false);
 
+    // When the setting is on, check the destination before sending the visitor there.
     if ($shouldValidate)
     {
         $validation = validateDestination($destination);
 
+        // A destination that failed the check is logged when logging is on, and the checking page is shown instead of a redirect.
         if (!$validation['valid'])
         {
             if ($shouldLog)
@@ -478,8 +527,10 @@ if ($status === 'success' && $destination !== null && $destination !== '')
             $_GET
         );
 
+        // No QR code is known until the stored row says otherwise.
         $qrCodeExternalIDForLog = null;
 
+        // Only a visit tagged as a scan needs the stored QR code looked up.
         if ($scanSource !== null)
         {
             $qrLinkRow = dbSelectOne(
@@ -488,6 +539,7 @@ if ($status === 'success' && $destination !== null && $destination !== '')
                 [$shortCode, $orgHandle]
             );
 
+            // Keep the QR code number only when there is a row for the link that has one (no row or a database failure leaves it empty).
             if ($qrLinkRow !== null && $qrLinkRow !== false && $qrLinkRow['qrCodeExternalID'] !== null)
             {
                 $qrCodeExternalIDForLog = (int) $qrLinkRow['qrCodeExternalID'];
@@ -509,12 +561,15 @@ if ($status === 'success' && $destination !== null && $destination !== '')
         // ====================================================================
         $logDataForRedirect = null;
 
+        // Read the setting that switches tracking-parameter capture on or off.
         $shouldCaptureTrackingParams = getSetting('analytics.capture_tracking_params', false);
 
+        // When the setting is on, collect the tracking parameters found in the address.
         if ($shouldCaptureTrackingParams)
         {
             $capturedTrackingParams = g2ml_extractTrackingParams($_GET);
 
+            // Keep them only when at least one was found.
             if (count($capturedTrackingParams) > 0)
             {
                 $logDataForRedirect = ['trackingParams' => $capturedTrackingParams];
@@ -541,6 +596,7 @@ if ($status === 'success' && $destination !== null && $destination !== '')
         $geoRegionCode  = null;
         $geoCityName    = null;
 
+        // Look up the location only when the feature is on and a location database is present.
         if (function_exists('g2ml_geolocationAvailable') && g2ml_geolocationAvailable())
         {
             $geoResult      = g2ml_geolocateIP(g2ml_getClientIP());
@@ -549,6 +605,7 @@ if ($status === 'success' && $destination !== null && $destination !== '')
             $geoCityName    = $geoResult['cityName'];
         }
 
+        // Write the detailed row for this click; the result is true only when the row was written.
         $clickWasLogged = logActivity('redirect', 'success', $redirectCode, [
             'orgHandle'        => $orgHandle,
             'shortCode'        => $shortCode,
@@ -609,8 +666,10 @@ if ($status === 'success' && $destination !== null && $destination !== '')
     // ========================================================================
     $destinationForRedirect = $destination;
 
+    // Read the setting that switches UTM forwarding on or off.
     $shouldForwardUtm = getSetting('redirect.forward_utm_params', false);
 
+    // When the setting is on, check whether the link has any UTM values to add.
     if ($shouldForwardUtm)
     {
         $linkUtm = [
@@ -621,8 +680,10 @@ if ($status === 'success' && $destination !== null && $destination !== '')
             'utmContent'  => $result['utmContent'],
         ];
 
+        // Assume the link has no UTM values until one is found.
         $linkHasAnyUtmValue = false;
 
+        // Look for a UTM value that is set and not empty.
         foreach ($linkUtm as $linkUtmValue)
         {
             if ($linkUtmValue !== null && $linkUtmValue !== '')
@@ -632,6 +693,7 @@ if ($status === 'success' && $destination !== null && $destination !== '')
             }
         }
 
+        // Add the link's UTM values to the address only when it has at least one.
         if ($linkHasAnyUtmValue)
         {
             $destinationForRedirect = g2ml_appendUtmToDestination($destination, $linkUtm);
@@ -664,6 +726,7 @@ switch ($status)
         // block keeps the wording that does not say who did it.
         $errorTitle = g2ml_shortlinkText('shortlink.inactive_title', 'Link Switched Off');
 
+        // Choose the message: the plain one when the owner switched the link off, the translated one for a staff block, and English when the translation function is not loaded.
         if ($status !== 'staff_disabled')
         {
             $errorMessage = g2ml_shortlinkText('shortlink.inactive_message', 'This short link has been switched off, so it no longer goes anywhere.');
@@ -678,12 +741,14 @@ switch ($status)
         }
         break;
 
+    // A link whose start date has not come yet: 404, with its own words.
     case 'not_yet_active':
         http_response_code(404);
         $errorTitle   = g2ml_shortlinkText('shortlink.not_yet_active_title', 'Link Not Yet Active');
         $errorMessage = g2ml_shortlinkText('shortlink.not_yet_active_message', 'This short link is not active yet. Please try again later.');
         break;
 
+    // A link past its end date: 410, with its own words.
     case 'expired':
         http_response_code(410);
         $errorTitle   = g2ml_shortlinkText('shortlink.expired_title', 'Link Expired');
@@ -699,6 +764,7 @@ switch ($status)
         $errorMessage = g2ml_shortlinkText('shortlink.max_hops_message', 'This short link points to other short links too many times, so we cannot work out where it should go. Its owner needs to correct it.');
         break;
 
+    // A link with no destination address set: 404, with its own words.
     case 'no_destination':
         http_response_code(404);
         $errorTitle   = g2ml_shortlinkText('shortlink.no_destination_title', 'Link Not Configured');
@@ -726,6 +792,7 @@ switch ($status)
             [$requestDomain]
         );
 
+        // A blocked address answers like a link that does not exist.
         if (is_array($blockedDomain) && $blockedDomain['blockedAt'] !== null)
         {
             $errorTitle   = g2ml_shortlinkText('shortlink.not_found_title', 'Link Not Found');
@@ -733,6 +800,7 @@ switch ($status)
         }
         break;
 
+    // Any other status answers like a link that does not exist.
     default:
         http_response_code(404);
         $errorTitle   = g2ml_shortlinkText('shortlink.not_found_title', 'Link Not Found');
@@ -784,6 +852,7 @@ if ($status === 'not_found')
 {
     require_once $componentFunctionsDir . DIRECTORY_SEPARATOR . 'linkspage_fallback.php';
 
+    // Show this domain's LinksPage when it has one; if it did, stop here.
     if (g2ml_renderCustomDomainLinksPageFallback($requestDomain))
     {
         exit;
@@ -800,6 +869,7 @@ switch ($status)
         require __DIR__ . DIRECTORY_SEPARATOR . 'expired.php';
         break;
 
+    // Every other status shows the not-found page.
     default:
         require __DIR__ . DIRECTORY_SEPARATOR . '404.php';
         break;

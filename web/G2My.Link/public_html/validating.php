@@ -47,7 +47,10 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTOR
 // ============================================================================
 // 📋 Set Default Values
 // ============================================================================
-$destination  = $destination ?? '';
+// The address the visitor was heading for; empty when the including page set none.
+if (!isset($destination)) {
+    $destination = '';
+}
 if (function_exists('getSetting')) {
     $siteName = getSetting('site.name', 'Go2My.Link');
 } else {
@@ -81,7 +84,14 @@ $poweredByLabel    = g2ml_shortlinkText('error.powered_by', 'Powered by');
 
 // Fallback URL goes to the org fallback (NOT the unverified destination)
 if (function_exists('getDomainFallbackURL')) {
-    $fallbackURL = getDomainFallbackURL($orgHandle ?? '[default]');
+    // The organisation the short domain belongs to; the default organisation when the including page set none.
+    if (isset($orgHandle)) {
+        $fallbackOrgHandle = $orgHandle;
+    } else {
+        $fallbackOrgHandle = '[default]';
+    }
+    // Ask for that organisation's fallback address.
+    $fallbackURL = getDomainFallbackURL($fallbackOrgHandle);
 } else {
     $fallbackURL = $mainSiteURL;
 }
@@ -115,17 +125,22 @@ if ($countdownDelay < 1) {
 // we drop any destination/fallback that fails the guard back to the safe main
 // site. htmlspecialchars(..., ENT_QUOTES) is still applied at every sink.
 
+// Use the shared address check when it is loaded, and a plain http(s) check when it is not.
 if (function_exists('g2ml_sanitiseURL'))
 {
+    // The destination, or false when it is not a valid http(s) address.
     $safeDestination = g2ml_sanitiseURL($destination);
 
+    // An address that failed the check is dropped, so no link is shown for it.
     if ($safeDestination === false)
     {
         $safeDestination = '';
     }
 
+    // The fallback address, or false when it is not a valid http(s) address.
     $safeFallbackURL = g2ml_sanitiseURL($fallbackURL);
 
+    // A fallback that failed the check is replaced by the main site.
     if ($safeFallbackURL === false)
     {
         $safeFallbackURL = $mainSiteURL;
@@ -144,6 +159,7 @@ else
         $safeDestination = '';
     }
 
+    // Keep the fallback only when it starts with http:// or https://; otherwise use the main site.
     if (preg_match('#^https?://#i', $fallbackURL) === 1)
     {
         $safeFallbackURL = $fallbackURL;
@@ -159,8 +175,17 @@ else
 $destinationDomain = '';
 if ($safeDestination !== '')
 {
+    // Split the guarded address into its parts (false when it cannot be read).
     $parsed = parse_url($safeDestination);
-    $destinationDomain = $parsed['host'] ?? '';
+    // Keep the host name when there is one; otherwise show no domain.
+    if (isset($parsed['host']))
+    {
+        $destinationDomain = $parsed['host'];
+    }
+    else
+    {
+        $destinationDomain = '';
+    }
 }
 ?>
 <!DOCTYPE html>
@@ -235,14 +260,14 @@ if ($safeDestination !== '')
         </div>
 
         <!-- 📋 Title -->
-        <h1 class="h3 mb-3"><?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8'); ?></h1>
+        <h1 class="h3 mb-3"><?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8'); // The heading, made safe for HTML. ?></h1>
 
         <!-- 📋 Message -->
         <p class="text-body-secondary mb-2">
-            <?php echo htmlspecialchars($pageMessage, ENT_QUOTES, 'UTF-8'); ?>
+            <?php echo htmlspecialchars($pageMessage, ENT_QUOTES, 'UTF-8'); // The explanation, made safe for HTML. ?>
         </p>
 
-        <?php if ($destinationDomain !== '') { ?>
+        <?php if ($destinationDomain !== '') { // Show the destination's domain only when there is one. ?>
         <p class="text-body-secondary mb-4">
             <?php echo htmlspecialchars($destinationLabel, ENT_QUOTES, 'UTF-8'); ?> <span class="destination-domain"><?php echo htmlspecialchars($destinationDomain, ENT_QUOTES, 'UTF-8'); ?></span>
         </p>
@@ -251,12 +276,12 @@ if ($safeDestination !== '')
         <!-- ⚠️ Warning -->
         <div class="alert alert-warning text-start mb-4" role="alert">
             <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
-            <strong><?php echo htmlspecialchars($cautionLabel, ENT_QUOTES, 'UTF-8'); ?></strong>
+            <strong><?php echo htmlspecialchars($cautionLabel, ENT_QUOTES, 'UTF-8'); // The short warning, made safe for HTML. ?></strong>
             <?php echo htmlspecialchars($cautionText, ENT_QUOTES, 'UTF-8'); ?>
         </div>
 
         <!-- ⏱️ Countdown: hidden until the script starts it, so nobody without JavaScript is told the page will move -->
-        <div id="countdown-block" class="mb-3" role="group" aria-label="<?php echo htmlspecialchars($countdownLabel, ENT_QUOTES, 'UTF-8'); ?>" hidden>
+        <div id="countdown-block" class="mb-3" role="group" aria-label="<?php echo htmlspecialchars($countdownLabel, ENT_QUOTES, 'UTF-8'); // The group's name for screen readers, made safe for HTML. ?>" hidden>
             <!-- The visible number. It is not a live region, so it is not read out every second. -->
             <p id="countdown-text" class="text-body-secondary">
                 <?php echo str_replace('{seconds}', '<span id="countdown" class="countdown-number">' . (int) $countdownDelay . '</span>', htmlspecialchars($proceedingText, ENT_QUOTES, 'UTF-8')); ?>
@@ -274,7 +299,7 @@ if ($safeDestination !== '')
 
         <!-- 🔗 Action Buttons -->
         <div class="d-flex justify-content-center gap-3 mb-4">
-            <?php if ($safeDestination !== '') { ?>
+            <?php if ($safeDestination !== '') { // The proceed button appears only when the destination passed the address check. ?>
             <a href="<?php echo htmlspecialchars($safeDestination, ENT_QUOTES, 'UTF-8'); ?>"
                class="btn btn-warning text-dark"
                rel="noopener noreferrer">
@@ -283,7 +308,7 @@ if ($safeDestination !== '')
             </a>
             <?php } ?>
 
-            <a href="<?php echo htmlspecialchars($safeFallbackURL, ENT_QUOTES, 'UTF-8'); ?>"
+            <a href="<?php echo htmlspecialchars($safeFallbackURL, ENT_QUOTES, 'UTF-8'); // The safe page's address, made safe for HTML. ?>"
                class="btn btn-primary">
                 <i class="fas fa-shield-alt" aria-hidden="true"></i>
                 <?php echo htmlspecialchars($safeLabel, ENT_QUOTES, 'UTF-8'); ?>
@@ -293,7 +318,7 @@ if ($safeDestination !== '')
         <!-- ♿ Without JavaScript: no countdown and no automatic move, only a link -->
         <noscript>
             <p class="text-body-secondary">
-                <?php echo htmlspecialchars($noScriptText, ENT_QUOTES, 'UTF-8'); ?>
+                <?php echo htmlspecialchars($noScriptText, ENT_QUOTES, 'UTF-8'); // The sentence for visitors without JavaScript, made safe for HTML. ?>
                 <!-- The link goes to the safe page, never to the unchecked destination. -->
                 <a href="<?php echo htmlspecialchars($safeFallbackURL, ENT_QUOTES, 'UTF-8'); ?>">
                     <?php echo htmlspecialchars($noScriptLinkLabel, ENT_QUOTES, 'UTF-8'); ?>
@@ -303,7 +328,7 @@ if ($safeDestination !== '')
 
         <!-- 📋 Powered By -->
         <p class="text-body-secondary small">
-            <?php echo htmlspecialchars($poweredByLabel, ENT_QUOTES, 'UTF-8'); ?>
+            <?php echo htmlspecialchars($poweredByLabel, ENT_QUOTES, 'UTF-8'); // The words before the site name, made safe for HTML. ?>
             <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); ?>">
                 <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
             </a>
@@ -317,7 +342,7 @@ if ($safeDestination !== '')
     <script>
         (function() {
             // Seconds left, and the number the countdown started from.
-            var remaining      = <?php echo (int) $countdownDelay; ?>;
+            var remaining      = <?php echo (int) $countdownDelay; // The number of seconds, as a whole number. ?>;
             var total          = remaining;
             // JSON_HEX_TAG stops an address containing a closing script tag from ending this script early.
             var destinationURL = <?php echo json_encode($safeDestination, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE); ?>;

@@ -66,7 +66,13 @@ $homeLinkLabel  = g2ml_shortlinkText('shortlink.home_link', 'Go to the {site} ho
 $poweredByLabel = g2ml_shortlinkText('error.powered_by', 'Powered by');
 
 // Choose appropriate icon based on status
-if (($status ?? 'expired') === 'not_yet_active') {
+// The status the page was asked to show; "expired" when none was given.
+if (isset($status)) {
+    $expiredStatus = $status;
+} else {
+    $expiredStatus = 'expired';
+}
+if ($expiredStatus === 'not_yet_active') {
     $statusIcon = 'fa-clock';
 } else {
     $statusIcon = 'fa-calendar-xmark';
@@ -126,18 +132,18 @@ if (($status ?? 'expired') === 'not_yet_active') {
     <main class="error-container">
         <!-- ⏰ Status Icon -->
         <div class="error-icon text-body-secondary" aria-hidden="true">
-            <i class="fas <?php echo $statusIcon; ?>"></i>
+            <i class="fas <?php echo $statusIcon; // The icon class chosen above for this status. ?>"></i>
         </div>
 
         <!-- 📋 Error Title -->
-        <h1 class="h3 mb-3"><?php echo htmlspecialchars($errorTitle, ENT_QUOTES, 'UTF-8'); ?></h1>
+        <h1 class="h3 mb-3"><?php echo htmlspecialchars($errorTitle, ENT_QUOTES, 'UTF-8'); // The heading, made safe for HTML. ?></h1>
 
         <!-- 📋 Error Message -->
-        <p class="text-body-secondary mb-4"><?php echo htmlspecialchars($errorMessage, ENT_QUOTES, 'UTF-8'); ?></p>
+        <p class="text-body-secondary mb-4"><?php echo htmlspecialchars($errorMessage, ENT_QUOTES, 'UTF-8'); // The explanation, made safe for HTML. ?></p>
 
         <!-- 🔗 Link to the homepage -->
         <div class="mb-4">
-            <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); ?>"
+            <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); // The main site address, made safe for HTML. ?>"
                class="btn btn-primary btn-lg">
                 <i class="fas fa-home" aria-hidden="true"></i>
                 <?php echo htmlspecialchars($homeLinkLabel, ENT_QUOTES, 'UTF-8'); ?>
@@ -146,7 +152,7 @@ if (($status ?? 'expired') === 'not_yet_active') {
 
         <!-- 📋 Powered By -->
         <p class="text-body-secondary small">
-            <?php echo htmlspecialchars($poweredByLabel, ENT_QUOTES, 'UTF-8'); ?>
+            <?php echo htmlspecialchars($poweredByLabel, ENT_QUOTES, 'UTF-8'); // The words before the site name, made safe for HTML. ?>
             <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); ?>">
                 <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
             </a>
