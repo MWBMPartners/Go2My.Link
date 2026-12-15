@@ -20,6 +20,10 @@
  *   php scripts/ci-house-style.php --write-baseline [same options]
  *       Save the current counts as the baseline. Creates it if missing.
  *       Refuses when any count is higher than the existing baseline.
+ *   php scripts/ci-house-style.php --write-baseline --allow-rise [same options]
+ *       Writes even when counts are higher. ONLY for a reviewed exception, such
+ *       as adding new kinds of check or widening the scan (#336 piece P0, once).
+ *       Never use it to hide new problems in code.
  *
  * Exit status: 0 nothing wrong, 1 problems found, 2 the check could not run.
  *
@@ -37,12 +41,17 @@ $baselinePath = $root . '/.github/lint/house-style-baseline.json'; // The saved 
 $phpcs        = 'phpcs.phar'; // Where PHP_CodeSniffer is.
 $reportPath   = ''; // A report already made, if given.
 $write        = false; // Whether to write the baseline.
+$allowRise    = false; // Whether a reviewed exception lets the baseline rise.
 
 foreach (array_slice($argv, 1) as $argument) // Each word after the script name.
 {
     if ($argument === '--write-baseline') // Write instead of compare.
     {
         $write = true; // Remember.
+    }
+    elseif ($argument === '--allow-rise') // A reviewed exception.
+    {
+        $allowRise = true; // Remember.
     }
     elseif (strncmp($argument, '--phpcs=', 8) === 0) // Where the phar is.
     {
@@ -65,7 +74,7 @@ if ($reportPath !== '') // A report was given.
 }
 else // Make the report now.
 {
-    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phpcs) . ' --standard=' . escapeshellarg($root . '/.github/lint/house-style.xml') . ' --report=json -q ' . escapeshellarg($root . '/web'); // Run it from the root so paths match.
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phpcs) . ' --standard=' . escapeshellarg($root . '/.github/lint/house-style.xml') . ' --report=json -q ' . escapeshellarg($root . '/web') . ' ' . escapeshellarg($root . '/tests'); // Check web/ and tests/ (#336). Run it from the root so paths match.
     $text    = shell_exec('cd ' . escapeshellarg($root) . ' && ' . $command . ' 2>/dev/null'); // Its exit status is 1 whenever it finds something, so only the text matters.
 }
 
@@ -98,7 +107,7 @@ if (is_file($baselinePath)) // A baseline exists.
 
 if ($write) // Asked to save the counts.
 {
-    if ($baseline !== null) // Only lowering is allowed.
+    if ($baseline !== null && !$allowRise) // Only lowering is allowed, unless it is a reviewed exception.
     {
         $raises = g2mlHouseStyle_raises($baseline, $current); // Anything higher than before.
 

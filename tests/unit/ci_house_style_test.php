@@ -15,7 +15,10 @@
  * Uses made-up reports and baselines. Covers: counting a PHP_CodeSniffer
  * report per file and kind, a rise failing, a fall passing (and saying so), a
  * file missing from the baseline failing, the baseline refusing to be raised,
- * and the real baseline file being readable.
+ * and the real baseline file being readable. The checks for the copyright header,
+ * the doc block above a function and a comment in each group of lines (#336) run
+ * PHP_CodeSniffer when a phar is available (G2ML_PHPCS_PHAR or phpcs.phar in the
+ * repository root) and say NOT RUN otherwise.
  *
  * NOT covered: PHP_CodeSniffer itself (it is run by the workflow, and by hand
  * with the phar), so whether the sniffs find every shorthand is not tested here.
@@ -160,4 +163,130 @@ test('House style: the real baseline, ruleset and custom check exist and fit tog
     {
         assert_true(is_file($root . '/' . $file), 'The baseline lists a file that does not exist: ' . $file); // Still there (delete the entry when a file goes).
     }
+});
+
+/**
+ * Find a PHP_CodeSniffer phar for the sniff tests: the G2ML_PHPCS_PHAR setting, or phpcs.phar in the repository root.
+ *
+ * @return string The path, or an empty string when there is none.
+ */
+function _g2mlHouseStyleTestPhar(): string
+{
+    $fromEnvironment = getenv('G2ML_PHPCS_PHAR'); // The setting, if any.
+
+    if (is_string($fromEnvironment) && $fromEnvironment !== '' && is_file($fromEnvironment)) // Set and present.
+    {
+        return $fromEnvironment; // Use it.
+    }
+
+    $inRoot = dirname(__DIR__, 2) . '/phpcs.phar'; // The place the workflow puts it.
+
+    if (is_file($inRoot)) // Present.
+    {
+        return $inRoot; // Use it.
+    }
+
+    return ''; // None found.
+}
+
+/**
+ * Run one house-style check over a piece of PHP and return the counts per kind.
+ *
+ * @param  string $phar   The phar to run.
+ * @param  string $sniff  The check to run, such as HouseStyle.Comments.GroupComment.
+ * @param  string $source The PHP file's text.
+ * @return int The number of findings.
+ */
+function _g2mlHouseStyleTestRun(string $phar, string $sniff, string $source): int
+{
+    $root = dirname(__DIR__, 2); // The repository root.
+    $file = tempnam(sys_get_temp_dir(), 'g2mlhs'); // A scratch file.
+    $path = $file . '.php'; // With the right extension.
+    rename($file, $path); // Rename it.
+    file_put_contents($path, $source); // Write the text.
+
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phar) . ' --standard=' . escapeshellarg($root . '/.github/lint/house-style.xml') . ' --sniffs=' . escapeshellarg($sniff) . ' --report=json -q ' . escapeshellarg($path); // The command.
+    $output  = shell_exec($command . ' 2>/dev/null'); // Run it.
+    unlink($path); // Tidy up.
+    $report  = json_decode((string) $output, true); // Read the report.
+
+    assert_true(is_array($report) && isset($report['files']), 'PHP_CodeSniffer gave no report for ' . $sniff); // It worked.
+
+    $found = 0; // The count.
+
+    foreach ($report['files'] as $entry) // One file.
+    {
+        $found = $found + count($entry['messages']); // Add its messages.
+    }
+
+    return $found; // Done.
+}
+
+test('House style: the new comment checks are in the ruleset and the scan covers web/ and tests/ (#336)', function (): void
+{
+    $root    = dirname(__DIR__, 2); // The repository root.
+    $ruleset = (string) file_get_contents($root . '/.github/lint/house-style.xml'); // The ruleset.
+    $script  = (string) file_get_contents($root . '/scripts/ci-house-style.php'); // The script.
+
+    foreach (array('FileHeader', 'FunctionDocBlock', 'GroupComment') as $name) // Each new check.
+    {
+        assert_true(is_file($root . '/.github/lint/HouseStyle/Sniffs/Comments/' . $name . 'Sniff.php'), $name . ' is missing.'); // Present.
+        assert_contains($name . 'Sniff.php', $ruleset); // And used.
+    }
+
+    assert_contains('<file>web</file>', $ruleset); // web/ is scanned.
+    assert_contains('<file>tests</file>', $ruleset); // tests/ too.
+    assert_contains("'/tests'", $script); // The script passes tests/ as well.
+    assert_contains('web/_libraries/*', $ruleset); // Copied libraries are left out.
+    assert_contains('*/vendor/*', $ruleset); // And vendor folders.
+});
+
+test('House style: the real baseline lists the new kinds, and a later rise is still refused (#336)', function (): void
+{
+    $root     = dirname(__DIR__, 2); // The repository root.
+    $text     = (string) file_get_contents($root . '/.github/lint/house-style-baseline.json'); // The baseline text.
+    $baseline = g2mlHouseStyle_decode($text); // As counts.
+
+    assert_contains('Reviewed exception', $text); // The exception is recorded in the file.
+    assert_true(is_array($baseline) && count($baseline) > 0, 'The baseline is empty.'); // Has entries.
+
+    $some = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 2)); // A tiny baseline.
+    $more = array('web/x.php' => array('HouseStyle.Comments.GroupComment.Missing' => 3)); // One group more.
+
+    assert_same(1, count(g2mlHouseStyle_raises($some, $more))); // Refused.
+    assert_contains('Reviewed exception', g2mlHouseStyle_encode($some)); // Every rewrite keeps the exception note.
+});
+
+test('House style: the file header check, the function doc block check and the group comment check find what they should (#336)', function (): void
+{
+    $phar = _g2mlHouseStyleTestPhar(); // The tool.
+
+    if ($phar === '') // Not available here.
+    {
+        echo '    NOT RUN: no phpcs.phar (set G2ML_PHPCS_PHAR or put phpcs.phar in the repository root).' . PHP_EOL; // Say so plainly.
+        return; // Nothing more to do.
+    }
+
+    $header = "<?php\n/**\n * Copyright (c) MWBM Partners Ltd.\n */\n"; // A proper header.
+
+    // File header.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FileHeader', "<?php\n// Just a note.\necho 1;\n"), 'A file without a copyright word must fail.'); // No word.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FileHeader', "<?php\necho 1;\n"), 'A file with no comment at the top must fail.'); // No comment.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FileHeader', $header . "echo 1;\n"), 'A file with the header must pass.'); // Good.
+
+    // Function doc block.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FunctionDocBlock', $header . "\n/**\n * Does a thing.\n */\nfunction a(): void\n{\n}\n"), 'A documented function must pass.'); // Good.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FunctionDocBlock', $header . "\nfunction a(): void\n{\n}\n"), 'An undocumented function must fail.'); // Bad.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FunctionDocBlock', $header . "\n/**\n * Too far above.\n */\n\nfunction a(): void\n{\n}\n"), 'A doc block with a blank line before the function does not count.'); // Bad.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FunctionDocBlock', $header . "\n// Not a doc block.\nfunction a(): void\n{\n}\n"), 'A plain comment is not a doc block.'); // Bad.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FunctionDocBlock', $header . "\n\$f = function (): void\n{\n};\n"), 'A closure needs no doc block.'); // Skipped.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FunctionDocBlock', $header . "\nclass A\n{\n    /**\n     * Does a thing.\n     */\n    #[Foo]\n    final public static function a(): void\n    {\n    }\n}\n"), 'Modifiers and attributes between block and function are skipped.'); // Good.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.FunctionDocBlock', $header . "\nclass A\n{\n    public function a(): void\n    {\n    }\n}\n"), 'An undocumented method must fail.'); // Bad.
+
+    // Group comment.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.GroupComment', $header . "\n\$a = 1;\n\$b = 2;\n"), 'A group with no comment must fail.'); // Bad.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.GroupComment', $header . "\n\$a = 1; // Comment on a line.\n\$b = 2;\n"), 'A group with a comment on one line must pass.'); // Good.
+    assert_same(0, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.GroupComment', $header . "\n// Comment above the group.\n\$a = 1;\n\$b = 2;\n"), 'A group under a comment must pass.'); // Good.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.GroupComment', $header . "\n// First group.\n\$a = 1;\n\n\$b = 2;\n"), 'A blank line starts a new group, which needs its own comment.'); // One bad.
+    assert_same(1, _g2mlHouseStyleTestRun($phar, 'HouseStyle.Comments.GroupComment', $header . "\n/**\n * Does a thing.\n */\nfunction a(): void\n{\n\n    \$x = 1;\n}\n\n/**\n * Another.\n */\nfunction b(): void\n{\n    // Fine.\n    \$y = 2;\n}\n"), 'Only the uncommented group inside a function body counts.'); // Function a has one bare group after a blank line; function b is commented.
 });

@@ -191,7 +191,7 @@ function g2mlHouseStyle_encode(array $counts): string
     }
 
     $document = array(
-        'note'  => 'House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline', // What this file is.
+        'note'  => 'House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline. Reviewed exception, 2026-12-15 (#336 piece P0): this file was regenerated once with --allow-rise, because the new kinds of check (Comments.FileHeader, Comments.FunctionDocBlock, Comments.GroupComment, D-053 and D-156) and the wider scan (tests/ as well as web/) made the totals rise for the first time. Every later rise is still refused.', // What this file is.
         'total' => $total, // For a quick look.
         'files' => (object) $counts, // An empty list must stay {} and not [].
     );

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)
+
+- ✨ Three new kinds are counted per file, so they can only go down: a file with no copyright header, a named function or
+  method with no `/** */` block directly above it, and a group of code lines (lines between blank lines) with no comment
+  on one of its lines or directly above it (D-053, D-156).
+- 🔄 The check now reads `tests/` as well as `web/` (copied libraries, secrets and `vendor` folders are still left out).
+- 🔄 The baseline was written again once, as a reviewed exception, because these changes make the totals rise for the first
+  time (now 18,328). A later rise is still refused; `--allow-rise` exists only for such a reviewed exception.
+- 🔧 `web/assets/index.php` and `web/assets/BrandKit/index.php` now carry the standard copyright header.
+- ✨ New unit tests for each kind and for the wider scan. The tests that run PHP_CodeSniffer say NOT RUN when no phar is
+  available.
+- Not yet reviewed.
+
 ### 🔎 The W3C Nu checker replaces html-validate; CSS checks tightened (#341, piece B)
 
 - 🔄 "HTML validity" is now "HTML and CSS validity (warning only)". It runs the W3C Nu checker (`vnu-jar` 26.12.12) on the
