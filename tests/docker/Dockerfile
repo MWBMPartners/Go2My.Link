@@ -31,3 +31,12 @@ RUN if ! php -m | grep -qi '^mbstring$'; then \
     && docker-php-ext-install -j"$(nproc)" mysqli \
     && php -m | grep -qi '^mbstring$' \
     && php -m | grep -qi '^mysqli$'
+
+# zip is needed by the update tests (a release is a zip file). It is added
+# when the image lacks it, with the one system library it builds against.
+RUN if ! php -m | grep -qi '^zip$'; then \
+        apt-get update && apt-get install -y --no-install-recommends libzip-dev \
+        && docker-php-ext-install -j"$(nproc)" zip \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi \
+    && php -m | grep -qi '^zip$'

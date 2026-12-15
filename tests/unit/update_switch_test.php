@@ -35,7 +35,7 @@ declare(strict_types=1); // Strict types.
 
 require_once dirname(__DIR__, 2) . '/web/_functions/update_switch.php'; // The code under test.
 
-if (!function_exists('_g2mlStgSetup')) // The U6 helpers did not load (no sodium or zip in this PHP).
+if (!function_exists('_g2mlStgSetup') || !class_exists('ZipArchive') || !function_exists('sodium_crypto_sign_keypair')) // The U6 helpers did not load, or this PHP has no zip or sodium.
 {
     echo 'SKIPPED: tests/unit/update_switch_test.php — the U6 test helpers are not loaded (this PHP has no sodium or no zip extension), so the U7 tests did not run.' . PHP_EOL; // The warning.
     return; // Stop loading this file.
