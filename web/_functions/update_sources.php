@@ -64,7 +64,8 @@
  * g2ml_updateCheckIsDue() only looks at one small private file
  * (web/_auth_keys/.update_check), like upgrade_notice.php, so almost every
  * request does no more than that. The check itself runs after the page has
- * been sent (see page_init.php), on the main site and dashboard only, never on
+ * been sent, only where the server can do that (g2ml_updateScheduleDailyCheck()),
+ * on the main site only, never on
  * a shortlink or LinksPage request. All network calls have short timeouts and
  * fail quietly; the result is kept in the file for the dashboard to show later.
  *
@@ -154,12 +155,12 @@ const G2ML_UPDATE_CHECK_FILE_MAX_BYTES = 65536;
  */
 function g2ml_updateAllowedHosts(): array
 {
-    return array(
+    return array( // The list of hosts.
         'github.com', // The release pages and their asset links.
         'api.github.com', // The fallback list of releases.
         'objects.githubusercontent.com', // Where GitHub keeps release files.
         'release-assets.githubusercontent.com', // Where GitHub keeps release files (newer name).
-    );
+    ); // End of the list.
 }
 
 /**
@@ -268,7 +269,7 @@ function g2ml_updateApiListUrl(): string
  */
 function g2ml_updateRequestHeaders(string $host): array
 {
-    return array(
+    return array( // The header lines.
         'User-Agent: Go2My.Link-updater', // GitHub's API refuses requests with no agent name.
         'Accept: */*', // Any kind of file.
     ); // No token (D-153).
@@ -348,7 +349,7 @@ function g2ml_updateHttpFetchOne(string $url, int $maxBytes): array
         curl_setopt($handle, CURLOPT_HTTPHEADER, $headers); // From the one place.
         curl_setopt($handle, CURLOPT_SSL_VERIFYPEER, true); // Check the certificate.
         curl_setopt($handle, CURLOPT_SSL_VERIFYHOST, 2); // Check the name.
-        curl_setopt($handle, CURLOPT_WRITEFUNCTION, function ($unused, string $piece) use (&$body, &$tooLarge, $maxBytes): int
+        curl_setopt($handle, CURLOPT_WRITEFUNCTION, function ($unused, string $piece) use (&$body, &$tooLarge, $maxBytes): int // Never reads more than the limit.
         {
             if (strlen($body) + strlen($piece) > $maxBytes) // Over the limit.
             {
@@ -360,7 +361,7 @@ function g2ml_updateHttpFetchOne(string $url, int $maxBytes): array
 
             return strlen($piece); // All taken.
         }); // Never reads more than the limit.
-        curl_setopt($handle, CURLOPT_HEADERFUNCTION, function ($unused, string $line) use (&$location): int
+        curl_setopt($handle, CURLOPT_HEADERFUNCTION, function ($unused, string $line) use (&$location): int // Looks for a redirect.
         {
             if (stripos($line, 'location:') === 0) // The redirect header.
             {
@@ -373,7 +374,6 @@ function g2ml_updateHttpFetchOne(string $url, int $maxBytes): array
         $worked = curl_exec($handle); // Do it.
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE); // The status.
         $error  = curl_error($handle); // Its words, if any.
-        curl_close($handle); // Done.
 
         if ($tooLarge) // Too big.
         {
@@ -392,7 +392,7 @@ function g2ml_updateHttpFetchOne(string $url, int $maxBytes): array
     }
     else // No curl: a stream.
     {
-        $streamContext = stream_context_create(array('http' => array(
+        $streamContext = stream_context_create(array('http' => array( // The settings of the stream.
             'method'          => 'GET', // Reading only.
             'header'          => implode("\r\n", $headers), // From the one place.
             'timeout'         => G2ML_UPDATE_TOTAL_SECONDS, // Short.
@@ -462,7 +462,7 @@ function g2ml_updateHttpFetchOne(string $url, int $maxBytes): array
     }
 
     $answer['ok']    = ($answer['status'] === 200); // Only 200 is an answer.
-    $answer['error'] = '';
+    $answer['error'] = ''; // No reason, it worked.
 
     if (!$answer['ok']) // Another status.
     {
@@ -485,7 +485,7 @@ function g2ml_updateLimitedFetcher(callable $fetcher, int $maxRequests): callabl
 {
     $used = 0; // Requests made so far.
 
-    return function (string $url, int $maxBytes) use ($fetcher, $maxRequests, &$used): array
+    return function (string $url, int $maxBytes) use ($fetcher, $maxRequests, &$used): array // The fetcher handed back.
     {
         $failed = array('ok' => false, 'status' => 0, 'body' => '', 'error' => ''); // The shape of a failure.
 
@@ -554,7 +554,7 @@ function g2ml_updateLimitedFetcher(callable $fetcher, int $maxRequests): callabl
  */
 function g2ml_updateAnswer(string $status, array $fields = array()): array
 {
-    $answer = array(
+    $answer = array( // Every field with its starting value.
         'status'       => $status, // found, none, unreachable or invalid.
         'source'       => '', // Which source gave it.
         'version'      => '', // The offered version.
@@ -594,7 +594,7 @@ function g2ml_updateFoundAnswer(string $source, string $channel, string $version
     $tag = g2ml_updateTagName($version, $build); // Its tag.
     $manifestUrl = g2ml_updateReleaseFileUrl($tag, 'release-manifest.json'); // Its manifest.
 
-    return g2ml_updateAnswer('found', array(
+    return g2ml_updateAnswer('found', array( // The answer with the release filled in.
         'source'       => $source,
         'version'      => $version,
         'build'        => $build,
@@ -628,7 +628,7 @@ function g2ml_updatePickBest(array $candidates): ?array
         return null; // None.
     }
 
-    usort($candidates, function (array $first, array $second): int
+    usort($candidates, function (array $first, array $second): int // Highest version first.
     {
         $order = g2ml_versionCompare($second['version'], $first['version']); // Higher version first.
 
@@ -654,7 +654,7 @@ function g2ml_updatePickBest(array $candidates): ?array
  */
 function g2ml_updateEmptyMemory(): array
 {
-    return array(
+    return array( // Nothing remembered.
         'checkedAt' => 0, // When the last check finished.
         'nextAt'    => 0, // When the next may start.
         'result'    => null, // The last answer.
@@ -792,15 +792,21 @@ function g2ml_updateWriteMemory(string $copyRoot, array $memory): bool
  *
  * @param  array $index  The checked list (data['index']).
  * @param  array $seen   What was remembered.
+ * @param  int   $now    The time now, as Unix seconds.
  * @return array         ['ok' => bool, 'reason' => string, 'seen' => array].
  */
-function g2ml_updateReplayCheck(array $index, array $seen): array
+function g2ml_updateReplayCheck(array $index, array $seen, int $now): array
 {
     $created = g2ml_updateParseTime($index['created']); // When the list was made.
 
     if ($created === null || $created < $seen['created']) // Not a time, or older than one already seen.
     {
         return array('ok' => false, 'reason' => 'index-older', 'seen' => $seen); // Refused.
+    }
+
+    if ($created > $now + 86400) // Made more than a day from now: a wrong time that would block every later list.
+    {
+        return array('ok' => false, 'reason' => 'index-future', 'seen' => $seen); // Refused.
     }
 
     foreach ($index['channels'] as $channel => $entry) // Each channel.
@@ -895,7 +901,7 @@ function g2ml_updateGithubFromIndex(array $context, callable $fetcher, array &$s
     }
 
     $index  = $checked['data']['index']; // The checked list.
-    $replay = g2ml_updateReplayCheck($index, $seen); // An old list, or an older build, sent again?
+    $replay = g2ml_updateReplayCheck($index, $seen, $context['now']); // An old list, or an older build, sent again?
 
     if (!$replay['ok']) // Yes.
     {
@@ -1203,6 +1209,11 @@ function g2ml_updateCheckIsDue(string $copyRoot, int $now): bool
 
     $memory = g2ml_updateReadMemory($copyRoot); // What it says.
 
+    if ($memory['nextAt'] > $now + G2ML_UPDATE_CHECK_INTERVAL) // A time further ahead than any wait this code sets (a wrong clock, or a damaged file).
+    {
+        return true; // Due, or the check could be stuck for good.
+    }
+
     return ($now >= $memory['nextAt']); // Due when the wait is over.
 }
 
@@ -1274,7 +1285,7 @@ function g2ml_updateRunDailyCheck(string $copyRoot, int $now, ?callable $fetcher
         $wait = G2ML_UPDATE_RETRY_INTERVAL; // Try again sooner, but not at once.
     }
 
-    $done = array(
+    $done = array( // What is kept.
         'checkedAt' => $now, // When.
         'nextAt'    => $now + $wait, // The next one.
         'result'    => $answer, // The answer.
@@ -1298,33 +1309,51 @@ function g2ml_updateLastAnswer(string $copyRoot): ?array
 }
 
 /**
- * Run the daily check AFTER the page has gone to the visitor, so it never slows
- * the page. Called from page_init.php for the main site and dashboard only.
+ * Run the daily check AFTER the visitor has had the page, so it cannot slow it.
  *
- * @param  string $copyRoot
- * @return void
+ * Only possible where the server can send the answer early
+ * (g2ml_responseFinisher(): PHP-FPM or LiteSpeed). Elsewhere (mod_php, plain
+ * CGI) the page is held back until every shutdown step has finished, so the check
+ * is NOT run on a visitor's request at all, and this returns false. Such a copy
+ * is not checked until a timed job takes this over (see docs/DEPLOYMENT.md).
+ *
+ * The work is kept with g2ml_afterResponse() and run by g2ml_runAfterResponse(),
+ * which the main site's index.php calls last (component A only).
+ *
+ * @param  string        $copyRoot  The copy's top folder.
+ * @param  string|null   $finisher  g2ml_responseFinisher()'s answer; looked up when null.
+ * @param  callable|null $fetcher   For tests: the fetcher the work uses.
+ * @param  array|null    $context   For tests: the facts the work uses.
+ * @return bool                     True when the check was kept to run after the page.
  */
-function g2ml_updateScheduleDailyCheck(string $copyRoot): void
+function g2ml_updateScheduleDailyCheck(string $copyRoot, ?string $finisher = null, ?callable $fetcher = null, ?array $context = null): bool
 {
-    register_shutdown_function(function () use ($copyRoot): void
+    if (!function_exists('g2ml_afterResponse') || !function_exists('g2ml_responseFinisher')) // The page start-up code is not loaded.
     {
-        if (function_exists('session_write_close') && session_status() === PHP_SESSION_ACTIVE) // A session is open.
-        {
-            session_write_close(); // Do not hold the visitor's other pages waiting.
-        }
+        return false; // Never run on a visitor's request.
+    }
 
-        if (function_exists('fastcgi_finish_request')) // The server can let the visitor go first.
-        {
-            fastcgi_finish_request(); // Send the page now.
-        }
+    if ($finisher === null) // Not given.
+    {
+        $finisher = g2ml_responseFinisher(); // Ask the server.
+    }
 
+    if ($finisher === '') // The page cannot be sent early here.
+    {
+        return false; // Never on a visitor's request.
+    }
+
+    g2ml_afterResponse(function () use ($copyRoot, $fetcher, $context): void // Kept until the page has been sent.
+    {
         try // Never break anything at the end of a request.
         {
-            g2ml_updateRunDailyCheck($copyRoot, time()); // The check.
+            g2ml_updateRunDailyCheck($copyRoot, time(), $fetcher, $context); // The check.
         }
         catch (Throwable $problem) // Anything at all.
         {
             g2ml_serverLog('Update check failed: ' . get_class($problem)); // Quietly, without the details.
         }
-    });
+    }, $finisher); // Kept until the page has been sent.
+
+    return true; // Kept.
 }

@@ -774,19 +774,18 @@ if (file_exists(G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'upgrade_notice.php')) //
     }
 }
 
-// The daily check for a newer release (#384 U5). It only reads one small private
-// file here; the check itself runs after the page has been sent, so it never
-// slows a visitor. Main site and dashboard only: never a shortlink (component B)
-// or LinksPage (component C) request, never the programming interface, and not
-// while maintenance is running an upgrade. Guarded like the notice above.
-if (file_exists(G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'update_sources.php')) // Present.
+// The daily check for a newer release (#384 U5). Component A (the main site)
+// only: never a shortlink (B), LinksPage (C), the dashboard or the programming
+// interface, so those requests do not even load the code. It runs after the page
+// has been sent, and only on a server that can send a page early (PHP-FPM or
+// LiteSpeed); elsewhere it is not run on a visitor's request at all.
+if (g2ml_getComponent() === 'A' && !defined('G2ML_NO_LONG_SESSION') && file_exists(G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'update_sources.php')) // The main site, with the file present.
 {
     require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'update_sources.php'; // The sources and the daily check.
 
-    if (in_array(g2ml_getComponent(), array('A', 'Admin'), true) && !defined('G2ML_NO_LONG_SESSION') && !g2ml_maintenanceSkipsBackgroundWork() // An ordinary page.
-        && g2ml_updateCheckIsDue(G2ML_ROOT, time())) // One small file, so most requests stop here.
+    if (!g2ml_maintenanceSkipsBackgroundWork() && g2ml_updateCheckIsDue(G2ML_ROOT, time())) // Not during an upgrade, and one small file says it is due.
     {
-        g2ml_updateScheduleDailyCheck(G2ML_ROOT); // Runs once the page has been sent.
+        g2ml_updateScheduleDailyCheck(G2ML_ROOT); // Kept until the page has been sent, or not run at all.
     }
 }
 

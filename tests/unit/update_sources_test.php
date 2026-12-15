@@ -632,17 +632,65 @@ test('#384 U5: a damaged or oversized private file is ignored, and odd values in
     assert_same('', $memory['result']['version'], 'A wrong type is replaced by the default'); // Dropped.
 });
 
-test('#384 U5: the daily check is started only for the main site and dashboard, after the page, never for shortlinks or LinksPage', function (): void
+test('#384 U5: the daily check is started only for the main site, and only where the page can be sent first', function (): void
 {
     $init = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_includes/page_init.php'); // The page start-up.
 
-    assert_same(1, preg_match("/in_array\(g2ml_getComponent\(\), array\('A', 'Admin'\), true\)[^\n]*\n[^\n]*g2ml_updateCheckIsDue\(/", $init), 'Components A and Admin only'); // Restricted.
-    assert_contains('g2ml_updateScheduleDailyCheck(G2ML_ROOT)', $init); // Runs after the page.
+    assert_same(1, preg_match("/g2ml_getComponent\(\) === 'A'[^\n]*update_sources\.php/", $init), 'Component A only, and only then is the file loaded'); // Restricted.
+    assert_contains('g2ml_updateScheduleDailyCheck(G2ML_ROOT)', $init); // Kept for after the page.
 
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/update_sources.php'); // The code.
-    assert_contains('register_shutdown_function', $source); // After the page.
-    assert_contains('fastcgi_finish_request', $source); // The visitor is let go first.
-    assert_false(strpos($source, "'B'") !== false || strpos($source, "'C'") !== false, 'No shortlink or LinksPage code here'); // Not mentioned.
+    assert_false(strpos($source, 'register_shutdown_function(') !== false, 'No shutdown step: it would hold the page back on some servers'); // Absent.
+    assert_false(strpos($source, 'curl_close') !== false, 'curl_close is deprecated'); // Absent.
+});
+
+test('#384 U5: with no way to send the page first the check is not kept at all; with one it is kept and runs afterwards', function (): void
+{
+    require_once dirname(__DIR__, 2) . '/web/_functions/auth.php'; // g2ml_afterResponse() and g2ml_responseFinisher().
+
+    $key  = _g2mlSrcKey(); // A key.
+    $root = _g2mlSrcCopy(); // A private folder.
+    $log  = array(); // Asked.
+    unset($GLOBALS['_g2ml_after_response']); // Nothing kept.
+
+    assert_false(g2ml_updateScheduleDailyCheck($root, '', _g2mlSrcFetcher(array(), $log), _g2mlSrcContext($key)), 'No finisher: not kept'); // Refused.
+    assert_true(empty($GLOBALS['_g2ml_after_response']), 'Nothing was queued'); // Not queued.
+    assert_same(0, count($log), 'And nothing was fetched on the visitor\'s request'); // No network.
+    assert_false(is_file(g2ml_updateCheckFilePath($root)), 'No file was written either'); // Untouched.
+
+    assert_true(g2ml_updateScheduleDailyCheck($root, 'fastcgi_finish_request', _g2mlSrcFetcher(array(), $log), _g2mlSrcContext($key)), 'With a finisher: kept'); // Kept.
+    assert_same(1, count($GLOBALS['_g2ml_after_response'])); // One piece of work.
+    assert_same(0, count($log), 'Kept, not yet run: nothing fetched while the page is built'); // No network yet.
+
+    $GLOBALS['_g2ml_after_response'][0]['work'](); // What runs after the page has gone.
+    unset($GLOBALS['_g2ml_after_response']); // Tidy up.
+    assert_true(count($log) > 0, 'The work does the fetching'); // Fetched.
+    assert_true(is_file(g2ml_updateCheckFilePath($root))); // Noted.
+});
+
+test('#384 U5: a wait time far in the future, or a list made far in the future, cannot block the check for good', function (): void
+{
+    $key  = _g2mlSrcKey(); // A key.
+    $root = _g2mlSrcCopy(); // A private folder.
+    $now  = 1796126400; // The time.
+
+    $memory = g2ml_updateEmptyMemory(); // Empty.
+    $memory['nextAt'] = $now + 10 * 86400; // Ten days ahead.
+    assert_true(g2ml_updateWriteMemory($root, $memory)); // Written.
+    assert_true(g2ml_updateCheckIsDue($root, $now), 'More than a day ahead counts as due'); // Due.
+
+    $memory['nextAt'] = $now + 3600; // An hour ahead.
+    g2ml_updateWriteMemory($root, $memory); // Written.
+    assert_false(g2ml_updateCheckIsDue($root, $now), 'A normal wait still holds'); // Not due.
+
+    $urls = _g2mlSrcIndexUrls(); // Addresses.
+    $log  = array(); // Asked.
+    list($bytes, $signature) = _g2mlSrcIndex($key, array('stable' => _g2mlSrcEntryFor('1.1.0', 73)), '2027-12-01T00:00:00Z'); // Made a year ahead.
+    $seen = _g2mlSrcSeen(); // Remembered.
+    $answer = g2ml_updateGithubFromIndex(_g2mlSrcContext($key), _g2mlSrcFetcher(array($urls[0] => $bytes, $urls[1] => $signature), $log), $seen); // Ask.
+    assert_same('invalid', $answer['status']); // Refused.
+    assert_contains('index-future', $answer['error']); // For this reason.
+    assert_same(_g2mlSrcSeen(), $seen, 'Nothing remembered'); // Unchanged.
 });
 
 test('#384 U5: nothing in the source downloads an archive or installs anything', function (): void

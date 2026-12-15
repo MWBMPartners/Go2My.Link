@@ -1988,10 +1988,17 @@ downloaded beyond a few small files and nothing is installed (that comes later, 
   on `github.com`, `api.github.com`, `objects.githubusercontent.com` or
   `release-assets.githubusercontent.com`, also after a redirect. The repository is public (D-153), so no
   password is needed.
-- **When.** After the page has been sent, on the main site and dashboard only, never on a shortlink or
-  LinksPage request. The copy notes the answer and the next time in `_auth_keys/.update_check` (kept private,
-  never uploaded or overwritten). A good answer is kept a day, a failure six hours. If that folder cannot be
-  written to, the check does not run. A copy that nothing marks as live or a test copy makes no network call.
+- **When.** After the page has been sent, on the main site only, never on a shortlink, LinksPage, dashboard or
+  API request (those do not even load the code). It runs after the page only on a server that can send a page
+  early (PHP-FPM or LiteSpeed). On other servers (for example `mod_php` or plain CGI) the page is held back
+  until all work has finished, so the check is **not run on a visitor's request at all**; such a copy is not
+  checked until a timed job does it (not built yet, tracked on #384). The copy notes the answer and the next
+  time in `_auth_keys/.update_check` (kept private, never uploaded or overwritten). A good answer is kept a
+  day, a failure six hours. If that folder cannot be written to, the check does not run. A copy that nothing
+  marks as live, alpha, beta or rc makes no network call; test copies follow their own channels like any other.
+- **If a wrong build number was ever signed** into a channel list, copies remember it and refuse every later
+  list that names a lower build. To recover, release a list with a higher build, or delete
+  `_auth_keys/.update_check` on each copy by hand (it forgets the answer and the memory; nothing else).
 - **Limits.** 4 seconds to connect, 8 seconds a download, at most 7 downloads a check, 64 KB for the list,
   1 MB for the API answer or a manifest. Any failure is quiet.
 - **Switching it off.** Put `define('G2ML_UPDATE_CHECK_OFF', true);` in `_auth_keys/auth_creds.php`.
