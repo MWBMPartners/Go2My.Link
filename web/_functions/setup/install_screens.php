@@ -532,6 +532,13 @@ function g2ml_installPostAdmin(array $context, array $post): array
         return g2ml_installAnswer(422, implode(' ', $problems)); // Said.
     }
 
+    $leakError = g2ml_installLeakedPasswordError($context['db'], $admin['password']); // A leaked password is refused (#351, D-120).
+
+    if ($leakError !== '') // On the list.
+    {
+        return g2ml_installAnswer(422, $leakError); // Said. Nothing was written or made.
+    }
+
     $files = g2ml_installWriteFiles($context['copyRoot'], $context['host']); // The files first, so the account is never made without them.
 
     if ($files['ok'] !== true) // A folder is not writable.

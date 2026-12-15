@@ -39,6 +39,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🧪 Unit and database tests for both cases; the database tests that sent an answer without its organisation now
   send it, as the real page does.
 - ⚠️ Not yet reviewed by a second reviewer or by Codex, and not tried in a browser.
+### 🔓 New passwords are checked against known leaked passwords (#351 point 1, D-120) and a steadier timing test (#375)
+
+- ✨ A new password is refused if it is on the Have I Been Pwned list of passwords leaked from other websites. It is
+  checked when someone signs up, changes their password, resets it, and when the setup wizard makes the first
+  administrator. Signing in is never checked. Only the first five characters of a scrambled form (a SHA-1 hash) of
+  the password are sent; the rest is compared on our own server. If the service cannot be reached or answers
+  oddly, the password is accepted and one line without any secret goes to the server's log. New file
+  `web/_functions/leaked_password.php`; the request has a 3 second limit and does not use cURL.
+- ✨ Seed `135_leaked_password_check.sql` adds the setting `security.password_leak_check` (on). A global
+  administrator can switch it off by setting it to 0. The Privacy Policy gets a paragraph about the service, shown
+  only while the check is on. THE WORDING NEEDS THE OWNER'S LEGAL REVIEW (D-014), including whether a data
+  agreement with the service is needed.
+- 🧪 Tests never contact the service: `tests/bootstrap.php` puts in a stand-in, and the database test run switches
+  the check off for other processes and puts the value back afterwards.
+- 🐛 #375: the test "a switched-off account takes as long to refuse as a wrong password" no longer depends on how
+  busy the machine is. It measures processor time (not wall-clock time) and compares the middle value of nine runs
+  of each, with the same 0.6 limit. A refusal that skipped the password check would still fail it.
+- ⚠️ Not yet reviewed. Not run against the real service or the real host.
 
 ### 📚 Documents for the updater and the live old-data import (#384 D1, #383 L9)
 

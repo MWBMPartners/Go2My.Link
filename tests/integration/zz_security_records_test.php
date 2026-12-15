@@ -357,6 +357,22 @@ test('security records (#348): role refusals and wrong current passwords are cap
     }
 });
 
+/**
+ * The processor time this process has used so far, in seconds (user plus
+ * system). Falls back to the wall clock where the host cannot say (#375).
+ */
+function g2mlSecurityTest_cpuSeconds(): float
+{
+    $usage = getrusage(); // What the operating system reports.
+
+    if (!is_array($usage) || !isset($usage['ru_utime.tv_sec'], $usage['ru_utime.tv_usec'], $usage['ru_stime.tv_sec'], $usage['ru_stime.tv_usec'])) // Not reported.
+    {
+        return microtime(true); // The wall clock.
+    }
+
+    return (float) $usage['ru_utime.tv_sec'] + ((float) $usage['ru_utime.tv_usec'] / 1000000) + (float) $usage['ru_stime.tv_sec'] + ((float) $usage['ru_stime.tv_usec'] / 1000000); // Both parts.
+}
+
 test('security records (#348): a switched-off account takes as long to refuse as a wrong password', function () use ($db): void
 {
     g2mlSecurityTest_clear($db); // Start clean.
@@ -370,26 +386,34 @@ test('security records (#348): a switched-off account takes as long to refuse as
 
     try
     {
-        // #375: a busy machine can only make a step slower, never faster. So
-        // each side is timed several times, turn about, and the fastest of each
-        // is compared. One slow moment can then neither fail a sound refusal
-        // nor hide one that skips the password check.
+        // #375: the test must not depend on how busy the machine is. Two
+        // things make it steady. (1) It measures the processor time this
+        // process itself used, not the time on the wall clock: a busy machine
+        // makes a step wait, which the wall clock counts and processor time
+        // does not. A refusal that skipped the password check would use almost
+        // no processor time, so the test still catches it. (2) It times nine
+        // of each, turn about, and compares the MEDIANS (the middle value), so
+        // one slow or one fast run cannot decide the result either way.
         $storedHash = g2ml_hashPassword('Right-Password-348'); // Same method and cost as the account's.
-        $oneCheck = PHP_FLOAT_MAX; // Fastest single password check seen.
-        $taken = PHP_FLOAT_MAX; // Fastest refused sign-in seen.
+        $oneCheck   = []; // Processor time of each single password check.
+        $refusal    = []; // Processor time of each refused sign-in.
 
-        for ($i = 0; $i < 5; $i++) // Five of each.
+        for ($i = 0; $i < 9; $i++) // Nine of each.
         {
-            $start = microtime(true); // Clock before one password check.
+            $start = g2mlSecurityTest_cpuSeconds(); // Clock before one password check.
             assert_false(g2ml_verifyPassword('wrong-password', $storedHash));
-            $oneCheck = min($oneCheck, microtime(true) - $start); // Keep the fastest.
+            $oneCheck[] = g2mlSecurityTest_cpuSeconds() - $start; // Keep it.
 
-            $start = microtime(true); // Clock before one refused sign-in.
+            $start = g2mlSecurityTest_cpuSeconds(); // Clock before one refused sign-in.
             assert_false(loginUser($email, 'wrong-password')['success']);
-            $taken = min($taken, microtime(true) - $start); // Keep the fastest.
+            $refusal[] = g2mlSecurityTest_cpuSeconds() - $start; // Keep it.
         }
 
-        assert_true($taken > $oneCheck * 0.6, 'Fastest refusal took ' . $taken . ' s; fastest single check takes ' . $oneCheck . ' s');
+        sort($oneCheck); // Smallest first.
+        sort($refusal); // Smallest first.
+
+        assert_true($oneCheck[4] > 0.01, 'A password check used no measurable processor time (' . $oneCheck[4] . ' s), so the comparison would prove nothing');
+        assert_true($refusal[4] > $oneCheck[4] * 0.6, 'Median refusal used ' . $refusal[4] . ' s of processor time; median single check uses ' . $oneCheck[4] . ' s');
     }
     finally
     {

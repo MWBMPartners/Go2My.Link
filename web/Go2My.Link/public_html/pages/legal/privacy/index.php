@@ -63,6 +63,8 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'legal_facts.php';
 // The one list of cookies and stored files, shared with the Cookie Policy (#349).
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'browser_storage.php';
+// Whether the leaked password check is on, for the paragraph about it (#351).
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'leaked_password.php';
 // Read those settings once for the whole page.
 $retentionFacts = g2ml_privacyRetentionFacts();
 ?>
@@ -532,6 +534,11 @@ $retentionFacts = g2ml_privacyRetentionFacts();
                 <p>
                     <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s5_direct_v2', 'Your browser also contacts some companies directly, which gives them your IP address and details of your browser: jsDelivr and cdnjs (Cloudflare), which deliver design files for our pages; whoever hosts a picture or icon that a LinksPage owner has added to their page; Gravatar, only if we switch on its profile pictures; and, when a CAPTCHA check is switched on for a form, Cloudflare or Google.')); ?>
                 </p>
+                <?php if (function_exists('g2ml_leakedPasswordCheckIsOn') && g2ml_leakedPasswordCheckIsOn()) { // Said only while the check is switched on (#351). ?>
+                <p>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s5_leaked', 'When you choose a new password (when you sign up, change it or reset it), our server asks the Have I Been Pwned service (api.pwnedpasswords.com) whether that password is on its list of passwords leaked from other websites. We send it only the first five characters of a scrambled form of the password (a SHA-1 hash) and compare the rest ourselves. We do not send it your password, your name, your email address or your internet address; like any web request, ours shows it our server\'s internet address. We do not check passwords when you sign in.')); // What is sent, and to whom. ?>
+                </p>
+                <?php } // End of the leaked password paragraph. ?>
                 <?php if (!$hideReviewPlaceholders) { // Flagged until a lawyer has reviewed it (#349). ?>
                 <div class="alert alert-warning" role="alert">
                     <strong>{{LEGAL_REVIEW_NEEDED}}</strong>

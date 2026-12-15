@@ -474,3 +474,14 @@ function g2ml_test_run_all(): int
 
     return $failed;
 }
+
+// ============================================================================
+// 🔓 No test contacts the leaked password service (#351, D-120)
+// ============================================================================
+// A stand-in answers for it: a list that holds no real password. A test of the
+// check puts its own stand-in here and puts this one back afterwards.
+// ============================================================================
+$GLOBALS['g2ml_leaked_password_transport'] = static function (string $url): string
+{
+    return str_repeat('0', 35) . ':0'; // One padding line: nothing is listed.
+};

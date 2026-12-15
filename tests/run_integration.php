@@ -126,6 +126,66 @@ if ($g2mlDivisorResult !== false)
     }
 }
 
+// Tests that go through the web server run the site in other processes, where
+// the stand-in set in bootstrap.php does not reach. So the leaked password
+// check (#351) is switched off for the run, and no test contacts the service; a
+// test of the check switches it on itself, with a stand-in. The value found
+// here is put back when the run ends.
+$g2mlLeakResult = mysqli_query($db, "SELECT `settingValue` FROM `tblSettings` WHERE `settingID` = 'security.password_leak_check' AND `settingScope` = 'System'");
+
+// If the setting cannot be read, the check could not be switched off, so the
+// run must not go ahead.
+if ($g2mlLeakResult === false)
+{
+    // Say what happened and stop.
+    echo 'ERROR: the setting security.password_leak_check could not be read: ' . mysqli_error($db) . PHP_EOL;
+    // A failed run.
+    exit(1);
+}
+
+// The one row, if there is one.
+$g2mlLeakRow = mysqli_fetch_assoc($g2mlLeakResult);
+
+// No row would leave the check on, so the run must not go ahead.
+if (!is_array($g2mlLeakRow))
+{
+    // Say what is missing and stop.
+    echo 'ERROR: the setting security.password_leak_check is missing (seed 135). Import the seeds first.' . PHP_EOL;
+    // A failed run.
+    exit(1);
+}
+
+// A '0' found here is almost certainly left by a run that was stopped before
+// it could put the value back. It is not saved as the value to restore: the
+// seeded value, on, goes back instead.
+if ($g2mlLeakRow['settingValue'] === '0')
+{
+    // The value seed 135 starts with.
+    $g2mlLeakRow['settingValue'] = '1';
+}
+
+// Put that value back at the end.
+register_shutdown_function(function () use ($db, $g2mlLeakRow): void
+{
+    // Prepared statement: the saved value goes back.
+    $statement = mysqli_prepare($db, "UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = 'security.password_leak_check' AND `settingScope` = 'System'");
+    // The saved value, as text.
+    mysqli_stmt_bind_param($statement, 's', $g2mlLeakRow['settingValue']);
+    // Write it.
+    mysqli_stmt_execute($statement);
+    // Release the statement.
+    mysqli_stmt_close($statement);
+});
+
+// Switched off for the run. If that fails, stop.
+if (mysqli_query($db, "UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingID` = 'security.password_leak_check' AND `settingScope` = 'System'") !== true)
+{
+    // Say what happened.
+    echo 'ERROR: the setting security.password_leak_check could not be switched off for the run: ' . mysqli_error($db) . PHP_EOL;
+    // A failed run.
+    exit(1);
+}
+
 // Print which engine and version this run used, so a saved result says what
 // it was run against.
 echo 'Database server: ' . mysqli_get_server_info($db) . PHP_EOL;

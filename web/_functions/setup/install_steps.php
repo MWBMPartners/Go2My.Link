@@ -55,6 +55,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'plan_engine.php'; // Reading the d
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'wizard_access.php'; // The accounts in a database.
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'php_support.php'; // Advice about the PHP version.
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'log_redaction.php'; // g2ml_serverLog().
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'leaked_password.php'; // The leaked password check (#351, D-120).
 
 // The three components that each need their own small credentials include.
 if (!defined('G2ML_INSTALL_COMPONENTS')) // Once only.
@@ -868,6 +869,63 @@ function g2ml_installAdminProblems(#[\SensitiveParameter] array $admin): array
     }
 
     return $problems; // The list.
+}
+
+/**
+ * The sentence refusing the first administrator's password because it has been
+ * leaked from another website, or '' to carry on (#351, D-120).
+ *
+ * The wizard does not load the application's settings, so the switch
+ * security.password_leak_check is read here from the new database. No row, or a
+ * row that cannot be read, means the check is on. If the service cannot be
+ * asked, the password is accepted and leaked_password.php notes it in the
+ * server's log.
+ *
+ * @param  mysqli $db        The new database, already built.
+ * @param  string $password  The password typed for the first administrator.
+ * @return string            '' to carry on, otherwise the message to show.
+ */
+function g2ml_installLeakedPasswordError(mysqli $db, #[\SensitiveParameter] string $password): string
+{
+    $value = null; // No stored choice known.
+
+    try // A database fault here must not stop the installation.
+    {
+        $statement = $db->prepare("SELECT `settingValue` FROM `tblSettings` WHERE `settingID` = ? AND `settingScope` = 'System' LIMIT 1"); // The switch.
+
+        if ($statement !== false) // The question could be prepared.
+        {
+            $settingID = G2ML_LEAKED_PASSWORD_SETTING; // Its key.
+            $stored    = null; // Where the answer goes.
+            $statement->bind_param('s', $settingID); // Put it in.
+            $statement->execute(); // Ask.
+            $statement->bind_result($stored); // Receive the answer.
+
+            if ($statement->fetch() === true) // There is a row.
+            {
+                $value = $stored; // The stored choice.
+            }
+
+            $statement->close(); // Release it.
+        }
+    }
+    catch (mysqli_sql_exception $exception) // mysqli reports faults this way.
+    {
+        $value = null; // Treated as no choice: the check stays on.
+    }
+
+    if (!g2ml_leakedPasswordSettingIsOn($value)) // Switched off in the database.
+    {
+        return ''; // Nothing is sent.
+    }
+
+    if (g2ml_leakedPasswordLookup($password) !== 'listed') // Not listed, or the check could not be made.
+    {
+        return ''; // Allowed.
+    }
+
+    // The wizard has no translations, so the sentence is written here.
+    return 'This password is on a list of passwords leaked from other websites, so it cannot be used. Please choose a different password.';
 }
 
 /**

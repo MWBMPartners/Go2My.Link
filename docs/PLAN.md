@@ -38,11 +38,11 @@ change again when it is back. After 5 reviews that are still not clean, ask the 
 |---|---|---|---|
 | 1 | Erasure answers stay tied to their organisation | #379 | D-113 to D-116. **B** on Opus is reasonable: erasure destroys data |
 | 2 | Security follow-ups | #372, #377, #376, #380, #369 | Can run beside 1 and 3 |
-| 3 | More automatic checks | #341, #375 | D-117, D-118 |
+| 3 | More automatic checks | #341, #375 | D-117, D-118. The #375 timing test now measures processor time and compares medians (`wt/375-351`) |
 | 4 | Wording on erasure | #356 | |
 | 5 | Open follow-up | #373 | Read the issue; the repository does not describe it |
 | 6 | Spelling sweep | #321 | Alone: it touches many files |
-| 7 | Leaked-password follow-up | #351, point 1 | |
+| 7 | Leaked-password follow-up | #351, point 1 | Built on `wt/375-351` (not yet reviewed); the Privacy Policy paragraph needs legal review (D-014) |
 | 8 | Convert all code to the stricter writing rules | #336 | D-053. **Last of the code work, and alone.** **P** splits it into small mechanical steps; **B** on Sonnet |
 | 9 | Documentation sweep | #315 | Every `.md` file, in-app help, assistant notes, `openapi.yaml` against the code |
 | 10 | Codex catch-up reviews still owed | | The handoff says from which commit |

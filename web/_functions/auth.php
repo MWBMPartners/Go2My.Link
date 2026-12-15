@@ -21,7 +21,8 @@
  *               settings.php (getSetting),
  *               session.php (createUserSession, destroyUserSession),
  *               email.php (g2ml_sendEmail),
- *               activity_logger.php (logActivity)
+ *               activity_logger.php (logActivity),
+ *               leaked_password.php
  *
  * @package    Go2My.Link
  * @subpackage Functions
@@ -63,6 +64,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 // The addresses of our own sites on the copy that is running (#294).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
+
+// New passwords are checked against known leaked passwords (#351, D-120).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'leaked_password.php';
 
 // ============================================================================
 // 🏗️ Role Hierarchy
@@ -300,6 +304,19 @@ function registerUser(string $email, string $password, string $firstName, string
         return [
             'success' => false,
             'error'   => implode(' ', $passwordCheck['errors']),
+        ];
+    }
+
+    // A password leaked from another website is refused (#351, D-120). It is
+    // asked before the address is looked up, so that this answer is the same
+    // whether or not the address already has an account.
+    $leakError = g2ml_newPasswordLeakError($password); // leaked_password.php.
+
+    if ($leakError !== '') // The password is on the list.
+    {
+        return [ // Nothing was made.
+            'success' => false, // Refused.
+            'error'   => $leakError, // Why.
         ];
     }
 
@@ -1760,6 +1777,15 @@ function resetPassword(string $token, string $newPassword): array
         return ['success' => false, 'error' => implode(' ', $passwordCheck['errors'])];
     }
 
+    // A password leaked from another website is refused (#351, D-120). Nothing
+    // is saved, so the reset link still works for another try.
+    $leakError = g2ml_newPasswordLeakError($newPassword); // leaked_password.php.
+
+    if ($leakError !== '') // The password is on the list.
+    {
+        return ['success' => false, 'error' => $leakError]; // Say why.
+    }
+
     $userUID = $tokenCheck['userUID'];
 
     // Hash the new password
@@ -1912,6 +1938,16 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
     if (!$passwordCheck['valid'])
     {
         return ['success' => false, 'error' => implode(' ', $passwordCheck['errors'])];
+    }
+
+    // A password leaked from another website is refused (#351, D-120). This
+    // comes after the current password was proved, so only the account's owner
+    // can make the check run.
+    $leakError = g2ml_newPasswordLeakError($newPassword); // leaked_password.php.
+
+    if ($leakError !== '') // The password is on the list.
+    {
+        return ['success' => false, 'error' => $leakError]; // Say why.
     }
 
     // Hash and update the new password
