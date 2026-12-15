@@ -81,7 +81,16 @@ declare(strict_types=1);
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -109,8 +118,10 @@ function g2ml_linkspageValidateHexColour(?string $colour): string|false
         return false;
     }
 
+    // Remove blank characters from both ends before checking the shape.
     $trimmed = trim($colour);
 
+    // Only a # followed by 3 to 6 hexadecimal digits is accepted; anything else could not be a safe colour.
     if (preg_match('/^#[0-9A-Fa-f]{3,6}$/', $trimmed) !== 1)
     {
         return false;
@@ -137,18 +148,22 @@ function g2ml_linkspageValidateFontFamily(?string $fontFamily): string|false
         return false;
     }
 
+    // Remove blank characters from both ends before checking.
     $trimmed = trim($fontFamily);
 
+    // A value that is empty after trimming is not a font.
     if ($trimmed === '')
     {
         return false;
     }
 
+    // A value longer than 100 characters is refused.
     if (strlen($trimmed) > 100)
     {
         return false;
     }
 
+    // Only letters, digits, spaces, commas, hyphens and quote marks are allowed, so the value cannot break out of the CSS declaration.
     if (preg_match('/^[A-Za-z0-9 ,\'"\-]+$/', $trimmed) !== 1)
     {
         return false;
@@ -203,28 +218,34 @@ function g2ml_linkspageHexToRgb(string $hexColour): array
     $digits = ltrim(trim($hexColour), '#');
     $length = strlen($digits);
 
+    // A short form such as #abc or #abcd (3 or 4 digits) is widened by doubling each digit.
     if ($length === 3 || $length === 4)
     {
         $expanded = '';
 
+        // Repeat each digit twice, in order.
         for ($position = 0; $position < $length; $position++)
         {
             $expanded = $expanded . $digits[$position] . $digits[$position];
         }
 
+        // Carry on with the widened digits.
         $digits = $expanded;
         $length = strlen($digits);
     }
 
+    // Any other length is not a colour we can read, so white is returned.
     if ($length !== 6 && $length !== 8)
     {
         return [255, 255, 255];
     }
 
+    // Read the red, green and blue parts, two hexadecimal digits each.
     $red   = (int) hexdec(substr($digits, 0, 2));
     $green = (int) hexdec(substr($digits, 2, 2));
     $blue  = (int) hexdec(substr($digits, 4, 2));
 
+    // Eight digits end in an opacity part: blend the colour onto white by that amount.
     if ($length === 8)
     {
         $opacity = ((int) hexdec(substr($digits, 6, 2))) / 255;
@@ -246,10 +267,12 @@ function g2ml_linkspageRelativeLuminance(array $rgb): float
 {
     $linear = [];
 
+    // Turn each of the three colour parts into its linear light value (the WCAG formula).
     foreach ([0, 1, 2] as $channelIndex)
     {
         $channel = ((int) $rgb[$channelIndex]) / 255;
 
+        // The dark end of the scale is a straight division; the rest follows a power curve.
         if ($channel <= 0.03928)
         {
             $linear[$channelIndex] = $channel / 12.92;
@@ -276,6 +299,7 @@ function g2ml_linkspageContrastRatio(array $firstRgb, array $secondRgb): float
     $firstLuminance  = g2ml_linkspageRelativeLuminance($firstRgb);
     $secondLuminance = g2ml_linkspageRelativeLuminance($secondRgb);
 
+    // Take the lighter and the darker of the two luminances, as the WCAG ratio needs.
     $lighter = max($firstLuminance, $secondLuminance);
     $darker  = min($firstLuminance, $secondLuminance);
 
@@ -295,6 +319,7 @@ function g2ml_linkspageReadableTextColour(string $hexBackground): string
 {
     $backgroundRgb = g2ml_linkspageHexToRgb($hexBackground);
 
+    // White text is chosen when it reaches the AA contrast of 4.5 to 1 on this background.
     if (g2ml_linkspageContrastRatio([255, 255, 255], $backgroundRgb) >= 4.5)
     {
         return '#FFFFFF';
@@ -324,6 +349,7 @@ function g2ml_linkspageEscape(?string $value): string
         return '';
     }
 
+    // Use the shared output escaper when it is loaded.
     if (function_exists('g2ml_sanitiseOutput'))
     {
         return g2ml_sanitiseOutput($value);
@@ -350,13 +376,16 @@ function g2ml_linkspageSanitiseHref(?string $url): string|false
         return false;
     }
 
+    // Remove blank characters from both ends.
     $trimmed = trim($url);
 
+    // An empty value is no address.
     if ($trimmed === '')
     {
         return false;
     }
 
+    // Use the shared address checker when it is loaded.
     if (function_exists('g2ml_sanitiseURL'))
     {
         return g2ml_sanitiseURL($trimmed);
@@ -366,13 +395,16 @@ function g2ml_linkspageSanitiseHref(?string $url): string|false
     // scheme allowlist in web/_functions/security.php.
     $sanitised = filter_var($trimmed, FILTER_SANITIZE_URL);
 
+    // A value that is still not a valid address after cleaning is refused.
     if (filter_var($sanitised, FILTER_VALIDATE_URL) === false)
     {
         return false;
     }
 
+    // Read the scheme (the part before the colon).
     $scheme = parse_url($sanitised, PHP_URL_SCHEME);
 
+    // Only http and https addresses are accepted.
     if ($scheme === null || !in_array(strtolower($scheme), ['http', 'https'], true))
     {
         return false;
@@ -403,8 +435,10 @@ function g2ml_linkspageTranslate(string $key, string $fallback): string
         return $fallback;
     }
 
+    // Ask the translation function for the text.
     $translated = __($key);
 
+    // An empty answer, or the key echoed back, means there is no translation: use the fallback.
     if ($translated === '' || $translated === $key)
     {
         return $fallback;
@@ -451,6 +485,7 @@ function g2ml_linkspageDefaultAvatarSrc(string $displayName = ''): string
 {
     $initial = g2ml_linkspageAvatarInitial($displayName);
 
+    // With a usable first letter or digit draw that; otherwise draw a plain person shape.
     if ($initial !== '')
     {
         $glyph = '<text x="48" y="48" dy=".35em" text-anchor="middle" '
@@ -464,6 +499,7 @@ function g2ml_linkspageDefaultAvatarSrc(string $displayName = ''): string
             . '<path d="M16 84a32 28 0 0 1 64 0z" fill="#FFFFFF"/>';
     }
 
+    // Put the drawing on a 96 by 96 grey square and wrap it as one SVG image.
     $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">'
         . '<rect width="96" height="96" fill="#495057"/>'
         . $glyph
@@ -486,8 +522,10 @@ function g2ml_linkspageCustomAvatarURL(?string $avatarPath): string|false
         return false;
     }
 
+    // Clean the address like any other link address.
     $sanitised = g2ml_linkspageSanitiseHref($avatarPath);
 
+    // No usable address came back.
     if ($sanitised === false || $sanitised === '')
     {
         return false;
@@ -512,6 +550,7 @@ function g2ml_linkspageResolveAvatarSrc(?string $avatarPath, string $displayName
 {
     $customURL = g2ml_linkspageCustomAvatarURL($avatarPath);
 
+    // No custom picture: use the generated default one.
     if ($customURL === false)
     {
         return g2ml_linkspageDefaultAvatarSrc($displayName);
@@ -579,6 +618,7 @@ function g2ml_linkspageRenderItemIcon(array $item): string
 {
     $iconCandidate = null;
 
+    // Prefer the link's own icon; failing that, the cached favicon of its destination. Each must be text with something other than blank characters in it.
     if (isset($item['itemIcon']) && is_string($item['itemIcon']) && trim($item['itemIcon']) !== '')
     {
         $iconCandidate = trim($item['itemIcon']);
@@ -588,18 +628,22 @@ function g2ml_linkspageRenderItemIcon(array $item): string
         $iconCandidate = trim($item['faviconCacheURL']);
     }
 
+    // The icon address stays null unless a safe one is found.
     $iconSrc = null;
 
+    // Clean the candidate address like any other link address.
     if ($iconCandidate !== null)
     {
         $sanitisedIcon = g2ml_linkspageSanitiseHref($iconCandidate);
 
+        // Keep it only when the check returned something.
         if ($sanitisedIcon !== false && $sanitisedIcon !== '')
         {
             $iconSrc = $sanitisedIcon;
         }
     }
 
+    // No safe icon: draw the default one.
     if ($iconSrc === null)
     {
         return g2ml_linkspageDefaultItemIconHTML();
@@ -625,11 +669,13 @@ function g2ml_linkspageRenderItem(array $item): string
 {
     $rawURL = null;
 
+    // The destination address counts only when it is text.
     if (isset($item['itemURL']) && is_string($item['itemURL']))
     {
         $rawURL = $item['itemURL'];
     }
 
+    // Clean the address; false means it is unsafe.
     $href = g2ml_linkspageSanitiseHref($rawURL);
 
     if ($href === false)
@@ -639,22 +685,28 @@ function g2ml_linkspageRenderItem(array $item): string
         return '';
     }
 
+    // The title stays null unless it is text.
     $rawTitle = null;
 
+    // Use the title only when it is text.
     if (isset($item['itemTitle']) && is_string($item['itemTitle']))
     {
         $rawTitle = $item['itemTitle'];
     }
 
+    // Escape the title for HTML; a missing title becomes empty text.
     $escapedTitle = g2ml_linkspageEscape($rawTitle);
 
+    // The description is shown only when it is text with something other than blank characters in it.
     $descriptionHTML = '';
 
+    // Wrap the escaped description in its own span, with a space before it.
     if (isset($item['itemDescription']) && is_string($item['itemDescription']) && trim($item['itemDescription']) !== '')
     {
         $descriptionHTML = ' <span class="lp-link-desc">' . g2ml_linkspageEscape($item['itemDescription']) . '</span>';
     }
 
+    // Work out the icon: the link's own, the cached favicon or the default.
     $iconHTML = g2ml_linkspageRenderItemIcon($item);
 
     // 🔞 C.5 (age verification, #50) is enforced at the PAGE level, BEFORE
@@ -668,6 +720,7 @@ function g2ml_linkspageRenderItem(array $item): string
     // "18+" badge via CSS) — it carries no security meaning of its own.
     $ageGateAttribute = '';
 
+    // A flagged link gets a data attribute; it has no security meaning.
     if (isset($item['requiresAgeGate']) && (int) $item['requiresAgeGate'] === 1)
     {
         $ageGateAttribute = ' data-age-gate="1"';
@@ -698,6 +751,7 @@ function g2ml_linkspageRenderItems(array $items): string
 {
     $html = '';
 
+    // Add each link's markup in turn.
     foreach ($items as $item)
     {
         if (!is_array($item))
@@ -705,6 +759,7 @@ function g2ml_linkspageRenderItems(array $items): string
             continue;
         }
 
+        // Append this link's markup.
         $html = $html . g2ml_linkspageRenderItem($item);
     }
 
@@ -753,21 +808,26 @@ function g2ml_linkspageRenderSocial(?string $socialLinksJSON, bool $showSocialIc
         return '';
     }
 
+    // No stored social links, or only blank characters: nothing to show.
     if ($socialLinksJSON === null || trim($socialLinksJSON) === '')
     {
         return '';
     }
 
+    // The stored social links are a JSON object of network name to address.
     $decoded = json_decode($socialLinksJSON, true);
 
+    // Anything that does not decode to a list of values shows nothing.
     if (!is_array($decoded))
     {
         return '';
     }
 
+    // The accepted networks, and the markup built up so far.
     $allowedNetworks = g2ml_linkspageAllowedSocialNetworks();
     $iconsHTML       = '';
 
+    // Go through each stored network and address.
     foreach ($decoded as $network => $url)
     {
         if (!is_string($network) || !is_string($url))
@@ -775,22 +835,28 @@ function g2ml_linkspageRenderSocial(?string $socialLinksJSON, bool $showSocialIc
             continue;
         }
 
+        // Ignore capitals and blank characters in the network name.
         $networkKey = strtolower(trim($network));
 
+        // A network we do not offer is skipped.
         if (!isset($allowedNetworks[$networkKey]))
         {
             continue;
         }
 
+        // Clean the address.
         $sanitisedURL = g2ml_linkspageSanitiseHref($url);
 
+        // An unsafe or empty address is skipped.
         if ($sanitisedURL === false || $sanitisedURL === '')
         {
             continue;
         }
 
+        // The visible name for this network.
         $label = $allowedNetworks[$networkKey];
 
+        // Add one escaped icon link to the markup.
         $iconsHTML = $iconsHTML
             . '<a class="lp-social-icon lp-social-' . g2ml_linkspageEscape($networkKey) . '" href="'
             . g2ml_linkspageEscape($sanitisedURL) . '" target="_blank" rel="noopener noreferrer nofollow" aria-label="'
@@ -826,16 +892,99 @@ function g2ml_linkspageRenderSocial(?string $socialLinksJSON, bool $showSocialIc
  */
 function g2ml_linkspageApplyTemplate(string $templateSource, array $data): string
 {
+    // Each placeholder gets its value from the data, or empty text when the data has none or it is null.
+    if (isset($data['avatar'])) // The data has a value for this placeholder.
+    {
+        $avatarValue = $data['avatar']; // Use it.
+    }
+    else // No value, or it is null.
+    {
+        $avatarValue = ''; // Use the default.
+    }
+
+    if (isset($data['avatarAlt'])) // The data has a value for this placeholder.
+    {
+        $avatarAltValue = $data['avatarAlt']; // Use it.
+    }
+    else // No value, or it is null.
+    {
+        $avatarAltValue = ''; // Use the default.
+    }
+
+    if (isset($data['name'])) // The data has a value for this placeholder.
+    {
+        $nameValue = $data['name']; // Use it.
+    }
+    else // No value, or it is null.
+    {
+        $nameValue = ''; // Use the default.
+    }
+
+    if (isset($data['bio'])) // The data has a value for this placeholder.
+    {
+        $bioValue = $data['bio']; // Use it.
+    }
+    else // No value, or it is null.
+    {
+        $bioValue = ''; // Use the default.
+    }
+
+    if (isset($data['links'])) // The data has a value for this placeholder.
+    {
+        $linksValue = $data['links']; // Use it.
+    }
+    else // No value, or it is null.
+    {
+        $linksValue = ''; // Use the default.
+    }
+
+    if (isset($data['social'])) // The data has a value for this placeholder.
+    {
+        $socialValue = $data['social']; // Use it.
+    }
+    else // No value, or it is null.
+    {
+        $socialValue = ''; // Use the default.
+    }
+
+    if (isset($data['theme'])) // The data has a value for this placeholder.
+    {
+        $themeValue = $data['theme']; // Use it.
+    }
+    else // No value, or it is null.
+    {
+        $themeValue = ''; // Use the default.
+    }
+
+    if (isset($data['themeText'])) // The data has a value for this placeholder.
+    {
+        $themeTextValue = $data['themeText']; // Use it.
+    }
+    else // No value, or it is null.
+    {
+        $themeTextValue = ''; // Use the default.
+    }
+
+    if (isset($data['background'])) // The data has a value for this placeholder.
+    {
+        $backgroundValue = $data['background']; // Use it.
+    }
+    else // No value, or it is null.
+    {
+        $backgroundValue = ''; // Use the default.
+    }
+
+    // The placeholders and the text that replaces each of them.
     $replacements = [
-        '{{avatar}}'     => $data['avatar'] ?? '',
-        '{{avatarAlt}}'  => $data['avatarAlt'] ?? '',
-        '{{name}}'       => $data['name'] ?? '',
-        '{{bio}}'        => $data['bio'] ?? '',
-        '{{links}}'      => $data['links'] ?? '',
-        '{{social}}'     => $data['social'] ?? '',
-        '{{theme}}'      => $data['theme'] ?? '',
-        '{{themeText}}'  => $data['themeText'] ?? '',
-        '{{background}}' => $data['background'] ?? '',
+        '{{avatar}}'     => $avatarValue,
+        '{{avatarAlt}}'  => $avatarAltValue,
+        '{{name}}'       => $nameValue,
+        '{{bio}}'        => $bioValue,
+        '{{links}}'      => $linksValue,
+        '{{social}}'     => $socialValue,
+        '{{theme}}'      => $themeValue,
+        '{{themeText}}'  => $themeTextValue,
+        '{{background}}' => $backgroundValue,
     ];
 
     return strtr($templateSource, $replacements);
@@ -897,23 +1046,28 @@ function g2ml_linkspageBuildDocument(string $escapedTitle, string $escapedDescri
 {
     $siteName = 'Lnks.Page';
 
+    // Read the site name from the settings when the settings function is loaded.
     if (function_exists('getSetting'))
     {
         $configuredSiteName = getSetting('site.name', null);
 
+        // Use the setting only when it is text with something other than blank characters in it.
         if (is_string($configuredSiteName) && trim($configuredSiteName) !== '')
         {
             $siteName = $configuredSiteName;
         }
     }
 
+    // The title tag shows the page's title, or the site name when the page has none.
     $titleTag = $escapedTitle;
 
+    // An empty title falls back to the escaped site name.
     if ($titleTag === '')
     {
         $titleTag = htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8');
     }
 
+    // Start the document: the head with its character set, viewport, robots and title tags.
     $html  = '<!DOCTYPE html>' . "\n";
     $html .= '<html lang="en">' . "\n";
     $html .= '<head>' . "\n";
@@ -922,12 +1076,14 @@ function g2ml_linkspageBuildDocument(string $escapedTitle, string $escapedDescri
     $html .= '    <meta name="robots" content="index, follow">' . "\n";
     $html .= '    <title>' . $titleTag . '</title>' . "\n";
 
+    // A description adds the two description tags.
     if ($escapedDescription !== '')
     {
         $html .= '    <meta name="description" content="' . $escapedDescription . '">' . "\n";
         $html .= '    <meta property="og:description" content="' . $escapedDescription . '">' . "\n";
     }
 
+    // Add the social-sharing tags, the icon link and the opening of the style block with the base CSS and the template CSS.
     $html .= '    <meta property="og:type" content="profile">' . "\n";
     $html .= '    <meta property="og:title" content="' . $titleTag . '">' . "\n";
     $html .= '    <link rel="icon" type="image/x-icon" href="/favicon.ico">' . "\n";
@@ -935,6 +1091,7 @@ function g2ml_linkspageBuildDocument(string $escapedTitle, string $escapedDescri
     $html .= g2ml_linkspageBaseCSS() . "\n";
     $html .= $templateCSS . "\n";
 
+    // The owner's font CSS goes in only when there is some.
     if ($customFontCSS !== '')
     {
         $html .= $customFontCSS . "\n";
@@ -943,6 +1100,7 @@ function g2ml_linkspageBuildDocument(string $escapedTitle, string $escapedDescri
     // Last, so it wins: reduced motion and forced colours only; the owner's colours stay (D-080).
     $html .= g2ml_deviceOwnerPageCSS() . "\n"; // The device's two requests.
 
+    // Close the style block and the head, then add the body and close the document.
     $html .= '    </style>' . "\n";
     $html .= '</head>' . "\n";
     $html .= '<body>' . "\n";
@@ -983,18 +1141,29 @@ function g2ml_linkspageModelUsesCustomHTML(array $pageModel): bool
         return false;
     }
 
-    $page = $pageModel['page'] ?? [];
+    // The page entry of the model; an empty list when it is missing or null.
+    if (isset($pageModel['page'])) // The model has a page entry.
+    {
+        $page = $pageModel['page']; // Use it.
+    }
+    else // No page entry, or it is null.
+    {
+        $page = []; // Use the default.
+    }
 
+    // A page entry that is not a list of values cannot carry custom HTML.
     if (!is_array($page))
     {
         return false;
     }
 
+    // No custom HTML, or it is not text: the ordinary path is used.
     if (!isset($page['customHTML']) || !is_string($page['customHTML']))
     {
         return false;
     }
 
+    // Custom HTML that is only blank characters counts as none.
     if (trim($page['customHTML']) === '')
     {
         return false;
@@ -1046,13 +1215,16 @@ function g2ml_linkspageBuildCustomDocument(array $page): string
 {
     $customHTMLRaw = '';
 
+    // Use the stored custom HTML only when it is text.
     if (isset($page['customHTML']) && is_string($page['customHTML']))
     {
         $customHTMLRaw = $page['customHTML'];
     }
 
+    // The stored custom CSS, empty unless it is text.
     $customCSSRaw = '';
 
+    // Use the stored custom CSS only when it is text.
     if (isset($page['customCSS']) && is_string($page['customCSS']))
     {
         $customCSSRaw = $page['customCSS'];
@@ -1069,6 +1241,7 @@ function g2ml_linkspageBuildCustomDocument(array $page): string
         $safeHTML = htmlspecialchars(strip_tags($customHTMLRaw), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    // Clean the custom CSS when the CSS cleaner is loaded; otherwise no custom CSS is used.
     if (function_exists('g2ml_sanitiseUserCSS'))
     {
         $safeCSS = g2ml_sanitiseUserCSS($customCSSRaw);
@@ -1078,37 +1251,47 @@ function g2ml_linkspageBuildCustomDocument(array $page): string
         $safeCSS = '';
     }
 
+    // The page title stays null unless it is text.
     $pageTitleRaw = null;
 
+    // Use the title only when it is text.
     if (isset($page['pageTitle']) && is_string($page['pageTitle']))
     {
         $pageTitleRaw = $page['pageTitle'];
     }
 
+    // The page description stays null unless it is text.
     $pageDescriptionRaw = null;
 
+    // Use the description only when it is text.
     if (isset($page['pageDescription']) && is_string($page['pageDescription']))
     {
         $pageDescriptionRaw = $page['pageDescription'];
     }
 
+    // Escape the title and the description for HTML.
     $escapedTitle       = g2ml_linkspageEscape($pageTitleRaw);
     $escapedDescription = g2ml_linkspageEscape($pageDescriptionRaw);
 
+    // The site name starts as the default and is replaced by the setting when that holds real text.
     $siteName = 'Lnks.Page';
 
+    // Read the site name setting when the settings function is loaded.
     if (function_exists('getSetting'))
     {
         $configuredSiteName = getSetting('site.name', null);
 
+        // Use it only when it is text with something other than blank characters in it.
         if (is_string($configuredSiteName) && trim($configuredSiteName) !== '')
         {
             $siteName = $configuredSiteName;
         }
     }
 
+    // The title tag shows the page's title, or the site name when the page has none.
     $titleTag = $escapedTitle;
 
+    // An empty title falls back to the escaped site name.
     if ($titleTag === '')
     {
         $titleTag = htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8');
@@ -1119,11 +1302,13 @@ function g2ml_linkspageBuildCustomDocument(array $page): string
     // wrapper becomes a plain <div> when the owner already supplied one.
     $wrapperTag = 'main';
 
+    // Use a plain div when the owner's HTML already holds a main element.
     if (preg_match('/<main[\s>\/]/i', $safeHTML) === 1)
     {
         $wrapperTag = 'div';
     }
 
+    // Start the document: the head with its character set, viewport, robots and title tags.
     $html  = '<!DOCTYPE html>' . "\n";
     $html .= '<html lang="en">' . "\n";
     $html .= '<head>' . "\n";
@@ -1132,18 +1317,21 @@ function g2ml_linkspageBuildCustomDocument(array $page): string
     $html .= '    <meta name="robots" content="index, follow">' . "\n";
     $html .= '    <title>' . $titleTag . '</title>' . "\n";
 
+    // A description adds the two description tags.
     if ($escapedDescription !== '')
     {
         $html .= '    <meta name="description" content="' . $escapedDescription . '">' . "\n";
         $html .= '    <meta property="og:description" content="' . $escapedDescription . '">' . "\n";
     }
 
+    // Add the social-sharing tags, the icon link and the opening of the style block with the base CSS for custom pages.
     $html .= '    <meta property="og:type" content="profile">' . "\n";
     $html .= '    <meta property="og:title" content="' . $titleTag . '">' . "\n";
     $html .= '    <link rel="icon" type="image/x-icon" href="/favicon.ico">' . "\n";
     $html .= '    <style>' . "\n";
     $html .= g2ml_linkspageCustomBaseCSS() . "\n";
 
+    // The cleaned custom CSS goes in only when there is some.
     if ($safeCSS !== '')
     {
         $html .= $safeCSS . "\n";
@@ -1152,6 +1340,7 @@ function g2ml_linkspageBuildCustomDocument(array $page): string
     // Last, so it wins: reduced motion and forced colours only; the owner's colours stay (D-080).
     $html .= g2ml_deviceOwnerPageCSS() . "\n"; // The device's two requests.
 
+    // Close the style block and the head, then open the wrapper, add the cleaned HTML and close the document.
     $html .= '    </style>' . "\n";
     $html .= '</head>' . "\n";
     $html .= '<body>' . "\n";
@@ -1188,100 +1377,160 @@ function g2ml_renderLinksPage(array $pageModel): string
     // resolver gate) and the sanitiser is loaded.
     if (g2ml_linkspageModelUsesCustomHTML($pageModel))
     {
-        $customPage = $pageModel['page'] ?? [];
+        // The page entry of the model; an empty list when it is missing or null.
+        if (isset($pageModel['page'])) // The model has a page entry.
+        {
+            $customPage = $pageModel['page']; // Use it.
+        }
+        else // No page entry, or it is null.
+        {
+            $customPage = []; // Use the default.
+        }
 
+        // Only a list of values can be built into a custom page.
         if (is_array($customPage))
         {
             return g2ml_linkspageBuildCustomDocument($customPage);
         }
     }
 
-    $page     = $pageModel['page'] ?? [];
-    $template = $pageModel['template'] ?? [];
-    $items    = $pageModel['items'] ?? [];
+    // The page entry of the model; an empty list when it is missing or null.
+    if (isset($pageModel['page'])) // The model has a page entry.
+    {
+        $page = $pageModel['page']; // Use it.
+    }
+    else // No page entry, or it is null.
+    {
+        $page = []; // Use the default.
+    }
 
+    // The template entry of the model; an empty list when it is missing or null.
+    if (isset($pageModel['template'])) // The model has a template entry.
+    {
+        $template = $pageModel['template']; // Use it.
+    }
+    else // No template entry, or it is null.
+    {
+        $template = []; // Use the default.
+    }
+
+    // The links of the model; an empty list when they are missing or null.
+    if (isset($pageModel['items'])) // The model has links.
+    {
+        $items = $pageModel['items']; // Use it.
+    }
+    else // No links entry, or it is null.
+    {
+        $items = []; // Use the default.
+    }
+
+    // The page title stays null unless it is text.
     $pageTitleRaw = null;
 
+    // Use the title only when it is text.
     if (isset($page['pageTitle']) && is_string($page['pageTitle']))
     {
         $pageTitleRaw = $page['pageTitle'];
     }
 
+    // The page description stays null unless it is text.
     $pageDescriptionRaw = null;
 
+    // Use the description only when it is text.
     if (isset($page['pageDescription']) && is_string($page['pageDescription']))
     {
         $pageDescriptionRaw = $page['pageDescription'];
     }
 
+    // Escape the title and the description for HTML; the description's line breaks become break tags in the body.
     $escapedName        = g2ml_linkspageEscape($pageTitleRaw);
     $escapedDescription = g2ml_linkspageEscape($pageDescriptionRaw);
     $bioForBody         = nl2br($escapedDescription);
 
+    // The avatar path stays null unless it is text.
     $avatarPathRaw = null;
 
+    // Use the avatar path only when it is text.
     if (isset($page['avatarPath']) && is_string($page['avatarPath']))
     {
         $avatarPathRaw = $page['avatarPath'];
     }
 
+    // Work out the picture and its alternative text, both escaped for HTML.
     $avatarSrc = g2ml_linkspageEscape(g2ml_linkspageResolveAvatarSrc($avatarPathRaw, (string) $pageTitleRaw));
     $avatarAlt = g2ml_linkspageEscape(g2ml_linkspageAvatarAlt($avatarPathRaw));
 
+    // The theme colour stays null unless it is text.
     $themeColourRaw = null;
 
+    // Use it only when it is text.
     if (isset($page['themeColour']) && is_string($page['themeColour']))
     {
         $themeColourRaw = $page['themeColour'];
     }
 
+    // Check the colour.
     $themeColour = g2ml_linkspageValidateHexColour($themeColourRaw);
 
+    // An invalid colour is replaced by the default.
     if ($themeColour === false)
     {
         $themeColour = g2ml_linkspageDefaultThemeColour();
     }
 
+    // The background colour stays null unless it is text.
     $backgroundColourRaw = null;
 
+    // Use it only when it is text.
     if (isset($page['backgroundColour']) && is_string($page['backgroundColour']))
     {
         $backgroundColourRaw = $page['backgroundColour'];
     }
 
+    // Check the colour.
     $backgroundColour = g2ml_linkspageValidateHexColour($backgroundColourRaw);
 
+    // An invalid colour is replaced by the default.
     if ($backgroundColour === false)
     {
         $backgroundColour = g2ml_linkspageDefaultBackgroundColour();
     }
 
+    // The font family stays null unless it is text.
     $fontFamilyRaw = null;
 
+    // Use it only when it is text.
     if (isset($page['fontFamily']) && is_string($page['fontFamily']))
     {
         $fontFamilyRaw = $page['fontFamily'];
     }
 
+    // Check the font family; false means it is invalid or absent.
     $fontFamily = g2ml_linkspageValidateFontFamily($fontFamilyRaw);
 
+    // Social icons stay off unless the page's setting is 1.
     $showSocialIcons = false;
 
+    // The setting is 1: show them.
     if (isset($page['showSocialIcons']) && (int) $page['showSocialIcons'] === 1)
     {
         $showSocialIcons = true;
     }
 
+    // The stored social links stay null unless they are text.
     $socialLinksRaw = null;
 
+    // Use them only when they are text.
     if (isset($page['socialLinks']) && is_string($page['socialLinks']))
     {
         $socialLinksRaw = $page['socialLinks'];
     }
 
+    // Build the HTML for the links and for the social icons.
     $linksHTML  = g2ml_linkspageRenderItems($items);
     $socialHTML = g2ml_linkspageRenderSocial($socialLinksRaw, $showSocialIcons);
 
+    // The values the template placeholders are filled with.
     $templateData = [
         'avatar'     => $avatarSrc,
         'avatarAlt'  => $avatarAlt,
@@ -1294,23 +1543,29 @@ function g2ml_renderLinksPage(array $pageModel): string
         'background' => $backgroundColour,
     ];
 
+    // The template's HTML source, empty unless it is text.
     $templateHTML = '';
 
+    // Use it only when it is text.
     if (isset($template['templateHTML']) && is_string($template['templateHTML']))
     {
         $templateHTML = $template['templateHTML'];
     }
 
+    // The template's CSS source, empty unless it is text.
     $templateCSSRaw = '';
 
+    // Use it only when it is text.
     if (isset($template['templateCSS']) && is_string($template['templateCSS']))
     {
         $templateCSSRaw = $template['templateCSS'];
     }
 
+    // Fill the placeholders in both the HTML and the CSS.
     $bodyHTML    = g2ml_linkspageApplyTemplate($templateHTML, $templateData);
     $resolvedCSS = g2ml_linkspageApplyTemplate($templateCSSRaw, $templateData);
 
+    // The owner's font CSS stays empty unless the font family passed the check.
     $customFontCSS = '';
 
     if ($fontFamily !== false)
@@ -1387,8 +1642,10 @@ function g2ml_linkspageRenderAgeGateInterstitial(string $slug, string $formActio
         $formAction = '/' . $slug;
     }
 
+    // Escape the form address for HTML.
     $escapedFormAction = g2ml_linkspageEscape($formAction);
 
+    // Use the translated texts when the translation function is loaded; otherwise use fixed English texts.
     if (function_exists('__'))
     {
         $pageTitle    = __('linkspage.agegate_title');
@@ -1406,13 +1663,16 @@ function g2ml_linkspageRenderAgeGateInterstitial(string $slug, string $formActio
         $leaveLabel   = 'Leave this site';
     }
 
+    // The hidden security token field stays empty unless the token helper is loaded.
     $csrfFieldHTML = '';
 
+    // Add the token field when its helper is loaded.
     if (function_exists('g2ml_csrfField'))
     {
         $csrfFieldHTML = g2ml_csrfField('linkspage_agegate_confirm_' . $slug);
     }
 
+    // Escape every text for HTML.
     $escapedTitle   = htmlspecialchars($pageTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $escapedHeading = htmlspecialchars($headingText, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $escapedBody    = htmlspecialchars($bodyText, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

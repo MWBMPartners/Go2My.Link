@@ -43,6 +43,7 @@ if (!defined('G2ML_COMPONENT'))
 // The colours that follow the visitor's device (#354, D-079).
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'device_display.php'; // Shared rules.
 
+// The site name comes from the settings once the page set-up has loaded them; before that a fixed name is used.
 if (function_exists('getSetting'))
 {
     $siteName = getSetting('site.name', 'Lnks.Page');
@@ -52,6 +53,7 @@ else
     $siteName = 'Lnks.Page';
 }
 
+// The wording comes from the translation function once it exists; before that fixed English wording is used.
 if (function_exists('__'))
 {
     $errorTitle   = __('error.403_title');
@@ -122,9 +124,9 @@ else
 <body>
     <main class="lp-error-container">
         <p class="lp-error-code" aria-hidden="true">403</p>
-        <h1 class="lp-error-message"><?php echo htmlspecialchars($errorMessage, ENT_QUOTES, 'UTF-8'); ?></h1>
+        <h1 class="lp-error-message"><?php echo htmlspecialchars($errorMessage, ENT_QUOTES, 'UTF-8'); // The message is escaped so it is safe inside HTML. ?></h1>
         <a class="lp-error-cta" href="https://go2my.link">
-            <?php echo htmlspecialchars($backHomeLabel, ENT_QUOTES, 'UTF-8'); ?>
+            <?php echo htmlspecialchars($backHomeLabel, ENT_QUOTES, 'UTF-8'); // The link text is escaped so it is safe inside HTML. ?>
         </a>
     </main>
 </body>

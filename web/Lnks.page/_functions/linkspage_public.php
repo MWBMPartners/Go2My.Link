@@ -47,7 +47,16 @@
 // ============================================================================
 // Compares the real resolved paths, not just the file names (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -55,43 +64,51 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
-// ============================================================================
-// 🔞 g2ml_linkspageApplyAgeGate
-// ============================================================================
-// Whole-page gating (C.5, #50): if ANY active item on the page is flagged
-// requiresAgeGate = 1, the visitor sees a good-faith confirmation step instead
-// of the page until their browser carries a valid signed g2ml_agegate cookie
-// for the address they are on. See g2ml_linkspageHasAgeGatedItems()'s
-// docblock (linkspage_resolver.php) for why the whole page is gated.
-//
-// Both cookies involved (the session that holds the form token, and the
-// confirmation) are set without a wider Domain on lnks.page and on a
-// partner's domain, so the browser keeps them for that address only. A visitor
-// therefore confirms once on each address.
-//
-// Never calls exit; the caller stops unless the answer is 'open'.
-//
-// @param  array  $pageModel      A resolved page model.
-// @param  string $slug           The page's name: used in the form token's name
-//                                and in the log.
-// @param  string $selfPath       The path on THIS address that shows the page:
-//                                where the form is sent, and where the visitor
-//                                goes afterwards. Set by our code, never taken
-//                                from the request as it stands.
-// @param  string $requestMethod  'GET', 'POST', ...
-// @return string  'open'         — nothing to confirm; show the page.
-//                 'interstitial' — the confirmation step has been echoed.
-//                 'redirected'   — a confirmation was submitted; a redirect to
-//                                  $selfPath has been sent.
-// ============================================================================
+/**
+ * ============================================================================
+ * 🔞 g2ml_linkspageApplyAgeGate
+ * ============================================================================
+ * Whole-page gating (C.5, #50): if ANY active item on the page is flagged
+ * requiresAgeGate = 1, the visitor sees a good-faith confirmation step instead
+ * of the page until their browser carries a valid signed g2ml_agegate cookie
+ * for the address they are on. See g2ml_linkspageHasAgeGatedItems()'s
+ * docblock (linkspage_resolver.php) for why the whole page is gated.
+ *
+ * Both cookies involved (the session that holds the form token, and the
+ * confirmation) are set without a wider Domain on lnks.page and on a
+ * partner's domain, so the browser keeps them for that address only. A visitor
+ * therefore confirms once on each address.
+ *
+ * Never calls exit; the caller stops unless the answer is 'open'.
+ *
+ * @param  array  $pageModel      A resolved page model.
+ * @param  string $slug           The page's name: used in the form token's name
+ *                                and in the log.
+ * @param  string $selfPath       The path on THIS address that shows the page:
+ *                                where the form is sent, and where the visitor
+ *                                goes afterwards. Set by our code, never taken
+ *                                from the request as it stands.
+ * @param  string $requestMethod  'GET', 'POST', ...
+ * @return string  'open'         — nothing to confirm; show the page.
+ *                 'interstitial' — the confirmation step has been echoed.
+ *                 'redirected'   — a confirmation was submitted; a redirect to
+ *                                  $selfPath has been sent.
+ * ============================================================================
+ */
 function g2ml_linkspageApplyAgeGate(array $pageModel, string $slug, string $selfPath, string $requestMethod): string
 {
+    // A page with no age-gated item needs no confirmation step, so it is shown straight away.
     if (g2ml_linkspageHasAgeGatedItems($pageModel['items']) !== true)
     {
         return 'open';
     }
 
-    $pageUID = $pageModel['page']['pageUID'] ?? null;
+    // The page's identifier goes into the activity log; it stays null when the model has none.
+    $pageUID = null; // Default when the model carries no page identifier.
+    if (isset($pageModel['page']['pageUID'])) // The model has one.
+    {
+        $pageUID = $pageModel['page']['pageUID']; // Use it for the log entries below.
+    }
 
     // Handle the Confirm form submission FIRST (Post/Redirect/Get): a
     // same-origin POST, protected by the session-backed CSRF token.
@@ -105,16 +122,19 @@ function g2ml_linkspageApplyAgeGate(array $pageModel, string $slug, string $self
             $submittedCSRFToken = $_POST['_csrf_token'];
         }
 
+        // A good token means the visitor really pressed Confirm on our form: remember it and log it.
         if (g2ml_validateCSRFToken($submittedCSRFToken, 'linkspage_agegate_confirm_' . $slug))
         {
-            g2ml_ageGateSetConfirmedCookie();
+            g2ml_ageGateSetConfirmedCookie(); // Send the signed confirmation cookie.
 
+            // Record that the visitor confirmed they are old enough.
             logActivity('linkspage_agegate', 'confirmed', 200, [
                 'logData' => ['slug' => $slug, 'pageUID' => $pageUID],
             ]);
         }
         else
         {
+            // The token was missing or wrong: no cookie is set; record the refusal.
             logActivity('linkspage_agegate', 'invalid_csrf', 403, [
                 'logData' => ['slug' => $slug],
             ]);
@@ -125,17 +145,20 @@ function g2ml_linkspageApplyAgeGate(array $pageModel, string $slug, string $self
         // is decided only by the cookie on the next request.
         if (!headers_sent())
         {
-            header('Location: ' . $selfPath);
+            header('Location: ' . $selfPath); // Send the visitor back to the page with a GET request.
         }
 
+        // Tell the caller a redirect has been sent, so it stops.
         return 'redirected';
     }
 
+    // A visitor who already holds a valid confirmation cookie goes straight to the page.
     if (g2ml_ageGateHasValidCookie())
     {
         return 'open';
     }
 
+    // No valid cookie: record that the confirmation step is being shown, then show it.
     logActivity('linkspage_view', 'age_gate_shown', 200, [
         'logData' => ['slug' => $slug, 'pageUID' => $pageUID],
     ]);

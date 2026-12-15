@@ -50,6 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   completely (D-053, D-156): no `??` (8 gone) and a comment on every group of lines (103 added). The behaviour is
   meant to be exactly the same; the pages were rendered before and after for 41 situations and the output matched
   byte for byte. The saved house-style list went down from 14,886 to 14,775.
+- 🔄 Piece 7b: the public Lnks.Page code (`linkspage_public.php`, `linkspage_renderer.php`, `linkspage_resolver.php`,
+  and the pages `index.php`, `403.php`, `404.php`, `500.php`) now follows the house style completely (D-053, D-156): no
+  `??` (25 gone), a comment above the one function that lacked it (1), and a comment on every group of lines (204 added,
+  including the blocks of page HTML). The saved house-style list went down from 14,886 to 14,656. The pages a visitor
+  sees are meant to be exactly the same: 86 test requests (home page, error pages, a page with and without links, the
+  age check, custom HTML) gave byte-for-byte the same output before and after.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

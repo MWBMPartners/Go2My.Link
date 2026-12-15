@@ -71,6 +71,7 @@ if (function_exists('header_remove'))
 // 📦 Step 1: Load Component Auth Credentials
 // ============================================================================
 
+// The path of this component's own credentials file.
 $componentAuthPath = dirname(__DIR__)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
@@ -89,6 +90,7 @@ else
 // 🏷️ Step 2: Define Component Constants
 // ============================================================================
 
+// Name this component: C, LinksPage, on lnks.page.
 define('G2ML_COMPONENT',        'C');
 define('G2ML_COMPONENT_NAME',   'LinksPage');
 define('G2ML_COMPONENT_DOMAIN', 'lnks.page');
@@ -124,8 +126,17 @@ require_once G2ML_ROOT
 // ?slug= requests) falls straight through to Step 4 below untouched.
 // ============================================================================
 
-$httpErrorCode = $_GET['http_error'] ?? '';
+// The error code the web server passed on, if there is one.
+if (isset($_GET['http_error'])) // An error code is in the address.
+{
+    $httpErrorCode = $_GET['http_error']; // Use it.
+}
+else // None, or null.
+{
+    $httpErrorCode = ''; // Treat it as no error code.
+}
 
+// Only the three known error codes are served here; anything else carries on below.
 if ($httpErrorCode === '403' || $httpErrorCode === '404' || $httpErrorCode === '500')
 {
     if ($httpErrorCode === '403')
@@ -144,6 +155,7 @@ if ($httpErrorCode === '403' || $httpErrorCode === '404' || $httpErrorCode === '
         require __DIR__ . DIRECTORY_SEPARATOR . '404.php';
     }
 
+    // Stop here: the branded error page is the whole answer.
     exit;
 }
 
@@ -151,6 +163,7 @@ if ($httpErrorCode === '403' || $httpErrorCode === '404' || $httpErrorCode === '
 // 📦 Step 4: Load Component C Function Files
 // ============================================================================
 
+// The folder that holds this component's own function files.
 $componentFunctionsDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions';
 
 // The colours that follow the visitor's device (#354, D-079).
@@ -169,8 +182,17 @@ require_once $componentFunctionsDir
 // 📋 Step 5: Read & Trim the Slug
 // ============================================================================
 
-$slug = $_GET['slug'] ?? '';
+// The page name from the address, taken as empty text when there is none.
+if (isset($_GET['slug'])) // A name is in the address.
+{
+    $slug = $_GET['slug']; // Use it.
+}
+else // None, or null.
+{
+    $slug = ''; // Treat it as no name.
+}
 
+// A list in the address instead of text is treated as no name.
 if (!is_string($slug))
 {
     $slug = '';
@@ -194,6 +216,7 @@ $slug = rtrim(trim($slug), '/');
 // script there is no theme switch: dark mode follows the visitor's device.
 // ============================================================================
 
+// With no name, show the Lnks.Page home page below and stop.
 if ($slug === '')
 {
     $lpHeading = g2ml_linkspageTranslate(
@@ -265,6 +288,7 @@ if ($slug === '')
         'Visit Go2My.Link'
     );
 
+    // The page's language comes from the locale function when it is loaded; otherwise British English is used.
     $lpLocale = 'en-GB';
 
     if (function_exists('getLocale'))
@@ -366,12 +390,12 @@ if ($slug === '')
     </head>
     <body>
         <main class="lp-home-container">
-            <h1 class="lp-home-title"><?php echo g2ml_linkspageEscape($lpHeading); ?></h1>
+            <h1 class="lp-home-title"><?php echo g2ml_linkspageEscape($lpHeading); // The heading, escaped for HTML. ?></h1>
             <p class="lp-home-subtitle"><?php echo g2ml_linkspageEscape($lpSubtitle); ?></p>
             <p class="lp-home-message"><?php echo g2ml_linkspageEscape($lpIntro); ?></p>
 
             <section aria-labelledby="lp-home-features-heading">
-                <h2 class="lp-home-heading" id="lp-home-features-heading"><?php echo g2ml_linkspageEscape($lpFeaturesHeading); ?></h2>
+                <h2 class="lp-home-heading" id="lp-home-features-heading"><?php echo g2ml_linkspageEscape($lpFeaturesHeading); // The heading, escaped for HTML. ?></h2>
                 <ul class="lp-home-features">
                     <li><?php echo g2ml_linkspageEscape($lpFeatureAddress); ?></li>
                     <li><?php echo g2ml_linkspageEscape($lpFeatureLinks); ?></li>
@@ -383,7 +407,7 @@ if ($slug === '')
             </section>
 
             <section aria-labelledby="lp-home-start-heading">
-                <h2 class="lp-home-heading" id="lp-home-start-heading"><?php echo g2ml_linkspageEscape($lpStartHeading); ?></h2>
+                <h2 class="lp-home-heading" id="lp-home-start-heading"><?php echo g2ml_linkspageEscape($lpStartHeading); // The heading, escaped for HTML. ?></h2>
                 <p class="lp-home-message"><?php echo g2ml_linkspageEscape($lpStartText); ?></p>
                 <p><a class="lp-home-cta" href="<?php echo g2ml_currentSiteURL('main', '/register'); ?>"><?php echo g2ml_linkspageEscape($lpRegisterLabel); ?></a></p>
                 <p><a class="lp-home-link" href="<?php echo g2ml_currentSiteURL('admin', '/linkspage'); ?>"><?php echo g2ml_linkspageEscape($lpDashboardLabel); ?></a></p>
@@ -400,12 +424,14 @@ if ($slug === '')
 // 🔤 Step 7: Validate the Slug Shape BEFORE Touching the Database
 // ============================================================================
 
+// A name of the wrong shape is logged and answered as not found, without any database lookup.
 if (!g2ml_linkspageIsValidSlug($slug))
 {
     logActivity('linkspage_view', 'invalid_slug', 404, [
         'logData' => ['slug' => $slug],
     ]);
 
+    // Answer 404 with the branded page and stop.
     http_response_code(404);
     require __DIR__ . DIRECTORY_SEPARATOR . '404.php';
     exit;
@@ -415,14 +441,17 @@ if (!g2ml_linkspageIsValidSlug($slug))
 // 📞 Step 8: Resolve the Slug
 // ============================================================================
 
+// Look the page up by its name.
 $pageModel = g2ml_resolveLinksPage($slug);
 
+// No such visible page: log it and answer not found.
 if ($pageModel === null)
 {
     logActivity('linkspage_view', 'not_found', 404, [
         'logData' => ['slug' => $slug],
     ]);
 
+    // Answer 404 with the branded page and stop.
     http_response_code(404);
     require __DIR__ . DIRECTORY_SEPARATOR . '404.php';
     exit;
@@ -436,13 +465,25 @@ if ($pageModel === null)
 // other than 'open' means the answer to this request has already been sent.
 // ============================================================================
 
+// The request method, taken as GET when the web server did not report one.
+if (isset($_SERVER['REQUEST_METHOD'])) // The web server reported a method.
+{
+    $g2mlRequestMethod = $_SERVER['REQUEST_METHOD']; // Use it.
+}
+else // Not reported, or null.
+{
+    $g2mlRequestMethod = 'GET'; // Treat it as a plain page request.
+}
+
+// Run the age check; anything it answers itself is already sent.
 $ageGateOutcome = g2ml_linkspageApplyAgeGate(
     $pageModel,
     $slug,
     '/' . rawurlencode($slug),
-    $_SERVER['REQUEST_METHOD'] ?? 'GET'
+    $g2mlRequestMethod // The request method worked out just above.
 );
 
+// Anything other than 'open' means the age check has already answered: stop.
 if ($ageGateOutcome !== 'open')
 {
     exit;
@@ -452,18 +493,31 @@ if ($ageGateOutcome !== 'open')
 // ✅ Step 9: Render the Resolved Page
 // ============================================================================
 
+// The organisation handle for the log stays null unless the page has one as text.
 $pageOrgHandle = null;
 
+// Take it only when it is text.
 if (isset($pageModel['page']['orgHandle']) && is_string($pageModel['page']['orgHandle']))
 {
     $pageOrgHandle = $pageModel['page']['orgHandle'];
 }
 
+// The page's number for the log stays null unless the page has one.
+if (isset($pageModel['page']['pageUID'])) // The page entry has a number.
+{
+    $pageLogUID = $pageModel['page']['pageUID']; // Use it.
+}
+else // No number, or it is null.
+{
+    $pageLogUID = null; // Log null.
+}
+
+// Log the successful view.
 logActivity('linkspage_view', 'success', 200, [
     'orgHandle' => $pageOrgHandle,
     'logData'   => [
         'slug'    => $slug,
-        'pageUID' => $pageModel['page']['pageUID'] ?? null,
+        'pageUID' => $pageLogUID, // The page's number, or null.
     ],
 ]);
 

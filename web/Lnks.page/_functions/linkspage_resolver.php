@@ -131,7 +131,16 @@ declare(strict_types=1);
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -252,16 +261,19 @@ function g2ml_linkspageIsValidSlug(string $slug): bool
         return false;
     }
 
+    // A slug with anything but letters, digits, underscores and hyphens, or longer than 100 characters, is refused.
     if (preg_match('/^[A-Za-z0-9_-]{1,100}$/', $slug) !== 1)
     {
         return false;
     }
 
+    // A leading underscore is refused: every blocked private folder starts with one.
     if (str_starts_with($slug, '_'))
     {
         return false;
     }
 
+    // A reserved word is refused, whatever its capital letters.
     if (in_array(strtolower($slug), G2ML_LINKSPAGE_RESOLVER_RESERVED_SLUGS, true))
     {
         return false;
@@ -291,6 +303,7 @@ function g2ml_linkspageDefaultTemplateSlug(): string
     {
         $configured = getSetting('linkspage.default_template', 'default');
 
+        // Use the setting only when it is text with something other than blank characters in it; trim() removes those blanks from both ends.
         if (is_string($configured) && trim($configured) !== '')
         {
             return trim($configured);
@@ -321,6 +334,7 @@ function g2ml_linkspageLoadSystemTemplate(int $templateUID): ?array
         return _g2ml_linkspageTestCopyTemplate('templateUID', (string) $templateUID); // From this copy's view.
     }
 
+    // Read the one active system template with this number.
     $row = dbSelectOne(
         "SELECT templateUID, templateSlug, templateName, templateHTML, templateCSS
          FROM tblLinksPageTemplates
@@ -330,6 +344,7 @@ function g2ml_linkspageLoadSystemTemplate(int $templateUID): ?array
         [$templateUID]
     );
 
+    // No row or a database failure: there is no such template.
     if ($row === null || $row === false)
     {
         return null;
@@ -389,6 +404,7 @@ function g2ml_linkspageLoadDefaultSystemTemplate(): ?array
         return $chosen; // May still be null.
     }
 
+    // Look for the active system template that has the configured default name.
     $row = dbSelectOne(
         "SELECT templateUID, templateSlug, templateName, templateHTML, templateCSS
          FROM tblLinksPageTemplates
@@ -398,11 +414,13 @@ function g2ml_linkspageLoadDefaultSystemTemplate(): ?array
         [$defaultSlug]
     );
 
+    // A row came back: use it.
     if ($row !== null && $row !== false)
     {
         return $row;
     }
 
+    // The default name matched nothing: take the first active system template in sort order instead.
     $fallbackRows = dbSelect(
         "SELECT templateUID, templateSlug, templateName, templateHTML, templateCSS
          FROM tblLinksPageTemplates
@@ -411,6 +429,7 @@ function g2ml_linkspageLoadDefaultSystemTemplate(): ?array
          LIMIT 1"
     );
 
+    // A database failure or no active system template at all: there is nothing to return.
     if ($fallbackRows === false || count($fallbackRows) === 0)
     {
         return null;
@@ -438,8 +457,10 @@ function g2ml_linkspageServiceEnabled(): bool
         return true;
     }
 
+    // Read the switch; the service counts as on unless the setting says off.
     $serviceEnabled = getSetting('linkspage.enabled', true);
 
+    // The setting is false, the text '0' or the number 0: the service is switched off.
     if ($serviceEnabled === false || $serviceEnabled === '0' || $serviceEnabled === 0)
     {
         return false;
@@ -472,24 +493,29 @@ function g2ml_linkspageLoadCustomHtmlForPage(int $pageUID): ?array
         return null;
     }
 
+    // Read the stored custom HTML and CSS for this page.
     $row = dbSelectOne(
         "SELECT customHTML, customCSS FROM tblLinksPages WHERE pageUID = ? LIMIT 1",
         'i',
         [$pageUID]
     );
 
+    // No row or a database failure: there is nothing to attach.
     if ($row === null || $row === false)
     {
         return null;
     }
 
+    // The custom HTML is missing, is not text, or holds only blank characters: nothing usable.
     if (!isset($row['customHTML']) || !is_string($row['customHTML']) || trim($row['customHTML']) === '')
     {
         return null;
     }
 
+    // The CSS is optional, so it stays null unless the row holds it as text.
     $customCSS = null;
 
+    // Keep the stored CSS only when it is text.
     if (isset($row['customCSS']) && is_string($row['customCSS']))
     {
         $customCSS = $row['customCSS'];
@@ -513,8 +539,17 @@ function g2ml_linkspageLoadCustomHtmlForPage(int $pageUID): ?array
  */
 function _g2ml_linkspageMaybeAttachCustomHtml(array $pageModel): array
 {
-    $page = $pageModel['page'] ?? [];
+    // The page entry of the model; an empty list when the model has none.
+    if (isset($pageModel['page'])) // The model has a page entry.
+    {
+        $page = $pageModel['page']; // Use it.
+    }
+    else // No page entry, or it is null.
+    {
+        $page = []; // Start from an empty list.
+    }
 
+    // A page entry that is not a list of values cannot be used, so the model is left as it is.
     if (!is_array($page))
     {
         return $pageModel;
@@ -529,32 +564,40 @@ function _g2ml_linkspageMaybeAttachCustomHtml(array $pageModel): array
         return $pageModel;
     }
 
+    // The organisation's handle stays null unless the page has one as text.
     $orgHandle = null;
 
+    // Take the handle only when it is text.
     if (isset($page['orgHandle']) && is_string($page['orgHandle']))
     {
         $orgHandle = $page['orgHandle'];
     }
 
+    // An organisation that is not allowed custom HTML keeps the system template.
     if (!g2ml_linkspageCustomHtmlAllowedForOrg($orgHandle))
     {
         return $pageModel;
     }
 
+    // The page number is 0 unless the page entry has one.
     $pageUID = 0;
 
+    // The page entry has a number: use it as a whole number.
     if (isset($page['pageUID']))
     {
         $pageUID = (int) $page['pageUID'];
     }
 
+    // Read the stored custom HTML and CSS for this page.
     $custom = g2ml_linkspageLoadCustomHtmlForPage($pageUID);
 
+    // Nothing usable is stored: leave the model as it is.
     if ($custom === null)
     {
         return $pageModel;
     }
 
+    // Put the custom HTML and CSS on the page entry, then put the entry back in the model.
     $page['customHTML']    = $custom['customHTML'];
     $page['customCSS']     = $custom['customCSS'];
     $pageModel['page']     = $page;
@@ -596,6 +639,7 @@ function _g2ml_linkspageBuildPublicModelFromRow(array $pageRow): ?array
         $templateRow = g2ml_linkspageLoadSystemTemplate((int) $pageRow['templateUID']);
     }
 
+    // The page's own template did not load, or it has none: use the configured default.
     if ($templateRow === null)
     {
         $templateRow = g2ml_linkspageLoadDefaultSystemTemplate();
@@ -607,10 +651,19 @@ function _g2ml_linkspageBuildPublicModelFromRow(array $pageRow): ?array
         // with an empty/deactivated tblLinksPageTemplates) — the page cannot
         // be rendered safely, so treat it as not-found rather than emitting
         // a broken/empty page.
-        g2ml_serverLog('[Go2My.Link] ERROR: _g2ml_linkspageBuildPublicModelFromRow — no active system template available for pageUID: ' . (string) ($pageRow['pageUID'] ?? '?'));
+        if (isset($pageRow['pageUID'])) // The row has a page number.
+        {
+            $logPageUID = (string) $pageRow['pageUID']; // Name it in the log line.
+        }
+        else // No page number on the row, or it is null.
+        {
+            $logPageUID = '?'; // Show a question mark instead.
+        }
+        g2ml_serverLog('[Go2My.Link] ERROR: _g2ml_linkspageBuildPublicModelFromRow — no active system template available for pageUID: ' . $logPageUID); // Log the failure.
         return null;
     }
 
+    // Read the page's active links in display order.
     $itemRows = dbSelect(
         "SELECT itemUID, itemTitle, itemURL, itemDescription, itemIcon, faviconCacheURL, requiresAgeGate
          FROM tblLinksPageItems
@@ -620,11 +673,13 @@ function _g2ml_linkspageBuildPublicModelFromRow(array $pageRow): ?array
         [(int) $pageRow['pageUID']]
     );
 
+    // A database failure is treated as a page with no links.
     if ($itemRows === false)
     {
         $itemRows = [];
     }
 
+    // Put the page, its template and its links together as the model the renderer expects.
     $model = [
         'page'     => $pageRow,
         'template' => $templateRow,
@@ -659,6 +714,7 @@ function g2ml_resolveLinksPage(string $slug): ?array
         return null;
     }
 
+    // A switched-off service answers as not found.
     if (!g2ml_linkspageServiceEnabled())
     {
         return null;
@@ -676,6 +732,7 @@ function g2ml_resolveLinksPage(string $slug): ?array
         [$slug]
     );
 
+    // No row or a database failure: the page is not found.
     if ($pageRow === null || $pageRow === false)
     {
         return null;
@@ -722,6 +779,7 @@ function g2ml_resolveLinksPageByUID(int $pageUID): ?array
         return null;
     }
 
+    // A switched-off service answers as not found.
     if (!g2ml_linkspageServiceEnabled())
     {
         return null;
@@ -739,6 +797,7 @@ function g2ml_resolveLinksPageByUID(int $pageUID): ?array
         [$pageUID]
     );
 
+    // No row or a database failure: the page is not found.
     if ($pageRow === null || $pageRow === false)
     {
         return null;
@@ -799,14 +858,24 @@ function g2ml_linkspageBuildOwnerPreviewModel(array $pageRow, array $itemRows): 
         $templateRow = g2ml_linkspageLoadSystemTemplate((int) $pageRow['templateUID']);
     }
 
+    // The page's own template did not load, or it has none: use the configured default.
     if ($templateRow === null)
     {
         $templateRow = g2ml_linkspageLoadDefaultSystemTemplate();
     }
 
+    // Not even a default template exists: the preview cannot be built.
     if ($templateRow === null)
     {
-        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_linkspageBuildOwnerPreviewModel — no active system template available for pageUID: ' . (string) ($pageRow['pageUID'] ?? '?'));
+        if (isset($pageRow['pageUID'])) // The row has a page number.
+        {
+            $logPageUID = (string) $pageRow['pageUID']; // Name it in the log line.
+        }
+        else // No page number on the row, or it is null.
+        {
+            $logPageUID = '?'; // Show a question mark instead.
+        }
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_linkspageBuildOwnerPreviewModel — no active system template available for pageUID: ' . $logPageUID); // Log the failure.
         return null;
     }
 
@@ -817,18 +886,22 @@ function g2ml_linkspageBuildOwnerPreviewModel(array $pageRow, array $itemRows): 
     // what the PUBLIC resolver would do. Only keep custom HTML when permitted.
     $customAllowed = false;
 
+    // The permission check exists only when the sanitiser file has been loaded; without it custom HTML is not allowed.
     if (function_exists('g2ml_linkspageCustomHtmlAllowedForOrg'))
     {
         $previewOrgHandle = null;
 
+        // The organisation's handle counts only when it is text.
         if (isset($pageRow['orgHandle']) && is_string($pageRow['orgHandle']))
         {
             $previewOrgHandle = $pageRow['orgHandle'];
         }
 
+        // Ask whether this organisation may use custom HTML.
         $customAllowed = g2ml_linkspageCustomHtmlAllowedForOrg($previewOrgHandle);
     }
 
+    // Not allowed: remove any stored custom HTML and CSS so the preview matches the public page.
     if ($customAllowed !== true)
     {
         unset($pageRow['customHTML']);
@@ -876,6 +949,7 @@ function g2ml_linkspageHasAgeGatedItems(array $items): bool
             continue;
         }
 
+        // A link flagged as age-gated means the whole page is gated.
         if (isset($item['requiresAgeGate']) && (int) $item['requiresAgeGate'] === 1)
         {
             return true;
