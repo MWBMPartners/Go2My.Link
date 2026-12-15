@@ -605,7 +605,7 @@ $editLink = static function (string $linkKind, string $linkKey) use ($viewQuery)
 // The rows this copy keeps that change nothing, for one kind.
 $unusedList = static function (string $listKind) use ($unusedRows, $followForm): void
 {
-    if (!isset($unusedRows[$listKind]) || count($unusedRows[$listKind]) === 0) // None.
+    if (!isset($unusedRows[$listKind])) // None (a kind is only listed once a row is added to it).
     {
         return; // Nothing to print.
     }
@@ -691,7 +691,7 @@ $fieldBox = static function (string $column, string $type, string $value, bool $
 // The text a box starts with: what was typed, else this copy's value.
 $boxValue = static function (string $column, string $type, mixed $copyValue) use (&$typedValues): string
 {
-    if (is_array($typedValues) && isset($typedValues[$column]) && is_string($typedValues[$column])) // Typed before a refusal.
+    if (is_array($typedValues) && isset($typedValues[$column])) // Typed before a refusal (every typed value is text).
     {
         return $typedValues[$column]; // As typed.
     }
@@ -834,7 +834,7 @@ $sectionIDs = ['setting' => 'tc-setting', 'wording' => 'tc-wording', 'plan' => '
             $editFormOpen('setting', $editSetting['key'], g2ml_words('test_copy_manage.edit_heading', 'Change {item}', ['item' => $editSetting['settingID']]), 'save'); // The start.
             $settingTyped = ''; // The box's text.
 
-            if (is_array($typedValues) && isset($typedValues['settingValue']) && is_string($typedValues['settingValue'])) // Typed before a refusal.
+            if (is_array($typedValues) && isset($typedValues['settingValue'])) // Typed before a refusal (every typed value is text).
             {
                 $settingTyped = $typedValues['settingValue']; // As typed.
             }
@@ -1062,7 +1062,7 @@ $sectionIDs = ['setting' => 'tc-setting', 'wording' => 'tc-wording', 'plan' => '
                 $addLocale = $addTyped['wording_locale']; // The language.
                 $addKey    = $addTyped['wording_key']; // The key.
 
-                if (is_array($typedValues) && isset($typedValues['translationValue']) && is_string($typedValues['translationValue'])) // The words.
+                if (is_array($typedValues) && isset($typedValues['translationValue'])) // The words (every typed value is text).
                 {
                     $addWords = $typedValues['translationValue']; // As typed.
                 }

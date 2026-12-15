@@ -99,7 +99,7 @@ $sayPlain = function (string $key, string $english, array $replacements = array(
 $pageTitle = $sayPlain('updates.title', 'Updates'); // The tab title.
 $pageDesc  = $sayPlain('updates.description', 'Staff only: the version this copy runs, whether a newer release is waiting, and the buttons to prepare, install or go back.'); // The page description.
 
-$copyRoot = G2ML_ROOT; // This copy's top folder.
+$copyRoot = constant('G2ML_ROOT'); // This copy's top folder (set by page_init.php, which the dashboard always loads first).
 $userUID  = 0; // Who is acting.
 
 if (isset($_SESSION['user_uid'])) // The session holds a number.

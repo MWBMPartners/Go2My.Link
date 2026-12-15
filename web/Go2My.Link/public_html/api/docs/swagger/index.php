@@ -113,7 +113,7 @@ require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
 require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'api_docs_display.php'; // Reads the choice.
 ?>
 <!DOCTYPE html>
-<html lang="en-GB" dir="ltr"<?php echo $g2mlThemeAttribute; ?>>
+<html lang="en-GB" dir="ltr"<?php echo $GLOBALS['g2mlThemeAttribute']; // Made by api_docs_display.php; read from the page's own variables because the checker cannot follow that include. ?>>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">

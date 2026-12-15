@@ -410,7 +410,7 @@ function g2ml_requestDataExport(int $userUID): array
         $stmt->close();
 
         // Send email notification
-        if (function_exists('g2ml_sendEmail') && $userData['profile'] !== null)
+        if (function_exists('g2ml_sendEmail')) // The profile is always an array by now: it was merged with the terms answer above.
         {
             $email = $userData['profile']['email'];
             if (isset($userData['profile']['displayName'])) // The person has a display name.
@@ -1880,7 +1880,7 @@ function g2ml_orgChoicePendingSummary(array $request, ?string $currentOrgHandle)
     // Left organisations listed for removal.
     $leftList = [];
     // Whether the stored answer was given by the person (silence has no answer time, D-116).
-    $answered = (isset($request['orgChoiceAnsweredAt']) && $request['orgChoiceAnsweredAt'] !== null);
+    $answered = isset($request['orgChoiceAnsweredAt']); // isset is false for null, so a set time is a real answer.
 
     // Only real answers count.
     if (isset($request['orgChoice']) && g2ml_isValidOrgChoice((string) $request['orgChoice']))
@@ -4767,14 +4767,14 @@ function g2ml_orgChoiceIsOutOfDate(array $row, string $currentOrgHandle, bool $o
     }
 
     // A stored answer.
-    if (isset($row['orgChoice']) && $row['orgChoice'] !== null)
+    if (isset($row['orgChoice'])) // isset is false for null, so this means a stored answer.
     {
         // Out of date unless it applies here.
         return (g2ml_orgChoiceAppliesTo((string) $row['orgChoice'], $recordedOrgHandle, $currentOrgHandle) === null);
     }
 
     // A waiting question.
-    if ((isset($row['orgChoiceTokenHash']) && $row['orgChoiceTokenHash'] !== null) || (isset($row['orgChoiceDeadline']) && $row['orgChoiceDeadline'] !== null))
+    if (isset($row['orgChoiceTokenHash']) || isset($row['orgChoiceDeadline'])) // isset is false for null, so either one means a question is waiting.
     {
         // Only once migration 059 has run.
         return ($orgColumnExists && !g2ml_orgHandlesMatch($recordedOrgHandle, $currentOrgHandle));

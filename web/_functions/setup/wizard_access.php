@@ -1867,7 +1867,7 @@ function g2ml_wizardOriginOk(array $server): bool
 
     $origin = parse_url($server['HTTP_ORIGIN']); // Its parts.
 
-    if (!is_array($origin) || !isset($origin['host']) || !is_string($origin['host'])) // Not an address ("null" from a sandbox, for example).
+    if (!is_array($origin) || !isset($origin['host'])) // Not an address ("null" from a sandbox, for example).
     {
         return false; // Refused.
     }

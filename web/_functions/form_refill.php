@@ -413,8 +413,8 @@ function g2ml_formSafeValues(array $posted, array $allowedNames): array
     // Each field the page asked for, up to the limit.
     foreach (array_slice($allowedNames, 0, G2ML_FORM_REFILL_MAX_FIELDS) as $name)
     {
-        // Secret fields and fields that were not sent are skipped.
-        if (!is_string($name) || g2ml_formFieldIsSecret($name) || !array_key_exists($name, $posted))
+        // Secret fields and fields that were not sent are skipped (every name is text, by the parameter's type).
+        if (g2ml_formFieldIsSecret($name) || !array_key_exists($name, $posted))
         {
             continue;
         }

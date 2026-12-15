@@ -1961,13 +1961,13 @@ function g2ml_oldSourceSystemCaLocations(array $extraFiles = []): array
     $found = openssl_get_cert_locations();
 
     // Add the certificate file that OpenSSL knows about by default.
-    if (isset($found['default_cert_file']) && is_string($found['default_cert_file']))
+    if (isset($found['default_cert_file'])) // Known to OpenSSL (it is always text when present).
     {
         $files[] = $found['default_cert_file'];
     }
 
     // Add the certificate folder that OpenSSL knows about by default.
-    if (isset($found['default_cert_dir']) && is_string($found['default_cert_dir']))
+    if (isset($found['default_cert_dir'])) // Known to OpenSSL (it is always text when present).
     {
         $dirs[] = $found['default_cert_dir'];
     }
@@ -2122,7 +2122,7 @@ function g2ml_oldSourceOpenEncrypted(string $host, int $port, string $user, #[\S
     {
         $link->options(MYSQLI_OPT_CONNECT_TIMEOUT, G2ML_OLD_SOURCE_CONNECT_SECONDS);
         $link->options(MYSQLI_OPT_READ_TIMEOUT, G2ML_OLD_SOURCE_READ_SECONDS);
-        $link->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, true);
+        $link->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, 1); // Check the certificate: the driver takes a number, 1 for yes (what true meant here).
 
         // Tell the connection how to check the certificate.
         $problem = g2ml_oldSourceApplyVerify($link, $caFile);
@@ -2267,7 +2267,7 @@ function g2ml_oldSourceConnectNow(array $settings, #[\SensitiveParameter] string
         // When the certificate is to be checked, say so and tell the connection which authorities to trust.
         if ($encryption === G2ML_OLD_SOURCE_ENCRYPTION_VERIFY)
         {
-            $link->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, true);
+            $link->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, 1); // Check the certificate: the driver takes a number, 1 for yes (what true meant here).
 
             // The driver checks nothing unless a certificate authority file or
             // folder is set (see g2ml_oldSourceApplyVerify()). If none can be

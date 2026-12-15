@@ -849,6 +849,18 @@ function g2ml_planDecideOne(array $step, array $facts): array
 }
 
 /**
+ * The phase every item starts in, before the dependencies are worked out and
+ * the real phase is written. A function, so the checker knows the value is
+ * changed later (it would otherwise treat the starting word as the only one).
+ *
+ * @return string  'install'.
+ */
+function g2ml_planStartingPhase(): string
+{
+    return 'install'; // The same word as before.
+}
+
+/**
  * Decide every step of a plan: the record and the probes (g2ml_planDecideOne),
  * then the test-copy limit, the maintenance and automatic limits, the
  * dependencies ('after') and the phases. Pure: give it the steps with their
@@ -908,7 +920,7 @@ function g2ml_planDecideItems(array $steps, array $facts): array
             'kind'             => (string) $step['kind'],
             'run'              => (int) $step['run'],
             'phase'            => (string) $step['phase'],
-            'effectivePhase'   => 'install',
+            'effectivePhase'   => g2ml_planStartingPhase(), // Until the phases are settled below.
             'inCurrentPhase'   => false,
             'ledgerState'      => $decision['ledgerState'],
             'action'           => $decision['action'],
@@ -1256,6 +1268,10 @@ function g2ml_planSessionStatements(): array
  * because a step's own SET statements stay on the connection after it (see
  * the header of sql_runner.php). It must never rely on a file to have done it.
  *
+ * It changes the connection, and a step's own statements change it back, so
+ * asking again later is not the same question (the analyser is told so).
+ *
+ * @phpstan-impure
  * @param  mysqli $db An open connection.
  * @return bool       False if any setting was refused: then nothing may run.
  */

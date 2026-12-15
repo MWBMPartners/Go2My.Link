@@ -1784,12 +1784,8 @@ function g2ml_testGateCaptchaDue(): bool
         return false; // No box.
     }
 
-    $threshold = 3; // As on the sign-in page.
-
-    if (function_exists('getSetting')) // Settings are loaded.
-    {
-        $threshold = (int) getSetting('auth.login_captcha_threshold', 3); // The site's own number.
-    }
+    // Settings are loaded: the check above already returned when getSetting is missing.
+    $threshold = (int) getSetting('auth.login_captcha_threshold', 3); // The site's own number; 3 when unset, as on the sign-in page.
 
     if (function_exists('g2ml_loginCaptchaRequired')) // The count is loaded.
     {

@@ -131,6 +131,9 @@ $formZone       = g2ml_userZoneName();
 $formSuccess = !empty($GLOBALS['_g2ml_saved']['saved']);
 // True when a save was refused, so the boxes keep what was typed (#337, WCAG 3.3.7).
 $keepTyped = false; // Nothing to keep.
+// The two date boxes as typed; set from the form whenever a refused save keeps what was typed.
+$startDate = ''; // Empty until typed.
+$endDate   = ''; // Empty until typed.
 // The form's fields that may be put back after a refusal (D-094).
 $refillFields = ['destination_url', 'title', 'notes', 'category_id', 'start_date', 'end_date', 'is_active', 'active_switch_shown', 'date_zone'];
 // True once typed values have been put back in this request.

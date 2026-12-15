@@ -585,7 +585,7 @@ function g2ml_ledgerEnsureTables(mysqli $db): bool
     $path = dirname(__DIR__, 2) . '/_sql/schema/060_upgrade_ledger.sql'; // web/_sql/schema/...
     $read = g2ml_sqlReadFile($path); // The statements.
 
-    if (!isset($read['statements']) || count($read['statements']) === 0)
+    if (count($read['statements']) === 0) // The reader always gives the list, empty when the file is missing.
     {
         return false; // The file is missing or empty.
     }
@@ -1393,6 +1393,10 @@ function g2ml_runLockAcquire(mysqli $db, array $context = array(), bool $takeOve
  * from g2ml_runLockAcquire()) can renew it, and only while it still holds it.
  * Call it every minute or so, and between steps.
  *
+ * The answer can change from one call to the next (another run may take the
+ * lock over), so the analyser is told not to assume it stays the same.
+ *
+ * @phpstan-impure
  * @param  mysqli $db    An open connection.
  * @param  int    $runID The run from g2ml_runLockAcquire().
  * @param  string $token The token from g2ml_runLockAcquire().

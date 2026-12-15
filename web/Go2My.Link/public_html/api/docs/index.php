@@ -80,7 +80,7 @@ $g2mlDocsStyleVersion  = (int) filemtime(__DIR__ . DIRECTORY_SEPARATOR . 'redoc-
 $g2mlDocsScriptVersion = (int) filemtime(__DIR__ . DIRECTORY_SEPARATOR . 'init.js'); // The script.
 ?>
 <!DOCTYPE html>
-<html lang="en-GB"<?php echo $g2mlThemeAttribute; // Fixed values only. ?>>
+<html lang="en-GB"<?php echo $GLOBALS['g2mlThemeAttribute']; // Fixed values only; made by api_docs_display.php, read from the page's own variables because the checker cannot follow that include. ?>>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">

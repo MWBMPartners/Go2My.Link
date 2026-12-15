@@ -2685,7 +2685,7 @@ function g2ml_oldCopyHistoryBatch(mysqli $old, mysqli $new, string $oldDb, strin
 
     if (count($rows) === 0)
     {
-        if ($changedPass && $upTo !== null)
+        if ($changedPass) // The changed-rows pass always has a range here: it was set above.
         {
             // Nothing changed in this range: save that it was looked at and move on.
             $skip = g2ml_oldCopyInTransaction($new, function () use ($new, $tempDb, $table, $upTo): array

@@ -73,3 +73,5 @@ parameters:
         - G2ML_COMPONENT_DOMAIN
         - G2ML_ENVIRONMENT
         - G2ML_DEBUG
+        - G2ML_SETUP_MAX_STEPS # Zero (no limit) unless a test defines it first, so its value is not fixed.
+        - G2ML_ERROR_FORMAT # Each entry point (cron, the three APIs) declares its own kind of failure answer.

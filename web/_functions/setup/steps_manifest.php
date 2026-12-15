@@ -1463,7 +1463,7 @@ function g2ml_stepsReadName(string $text): string
         return '';
     }
 
-    if (isset($matches[2]) && $matches[2] !== '') // A bare name.
+    if (isset($matches[2])) // A bare name (a matched group is never empty here: the pattern needs one or more characters).
     {
         return strtolower($matches[2]);
     }
@@ -1566,7 +1566,7 @@ function g2ml_stepsLastName(string $text): string
         return '';
     }
 
-    if (isset($matches[2]) && $matches[2] !== '') // Bare.
+    if (isset($matches[2])) // Bare (a matched group is never empty here).
     {
         return strtolower($matches[2]);
     }
@@ -1918,7 +1918,7 @@ function g2ml_stepsCleanTableName(string $text): string
     // Read one name, then, while a dot follows, the next one: the last wins.
     while (preg_match('/^\s*(?:`((?:[^`]|``)+)`|([A-Za-z0-9_$]+))\s*/', $rest, $matches) === 1)
     {
-        if (isset($matches[2]) && $matches[2] !== '') // A bare name.
+        if (isset($matches[2])) // A bare name (a matched group is never empty here: the pattern needs one or more characters).
         {
             $name = $matches[2];
         }
@@ -2205,7 +2205,7 @@ function g2ml_stepsScanFile(string $path): array
             $name = g2ml_stepsReadName(substr($keptNames, $match[0][1] + strlen($match[0][0]))); // The routine's name.
             $verb = 'DROP'; // Which of the two it was.
 
-            if (isset($match[1]) && $match[1][0] !== '') // The CREATE group matched.
+            if ($match[1][0] !== '') // The CREATE group matched (group 1 is always listed; it is empty when DROP matched).
             {
                 $verb = 'CREATE';
             }

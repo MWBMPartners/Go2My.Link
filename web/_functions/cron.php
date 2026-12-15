@@ -721,6 +721,10 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
  * must exist and be active. A failed query counts as "no", so a doubt never
  * erases anything.
  *
+ * It reads the database, so asking again later can give a different answer
+ * (the analyser is told so, or it would assume the same answer each time).
+ *
+ * @phpstan-impure
  * @param  int  $actorUID  gdpr.deletion_job_actor_uid, or 0 when unset.
  * @return bool
  */

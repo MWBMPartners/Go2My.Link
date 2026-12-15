@@ -448,8 +448,11 @@ function g2ml_updateAdminSetRoute(string $copyRoot, bool $on, ?callable $saveSet
  * The count of wrong passwords, per account. The file holds numbers and times
  * only, never a password.
  *
+ * The keys are account numbers. PHP turns a key such as "12" into the whole
+ * number 12, so a key is a whole number (or text if it was not a number).
+ *
  * @param  string $copyRoot
- * @return array<string, array{fails: int, until: int, last: int}>
+ * @return array<int|string, array{fails: int, until: int, last: int}>
  */
 function g2ml_updateAdminReauthRead(string $copyRoot): array
 {

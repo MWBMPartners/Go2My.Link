@@ -247,6 +247,10 @@ function g2ml_staffFindLinks(string $code, string $domain = ''): array|false
 /**
  * One link by its row number.
  *
+ * It reads the database, so asking again after a change can give a different
+ * answer (the analyser is told so, or it would assume the same answer each time).
+ *
+ * @phpstan-impure
  * @param  int $urlUID
  * @return array<string, mixed>|null
  */
