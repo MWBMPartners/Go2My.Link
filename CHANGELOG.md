@@ -18,6 +18,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ⚠️ It cannot run until the owner makes the signing key (checklist A85). Rehearsed only with a stand-in for GitHub.
 - ⚠️ Not yet reviewed.
 
+### 📦 Preparing a new copy from a signed release (#384, U6, D-123, D-124, D-139)
+
+- ✨ New `web/_functions/update_stage.php`: downloads the release the daily check found, checks it and prepares a
+  complete, tested copy in a new folder, `_upgrade/staging/<version>-build<N>-<random>/`. Nothing calls it yet
+  (the button is U8), it never switches the live site over (U7), never changes the live site's files and never
+  touches the database.
+- 🔒 The manifest must be the version and build the signed channel list named. The archive comes only from the
+  GitHub host list, never bigger than its signed size, and must match its signed fingerprint; a download cut short
+  carries on later. Unpacking checks every entry before writing anything and refuses links, folders, unlisted or
+  repeated names, names differing only in capitals, `..` and absolute paths, anything outside the release's
+  folders, protected names used as files or as folders, other permissions or sizes than signed, too many entries
+  and files that unpack bigger than they say. Nothing is ever written through a link, and a refused copy is removed.
+- ✨ The unpacked `version.php` must say the signed version and build. The server's own files inside the release's
+  folders (credentials include, certificate checks, `.htpasswd`, error logs, the GeoIP database) are copied in from
+  the live site, which is only read. A test copy gets the hidden-pass rule with a new code: a PHP version of
+  `scripts/test-copy-pass.sh` that a test proves gives the same bytes. A self-test then reads every PHP file as PHP
+  (without running it), checks the required files, the step list and the copied files, and finds anything unexpected.
+- 🔧 `_upgrade/` is now in the upload's "never touch" list as well as never being in a release (`protected_paths.txt`).
+- ⚠️ Not yet reviewed. The real downloader (`g2ml_updateHttpDownload()`) was not run against GitHub; tests use fake
+  fetchers.
+
 ### 📡 Looking for newer releases once a day (#384, U5, D-123, D-139, D-153)
 
 - ✨ New `web/_functions/update_sources.php`: finds out whether a newer signed release exists for this copy.

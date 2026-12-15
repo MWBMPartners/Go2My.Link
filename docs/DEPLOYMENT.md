@@ -958,6 +958,7 @@ Never uploaded and never removed, in every copy:
 | `.g2ml-build` | What arrived: commit, branch and time. The upload removes it first and writes it last, so it is missing after a partly finished upload. The setup wizard shows it (#383) |
 | `.g2ml-static-pass` | A test copy's hidden-pass code (#357); the upload writes a new one for test copies only, before any code, and never removes it |
 | `*.mmdb` | The country database is uploaded on its own, with no removals, and only when a run downloaded it |
+| `_upgrade/` | The update button's work folder: downloaded releases and new copies being prepared (#384, U6). Only the site itself writes there |
 | `.git/`, `.github/`, `.vscode/`, `.idea/`, `.gitignore`, `.gitkeep`, `.gitattributes`, `README.md`, `DEV_NOTES.md`, `CLAUDE.md`, `.DS_Store`, `Thumbs.db` | Repository clutter |
 | `*.env`, `.env.*` | Settings files that usually hold passwords or keys (#384) |
 
@@ -2003,6 +2004,43 @@ downloaded beyond a few small files and nothing is installed (that comes later, 
   1 MB for the API answer or a manifest. Any failure is quiet.
 - **Switching it off.** Put `define('G2ML_UPDATE_CHECK_OFF', true);` in `_auth_keys/auth_creds.php`.
 - **Needs** PHP 8.4 or newer, the `sodium` extension (to check signatures), and curl or `allow_url_fopen`.
+
+#### 📦 Preparing a new copy from a release (#384, U6)
+
+`web/_functions/update_stage.php` takes the release the daily check found and prepares a complete, tested copy of
+it beside the live site. **Nothing calls it yet**: the button and its screen come later (U8), and switching the
+live site over is U7. It never changes the live site's files, never touches the database and never installs
+anything.
+
+- **What it does, in order.** Downloads the release's manifest and signature and checks them, insisting on the
+  version and build the signed channel list named. Downloads the archive to disk (never more than its signed
+  size, only from the GitHub hosts above, also after a redirect) and checks its fingerprint. A download cut short
+  carries on from where it stopped the next time. Unpacks it one file at a time into a **new** folder,
+  `_upgrade/staging/<version>-build<N>-<random>/`, checking every entry first. Checks that the new
+  `version.php` says the signed version and build. Copies the server's own files into it (below). For a test
+  copy, writes the hidden-pass rule into the four `.htaccess` files with a new code, exactly as
+  `scripts/test-copy-pass.sh` does. Then tests the new copy and records it in `_upgrade/staged.json`.
+- **What it refuses in an archive.** Links, folders, entries the signed manifest does not list, the same name
+  twice, names that differ only in capital letters (files or folders), absolute paths and `..`, anything outside
+  the release's folders (`Go2My.Link`, `G2My.Link`, `Lnks.page`, `_functions`, `_includes`, `_libraries`,
+  `_schemas`, `_sql`, `assets`), any protected name used as a file or as a folder, encrypted entries, other
+  permissions or sizes than signed, more entries than files, and any file that unpacks bigger than it says (a
+  "zip bomb"). Any refusal removes the half-made folder.
+- **Which server files are copied in.** Every protected item found *inside* those folders on the live site:
+  for example `Go2My.Link/.auth/`, certificate checks under `public_html/.well-known/`, `.htpasswd`,
+  `error_log` files and the GeoIP database (`*.mmdb`). They are read, never changed, and keep their permissions.
+  Items at the top of the copy (`_auth_keys/`, `_uploads/`, `_backups/`, `_logs/`, `_sessions/`,
+  `.g2ml-channel` and so on) are not copied: they stay where they are. A link anywhere inside the release's
+  folders on the live site stops the job, so that a person can look at it first.
+- **The self-test.** Every listed file is there with its signed fingerprint; every PHP file is read by the
+  running PHP as PHP (without running it, and without a command line); the files every release needs are
+  there; the list of database steps matches its signed fingerprint and loads; every copied server file arrived
+  intact; nothing else is in the folder and nothing in it is a link.
+- **Room.** It wants free disk space of three times the archive, or twice the archive plus the unpacked files,
+  whichever is more, where PHP is allowed to measure it. Each request downloads for at most 25 seconds.
+- **Needs** the `zip` extension as well as `sodium`. Without either, the GitHub upload still works.
+- **Not done here.** Removing older prepared copies (each successful run leaves its own folder), and copying
+  again any server file written after the copy was prepared, are left to U7 and U8.
 
 #### ⚙️ The plan engine — how the coming wizard will run the SQL steps (#383, W4)
 

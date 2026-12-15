@@ -17,7 +17,8 @@
 #
 #   [exclude]       never uploaded, never removed, never in a release
 #   [include]       exceptions to [exclude], applied after it
-#   [release-only]  also never in a release (the upload does not read these)
+#   [release-only]  also never in a release (the upload does not read these),
+#                   and never copied by the updater into a new copy
 #
 # WHERE A PATTERN STARTS FROM
 #
@@ -82,13 +83,20 @@ auth_creds\.php$
 ^(_sql/)?migrations_undo/
 # The GeoIP database is uploaded on its own, without removing anything
 \.mmdb$
+# The updater's work folder: downloads, unpacked releases and, later, the
+# previous version (#384, U6). The upload must never touch it. It is never in
+# a release either, and the updater never copies it into a new copy.
+(^|/)_upgrade/
 
 [include]
 # The security contact file, which the repository owns (#339)
 (^|/)\.well-known/security\.txt$
 
 [release-only]
-# The updater's work folder (unpacked releases, the previous version).
+# Items the updater itself owns. They are never in a release, and the updater
+# never copies them from the live site into a new copy (#384, U6).
+# The updater's work folder is also listed under [exclude] above, so the upload
+# leaves it alone; it is repeated here so the updater never copies it.
 (^|/)_upgrade/
 # What the upload says arrived (commit, branch, time).
 (^|/)\.g2ml-build$

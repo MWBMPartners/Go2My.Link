@@ -36,6 +36,8 @@ web/.g2ml-build
 **/_auth_keys/.upgrade_check
 **/_auth_keys/.update_check
 **/_auth_keys/.update_check.*.tmp
+# The update button's work folder (#384, U6): downloads and copies being prepared.
+web/_upgrade/
 
 # Installer runtime artefacts (server-local; never commit)
 # The shared server-wide credentials dir stays "_auth_keys/"; each

@@ -33,7 +33,7 @@ The working rules for people and AI tools are in `.llm-rules/` and
 | Web server | Apache that obeys `.htaccess` files, with address rewriting (`mod_rewrite`) |
 | PHP | 8.4 or newer. Tested on 8.4, 8.5 and 8.6. Whether Dreamhost offers 8.6 is not confirmed |
 | PHP features the setup wizard checks | `mysqli`, `openssl`, `mbstring`, `dom`, `json`, `zlib`, Argon2id password hashing, and web requests from PHP (`curl` or `allow_url_fopen`, used to check the anti-robot answer) |
-| Advised, not required | `sodium` and `zip` (only for the planned update button) |
+| Advised, not required | `sodium` and `zip` (only for the update button: `sodium` checks release signatures, `zip` unpacks the release; without them the GitHub upload still works) |
 | Database server and rights | MariaDB 10.4 or MySQL 8.0 and newer; `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `DROP`, `INDEX`, `REFERENCES`, `CREATE VIEW`, `CREATE ROUTINE`, `ALTER ROUTINE`, `EXECUTE`. The wizard reads them with `SHOW GRANTS`, so rights given only through a database role are reported as missing |
 | Domains and HTTPS | `go2my.link`, `admin.go2my.link`, `g2my.link`, `lnks.page`, each with a certificate. Test addresses are optional |
 | Folder | One folder used only by this service, holding one full copy per branch ([D-007](decisions/D-007-deploy-separate-folder.md), [D-019](decisions/D-019-test-sites-own-copy.md)). Program folders other than each `public_html` stay outside the web |

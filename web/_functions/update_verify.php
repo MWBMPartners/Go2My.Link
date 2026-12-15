@@ -84,13 +84,13 @@
  * signed release pass as newer. It must be a JSON whole number from 1 to 999999:
  * text such as "5", or 5.0, is refused, never converted.
  *
- * WHAT IS LEFT TO LATER PIECES
+ * WHAT OTHER PIECES DO WITH THESE CHECKS
  *
- * Which top-level folders a release may contain (U6; the build takes all of
- * web/ except the protected paths), checking the archive and each unpacked file against these
- * fingerprints (U6), choosing which release in the channel list to offer and
- * remembering the last channel list seen (U5; it must use
- * g2ml_releaseMayBeOffered() for each candidate), and the screens (U8).
+ * Which top-level folders a release may contain, and checking the archive and
+ * each unpacked file against these fingerprints, are in update_stage.php (U6).
+ * Choosing which release in the channel list to offer and remembering the last
+ * channel list seen are in update_sources.php (U5; it uses
+ * g2ml_releaseMayBeOffered() for each candidate). The screens are U8.
  *
  * Every result is an array: 'ok' (true or false), 'reason' (a short code, ''
  * when ok), 'message' (plain English for the log and for people) and 'data'.
