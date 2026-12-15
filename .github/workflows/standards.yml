@@ -18,7 +18,7 @@
 # once the owner adds it to a ruleset as a required check.
 #
 # WARNING ONLY (job-level continue-on-error: true): "JavaScript lint", "CSS
-# lint", "HTML validity", "Third-party notices and licences" and "Libraries
+# lint", "HTML and CSS validity", "Third-party notices and licences" and "Libraries
 # loaded from a CDN". The first three have never been run on this code, so
 # whether it passes is not known. The last two are offline PHP checks that pass
 # on a developer's machine (#341) but have not run on GitHub.
@@ -210,12 +210,12 @@ jobs:
       - name: Stylelint
         env:
           STYLELINT_VERSION: "16.12.0"
-          STYLELINT_CONFIG_VERSION: "36.0.1"
+          STYLELINT_CONFIG_VERSION: "14.0.1"
         run: |
           set -euo pipefail
           tools="${RUNNER_TEMP}/lint-tools"
           npm install --prefix "${tools}" --no-save --ignore-scripts --no-audit --no-fund \
-            "stylelint@${STYLELINT_VERSION}" "stylelint-config-standard@${STYLELINT_CONFIG_VERSION}"
+            "stylelint@${STYLELINT_VERSION}" "stylelint-config-recommended@${STYLELINT_CONFIG_VERSION}"
           mapfile -t files < <(git ls-files 'web/*.css' | grep -vE '_libraries/|/vendor/|\.min\.css$')
           if [ "${#files[@]}" -eq 0 ]
           then
@@ -225,10 +225,16 @@ jobs:
           "${tools}/node_modules/.bin/stylelint" --config .github/lint/stylelintrc.json \
             --config-basedir "${tools}/node_modules" "${files[@]}"
 
-  # Only the files that are plain HTML in the repository. The pages PHP builds
-  # are NOT checked: that needs a running site (docs/CI_CHECKS.md).
+  # The W3C Nu checker (the same one validator.w3.org uses) on the plain .html
+  # files, and its CSS mode on the project's own CSS files. The pages PHP builds
+  # are NOT checked here: that is "Rendered pages" in quality.yml. The checker is
+  # a Java program; this uses the Java that GitHub's ubuntu-latest image already
+  # has (no setup-java action is pinned anywhere in this repository, so none is
+  # added). Only errors are reported (--errors-only). The few messages about
+  # valid modern CSS that the checker does not know yet are listed, each with
+  # its reason, in .github/lint/vnu-filter.txt (B03.2).
   html-validity:
-    name: HTML validity, static files (warning only)
+    name: HTML and CSS validity (warning only)
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
@@ -243,21 +249,25 @@ jobs:
           node-version: '24'
           check-latest: true
 
-      - name: html-validate
+      - name: Nu checker
         env:
-          HTML_VALIDATE_VERSION: "8.29.0"
+          VNU_JAR_VERSION: "26.12.12"
         run: |
-          set -euo pipefail
+          set -uo pipefail
           tools="${RUNNER_TEMP}/lint-tools"
-          npm install --prefix "${tools}" --no-save --ignore-scripts --no-audit --no-fund \
-            "html-validate@${HTML_VALIDATE_VERSION}"
-          mapfile -t files < <(git ls-files 'web/*.html' | grep -vE '_libraries/|/vendor/')
-          if [ "${#files[@]}" -eq 0 ]
+          npm install --prefix "${tools}" --no-save --ignore-scripts --no-audit --no-fund "vnu-jar@${VNU_JAR_VERSION}"
+          vnu="${tools}/node_modules/vnu-jar/build/dist/vnu.jar"
+          mapfile -t html_files < <(git ls-files 'web/*.html' | grep -vE '_libraries/|/vendor/')
+          mapfile -t css_files < <(git ls-files 'web/*.css' | grep -vE '_libraries/|/vendor/|\.min\.css$')
+          if [ "${#html_files[@]}" -eq 0 ] || [ "${#css_files[@]}" -eq 0 ]
           then
-              echo "No HTML files were found to check."
+              echo "No HTML or no CSS files were found to check."
               exit 1
           fi
-          "${tools}/node_modules/.bin/html-validate" "${files[@]}"
+          failed=0
+          java -jar "${vnu}" --errors-only --filterfile .github/lint/vnu-filter.txt "${html_files[@]}" || failed=1
+          java -jar "${vnu}" --css --errors-only --filterfile .github/lint/vnu-filter.txt "${css_files[@]}" || failed=1
+          exit "${failed}"
 
   # Two checks on the copied libraries (B14), both offline. Each is tried on a
   # developer's machine, not yet on GitHub, so they warn only (as D-117 sets

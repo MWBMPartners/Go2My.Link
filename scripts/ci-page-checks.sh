@@ -13,10 +13,10 @@
 # three run even when one fails.
 #
 # NEEDS: G2ML_PAGES_DIR (set by ci-rendered-pages.php) and G2ML_TOOLS_DIR, a
-# folder with html-validate, pa11y-ci and @lhci/cli installed by npm. The
+# folder with vnu-jar, pa11y-ci and @lhci/cli installed by npm. The
 # browser is the one CHROME_PATH names.
 #
-# LIMITS: html-validate is not the W3C Nu checker the standing rule names. The
+# LIMITS: the W3C Nu checker needs Java, which the runner has. The
 # scan uses axe's WCAG A and AA rules and cannot judge everything. The speed
 # figures come from a build machine and the test web server, so they only show
 # large changes; nothing is uploaded anywhere.
@@ -33,8 +33,10 @@ failed=""
 tools="${G2ML_TOOLS_DIR:?G2ML_TOOLS_DIR is not set}/node_modules/.bin"
 pages="${G2ML_PAGES_DIR:?G2ML_PAGES_DIR is not set}"
 
-echo "== HTML validity (html-validate) =="
-"${tools}/html-validate" "${pages}"/html/*.html || failed="${failed} html"
+echo "== HTML validity (W3C Nu checker) =="
+# vnu.jar sits in the vnu-jar package, two folders above the .bin folder.
+vnu="${tools}/../vnu-jar/build/dist/vnu.jar"
+java -jar "${vnu}" --errors-only --filterfile .github/lint/vnu-filter.txt "${pages}"/html/*.html || failed="${failed} html"
 
 echo "== Accessibility (pa11y-ci with axe) =="
 "${tools}/pa11y-ci" --config "${pages}/pa11y-ci.json" || failed="${failed} accessibility"

@@ -404,3 +404,38 @@ test('commit messages and changed code coverage also run on a push, from the mer
     $changelog = substr($standards, (int) strpos($standards, "\n  changelog:"), 400); // The changelog job's top.
     assert_contains("if: github.event_name == 'pull_request'", $changelog, 'Changelog updated stays pull-request only'); // Unchanged.
 });
+
+test('HTML and CSS validity uses the W3C Nu checker, pinned, and stays warning only (#341, D-117)', function (): void
+{
+    $folder    = dirname(__DIR__, 2) . '/.github/workflows'; // Where the workflows are.
+    $standards = (string) file_get_contents($folder . '/standards.yml'); // Its text.
+    $quality   = (string) file_get_contents($folder . '/quality.yml'); // Its text.
+    $pages     = (string) file_get_contents(dirname(__DIR__, 2) . '/scripts/ci-page-checks.sh'); // The rendered-page checks.
+    $ci        = (string) file_get_contents($folder . '/ci.yml'); // The main workflow.
+
+    foreach (array($standards, $quality, $pages) as $text) // Every place that used to run html-validate.
+    {
+        $code = preg_replace('/^\s*#.*$/m', '', $text); // Comments cannot satisfy a rule.
+        assert_same(0, preg_match('/html-validate|HTML_VALIDATE/i', (string) $code), 'html-validate is no longer used'); // Gone.
+    }
+
+    assert_same(1, preg_match('/VNU_JAR_VERSION: "\d+\.\d+\.\d+"/', $standards), 'vnu-jar is pinned to an exact version in standards.yml'); // Exact.
+    assert_same(1, preg_match('/VNU_JAR_VERSION: "\d+\.\d+\.\d+"/', $quality), 'vnu-jar is pinned to an exact version in quality.yml'); // Exact.
+    assert_contains('--ignore-scripts', $standards, 'install scripts stay switched off'); // Safety.
+    assert_contains('--errors-only --filterfile .github/lint/vnu-filter.txt', $standards, 'standards.yml runs the Nu checker with the filter file'); // Command.
+    assert_contains('--css', $standards, 'the own CSS files are checked in CSS mode'); // CSS.
+    assert_contains('--errors-only --filterfile .github/lint/vnu-filter.txt', $pages, 'the rendered pages use the same command'); // Command.
+    assert_true(is_file(dirname(__DIR__, 2) . '/.github/lint/vnu-filter.txt'), 'the filter file exists'); // Present.
+
+    $start = strpos($standards, "\n  html-validity:"); // The job.
+    assert_true($start !== false, 'the job exists'); // Found.
+    $block = substr($standards, (int) $start, 700); // Top of the job.
+    assert_contains('name: HTML and CSS validity (warning only)', $block, 'the job has its new name'); // Renamed.
+    assert_contains('continue-on-error: true', $block, 'the job stays warning only (D-117)'); // Warning only.
+
+    $config = (string) file_get_contents(dirname(__DIR__, 2) . '/.github/lint/stylelintrc.json'); // The rules file.
+    assert_contains('stylelint-config-recommended', $config, 'Stylelint uses the recommended set'); // Switched.
+    assert_same(0, preg_match('/config-standard/', $config . $standards), 'the standard set is gone'); // Gone.
+    assert_contains('STYLELINT_CONFIG_VERSION: "14.0.1"', $standards, 'the Stylelint config is pinned'); // Pinned.
+    assert_same(0, preg_match('/CSS lint \(advisory\)/', $ci), 'the rule-less advisory CSS step is gone from ci.yml'); // Removed.
+});

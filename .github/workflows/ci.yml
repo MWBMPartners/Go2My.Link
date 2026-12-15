@@ -115,17 +115,6 @@ jobs:
           done < <(git ls-files 'web/**/*.json' | grep -vE '_libraries/|/vendor/|package-lock' || true)
           echo "Validated $count JSON file(s)."
 
-      - name: CSS lint (advisory)
-        continue-on-error: true
-        run: |
-          set -uo pipefail
-          npx --yes stylelint --version >/dev/null 2>&1 || true
-          npx --yes stylelint "web/**/*.css" \
-            --ignore-pattern "**/_libraries/**" \
-            --ignore-pattern "**/vendor/**" \
-            --ignore-pattern "**/*.min.css" \
-            --config '{"rules":{}}' || true
-
   # ===========================================================================
   # Backend — PHP syntax lint + PHPStan (hard gates) + House-style check (see quality.yml)
   # Emits the required status check: "Backend (ubuntu-latest)"

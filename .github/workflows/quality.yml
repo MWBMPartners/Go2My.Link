@@ -283,7 +283,7 @@ jobs:
 
       - name: Install the page checking tools
         env:
-          HTML_VALIDATE_VERSION: "8.29.0"
+          VNU_JAR_VERSION: "26.12.12"
           PA11Y_CI_VERSION: "3.1.0"
           LHCI_VERSION: "0.14.0"
           PUPPETEER_SKIP_DOWNLOAD: "true"
@@ -291,7 +291,7 @@ jobs:
         run: |
           set -eu
           npm install --prefix "${RUNNER_TEMP}/page-tools" --no-save --ignore-scripts --no-audit --no-fund \
-            "html-validate@${HTML_VALIDATE_VERSION}" "pa11y-ci@${PA11Y_CI_VERSION}" "@lhci/cli@${LHCI_VERSION}"
+            "vnu-jar@${VNU_JAR_VERSION}" "pa11y-ci@${PA11Y_CI_VERSION}" "@lhci/cli@${LHCI_VERSION}"
 
       - name: Import the database
         env:

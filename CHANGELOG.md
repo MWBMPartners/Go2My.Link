@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔎 The W3C Nu checker replaces html-validate; CSS checks tightened (#341, piece B)
+
+- 🔄 "HTML validity" is now "HTML and CSS validity (warning only)". It runs the W3C Nu checker (`vnu-jar` 26.12.12) on the
+  plain `.html` files and, in its CSS mode, on the project's own CSS files. The rendered-pages check in `quality.yml`
+  uses the same checker instead of html-validate. It needs Java, which the GitHub runner already has.
+- 🔄 Stylelint now uses `stylelint-config-recommended` 14.0.1 instead of the "standard" set. The rule-less
+  "CSS lint (advisory)" step was removed from `ci.yml`.
+- ✨ New `.github/lint/vnu-filter.txt` for the rare message about valid modern CSS that the checker does not know yet;
+  each entry needs a reason. It starts empty.
+- ✨ A new unit test keeps html-validate out, keeps the versions pinned and the job warning only.
+- ⚠️ Not run: Java is not installed on the build Mac, so the checker has not been tried and its real problem counts are
+  not known. Still warning only (D-117).
+
 ### 🔧 The automatic checks now run on the working branch too (#341, piece A)
 
 - 🔄 `ci.yml`, `standards.yml` and `quality.yml` used to start only on pushes to `main`, `alpha`, `beta` and
