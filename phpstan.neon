@@ -39,6 +39,11 @@ parameters:
         - web/G2My.Link
         - web/Lnks.page
 
+    # Functions that live in a file the setup wizard loads by hand while it runs
+    # (never through an include PHPStan can follow), so the checker reads it too.
+    scanFiles:
+        - web/_sql/move_old_data.php
+
     excludePaths:
         - web/_libraries
         - web/_auth_keys
