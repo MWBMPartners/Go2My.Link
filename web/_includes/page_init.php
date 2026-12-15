@@ -767,9 +767,10 @@ if (file_exists(G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'upgrade_notice.php')) //
 {
     require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'upgrade_notice.php'; // The notice (also the dashboard banner).
 
-    if (in_array(g2ml_getComponent(), array('A', 'Admin'), true) && !defined('G2ML_NO_LONG_SESSION') && !g2ml_maintenanceSkipsBackgroundWork()) // An ordinary page.
+    if (in_array(g2ml_getComponent(), array('A', 'Admin'), true) && !defined('G2ML_NO_LONG_SESSION') && !g2ml_maintenanceSkipsBackgroundWork() // An ordinary page.
+        && g2ml_upgradeCheckIsDue(G2ML_ROOT, time())) // Files only, so most requests stop here.
     {
-        g2ml_upgradeReportWaiting(getDB(), G2ML_ROOT, g2ml_getEnvironment(), time()); // Almost always only reads a small file.
+        g2ml_upgradeReportWaiting(getDB(), G2ML_ROOT, g2ml_getEnvironment(), time()); // Once a day, or after an upload.
     }
 }
 

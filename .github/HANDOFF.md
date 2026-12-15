@@ -31,8 +31,9 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
   #422 to #426, merged 2026-12-14 with approval; D-148, D-150). Still to do: the owner saves the access key
   (D-149, steps in `docs/SECURITY_AUTOMATION.md`); until then nothing merges itself reliably. The weekly scan
   keeps failing until newer code reaches those branches (#417, #420). Also open: #419, and #421 (fixed on the
-  working branch: manual on Redoc 3, console on Swagger UI 5.36.0; D-151, D-152). Worktrees `automation-main`, `beta-lint`,
-  `main-beta` in the session scratchpad and their merged branches can go, with the owner's approval.
+  working branch: manual on Redoc 3, console on Swagger UI 5.36.0; D-151, D-152).
+- **The repository is PUBLIC** and stays so (D-153, replacing D-142's "private"). Repository documents that
+  say "private" are being corrected.
 - **A 30-day trial of GitHub's paid security features is on** (D-145, from 2026-12-14): CodeQL default setup,
   secret scanning, push protection. What happens at the end is not decided.
 - The backport workflow fix is on `main` (pull request #411).
@@ -59,8 +60,9 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 
 ## Next, in order
 
-0. W9 (upgrade-step banner, daily error-log row, `.g2ml-build`, seed 130) is committed locally and
-   **not yet reviewed**; not pushed.
+0. W9 (upgrade-step banner, daily error-log row, `.g2ml-build`, seed 130) is reviewed and pushed (#383).
+   U4 (release workflow, #384) is built and fixed after one review: worktree `agent-a92ea3dc9b484abd7`, branch
+   `wt/384-u4`, commit 21ae6e7; it needs a second review, then merging into the working branch.
 1. U4 to U8, docs (D1, L9); then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
 2. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update

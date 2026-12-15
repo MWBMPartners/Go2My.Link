@@ -1,6 +1,6 @@
 # 🔐 Security automation: what runs by itself, and what only you can switch on
 
-Written 2026-12-14 for owner decisions **D-142** (the repository stays private; free tools are the lasting cover),
+Written 2026-12-14 for owner decisions **D-142** (free tools are the lasting cover; its "stays private" part was replaced on 2026-12-15 by **D-153**: the repository is public),
 **D-143** (Dependabot update pull requests merge themselves on all four branches once every check has passed),
 **D-145** (GitHub's paid security features on a 30-day trial) and **D-146** (one update pull request per branch).
 The checks on every pull request are described in [CI_CHECKS.md](CI_CHECKS.md).
@@ -119,12 +119,12 @@ setup) and no dependency review step. While CodeQL is on, its checks on a Depend
 and pass like any other (rules 4 and 5); once it is off they simply do not appear, and nothing fails because of
 that.
 
-Private vulnerability reporting is a separate, free feature, but GitHub does not offer it for this private
-repository (checked 2026-12-14: the setting is not found). `.github/SECURITY.md` therefore points people at the
-contact page instead.
+Private vulnerability reporting is a separate, free feature. On 2026-12-15 GitHub showed it as switched on for
+this public repository (D-153). `.github/SECURITY.md` still points people at the contact page; see #419 about
+pointing it at private reporting instead.
 
-**Actions minutes:** on a private repository each run uses the organisation's monthly allowance; above it,
-minutes are charged (check GitHub's pricing page and the organisation's **Settings → Billing and licensing**). The
+**Actions minutes:** on a public repository standard runs cost nothing; if it were private, each run would use the
+organisation's monthly allowance and above it minutes are charged (check GitHub's pricing page and the organisation's **Settings → Billing and licensing**). The
 merge workflow uses about a minute per decision, up to 20 when it waits; the weekly scan about 30–60 minutes in
 total each week. These figures are estimates; nothing has run.
 

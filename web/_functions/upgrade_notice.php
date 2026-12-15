@@ -80,17 +80,24 @@ function g2ml_upgradeNoticeCount(mysqli $db, string $copyRoot, string $environme
 
     try
     {
-        $before = null; // The connection's own strictness setting.
-        $read   = $db->query('SELECT @@SESSION.sql_mode AS `mode`'); // The plan engine changes it, so note it first.
+        // The plan engine changes several settings of the connection it is given
+        // (#399). This is the page's own connection, so every one is noted first
+        // and put back: otherwise later text could be stored in the database's
+        // default character set, losing emoji and non-Latin letters.
+        $before = null; // The connection's own settings.
+        $read   = $db->query(
+            'SELECT @@SESSION.character_set_client AS `client`, @@SESSION.character_set_connection AS `connection`, '
+            . '@@SESSION.character_set_results AS `results`, @@SESSION.collation_connection AS `collation`, '
+            . '@@SESSION.time_zone AS `zone`, @@SESSION.foreign_key_checks AS `checks`, @@SESSION.sql_mode AS `mode`'
+        ); // Read them.
 
         if ($read instanceof mysqli_result) // Answered.
         {
-            $row    = $read->fetch_assoc(); // The one row.
-            $before = (string) $row['mode']; // Its value.
+            $before = $read->fetch_assoc(); // The one row.
             $read->free(); // Done with it.
         }
 
-        if ($before === null) // It could not be put back, so do not change it.
+        if (!is_array($before)) // They could not be put back, so do not change them.
         {
             return null; // Cannot tell.
         }
@@ -101,12 +108,16 @@ function g2ml_upgradeNoticeCount(mysqli $db, string $copyRoot, string $environme
         }
         finally
         {
-            $restore = $db->prepare('SET SESSION sql_mode = ?'); // Put the page's setting back.
+            $restore = $db->prepare(
+                'SET SESSION character_set_client = ?, character_set_connection = ?, character_set_results = ?, '
+                . 'collation_connection = ?, time_zone = ?, foreign_key_checks = ?, sql_mode = ?'
+            ); // Put the page's settings back; the collation comes after its character set.
 
             if ($restore !== false) // Ready.
             {
-                $restore->bind_param('s', $before); // The noted value.
-                $restore->execute(); // Set it.
+                $checks = (int) $before['checks']; // This one is a number.
+                $restore->bind_param('sssssis', $before['client'], $before['connection'], $before['results'], $before['collation'], $before['zone'], $checks, $before['mode']); // The noted values.
+                $restore->execute(); // Set them.
                 $restore->close(); // Done.
             }
         }
@@ -251,6 +262,38 @@ function g2ml_upgradeCheckStamp(string $copyRoot, int $now): string
 }
 
 /**
+ * Whether the daily check still has to run. It only looks at files, so a
+ * request can ask this before it connects to the database.
+ *
+ * @param  string $copyRoot The copy's top folder.
+ * @param  int    $now      The time, as Unix seconds.
+ * @return bool             False when it has run, or could not be noted.
+ */
+function g2ml_upgradeCheckIsDue(string $copyRoot, int $now): bool
+{
+    $folder = $copyRoot . DIRECTORY_SEPARATOR . '_auth_keys'; // The private folder.
+
+    if (!is_dir($folder)) // Nowhere to note it.
+    {
+        return false; // Not due.
+    }
+
+    $file = $folder . DIRECTORY_SEPARATOR . G2ML_UPGRADE_CHECK_FILE; // The note.
+
+    if (is_file($file) && @file_get_contents($file) === g2ml_upgradeCheckStamp($copyRoot, $now)) // Checked already.
+    {
+        return false; // Not due.
+    }
+
+    if (!is_writable($folder) || (is_file($file) && !is_writable($file))) // It could not be noted.
+    {
+        return false; // Not due, or every request would repeat the work.
+    }
+
+    return true; // Due.
+}
+
+/**
  * Write one error-log row a day while upgrade steps are waiting, for each copy.
  *
  * Called on each main-site and dashboard request (page_init.php). Almost every
@@ -266,25 +309,13 @@ function g2ml_upgradeCheckStamp(string $copyRoot, int $now): string
  */
 function g2ml_upgradeReportWaiting(?mysqli $db, string $copyRoot, string $environment, int $now): bool
 {
-    $folder = $copyRoot . DIRECTORY_SEPARATOR . '_auth_keys'; // The private folder.
-
-    if ($db === null || !is_dir($folder)) // Nothing to check, or nowhere to note it.
+    if ($db === null || !g2ml_upgradeCheckIsDue($copyRoot, $now)) // Nothing to check with, or nothing to do.
     {
         return false; // Not done.
     }
 
-    $file  = $folder . DIRECTORY_SEPARATOR . G2ML_UPGRADE_CHECK_FILE; // The note.
+    $file  = $copyRoot . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . G2ML_UPGRADE_CHECK_FILE; // The note.
     $stamp = g2ml_upgradeCheckStamp($copyRoot, $now); // What it should say.
-
-    if (is_file($file) && @file_get_contents($file) === $stamp) // Checked already.
-    {
-        return false; // Not done.
-    }
-
-    if (!is_writable($folder) || (is_file($file) && !is_writable($file))) // It could not be noted.
-    {
-        return false; // Not done.
-    }
 
     if (@file_put_contents($file, $stamp, LOCK_EX) === false) // Note it first.
     {

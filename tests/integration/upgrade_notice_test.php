@@ -39,6 +39,23 @@ test('upgrade notice: steps are counted and the connection keeps its own strictn
     assert_same('STRICT_TRANS_TABLES', (string) $mode['mode']); // Put back.
 });
 
+test('upgrade notice: counting leaves the connection\'s character set, time zone and key checks as they were', function () use ($db): void
+{
+    $query = 'SELECT @@SESSION.character_set_client AS `client`, @@SESSION.character_set_connection AS `connection`, '
+        . '@@SESSION.character_set_results AS `results`, @@SESSION.collation_connection AS `collation`, '
+        . '@@SESSION.time_zone AS `zone`, @@SESSION.foreign_key_checks AS `checks`, @@SESSION.sql_mode AS `mode`'; // All seven.
+    $db->query("SET SESSION collation_connection = 'utf8mb4_general_ci', time_zone = '+02:00', foreign_key_checks = 0"); // Settings of our own.
+    $before = $db->query($query)->fetch_assoc(); // Before.
+
+    g2ml_upgradeNoticeCount($db, dirname(__DIR__, 2) . '/web', 'local'); // Count.
+
+    $after = $db->query($query)->fetch_assoc(); // After.
+    $db->query("SET NAMES utf8mb4"); // Back to the tests' usual settings.
+    $db->query("SET SESSION time_zone = '+00:00', foreign_key_checks = 1"); // The same.
+
+    assert_same($before, $after); // Unchanged.
+});
+
 test('upgrade notice: one error-log row a day, then none until the next day', function () use ($db): void
 {
     $root = sys_get_temp_dir() . '/g2ml-un-' . bin2hex(random_bytes(6)) . '/web'; // A copy of its own.
