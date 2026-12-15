@@ -103,7 +103,7 @@ explanation of a careful piece of work wastes the care.
 
 - Run thorough syntax, lint, and static analysis checks on all modified code
 - Fix ALL issues including: errors, warnings, recommendations, and notifications
-- PHP: `parallel-lint`, PHPStan (advisory), PHP_CodeSniffer (advisory)
+- PHP: `parallel-lint`, PHPStan, and a house-style check against a baseline that can only go down (`scripts/ci-house-style.php`, #341)
 - JavaScript: syntax validation, no undef vars
 - CSS: valid properties, proper nesting
 - Markdown: MD lint (headings spacing, list spacing, etc.)
