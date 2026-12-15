@@ -74,7 +74,11 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+$g2mlGuardScriptPath = ''; // Not reported: treat it as empty so the guard does nothing (it must stay the first code line, the test-site gate test looks for it).
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardScriptPath = (string) $_SERVER['SCRIPT_FILENAME']; // Use the reported path, always as a string for the comparison below.
+}
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -105,8 +109,10 @@ function _g2ml_apiAnalyticsRequireRouteCode(array $context): string
         throw new RuntimeException('Route code parameter missing.');
     }
 
+    // Read the code from the route parameters as text.
     $code = (string) $context['routeParams']['code'];
 
+    // Only letters, digits, underscore and hyphen, 1 to 50 long, are a valid code; anything else is a server fault (the route was already checked).
     if (preg_match('/^[A-Za-z0-9_-]{1,50}$/', $code) !== 1)
     {
         throw new RuntimeException('Route code parameter failed re-validation.');
@@ -136,13 +142,16 @@ function _g2ml_apiAnalyticsValidateDateParam(?string $raw, string $fieldName, bo
         return null;
     }
 
+    // Remove leading and trailing blank characters.
     $trimmedValue = trim($raw);
 
+    // A value that is empty after trimming counts as absent.
     if ($trimmedValue === '')
     {
         return null;
     }
 
+    // A date only: widen it to the end or the start of that day.
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmedValue) === 1)
     {
         if ($endOfDayWhenDateOnly === true)
@@ -150,14 +159,17 @@ function _g2ml_apiAnalyticsValidateDateParam(?string $raw, string $fieldName, bo
             return $trimmedValue . ' 23:59:59';
         }
 
+        // Used for 'from': the start of the day.
         return $trimmedValue . ' 00:00:00';
     }
 
+    // A full date and time, with a space or a T between them: store it with a space.
     if (preg_match('/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/', $trimmedValue) === 1)
     {
         return str_replace('T', ' ', $trimmedValue);
     }
 
+    // Anything else is not a valid date: refuse with 422 and name the field.
     throw new G2mlApiHandlerException(422, $fieldName . ' must be a date (YYYY-MM-DD) or datetime (YYYY-MM-DD HH:MM:SS).', $fieldName);
 }
 
@@ -173,27 +185,34 @@ function _g2ml_apiAnalyticsResolveRange(): array
 {
     $rawFrom = null;
 
+    // Use ?from= only when it is a plain string.
     if (isset($_GET['from']) && is_string($_GET['from']))
     {
         $rawFrom = $_GET['from'];
     }
 
+    // Start with no 'to' value.
     $rawTo = null;
 
+    // Use ?to= only when it is a plain string.
     if (isset($_GET['to']) && is_string($_GET['to']))
     {
         $rawTo = $_GET['to'];
     }
 
+    // Check the 'to' value; a date alone means the end of that day.
     $to = _g2ml_apiAnalyticsValidateDateParam($rawTo, 'to', true);
 
+    // No 'to' given: use the current time (UTC).
     if ($to === null)
     {
         $to = gmdate('Y-m-d H:i:s');
     }
 
+    // Check the 'from' value; a date alone means the start of that day.
     $from = _g2ml_apiAnalyticsValidateDateParam($rawFrom, 'from', false);
 
+    // No 'from' given: default to 30 days before 'to'.
     if ($from === null)
     {
         $defaultRangeSeconds = 30 * 24 * 60 * 60;
@@ -201,6 +220,7 @@ function _g2ml_apiAnalyticsResolveRange(): array
         $from                = gmdate('Y-m-d H:i:s', $fromTimestamp);
     }
 
+    // A range that ends before it starts is refused with 422.
     if (strtotime($from) > strtotime($to))
     {
         throw new G2mlApiHandlerException(422, 'from must not be after to.', 'from');
@@ -222,7 +242,17 @@ function _g2ml_apiAnalyticsResolveRange(): array
  */
 function _g2ml_apiAnalyticsApplyWindow(array $range, array $keyRow): array
 {
-    $windowDays = g2ml_analyticsWindowDays((string) $keyRow['orgHandle'], (int) ($keyRow['userUID'] ?? 0));
+    if (isset($keyRow['userUID'])) // The key row names its owning user.
+    {
+        $keyRowUserUID = $keyRow['userUID']; // Use that user.
+    }
+    else // The key row does not name one.
+    {
+        $keyRowUserUID = 0; // Fall back to 0.
+    }
+
+    // Look up how many days of statistics this key's plan allows.
+    $windowDays = g2ml_analyticsWindowDays((string) $keyRow['orgHandle'], (int) $keyRowUserUID);
 
     return g2ml_analyticsClampRangeToWindow($range['from'], $range['to'], $windowDays, time());
 }
@@ -243,8 +273,10 @@ function _g2ml_apiAnalyticsValidateBucket(?string $raw): string
         return 'day';
     }
 
+    // The only bucket sizes the API accepts.
     $validBuckets = ['day', 'week', 'month'];
 
+    // Anything outside the list is refused with 422.
     if (!in_array($raw, $validBuckets, true))
     {
         throw new G2mlApiHandlerException(422, 'bucket must be one of: day, week, month.', 'bucket');
@@ -270,8 +302,10 @@ function _g2ml_apiAnalyticsValidateDimension(?string $raw): ?string
         return null;
     }
 
+    // The dimensions the data layer supports.
     $validDimensions = g2ml_analyticsValidDimensions();
 
+    // Anything outside the list is refused with 422.
     if (!in_array($raw, $validDimensions, true))
     {
         throw new G2mlApiHandlerException(422, 'dimension must be one of: ' . implode(', ', $validDimensions) . '.', 'dimension');
@@ -297,18 +331,22 @@ function _g2ml_apiAnalyticsValidateLimit(?string $raw, int $default, int $max): 
         return $default;
     }
 
+    // Only digits are accepted; anything else (a sign, a decimal, text) is refused with 422.
     if (preg_match('/^[0-9]+$/', $raw) !== 1)
     {
         throw new G2mlApiHandlerException(422, 'limit must be a positive integer.', 'limit');
     }
 
+    // Turn the digits into a number.
     $limitValue = (int) $raw;
 
+    // Zero means use the default.
     if ($limitValue <= 0)
     {
         return $default;
     }
 
+    // Cap the value at the maximum.
     if ($limitValue > $max)
     {
         return $max;
@@ -364,7 +402,16 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
 
     if ($orgHandle === '[default]')
     {
-        $apiUserScope = (int) ($keyRow['userUID'] ?? 0);
+        if (isset($keyRow['userUID'])) // The key row names its owning user.
+        {
+            $keyRowUserUID = $keyRow['userUID']; // Use that user.
+        }
+        else // The key row does not name one.
+        {
+            $keyRowUserUID = 0; // Fall back to 0.
+        }
+
+        $apiUserScope = (int) $keyRowUserUID; // Limit this key to its own user's links.
     }
 
     // ------------------------------------------------------------------------
@@ -391,43 +438,63 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
         );
     }
 
+    // No row or a database failure: answer 404, the same as for a code in another account.
     if ($existing === null || $existing === false)
     {
         throw new G2mlApiHandlerException(404, 'No such short URL in this account.', null, 'link_not_found');
     }
 
+    // Work out the date range and shorten it to the plan's statistics window.
     $range = _g2ml_apiAnalyticsApplyWindow(_g2ml_apiAnalyticsResolveRange(), $keyRow);
 
+    // Start with no bucket given.
     $rawBucket = null;
 
+    // Use ?bucket= only when it is a plain string.
     if (isset($_GET['bucket']) && is_string($_GET['bucket']))
     {
         $rawBucket = $_GET['bucket'];
     }
 
+    // Check the bucket (defaults to 'day').
     $bucket = _g2ml_apiAnalyticsValidateBucket($rawBucket);
 
+    // Start with no dimension given.
     $rawDimension = null;
 
+    // Use ?dimension= only when it is a plain string.
     if (isset($_GET['dimension']) && is_string($_GET['dimension']))
     {
         $rawDimension = $_GET['dimension'];
     }
 
+    // Check the dimension (none when absent).
     $dimension = _g2ml_apiAnalyticsValidateDimension($rawDimension);
 
+    if (isset($keyRow['userUID'])) // The key row names its owning user.
+    {
+        $keyRowUserUID = $keyRow['userUID']; // Use that user.
+    }
+    else // The key row does not name one.
+    {
+        $keyRowUserUID = 0; // Fall back to 0.
+    }
+
     // Country figures only on a plan that includes them (#259, D-046).
-    if ($dimension === 'countryCode' && !g2ml_analyticsCountryAllowed($orgHandle, (int) ($keyRow['userUID'] ?? 0)))
+    if ($dimension === 'countryCode' && !g2ml_analyticsCountryAllowed($orgHandle, (int) $keyRowUserUID))
     {
         throw new G2mlApiHandlerException(403, 'Country breakdown is not included in this plan.', 'dimension', 'plan_no_country_breakdown');
     }
 
+    // Fetch the totals, the clicks over time and the scan sources for this link.
     $totals         = g2ml_analyticsTotals($orgHandle, $code, $range['from'], $range['to'], $apiUserScope);
     $clicksOverTime = g2ml_analyticsClicksOverTime($orgHandle, $code, $range['from'], $range['to'], $bucket, $apiUserScope);
     $scanSources    = g2ml_analyticsScanSources($orgHandle, $code, $range['from'], $range['to'], $apiUserScope);
 
+    // Rename the click points into the API's field names.
     $formattedClicksOverTime = [];
 
+    // Copy each point's bucket and click count.
     foreach ($clicksOverTime as $point)
     {
         $formattedClicksOverTime[] = [
@@ -436,8 +503,10 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
         ];
     }
 
+    // Rename the scan sources into the API's field names.
     $formattedScanSources = [];
 
+    // Copy each source's name and scan count.
     foreach ($scanSources as $entry)
     {
         $formattedScanSources[] = [
@@ -460,20 +529,25 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
         'scan_sources'     => $formattedScanSources,
     ];
 
+    // A breakdown is only built when a dimension was asked for.
     if ($dimension !== null)
     {
         $rawLimit = null;
 
+        // Use ?limit= only when it is a plain string.
         if (isset($_GET['limit']) && is_string($_GET['limit']))
         {
             $rawLimit = $_GET['limit'];
         }
 
+        // Check the limit (default 10, at most 100), then fetch the breakdown.
         $limit     = _g2ml_apiAnalyticsValidateLimit($rawLimit, 10, 100);
         $breakdown = g2ml_analyticsBreakdown($orgHandle, $code, $dimension, $range['from'], $range['to'], $limit, $apiUserScope);
 
+        // Rename the breakdown rows into the API's field names.
         $formattedBreakdownItems = [];
 
+        // Copy each row's value and click count.
         foreach ($breakdown as $entry)
         {
             $formattedBreakdownItems[] = [
@@ -482,6 +556,7 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
             ];
         }
 
+        // Add the breakdown to the reply.
         $result['breakdown'] = [
             'dimension' => $dimension,
             'items'     => $formattedBreakdownItems,
@@ -519,25 +594,41 @@ function g2ml_apiHandleAnalyticsSummary(array $keyRow, array $context): array
 
     if ($orgHandle === '[default]')
     {
-        $apiUserScope = (int) ($keyRow['userUID'] ?? 0);
+        if (isset($keyRow['userUID'])) // The key row names its owning user.
+        {
+            $keyRowUserUID = $keyRow['userUID']; // Use that user.
+        }
+        else // The key row does not name one.
+        {
+            $keyRowUserUID = 0; // Fall back to 0.
+        }
+
+        $apiUserScope = (int) $keyRowUserUID; // Limit this key to its own user's links.
     }
 
+    // Work out the date range and shorten it to the plan's statistics window.
     $range = _g2ml_apiAnalyticsApplyWindow(_g2ml_apiAnalyticsResolveRange(), $keyRow);
 
+    // Start with no limit given.
     $rawLimit = null;
 
+    // Use ?limit= only when it is a plain string.
     if (isset($_GET['limit']) && is_string($_GET['limit']))
     {
         $rawLimit = $_GET['limit'];
     }
 
+    // Check the limit (default 10, at most 100).
     $limit = _g2ml_apiAnalyticsValidateLimit($rawLimit, 10, 100);
 
+    // Fetch the totals and the most clicked links.
     $totals   = g2ml_analyticsTotals($orgHandle, null, $range['from'], $range['to'], $apiUserScope);
     $topLinks = g2ml_analyticsTopLinks($orgHandle, $range['from'], $range['to'], $limit, $apiUserScope);
 
+    // Rename the top links into the API's field names.
     $formattedTopLinks = [];
 
+    // Copy each link's short code and click count.
     foreach ($topLinks as $entry)
     {
         $formattedTopLinks[] = [

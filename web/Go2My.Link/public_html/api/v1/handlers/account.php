@@ -33,7 +33,11 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+$g2mlGuardScriptPath = ''; // Not reported: treat it as empty so the guard does nothing (it must stay the first code line, the test-site gate test looks for it).
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardScriptPath = (string) $_SERVER['SCRIPT_FILENAME']; // Use the reported path, always as a string for the comparison below.
+}
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -56,33 +60,38 @@ unset($g2mlGuardScriptPath);
  */
 function g2ml_apiHandleAccount(array $keyRow, array $context): array
 {
-    $userUID = (int) $keyRow['userUID'];
+    $userUID = (int) $keyRow['userUID']; // The key's own user, taken from the verified key row.
 
+    // Load this user's name and email from the database.
     $userRow = dbSelectOne(
         'SELECT email, displayName, firstName, lastName FROM tblUsers WHERE userUID = ?',
         'i',
         [$userUID]
     );
 
+    // No row or a database failure: the owner cannot be shown, so fail (the front controller turns this into a generic 500).
     if ($userRow === false || $userRow === null)
     {
         throw new RuntimeException('Account owner could not be loaded.');
     }
 
-    $displayName = $userRow['displayName'];
+    $displayName = $userRow['displayName']; // Start with the name the user chose.
 
+    // With no display name (or only blank characters), build one from first and last name.
     if ($displayName === null || trim((string) $displayName) === '')
     {
         $displayName = trim($userRow['firstName'] . ' ' . $userRow['lastName']);
     }
 
-    $scopes = [];
+    $scopes = []; // Default to no scopes.
 
+    // Use the key's permission list when it is an array.
     if (isset($keyRow['permissions']) && is_array($keyRow['permissions']))
     {
-        $scopes = $keyRow['permissions'];
+        $scopes = $keyRow['permissions']; // The scopes granted to this key.
     }
 
+    // Reply with the key's own account details.
     return [
         'userUID'     => $userUID,
         'email'       => $userRow['email'],

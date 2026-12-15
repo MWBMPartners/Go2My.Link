@@ -92,6 +92,7 @@ if (is_file(G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR .
     require_once G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'guard.php'; // Kept outside the release folders by the switch; stops this request if the shared folders are not in place.
 }
 
+// Where the shared database credentials file lives.
 $g2mlApiAuthCredsPath = G2ML_ROOT . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'auth_creds.php';
 
 if (file_exists($g2mlApiAuthCredsPath))
@@ -153,13 +154,16 @@ function g2mlApiV1FinishRequest(array $envelope, int $statusCode, ?int $apiKeyUI
 {
     $responseTimeMs = (int) round((microtime(true) - $startTime) * 1000);
 
+    // Start with no user agent.
     $userAgent = null;
 
+    // Use the browser's user agent only when it is a plain string.
     if (isset($_SERVER['HTTP_USER_AGENT']) && is_string($_SERVER['HTTP_USER_AGENT']))
     {
         $userAgent = $_SERVER['HTTP_USER_AGENT'];
     }
 
+    // Write this request to the API request log (the key id, route, method, status, time taken, client address, user agent and the redacted body).
     g2ml_apiLogRequest(
         $apiKeyUID,
         $endpoint,
@@ -171,6 +175,7 @@ function g2mlApiV1FinishRequest(array $envelope, int $statusCode, ?int $apiKeyUI
         $requestBody
     );
 
+    // Send any extra headers (for example Retry-After) before the body.
     if ($extraHeaders !== null)
     {
         foreach ($extraHeaders as $headerName => $headerValue)
@@ -179,6 +184,7 @@ function g2mlApiV1FinishRequest(array $envelope, int $statusCode, ?int $apiKeyUI
         }
     }
 
+    // Send the reply and stop.
     g2ml_apiRespond($envelope, $statusCode);
 }
 
@@ -187,18 +193,22 @@ function g2mlApiV1FinishRequest(array $envelope, int $statusCode, ?int $apiKeyUI
 // ============================================================================
 $g2mlApiMethod = 'GET';
 
+// Use the request method only when it is a plain string, in capitals; otherwise it stays GET.
 if (isset($_SERVER['REQUEST_METHOD']) && is_string($_SERVER['REQUEST_METHOD']))
 {
     $g2mlApiMethod = strtoupper($_SERVER['REQUEST_METHOD']);
 }
 
+// Start with an empty route.
 $g2mlApiRawRoute = '';
 
+// Use the route the web server passed in only when it is a plain string.
 if (isset($_GET['_apiroute']) && is_string($_GET['_apiroute']))
 {
     $g2mlApiRawRoute = $_GET['_apiroute'];
 }
 
+// Clean the route up; null means it is not a route we can serve.
 $g2mlApiSanitisedRoute = g2ml_apiSanitiseRoute($g2mlApiRawRoute);
 
 // Anything in the route that looks like a token or key is replaced (#323).
@@ -221,11 +231,13 @@ $g2mlApiEndpointForLog = g2ml_apiBoundLogValue(g2ml_redactLogURL('/api/v1/' . $g
 // ============================================================================
 $g2mlApiHttpsValue = '';
 
+// Read the HTTPS flag from the web server when it is a plain string, in lower case.
 if (isset($_SERVER['HTTPS']) && is_string($_SERVER['HTTPS']))
 {
     $g2mlApiHttpsValue = strtolower($_SERVER['HTTPS']);
 }
 
+// A non-empty value other than 'off' means the request came over HTTPS.
 $g2mlApiIsSecure = ($g2mlApiHttpsValue !== '' && $g2mlApiHttpsValue !== 'off');
 
 // g2ml_getEnvironment() (page_init.php) is a typed wrapper around
@@ -252,6 +264,7 @@ if (!$g2mlApiIsSecure && g2ml_getEnvironment() !== 'local')
 // ============================================================================
 $g2mlApiPublicEnabled = getSetting('api.public_enabled', true);
 
+// The master switch is off: refuse every call with 503.
 if ($g2mlApiPublicEnabled === false)
 {
     g2mlApiV1FinishRequest(
@@ -278,6 +291,7 @@ if ($g2mlApiPublicEnabled === false)
 $g2mlApiClientIP       = g2ml_getClientIP();
 $g2mlApiPreAuthBackoff = g2ml_apiCheckPreAuthBackoff($g2mlApiClientIP);
 
+// This address has had too many failed sign-ins recently: refuse with 429 and say when to try again.
 if ($g2mlApiPreAuthBackoff['allowed'] === false)
 {
     g2mlApiV1FinishRequest(
@@ -308,15 +322,19 @@ elseif (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']) && is_string($_SERVER['RE
     $g2mlApiAuthorizationHeader = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
 }
 
+// Start with no X-API-Key header.
 $g2mlApiKeyHeader = null;
 
+// Use the X-API-Key header only when it is a plain string.
 if (isset($_SERVER['HTTP_X_API_KEY']) && is_string($_SERVER['HTTP_X_API_KEY']))
 {
     $g2mlApiKeyHeader = $_SERVER['HTTP_X_API_KEY'];
 }
 
+// Pick the key out of the Bearer header or the X-API-Key header.
 $g2mlApiPresentedKey = g2ml_apiExtractBearerToken($g2mlApiAuthorizationHeader, $g2mlApiKeyHeader);
 
+// No key was presented: refuse with 401.
 if ($g2mlApiPresentedKey === null)
 {
     g2mlApiV1FinishRequest(
@@ -400,6 +418,7 @@ if ($g2mlApiKeyRow === null)
     );
 }
 
+// The verified key's own number, used for the request log and the rate limit.
 $g2mlApiKeyUID = (int) $g2mlApiKeyRow['apiKeyUID'];
 
 // ============================================================================
@@ -417,6 +436,7 @@ if ($g2mlApiRateLimit['allowed'] === false)
         $g2mlApiRateCode = 'rate_limit_daily'; // Its own name.
     }
 
+    // Refuse with 429 and tell the caller how long to wait.
     g2mlApiV1FinishRequest(
         g2ml_apiErrorBody(429, 'Rate limit exceeded.' . g2ml_testCopyLiveNote('api_daily', 'api.default_per_minute'), null, $g2mlApiRateCode),
         429,
@@ -455,6 +475,7 @@ if ($g2mlApiPlanAccess !== 'allowed')
         $g2mlApiPlanCode    = 'plan_check_failed'; // Stable name (#360).
     }
 
+    // Refuse with the status for this plan problem (a plan without API access, or a plan that could not be checked).
     g2mlApiV1FinishRequest(
         g2ml_apiErrorBody($g2mlApiPlanStatus, g2ml_apiPlanMessage($g2mlApiPlanAccess), null, $g2mlApiPlanCode),
         $g2mlApiPlanStatus,
@@ -513,6 +534,7 @@ $g2mlApiRouteTable = [
     ],
 ];
 
+// The one route shape with a parameter: the short code in urls/{code} and analytics/{code}.
 $g2mlApiParamRouteTable = [
     'GET urls/{code}' => [
         'scope'   => 'urls:read',
@@ -532,6 +554,7 @@ $g2mlApiParamRouteTable = [
     ],
 ];
 
+// A route that could not be cleaned has no lookup key; otherwise the key is the method and the route.
 if ($g2mlApiSanitisedRoute === null)
 {
     $g2mlApiRouteKey = '';
@@ -541,8 +564,10 @@ else
     $g2mlApiRouteKey = $g2mlApiMethod . ' ' . $g2mlApiSanitisedRoute;
 }
 
+// No route parameters unless the {code} shape matches.
 $g2mlApiRouteParams = [];
 
+// An exact match in the plain table wins first.
 if (isset($g2mlApiRouteTable[$g2mlApiRouteKey]))
 {
     $g2mlApiRoute = $g2mlApiRouteTable[$g2mlApiRouteKey];
@@ -551,6 +576,7 @@ elseif ($g2mlApiSanitisedRoute !== null)
 {
     $g2mlApiParamMatch = g2ml_apiMatchParamRoute($g2mlApiMethod, $g2mlApiSanitisedRoute, $g2mlApiParamRouteTable);
 
+    // The {code} shape matched: use its route and keep the code as a parameter.
     if ($g2mlApiParamMatch !== null)
     {
         $g2mlApiRoute                 = $g2mlApiParamMatch['route'];
@@ -566,6 +592,7 @@ else
     $g2mlApiRoute = null;
 }
 
+// No route matched: answer 404.
 if ($g2mlApiRoute === null)
 {
     g2mlApiV1FinishRequest(
@@ -579,6 +606,7 @@ if ($g2mlApiRoute === null)
     );
 }
 
+// The route needs a scope the key does not have: refuse with 403.
 if ($g2mlApiRoute['scope'] !== null && !g2ml_apiKeyHasScope($g2mlApiKeyRow, $g2mlApiRoute['scope']))
 {
     g2mlApiV1FinishRequest(
@@ -592,6 +620,7 @@ if ($g2mlApiRoute['scope'] !== null && !g2ml_apiKeyHasScope($g2mlApiKeyRow, $g2m
     );
 }
 
+// Use the status the route asks for on success (201 for the create routes), otherwise 200.
 if (isset($g2mlApiRoute['successStatus']))
 {
     $g2mlApiSuccessStatus = (int) $g2mlApiRoute['successStatus'];
@@ -612,17 +641,21 @@ else
 // ============================================================================
 $g2mlApiDecodedBody = null;
 
+// Only POST and PUT carry a body.
 if ($g2mlApiMethod === 'POST' || $g2mlApiMethod === 'PUT')
 {
     $g2mlApiRawBody = file_get_contents('php://input');
 
+    // A body that could not be read counts as empty.
     if ($g2mlApiRawBody === false)
     {
         $g2mlApiRawBody = '';
     }
 
+    // Remove leading and trailing blank characters from the body.
     $g2mlApiTrimmedRawBody = trim($g2mlApiRawBody);
 
+    // An empty body is accepted and means an empty list of fields.
     if ($g2mlApiTrimmedRawBody === '')
     {
         $g2mlApiDecodedBody = [];
@@ -631,6 +664,7 @@ if ($g2mlApiMethod === 'POST' || $g2mlApiMethod === 'PUT')
     {
         $g2mlApiJsonDecoded = json_decode($g2mlApiTrimmedRawBody, true);
 
+        // Valid JSON that decodes to an array is accepted; anything else is refused with 400.
         if (json_last_error() === JSON_ERROR_NONE && is_array($g2mlApiJsonDecoded))
         {
             $g2mlApiDecodedBody = $g2mlApiJsonDecoded;
@@ -668,12 +702,14 @@ try
     // A handler may put extra "meta" fields under '_meta' (analytics: range).
     $g2mlApiExtraMeta = [];
 
+    // Take any extra 'meta' fields out of the handler's answer.
     if (is_array($g2mlApiResponseData) && isset($g2mlApiResponseData['_meta']))
     {
         $g2mlApiExtraMeta = $g2mlApiResponseData['_meta'];
         unset($g2mlApiResponseData['_meta']);
     }
 
+    // Wrap the answer in the standard reply, with the request id and the rate-limit figures.
     $g2mlApiEnvelope = g2ml_apiEnvelope($g2mlApiResponseData, $g2mlApiExtraMeta + [
         'requestId' => $g2mlApiRequestId,
         'rateLimit' => [
@@ -719,6 +755,7 @@ catch (Throwable $g2mlApiHandlerError)
     // Never leak the underlying cause to the client — log it server-side only.
     g2ml_serverLog('[Go2My.Link] API v1 handler exception on ' . $g2mlApiEndpointForLog . ': ' . g2ml_redactLogText($g2mlApiHandlerError->getMessage()));
 
+    // Never show the cause to the caller: answer a generic 500.
     g2mlApiV1FinishRequest(
         g2ml_apiErrorBody(500, 'An unexpected error occurred.', null, 'internal_error'),
         500,

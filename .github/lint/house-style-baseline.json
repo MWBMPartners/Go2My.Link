@@ -2,7 +2,7 @@
     "note": "House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline",
     "rulesVersion": 2,
     "rulesNote": "Version 2: inline HTML is split per line, so each block of a page template is its own group; groups of declare/use/require, a lone final return and lone closers are exempt; scripts/ is scanned; anonymous class members are not statements. Version 1 was the first set of comment rules (#336 P0).",
-    "total": 13775,
+    "total": 13557,
     "files": {
         "tests/bootstrap.php": {
             "HouseStyle.Comments.GroupComment.Missing": 22
@@ -847,33 +847,6 @@
         "web/Go2My.Link/_admin/public_html/pages/staff/timed-jobs/index.php": {
             "HouseStyle.Comments.GroupComment.Missing": 56,
             "HouseStyle.Shorthand.NoShorthand.Coalesce": 2
-        },
-        "web/Go2My.Link/public_html/api/v1/handlers/account.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 6,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/Go2My.Link/public_html/api/v1/handlers/analytics.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 52,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 5
-        },
-        "web/Go2My.Link/public_html/api/v1/handlers/org.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 4,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/Go2My.Link/public_html/api/v1/handlers/ping.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 1,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/Go2My.Link/public_html/api/v1/handlers/urls.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 82,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 4
-        },
-        "web/Go2My.Link/public_html/api/v1/handlers/urls_bulk.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 23,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/Go2My.Link/public_html/api/v1/index.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 37
         },
         "web/Go2My.Link/public_html/index.php": {
             "HouseStyle.Comments.GroupComment.Missing": 10,

@@ -40,7 +40,11 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+$g2mlGuardScriptPath = ''; // Not reported: treat it as empty so the guard does nothing (it must stay the first code line, the test-site gate test looks for it).
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardScriptPath = (string) $_SERVER['SCRIPT_FILENAME']; // Use the reported path, always as a string for the comparison below.
+}
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -48,6 +52,7 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// Set the per-request item cap once, unless another file already did.
 if (!defined('G2ML_API_BULK_MAX_ITEMS'))
 {
     define('G2ML_API_BULK_MAX_ITEMS', 100);
@@ -74,34 +79,42 @@ function g2ml_apiHandleUrlsBulkCreate(array $keyRow, array $context): array
 {
     $body = [];
 
+    // Use the decoded JSON body from the context only when it is an array; otherwise the body stays empty.
     if (isset($context['body']) && is_array($context['body']))
     {
         $body = $context['body'];
     }
 
+    // The items field must exist and be a plain list (not an object or a scalar), otherwise refuse with 422.
     if (!isset($body['items']) || !is_array($body['items']) || !array_is_list($body['items']))
     {
         throw new G2mlApiHandlerException(422, 'items must be an array of URL objects.', 'items');
     }
 
+    // The list of rows to create.
     $items = $body['items'];
 
+    // An empty list gives nothing to do, so refuse with 422.
     if (count($items) === 0)
     {
         throw new G2mlApiHandlerException(422, 'items must contain at least one entry.', 'items');
     }
 
+    // More rows than the cap allows: refuse the whole request with 422.
     if (count($items) > G2ML_API_BULK_MAX_ITEMS)
     {
         throw new G2mlApiHandlerException(422, 'items must contain no more than ' . G2ML_API_BULK_MAX_ITEMS . ' entries.', 'items');
     }
 
+    // The key's own organisation, owning user and key id, all taken from the verified key row.
     $orgHandle = (string) $keyRow['orgHandle'];
     $userUID   = (int) $keyRow['userUID'];
     $apiKeyUID = (int) $keyRow['apiKeyUID'];
 
+    // Collect one result entry per submitted row, in the same order.
     $results = [];
 
+    // Try each row on its own; a bad row is recorded in its result and never stops the others.
     foreach ($items as $inputIndex => $item)
     {
         $results[] = _g2ml_apiUrlsBulkCreateOne((int) $inputIndex, $item, $orgHandle, $userUID, $apiKeyUID);
@@ -146,6 +159,7 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
         ];
     }
 
+    // Start with no title; the title is optional.
     $itemTitle = null;
 
     if (isset($item['title']))
@@ -160,14 +174,17 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
             ];
         }
 
+        // Remove leading and trailing blank characters from the title.
         $itemTitleTrimmed = trim($item['title']);
 
+        // Keep the title only when something is left after trimming.
         if ($itemTitleTrimmed !== '')
         {
             $itemTitle = $itemTitleTrimmed;
         }
     }
 
+    // Start with no custom code; it is optional.
     $itemCustomCode = null;
 
     if (isset($item['custom_code']))
@@ -182,9 +199,11 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
             ];
         }
 
+        // Remove leading and trailing blank characters from the custom code.
         $itemCustomCode = trim($item['custom_code']);
     }
 
+    // Start with no tags; they are optional.
     $itemTags = null;
 
     if (isset($item['tags']))
@@ -199,9 +218,11 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
             ];
         }
 
+        // Pass the tags on as given (a string or an array); createShortURL() checks them.
         $itemTags = $item['tags'];
     }
 
+    // The settings handed to createShortURL(): always this key's own organisation and user, never anything the client sent.
     $createOptions = [
         'orgHandle'           => $orgHandle,
         'userUID'             => $userUID,
@@ -210,18 +231,22 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
         'createdViaAPIKeyUID' => $apiKeyUID,
     ];
 
+    // Only send a custom code when one was given and it is not empty after trimming.
     if ($itemCustomCode !== null && $itemCustomCode !== '')
     {
         $createOptions['customCode'] = $itemCustomCode;
     }
 
+    // Only send tags when some were given.
     if ($itemTags !== null)
     {
         $createOptions['tags'] = $itemTags;
     }
 
+    // Try to create the short URL for the trimmed destination.
     $created = createShortURL(trim($item['destination_url']), $createOptions);
 
+    // The creation worked: report the new short code and URL.
     if ($created['success'] === true)
     {
         return [
@@ -232,8 +257,10 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
         ];
     }
 
+    // Default message, used when the create result carries no usable error text.
     $errorMessage = 'Failed to create the short URL.';
 
+    // Use the create function's own error text when it gave a string.
     if (isset($created['error']) && is_string($created['error']))
     {
         $errorMessage = $created['error'];

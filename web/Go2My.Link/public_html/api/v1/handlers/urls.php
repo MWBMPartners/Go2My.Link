@@ -60,7 +60,11 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+$g2mlGuardScriptPath = ''; // Not reported: treat it as empty so the guard does nothing (it must stay the first code line, the test-site gate test looks for it).
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardScriptPath = (string) $_SERVER['SCRIPT_FILENAME']; // Use the reported path, always as a string for the comparison below.
+}
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -96,8 +100,10 @@ function _g2ml_apiUrlsRequireRouteCode(array $context): string
         throw new RuntimeException('Route code parameter missing.');
     }
 
+    // Read the code from the route parameters as text.
     $code = (string) $context['routeParams']['code'];
 
+    // Only letters, digits, underscore and hyphen, 1 to 50 long, are a valid code; anything else is a server fault (the route was already checked).
     if (preg_match('/^[A-Za-z0-9_-]{1,50}$/', $code) !== 1)
     {
         throw new RuntimeException('Route code parameter failed re-validation.');
@@ -137,22 +143,43 @@ function _g2ml_apiUrlsRequestBody(array $context): array
  */
 function _g2ml_apiUrlsApplyStatisticsWindow(array $rows, array $keyRow): array
 {
-    $windowDays = g2ml_analyticsWindowDays((string) $keyRow['orgHandle'], (int) ($keyRow['userUID'] ?? 0));
+    if (isset($keyRow['userUID'])) // The key row names its owning user.
+    {
+        $keyRowUserUID = $keyRow['userUID']; // Use that user.
+    }
+    else // The key row does not name one.
+    {
+        $keyRowUserUID = 0; // Fall back to 0.
+    }
+
+    // Look up how many days of statistics this key's plan allows.
+    $windowDays = g2ml_analyticsWindowDays((string) $keyRow['orgHandle'], (int) $keyRowUserUID);
     $since      = g2ml_analyticsEarliestAllowed($windowDays, time());
     $counts     = [];
 
+    // A plan with a window: count the clicks inside it for all these links at once.
     if ($since !== null)
     {
         $counts = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($rows, 'urlUID')), $since);
     }
 
+    // Record the window start on every row and swap in the windowed count where there is one.
     foreach (array_keys($rows) as $index)
     {
         $rows[$index]['clickCountSince'] = $since;
 
         if ($since !== null)
         {
-            $rows[$index]['clickCount'] = $counts[(int) $rows[$index]['urlUID']] ?? 0;
+            $countKey = (int) $rows[$index]['urlUID']; // The link's id, used to look up its windowed count.
+
+            if (isset($counts[$countKey])) // The window has a count for this link.
+            {
+                $rows[$index]['clickCount'] = $counts[$countKey]; // Use it.
+            }
+            else // No count (or a null one) for this link.
+            {
+                $rows[$index]['clickCount'] = 0; // No clicks inside the window.
+            }
         }
     }
 
@@ -219,11 +246,13 @@ function _g2ml_apiUrlsFormatRow(array $row, string $orgHandle, string $orgDomain
         'qr_code_external_uuid' => $row['qrCodeExternalUUID'], // Null for a link with no QR code.
     ];
 
+    // Add the start date only when the row carries that column (single reads and updates select it, the list does not).
     if (array_key_exists('startDate', $row))
     {
         $formatted['start_date'] = $row['startDate'];
     }
 
+    // Add the end date only when the row carries that column (single reads and updates select it, the list does not).
     if (array_key_exists('endDate', $row))
     {
         $formatted['end_date'] = $row['endDate'];
@@ -248,18 +277,22 @@ function _g2ml_apiUrlsValidateTitle(array $body): ?string
         return null;
     }
 
+    // A title that is not text is refused with 422.
     if (!is_string($body['title']))
     {
         throw new G2mlApiHandlerException(422, 'title must be a string.', 'title');
     }
 
+    // Remove leading and trailing blank characters from the title.
     $title = trim($body['title']);
 
+    // The title column holds 255 characters, so refuse anything longer with 422.
     if (mb_strlen($title, 'UTF-8') > 255)
     {
         throw new G2mlApiHandlerException(422, 'title must be 255 characters or fewer.', 'title');
     }
 
+    // A title that is empty after trimming counts as no title.
     if ($title === '')
     {
         return null;
@@ -283,6 +316,7 @@ function _g2ml_apiUrlsValidateTags(array $body): string|array|null
         return null;
     }
 
+    // Tags must be text or a list; anything else is refused with 422.
     if (!is_string($body['tags']) && !is_array($body['tags']))
     {
         throw new G2mlApiHandlerException(422, 'tags must be a string or an array of strings.', 'tags');
@@ -345,18 +379,23 @@ function _g2ml_apiUrlsValidateQrExternalId(array $body): int
         throw new G2mlApiHandlerException(422, 'qr_external_id is required when linking a CueRCode QR code.', 'qr_external_id');
     }
 
+    // The value as sent, which may be a number or text.
     $rawValue = $body['qr_external_id'];
 
+    // A real integer, or a string made only of digits, is acceptable.
     $isPlainInteger        = is_int($rawValue);
     $isNumericStringLooking = (is_string($rawValue) && preg_match('/^[0-9]+$/', $rawValue) === 1);
 
+    // Anything else is refused with 422.
     if (!$isPlainInteger && !$isNumericStringLooking)
     {
         throw new G2mlApiHandlerException(422, 'qr_external_id must be a positive integer.', 'qr_external_id');
     }
 
+    // Turn it into a whole number.
     $qrExternalId = (int) $rawValue;
 
+    // Zero is not a valid id, so refuse it with 422.
     if ($qrExternalId <= 0)
     {
         throw new G2mlApiHandlerException(422, 'qr_external_id must be a positive integer.', 'qr_external_id');
@@ -385,8 +424,10 @@ function _g2ml_apiUrlsValidateQrExternalUuid(array $body): string
         throw new G2mlApiHandlerException(422, 'qr_external_uuid is required and must be a string.', 'qr_external_uuid');
     }
 
+    // Remove leading and trailing blank characters from the UUID.
     $qrExternalUuid = trim($body['qr_external_uuid']);
 
+    // The UUID must have the 8-4-4-4-12 hexadecimal shape; otherwise refuse with 422.
     if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $qrExternalUuid) !== 1)
     {
         throw new G2mlApiHandlerException(422, 'qr_external_uuid must be a well-formed 36-character UUID.', 'qr_external_uuid');
@@ -429,11 +470,13 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
 {
     $body = _g2ml_apiUrlsRequestBody($context);
 
+    // The destination must be a non-empty string (not blank after trimming), otherwise refuse with 422.
     if (!isset($body['destination_url']) || !is_string($body['destination_url']) || trim($body['destination_url']) === '')
     {
         throw new G2mlApiHandlerException(422, 'destination_url is required and must be a non-empty string.', 'destination_url');
     }
 
+    // Remove leading and trailing blank characters from the destination.
     $destinationURL = trim($body['destination_url']);
 
     // ========================================================================
@@ -443,9 +486,11 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
     // ========================================================================
     $isQrLinkRequest = (isset($body['qr_external_id']) || isset($body['qr_external_uuid']));
 
+    // No QR details unless this turns out to be a QR-link request.
     $qrExternalId   = null;
     $qrExternalUuid = null;
 
+    // QR-link requests have two extra checks before anything else is validated.
     if ($isQrLinkRequest === true)
     {
         if (getSetting('cuercode.integration_enabled', false) !== true)
@@ -453,17 +498,21 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
             throw new G2mlApiHandlerException(403, 'The CueRCode integration is currently disabled.' . g2ml_testCopyLiveNote('cuercode.integration_enabled'), null, 'integration_disabled');
         }
 
+        // The key also needs the separate qr:link scope; without it, refuse with 403.
         if (g2ml_apiKeyHasScope($keyRow, 'qr:link') !== true)
         {
             throw new G2mlApiHandlerException(403, 'This API key does not have the required qr:link scope.', null, 'scope_missing');
         }
 
+        // Validate both QR fields; each refuses with 422 when wrong.
         $qrExternalId   = _g2ml_apiUrlsValidateQrExternalId($body);
         $qrExternalUuid = _g2ml_apiUrlsValidateQrExternalUuid($body);
     }
 
+    // No custom code unless one was sent.
     $customCode = null;
 
+    // A custom code was sent.
     if (isset($body['custom_code']))
     {
         if (!is_string($body['custom_code']))
@@ -471,6 +520,7 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
             throw new G2mlApiHandlerException(422, 'custom_code must be a string.', 'custom_code');
         }
 
+        // Remove leading and trailing blank characters from the custom code.
         $customCode = trim($body['custom_code']);
     }
 
@@ -485,13 +535,16 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         $customCode = null;
     }
 
+    // Validate the optional title and tags.
     $title = _g2ml_apiUrlsValidateTitle($body);
     $tags  = _g2ml_apiUrlsValidateTags($body);
 
+    // The key's own organisation, owning user and key id, all taken from the verified key row.
     $orgHandle = (string) $keyRow['orgHandle'];
     $userUID   = (int) $keyRow['userUID'];
     $apiKeyUID = (int) $keyRow['apiKeyUID'];
 
+    // The settings handed to createShortURL(): always this key's own organisation and user, never anything the client sent.
     $createOptions = [
         'orgHandle'           => $orgHandle,
         'userUID'             => $userUID,
@@ -500,6 +553,7 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         'createdViaAPIKeyUID' => $apiKeyUID,
     ];
 
+    // A QR-link create is recorded as made through CueRCode, with its QR details.
     if ($isQrLinkRequest === true)
     {
         $createOptions['createdVia']        = 'cuercode';
@@ -508,22 +562,27 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         $createOptions['qrCodeLinkedAt']     = gmdate('Y-m-d H:i:s');
     }
 
+    // Only send a custom code when one is set and not empty.
     if ($customCode !== null && $customCode !== '')
     {
         $createOptions['customCode'] = $customCode;
     }
 
+    // Only send tags when some were given.
     if ($tags !== null)
     {
         $createOptions['tags'] = $tags;
     }
 
+    // Try to create the short URL.
     $created = createShortURL($destinationURL, $createOptions);
 
+    // The create failed: turn its answer into the right error reply.
     if ($created['success'] !== true)
     {
         $errorMessage = 'Failed to create the short URL.';
 
+        // Use the create function's own error text when it gave a string; the default message is set just above.
         if (isset($created['error']) && is_string($created['error']))
         {
             $errorMessage = $created['error'];
@@ -548,7 +607,7 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         // via the qrUuidTaken flag — checked FIRST and NEVER folded into the
         // 'already taken' (custom-alias) branch below, per #145: the two
         // collisions are different fields and must map to different 409s.
-        if (($created['qrUuidTaken'] ?? false) === true)
+        if (isset($created['qrUuidTaken']) && $created['qrUuidTaken'] === true)
         {
             // Say which link already has this QR code, but only when it is in
             // the key's own organisation: the id is unique across everybody,
@@ -566,9 +625,11 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
                 $details['existing_short_url']  = g2ml_apiShortAddress((string) $existing['shortCode'], $existing['sharedShortCode'] !== null, $orgHandle, getDefaultShortDomain($orgHandle)); // Its address.
             }
 
+            // The QR code's id is already linked to a link: refuse with 409.
             throw new G2mlApiHandlerException(409, $errorMessage, 'qr_external_uuid', 'qr_uuid_already_linked', $details);
         }
 
+        // The custom code is already used: refuse with 409.
         if (str_contains($errorMessage, 'already taken'))
         {
             throw new G2mlApiHandlerException(409, $errorMessage, 'custom_code', 'alias_taken');
@@ -579,6 +640,7 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         throw new G2mlApiHandlerException(422, $errorMessage, 'destination_url', g2ml_apiCreateErrorCode($created));
     }
 
+    // A QR-link create answers with the code, the address and the QR id.
     if ($isQrLinkRequest === true)
     {
         return [
@@ -597,6 +659,7 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         [$created['shortCode'], $orgHandle]
     );
 
+    // Use the stored destination when it was found; otherwise (no row or a database failure) fall back to the destination as sent.
     if ($storedRow !== null && $storedRow !== false)
     {
         $storedDestination = $storedRow['destinationURL'];
@@ -636,8 +699,10 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
 {
     $orgHandle = (string) $keyRow['orgHandle'];
 
+    // The page size starts at 50.
     $limit = 50;
 
+    // A limit was given as text.
     if (isset($_GET['limit']) && is_string($_GET['limit']) && $_GET['limit'] !== '')
     {
         if (preg_match('/^[0-9]+$/', $_GET['limit']) !== 1)
@@ -645,21 +710,26 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
             throw new G2mlApiHandlerException(422, 'limit must be a positive integer.', 'limit');
         }
 
+        // Turn the digits into a number.
         $requestedLimit = (int) $_GET['limit'];
 
+        // Zero means keep the default of 50.
         if ($requestedLimit > 0)
         {
             $limit = $requestedLimit;
         }
     }
 
+    // Never return more than 100 links per page.
     if ($limit > 100)
     {
         $limit = 100;
     }
 
+    // The cursor starts at 0, so the first page begins at the lowest link id.
     $afterCursor = 0;
 
+    // A cursor (the last id of the previous page) was given as text.
     if (isset($_GET['after']) && is_string($_GET['after']) && $_GET['after'] !== '')
     {
         if (preg_match('/^[0-9]+$/', $_GET['after']) !== 1)
@@ -667,13 +737,16 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
             throw new G2mlApiHandlerException(422, 'after must be a positive integer cursor.', 'after');
         }
 
+        // Turn the digits into a number.
         $afterCursor = (int) $_GET['after'];
     }
 
+    // Always filter by organisation and by ids after the cursor; filters are added below.
     $whereConditions = ['s.orgHandle = ?', 's.urlUID > ?'];
     $whereTypes      = 'si';
     $whereParams     = [$orgHandle, $afterCursor];
 
+    // An active filter was given as text.
     if (isset($_GET['active']) && is_string($_GET['active']) && $_GET['active'] !== '')
     {
         if ($_GET['active'] !== '0' && $_GET['active'] !== '1')
@@ -681,11 +754,13 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
             throw new G2mlApiHandlerException(422, 'active must be 0 or 1.', 'active');
         }
 
+        // Add the active filter to the query.
         $whereConditions[] = 's.isActive = ?';
         $whereTypes       .= 'i';
         $whereParams[]     = (int) $_GET['active'];
     }
 
+    // A tag filter was given and is not blank.
     if (isset($_GET['tag']) && is_string($_GET['tag']) && trim($_GET['tag']) !== '')
     {
         $tagFilterSlug = g2ml_slugifyTag($_GET['tag']);
@@ -699,6 +774,7 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
             ];
         }
 
+        // Add the tag filter: only links carrying that tag in this organisation.
         $whereConditions[] = 's.urlUID IN ('
             . 'SELECT st.urlUID FROM tblShortURLTags st '
             . 'INNER JOIN tblTags t ON st.tagUID = t.tagUID '
@@ -708,6 +784,7 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
         $whereParams[]     = $orgHandle;
     }
 
+    // Join the conditions into the WHERE clause.
     $whereSQL = implode(' AND ', $whereConditions);
 
     // Fetch one extra row so we know whether a next page exists, without a
@@ -717,6 +794,7 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
     $listTypes    = $whereTypes . 'i';
     $listParams[] = $fetchLimit;
 
+    // Run the list query (page size plus one extra row).
     $rows = dbSelect(
         'SELECT s.urlUID, s.shortCode, s.destinationURL, s.title, s.isActive, '
         . 's.clickCount, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID` '
@@ -728,13 +806,16 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
         $listParams
     );
 
+    // A failed query is treated as an empty list.
     if ($rows === false)
     {
         $rows = [];
     }
 
+    // No next page unless there is an extra row.
     $nextCursor = null;
 
+    // The extra row exists: cut it off and use the last row kept as the cursor for the next page.
     if (count($rows) > $limit)
     {
         $rows       = array_slice($rows, 0, $limit);
@@ -745,6 +826,7 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
     $items     = [];
     $orgDomain = getDefaultShortDomain($orgHandle); // Asked once for the whole page.
 
+    // Format each row for the reply, adding its id.
     foreach (_g2ml_apiUrlsApplyStatisticsWindow($rows, $keyRow) as $row)
     {
         $formatted              = _g2ml_apiUrlsFormatRow($row, $orgHandle, $orgDomain);
@@ -779,6 +861,7 @@ function g2ml_apiHandleUrlsGet(array $keyRow, array $context): array
     $code      = _g2ml_apiUrlsRequireRouteCode($context);
     $orgHandle = (string) $keyRow['orgHandle'];
 
+    // Load the link, but only if it belongs to this key's organisation.
     $row = dbSelectOne(
         'SELECT s.urlUID, s.shortCode, s.destinationURL, s.title, s.isActive, '
         . 's.clickCount, s.startDate, s.endDate, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID` '
@@ -789,6 +872,7 @@ function g2ml_apiHandleUrlsGet(array $keyRow, array $context): array
         [$code, $orgHandle]
     );
 
+    // No row or a database failure: answer 404, the same as for a code in another account.
     if ($row === null || $row === false)
     {
         throw new G2mlApiHandlerException(404, 'No such short URL in this account.', null, 'link_not_found');
@@ -826,21 +910,25 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
     $orgHandle = (string) $keyRow['orgHandle'];
     $body      = _g2ml_apiUrlsRequestBody($context);
 
+    // Check the link exists in this key's organisation before changing anything.
     $existing = dbSelectOne(
         'SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ? LIMIT 1',
         'ss',
         [$code, $orgHandle]
     );
 
+    // No row or a database failure: answer 404, the same as for a code in another account.
     if ($existing === null || $existing === false)
     {
         throw new G2mlApiHandlerException(404, 'No such short URL in this account.', null, 'link_not_found');
     }
 
+    // The parts of the UPDATE statement, built up field by field below.
     $setClauses = [];
     $setTypes   = '';
     $setParams  = [];
 
+    // A new destination was sent.
     if (isset($body['destination_url']))
     {
         if (!is_string($body['destination_url']) || trim($body['destination_url']) === '')
@@ -848,6 +936,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
             throw new G2mlApiHandlerException(422, 'destination_url must be a non-empty string.', 'destination_url');
         }
 
+        // Run the shared destination check (the same one create and the dashboard use).
         $destinationCheck = g2ml_validateLinkDestination(trim($body['destination_url']));
 
         if ($destinationCheck['ok'] === false)
@@ -860,17 +949,21 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
             throw new G2mlApiHandlerException(422, $destinationCheck['error'], 'destination_url', g2ml_apiCreateErrorCode($destinationCheck));
         }
 
+        // The checked, cleaned-up destination.
         $sanitisedDestination = $destinationCheck['url'];
 
+        // Add the destination to the UPDATE.
         $setClauses[] = 'destinationURL = ?';
         $setTypes    .= 's';
         $setParams[]  = $sanitisedDestination;
     }
 
+    // A title was sent.
     if (isset($body['title']))
     {
         $titleValue = _g2ml_apiUrlsValidateTitle($body);
 
+        // An empty title clears the stored title; otherwise store the new one.
         if ($titleValue === null)
         {
             $setClauses[] = 'title = NULL';
@@ -883,24 +976,30 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         }
     }
 
+    // Validate the optional tags.
     $tagsToApply = _g2ml_apiUrlsValidateTags($body);
 
+    // Nothing to change and no tags: refuse with 422.
     if (count($setClauses) === 0 && $tagsToApply === null)
     {
         throw new G2mlApiHandlerException(422, 'At least one of destination_url, title, or tags must be supplied.');
     }
 
+    // Run the UPDATE only when a field changed.
     if (count($setClauses) > 0)
     {
         $updateSQL = 'UPDATE tblShortURLs SET ' . implode(', ', $setClauses)
             . ' WHERE shortCode = ? AND orgHandle = ?';
 
+        // Bind the code and organisation for the WHERE clause.
         $setTypes    .= 'ss';
         $setParams[]  = $code;
         $setParams[]  = $orgHandle;
 
+        // Run the UPDATE.
         $updateResult = dbUpdate($updateSQL, $setTypes, $setParams);
 
+        // A failed UPDATE is a server fault.
         if ($updateResult === false)
         {
             throw new RuntimeException('Failed to update the short URL.');
@@ -921,6 +1020,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         }
     }
 
+    // Reload the link as stored now, for the reply.
     $updatedRow = dbSelectOne(
         'SELECT s.urlUID, s.shortCode, s.destinationURL, s.title, s.isActive, '
         . 's.clickCount, s.startDate, s.endDate, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID` '
@@ -931,6 +1031,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         [$code, $orgHandle]
     );
 
+    // No row or a database failure on reload is a server fault.
     if ($updatedRow === null || $updatedRow === false)
     {
         throw new RuntimeException('Updated short URL row could not be reloaded.');
@@ -973,11 +1074,13 @@ function g2ml_apiHandleUrlsDelete(array $keyRow, array $context): array
         [$code, $orgHandle]
     );
 
+    // A failed UPDATE is a server fault.
     if ($affectedRows === false)
     {
         throw new RuntimeException('Failed to deactivate the short URL.');
     }
 
+    // No row changed: either the code is not in this organisation or the link was already inactive.
     if ($affectedRows === 0)
     {
         $existing = dbSelectOne(
@@ -986,6 +1089,7 @@ function g2ml_apiHandleUrlsDelete(array $keyRow, array $context): array
             [$code, $orgHandle]
         );
 
+        // No row or a database failure: answer 404, the same as for a code in another account.
         if ($existing === null || $existing === false)
         {
             throw new G2mlApiHandlerException(404, 'No such short URL in this account.', null, 'link_not_found');

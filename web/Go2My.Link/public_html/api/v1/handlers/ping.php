@@ -31,7 +31,11 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+$g2mlGuardScriptPath = ''; // Not reported: treat it as empty so the guard does nothing (it must stay the first code line, the test-site gate test looks for it).
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardScriptPath = (string) $_SERVER['SCRIPT_FILENAME']; // Use the reported path, always as a string for the comparison below.
+}
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -49,13 +53,15 @@ unset($g2mlGuardScriptPath);
  */
 function g2ml_apiHandlePing(array $keyRow, array $context): array
 {
-    $requestId = '';
+    $requestId = ''; // Default to an empty request id when the context has none.
 
+    // Echo the request id back only when it is a string.
     if (isset($context['requestId']) && is_string($context['requestId']))
     {
-        $requestId = $context['requestId'];
+        $requestId = $context['requestId']; // Use the id the front controller gave us.
     }
 
+    // Reply with the fixed pong payload plus the request id.
     return [
         'pong'      => true,
         'requestId' => $requestId,

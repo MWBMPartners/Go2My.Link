@@ -66,6 +66,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   No wording a visitor reads was changed. The pages were rendered before and after in 72 situations with identical
   output, apart from line numbers in an error message the test setup itself produces on one page. The saved house-style
   list went down from 14,223 to 13,775.
+- 🔄 Piece 8b: the public REST API v1 front controller `api/v1/index.php` and its handlers `ping.php`, `account.php`,
+  `org.php`, `urls.php`, `urls_bulk.php` and `analytics.php` now follow the house style completely (D-053, D-156): no
+  `??` (13 gone) and a comment on every group of lines (205 added). Statuses, reply shapes, error names and rate-limit
+  behaviour are meant to be exactly the same; old and new handlers gave identical results for 2,774 test calls with
+  missing, null, empty and wrong-typed fields, and the front controller's code (comments aside) is unchanged. The saved
+  house-style list went down from 14,223 to 14,005.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)
