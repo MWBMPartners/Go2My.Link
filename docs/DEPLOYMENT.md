@@ -1977,6 +1977,26 @@ Instead:
 - The wizard's upgrade screen says which version and build is on the copy and, from `.g2ml-build`, when the
   last complete GitHub upload arrived.
 
+#### 📡 Looking for a newer release once a day (#384, U5)
+
+Each copy asks once a day whether a newer signed release exists for its channel. It only looks: nothing is
+downloaded beyond a few small files and nothing is installed (that comes later, in U6 and U7).
+
+- **Where it looks.** First MWBM Updater (not built yet, so it says "not available"), then GitHub: the signed
+  list `channels.json` on the release tagged `update-index`, and only if that cannot be read, GitHub's API
+  list of releases (whose release is then proved by its own signed manifest). Every address must be https and
+  on `github.com`, `api.github.com`, `objects.githubusercontent.com` or
+  `release-assets.githubusercontent.com`, also after a redirect. The repository is public (D-153), so no
+  password is needed.
+- **When.** After the page has been sent, on the main site and dashboard only, never on a shortlink or
+  LinksPage request. The copy notes the answer and the next time in `_auth_keys/.update_check` (kept private,
+  never uploaded or overwritten). A good answer is kept a day, a failure six hours. If that folder cannot be
+  written to, the check does not run. A copy that nothing marks as live or a test copy makes no network call.
+- **Limits.** 4 seconds to connect, 8 seconds a download, at most 7 downloads a check, 64 KB for the list,
+  1 MB for the API answer or a manifest. Any failure is quiet.
+- **Switching it off.** Put `define('G2ML_UPDATE_CHECK_OFF', true);` in `_auth_keys/auth_creds.php`.
+- **Needs** PHP 8.4 or newer, the `sodium` extension (to check signatures), and curl or `allow_url_fopen`.
+
 #### ⚙️ The plan engine — how the coming wizard will run the SQL steps (#383, W4)
 
 `web/_functions/setup/plan_engine.php` is the part of the new install and upgrade wizard that decides which

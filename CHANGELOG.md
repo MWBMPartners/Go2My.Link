@@ -18,6 +18,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ⚠️ It cannot run until the owner makes the signing key (checklist A85). Rehearsed only with a stand-in for GitHub.
 - ⚠️ Not yet reviewed.
 
+### 📡 Looking for newer releases once a day (#384, U5, D-123, D-139, D-153)
+
+- ✨ New `web/_functions/update_sources.php`: finds out whether a newer signed release exists for this copy.
+  GitHub's signed channel list (`channels.json`) is read first, and GitHub's API only if it cannot be. A
+  release found through the API is accepted only after its own signed manifest is checked. An empty MWBM
+  Updater source answers "not available". Nothing is downloaded or installed (that is U6 and U7).
+- 🔒 Only https addresses on GitHub's own hosts are fetched, also after redirects; tags with a plus sign
+  (`v1.2.0+build73`) become safe addresses; the signed list is read only after its signature checks; an old
+  list sent again, or one that names a lower build than seen before, is refused (the newest list time and
+  the highest build per channel are remembered in `_auth_keys/.update_check`); every offer is decided by
+  `g2ml_releaseMayBeOffered()`. When two releases have no order between them, the higher version is offered.
+- ✨ The daily check keeps one small private file, runs after the page has been sent, on the main site and
+  dashboard only, with short timeouts and a cap of 7 downloads, and fails quietly. It can be switched off with
+  `G2ML_UPDATE_CHECK_OFF` in the credentials file.
+- 🔧 The one function `g2ml_updateRequestHeaders()` makes the headers of every download, so an access token can
+  be added there if the repository becomes private (not built).
+- ⚠️ Not yet reviewed. Not tested against the real GitHub (tests use a fake fetcher).
+
 ### 🔔 Being told that upgrade steps are waiting (#383, W9, D-129)
 
 - ✨ Global administrators see a banner on the dashboard while database upgrade steps are waiting, with a
