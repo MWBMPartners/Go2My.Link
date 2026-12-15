@@ -409,7 +409,7 @@ test('#384 U5: an old list sent again, or a list naming a lower build, is refuse
     assert_contains('index-older', $answer['error']); // For this reason.
     assert_same($before, $seen, 'A refused list changes nothing'); // Unchanged.
 
-    list($lower, $lowerSignature) = _g2mlSrcIndex($key, array('stable' => _g2mlSrcEntryFor('1.0.5', 70)), '2026-12-03T10:00:00Z'); // Newer list, older faulty release.
+    list($lower, $lowerSignature) = _g2mlSrcIndex($key, array('stable' => _g2mlSrcEntryFor('1.0.5', 70)), '2026-12-02T11:00:00Z'); // Newer list, older faulty release.
     $answer = g2ml_updateGithubFromIndex($context, _g2mlSrcFetcher(array($urls[0] => $lower, $urls[1] => $lowerSignature), $log), $seen); // Ask.
     assert_same('invalid', $answer['status']); // Refused.
     assert_contains('index-rollback', $answer['error']); // For this reason.
