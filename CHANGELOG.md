@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `main_site_url.php` now follow the house style completely (D-053, D-156): no `??` (18 gone) and a comment on every
   group of lines (108 added). The behaviour is meant to be exactly the same. The saved house-style list went down from
   17,395 to 17,269.
+- 🔄 Piece 5a: `cookie_consent.php`, `dnt.php`, `i18n.php`, `timed_jobs.php`, `cron.php` and `export.php` now follow the
+  house style completely (D-053, D-156): no `??` (23 gone) and a comment on every group of lines (246 added). Function
+  comments and file headers were already there. The behaviour is meant to be exactly the same. The saved house-style
+  list went down from 16,911 to 16,642.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)

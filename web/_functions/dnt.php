@@ -38,7 +38,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -61,16 +70,32 @@ unset($g2mlGuardScriptPath);
 function g2ml_detectDNT(): bool
 {
     // HTTP_DNT: "1" = do not track, "0" = allow tracking
-    $dnt = $_SERVER['HTTP_DNT'] ?? null;
+    if (isset($_SERVER['HTTP_DNT'])) // The browser sent a DNT header.
+    {
+        $dnt = $_SERVER['HTTP_DNT']; // Keep its value.
+    }
+    else // No DNT header.
+    {
+        $dnt = null; // Nothing to test.
+    }
 
+    // The browser asked not to be tracked.
     if ($dnt === '1')
     {
         return true;
     }
 
     // Sec-GPC: "1" = user opts out of data sharing/selling (GPC spec)
-    $gpc = $_SERVER['HTTP_SEC_GPC'] ?? null;
+    if (isset($_SERVER['HTTP_SEC_GPC'])) // The browser sent a Sec-GPC header.
+    {
+        $gpc = $_SERVER['HTTP_SEC_GPC']; // Keep its value.
+    }
+    else // No Sec-GPC header.
+    {
+        $gpc = null; // Nothing to test.
+    }
 
+    // The browser sent the Global Privacy Control signal.
     if ($gpc === '1')
     {
         return true;
@@ -101,6 +126,7 @@ function g2ml_shouldTrack(): bool
     {
         $alwaysAssumeDNT = getSetting('compliance.always_assume_dnt', false);
 
+        // Maximum privacy mode: never track.
         if ($alwaysAssumeDNT)
         {
             return false;
@@ -109,6 +135,7 @@ function g2ml_shouldTrack(): bool
         // Setting: respect DNT header
         $respectDNT = getSetting('analytics.respect_dnt', true);
 
+        // Otherwise follow the visitor's header when the setting says to respect it.
         if ($respectDNT && g2ml_detectDNT())
         {
             return false;
@@ -145,6 +172,7 @@ function g2ml_redirectShouldLog(): bool
     {
         $loggingEnabled = getSetting('analytics.log_activity', true);
 
+        // Logging is switched off in the settings: write no detailed record.
         if ($loggingEnabled === false)
         {
             return false;

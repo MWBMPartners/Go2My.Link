@@ -54,7 +54,16 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -206,12 +215,14 @@ function g2ml_timedJobsText(string $key, string $english, array $replacements = 
     {
         $translated = __($key, $replacements);
 
+        // Use the translation when one exists; the key coming back unchanged means there is none.
         if ($translated !== $key)
         {
             return $translated;
         }
     }
 
+    // No translation: fill the {name} placeholders in the English wording.
     foreach ($replacements as $name => $value)
     {
         $english = str_replace('{' . $name . '}', $value, $english);
@@ -261,14 +272,17 @@ function g2ml_timedJobsTokenMatches(?string $providedToken, mixed $storedHash, m
             return false;
         }
 
+        // A token that is missing or shorter than 32 characters can never match.
         if (!is_string($providedToken) || strlen($providedToken) < 32)
         {
             return false;
         }
 
+        // Compare the hash of the token sent with the stored hash.
         return hash_equals($storedHash, g2ml_timedJobsHashToken($providedToken));
     }
 
+    // No stored hash and the older token is not text: nothing can match.
     if (!is_string($legacyToken))
     {
         return false;
@@ -292,6 +306,7 @@ function g2ml_timedJobsTokenState(mixed $storedHash, mixed $legacyToken): string
         return 'screen';
     }
 
+    // No stored hash, but a hand-set token of at least 32 characters is in place.
     if (is_string($legacyToken) && strlen($legacyToken) >= 32)
     {
         return 'legacy';
@@ -335,13 +350,31 @@ function g2ml_timedJobsNormaliseSource(mixed $rawSource): string
  */
 function g2ml_timedJobsRunResult(array $report): string
 {
-    if (($report['status'] ?? '') === 'skipped')
+    if (isset($report['status'])) // The report carries a status.
+    {
+        $reportStatus = $report['status']; // Use it.
+    }
+    else // No status in the report.
+    {
+        $reportStatus = ''; // Counts as not skipped.
+    }
+
+    // Another run held the lock, so this one was skipped.
+    if ($reportStatus === 'skipped')
     {
         return 'skipped';
     }
 
-    $jobs = $report['jobs'] ?? [];
+    if (isset($report['jobs'])) // The report lists its jobs.
+    {
+        $jobs = $report['jobs']; // Use that list.
+    }
+    else // No job list in the report.
+    {
+        $jobs = []; // An empty list.
+    }
 
+    // A job list that is not a list cannot be read, so the run counts as an error.
     if (!is_array($jobs))
     {
         return 'error';
@@ -597,6 +630,7 @@ function g2ml_timedJobsRunSummary(array $report, int $depth = 0): array
 {
     $summary = [];
 
+    // Go through each item of the report.
     foreach ($report as $key => $value)
     {
         if (is_array($value))
@@ -610,15 +644,18 @@ function g2ml_timedJobsRunSummary(array $report, int $depth = 0): array
                 $summary[$key] = g2ml_timedJobsRunSummary($value, $depth + 1);
             }
 
+            // A list or nested group has been dealt with: go on to the next item.
             continue;
         }
 
+        // Numbers, yes/no values and nothing are kept as they are.
         if (is_int($value) || is_bool($value) || is_float($value) || $value === null)
         {
             $summary[$key] = $value;
             continue;
         }
 
+        // Text is cut to 40 characters.
         if (is_string($value))
         {
             $summary[$key] = mb_substr($value, 0, 40, 'UTF-8');
@@ -644,16 +681,19 @@ function g2ml_timedJobsRecordRun(string $startedAt, string $jobName, string $tri
 {
     $summaryJson = json_encode($summary, JSON_INVALID_UTF8_SUBSTITUTE);
 
+    // A summary that cannot be encoded as JSON is stored as nothing.
     if ($summaryJson === false)
     {
         $summaryJson = null;
     }
 
+    // A negative time cannot be stored, so it becomes zero.
     if ($elapsedMs < 0)
     {
         $elapsedMs = 0;
     }
 
+    // Write this run's record.
     $inserted = dbInsert(
         'INSERT INTO `tblScheduledJobRuns` (`startedAt`, `elapsedMs`, `jobName`, `triggerSource`, `runResult`, `summary`) '
         . 'VALUES (?, ?, ?, ?, ?, ?)',
@@ -661,18 +701,21 @@ function g2ml_timedJobsRecordRun(string $startedAt, string $jobName, string $tri
         [$startedAt, $elapsedMs, $jobName, $triggerSource, $runResult, $summaryJson]
     );
 
+    // The record could not be written: log it and report failure.
     if ($inserted === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsRecordRun — the run could not be recorded. Has migration 051 been applied?');
         return false;
     }
 
+    // Remove up to 500 records older than the keep period.
     $pruned = dbDelete(
         'DELETE FROM `tblScheduledJobRuns` WHERE `startedAt` < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY) LIMIT 500',
         'i',
         [G2ML_TIMED_JOBS_KEEP_RUN_DAYS]
     );
 
+    // A failed clean-up is only logged; the run's own record was written.
     if ($pruned === false)
     {
         g2ml_serverLog('[Go2My.Link] WARNING: g2ml_timedJobsRecordRun — old run records could not be removed.');
@@ -720,18 +763,22 @@ function g2ml_timedJobsHealth(bool $jobsOn, ?string $lastRunAt, ?string $lastRes
         return 'off';
     }
 
+    // No run recorded at all.
     if ($lastRunAt === null || $lastRunAt === '')
     {
         return 'never';
     }
 
+    // Read the last run time as UTC.
     $lastRunTime = strtotime($lastRunAt . ' UTC');
 
+    // A time that cannot be read, or one older than the warning period, is stale.
     if ($lastRunTime === false || $lastRunTime < $now - ($warningHours * 3600))
     {
         return 'stale';
     }
 
+    // The newest run reported an error.
     if ($lastResult === 'error')
     {
         return 'error';
@@ -820,11 +867,13 @@ function g2ml_timedJobsAllowsRealErasure(string $change, bool $deletionEnabled, 
         return true;
     }
 
+    // Switching account erasure on needs the tick only when report-only is already off.
     if ($change === 'deletion_on')
     {
         return $deletionLive;
     }
 
+    // Switching timed jobs on needs it only when erasure is on and not report-only.
     if ($change === 'jobs_on')
     {
         return ($deletionEnabled && $deletionLive);
@@ -885,17 +934,20 @@ function g2ml_timedJobsActorAccount(): ?array
 {
     $setting = getSetting('gdpr.deletion_job_actor_uid', null);
 
+    // The setting must hold a positive number.
     if (!is_numeric($setting) || (int) $setting <= 0)
     {
         return null;
     }
 
+    // Look up the account that number points to.
     $row = dbSelectOne(
         'SELECT `userUID`, `email`, `isActive` FROM `tblUsers` WHERE `userUID` = ?',
         'i',
         [(int) $setting]
     );
 
+    // No such account.
     if (!is_array($row))
     {
         return null;
@@ -1106,18 +1158,22 @@ function g2ml_timedJobsApplyChange(string $change, int $staffUID, bool $understo
         return g2ml_timedJobsCreateToken($staffUID, $understood); // The tick is checked there.
     }
 
+    // Removing the token has its own function.
     if ($change === 'token_remove')
     {
         return g2ml_timedJobsRemoveToken($staffUID);
     }
 
+    // The switches that can be changed here.
     $switches = g2ml_timedJobsSwitches();
 
+    // An unknown change name changes nothing.
     if (!isset($switches[$change]))
     {
         return $answer;
     }
 
+    // Which setting this switch changes, and the value it would give it.
     $settingID = $switches[$change]['setting'];
     $newValue  = $switches[$change]['value'];
 
@@ -1127,6 +1183,7 @@ function g2ml_timedJobsApplyChange(string $change, int $staffUID, bool $understo
     {
         $isLiveNow = (getSetting($settingID, true) === false);
 
+        // The setting already has this value, so there is nothing to change.
         if ($isLiveNow === !$newValue)
         {
             $answer['errorCode'] = 'no_change';
@@ -1159,12 +1216,14 @@ function g2ml_timedJobsApplyChange(string $change, int $staffUID, bool $understo
         return $answer;
     }
 
+    // Save the new value; a failure to save is reported.
     if (setSetting($settingID, $newValue, 'System') !== true)
     {
         $answer['errorCode'] = 'save_failed';
         return $answer;
     }
 
+    // Report success and record the change in the log.
     $answer['success']   = true;
     $answer['errorCode'] = '';
     $answer['logged']    = g2ml_timedJobsLog('timed_jobs_switch_changed', $staffUID, [
@@ -1207,6 +1266,7 @@ function g2ml_timedJobsCreateToken(int $staffUID, bool $understood = false): arr
         return $answer; // The old token, if any, stays.
     }
 
+    // Which kind of token is in place now, for the log.
     $replaced = g2ml_timedJobsTokenState(getSetting('cron.dispatch_token_hash', null), getSetting('cron.dispatch_token', null));
 
     // setSetting() keeps the older token's row marked as sensitive.
@@ -1216,8 +1276,10 @@ function g2ml_timedJobsCreateToken(int $staffUID, bool $understood = false): arr
         return $answer;
     }
 
+    // Make the new token and store only its hash.
     $token = g2ml_generateToken(32);
 
+    // The hash could not be saved, so no new token was made.
     if (setSetting('cron.dispatch_token_hash', g2ml_timedJobsHashToken($token), 'System', null, false) !== true)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsCreateToken — the new token could not be saved.');
@@ -1228,14 +1290,17 @@ function g2ml_timedJobsCreateToken(int $staffUID, bool $understood = false): arr
             g2ml_timedJobsLog('timed_jobs_token_removed', $staffUID, ['removed' => $replaced]);
         }
 
+        // Report the failure: no new token was made.
         return $answer;
     }
 
+    // A failure to record the time is only logged: the token itself works.
     if (setSetting('cron.dispatch_token_created_at', gmdate('Y-m-d H:i:s'), 'System') !== true)
     {
         g2ml_serverLog('[Go2My.Link] WARNING: g2ml_timedJobsCreateToken — the token works, but when it was made could not be saved.');
     }
 
+    // Report success, hand back the new token and record the change in the log.
     $answer['success']   = true;
     $answer['errorCode'] = '';
     $answer['token']     = $token;
@@ -1261,11 +1326,13 @@ function g2ml_timedJobsRemoveToken(int $staffUID): array
     $answer = ['success' => false, 'errorCode' => 'no_change', 'token' => null, 'logged' => false];
     $state  = g2ml_timedJobsTokenState(getSetting('cron.dispatch_token_hash', null), getSetting('cron.dispatch_token', null));
 
+    // There is no token of either kind to remove.
     if ($state === 'none')
     {
         return $answer;
     }
 
+    // Clear the older hand-set token first.
     if (setSetting('cron.dispatch_token', null, 'System') !== true)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsRemoveToken — the older hand-set token could not be cleared. Nothing was removed.');
@@ -1273,6 +1340,7 @@ function g2ml_timedJobsRemoveToken(int $staffUID): array
         return $answer;
     }
 
+    // Clear the hash of the token made on the staff screen.
     if (setSetting('cron.dispatch_token_hash', null, 'System') !== true)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_timedJobsRemoveToken — the token made on the staff screen could not be cleared.');
@@ -1283,12 +1351,15 @@ function g2ml_timedJobsRemoveToken(int $staffUID): array
             g2ml_timedJobsLog('timed_jobs_token_removed', $staffUID, ['removed' => $state]);
         }
 
+        // Report the failure.
         $answer['errorCode'] = 'token_remove_failed';
         return $answer;
     }
 
+    // Both tokens are cleared; clear the record of when the token was made too.
     setSetting('cron.dispatch_token_created_at', null, 'System');
 
+    // Report success and record the removal in the log.
     $answer['success']   = true;
     $answer['errorCode'] = '';
     $answer['logged']    = g2ml_timedJobsLog('timed_jobs_token_removed', $staffUID, ['removed' => $state]);
@@ -1309,32 +1380,39 @@ function g2ml_timedJobsSetMethod(string $method, int $staffUID): array
 {
     $answer = ['success' => false, 'errorCode' => 'invalid', 'logged' => false];
 
+    // Refuse a trigger method that is not on the list.
     if (!in_array($method, G2ML_TIMED_JOBS_METHODS, true))
     {
         return $answer;
     }
 
+    // The method now in force, to see whether anything would change.
     $current = getSetting('cron.trigger_method', null);
 
+    // It is already set to this method.
     if ($current === $method)
     {
         $answer['errorCode'] = 'no_change';
         return $answer;
     }
 
+    // Save the new method; a failure to save is reported.
     if (setSetting('cron.trigger_method', $method, 'System') !== true)
     {
         $answer['errorCode'] = 'save_failed';
         return $answer;
     }
 
+    // The old method for the log: empty when none was stored as text.
     $previous = '';
 
+    // Keep the stored value only when it is text.
     if (is_string($current))
     {
         $previous = $current;
     }
 
+    // Report success and record the change in the log.
     $answer['success']   = true;
     $answer['errorCode'] = '';
     $answer['logged']    = g2ml_timedJobsLog('timed_jobs_method_changed', $staffUID, ['from' => $previous, 'to' => $method]);
@@ -1360,25 +1438,30 @@ function g2ml_timedJobsSetActor(string $email, int $staffUID, bool $understood =
     $answer = ['success' => false, 'errorCode' => 'not_found', 'logged' => false];
     $email  = trim($email);
 
+    // An empty or over-long address cannot belong to an account.
     if ($email === '' || strlen($email) > 255)
     {
         return $answer;
     }
 
+    // Look for an active account with this address.
     $row = dbSelectOne(
         'SELECT `userUID` FROM `tblUsers` WHERE `email` = ? AND `isActive` = 1 LIMIT 1',
         's',
         [$email]
     );
 
+    // No active account has this address.
     if (!is_array($row))
     {
         return $answer;
     }
 
+    // The account found, and the one recorded now.
     $userUID = (int) $row['userUID'];
     $current = getSetting('gdpr.deletion_job_actor_uid', null);
 
+    // The recorded account is already this one.
     if (is_numeric($current) && (int) $current === $userUID)
     {
         $answer['errorCode'] = 'no_change';
@@ -1392,12 +1475,14 @@ function g2ml_timedJobsSetActor(string $email, int $staffUID, bool $understood =
         return $answer; // The old account stays recorded.
     }
 
+    // Save the new account; a failure to save is reported.
     if (setSetting('gdpr.deletion_job_actor_uid', $userUID, 'System') !== true)
     {
         $answer['errorCode'] = 'save_failed';
         return $answer;
     }
 
+    // Report success and record the change in the log.
     $answer['success']   = true;
     $answer['errorCode'] = '';
     $answer['logged']    = g2ml_timedJobsLog('timed_jobs_actor_changed', $staffUID, ['actorUID' => $userUID]);
@@ -1415,15 +1500,18 @@ function g2ml_timedJobsAvailablePeriods(): array
 {
     $available = [];
 
+    // Go through each period setting that this screen can change.
     foreach (G2ML_TIMED_JOBS_PERIODS as $settingID => $definition)
     {
         $raw = getSetting($settingID, null);
 
+        // A period that has no stored value is left out.
         if ($raw === null)
         {
             continue;
         }
 
+        // Clamp the stored number to its allowed range and add it to the answer.
         $definition['value']    = g2ml_cronClampInt($raw, $definition['min'], $definition['max'], $definition['default']);
         $available[$settingID] = $definition;
     }
@@ -1447,15 +1535,19 @@ function g2ml_timedJobsParsePeriod(mixed $posted, int $min, int $max): ?int
         return null;
     }
 
+    // Remove spaces round the sent value.
     $posted = trim($posted);
 
+    // Only one to six digits are accepted.
     if (preg_match('/^[0-9]{1,6}$/', $posted) !== 1)
     {
         return null;
     }
 
+    // The sent text as a whole number.
     $value = (int) $posted;
 
+    // A number outside the allowed range is refused.
     if ($value < $min || $value > $max)
     {
         return null;
@@ -1490,8 +1582,17 @@ function g2ml_timedJobsSetPeriods(array $posted, int $staffUID, bool $understood
 
     foreach (g2ml_timedJobsAvailablePeriods() as $settingID => $definition)
     {
-        $value = g2ml_timedJobsParsePeriod($posted[$settingID] ?? null, $definition['min'], $definition['max']);
+        if (isset($posted[$settingID])) // This period was sent in the form.
+        {
+            $postedPeriod = $posted[$settingID]; // Use what was sent.
+        }
+        else // Not sent.
+        {
+            $postedPeriod = null; // The parser treats it as invalid.
+        }
+        $value = g2ml_timedJobsParsePeriod($postedPeriod, $definition['min'], $definition['max']);
 
+        // A period that cannot be read as a number in its range stops the whole save.
         if ($value === null)
         {
             $answer['errorCode'] = 'invalid';
@@ -1501,6 +1602,7 @@ function g2ml_timedJobsSetPeriods(array $posted, int $staffUID, bool $understood
 
         $values[$settingID] = $value; // Kept for a confirmation step.
 
+        // Note the periods whose value differs from the stored one.
         if ($value !== $definition['value'])
         {
             $changes[$settingID] = $value;
@@ -1513,6 +1615,7 @@ function g2ml_timedJobsSetPeriods(array $posted, int $staffUID, bool $understood
         }
     }
 
+    // Nothing differs from what is stored, so nothing is saved.
     if (count($changes) === 0)
     {
         return $answer;
@@ -1527,6 +1630,7 @@ function g2ml_timedJobsSetPeriods(array $posted, int $staffUID, bool $understood
         return $answer; // Nothing is saved.
     }
 
+    // Save every changed period; the first failure stops the save and is reported.
     foreach ($changes as $settingID => $value)
     {
         if (setSetting($settingID, $value, 'System') !== true)
@@ -1537,6 +1641,7 @@ function g2ml_timedJobsSetPeriods(array $posted, int $staffUID, bool $understood
         }
     }
 
+    // Report success and record the changes in the log.
     $answer['success']   = true;
     $answer['errorCode'] = '';
     $answer['logged']    = g2ml_timedJobsLog('timed_jobs_periods_changed', $staffUID, ['changes' => $changes]);

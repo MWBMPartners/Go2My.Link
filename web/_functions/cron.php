@@ -68,7 +68,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -126,16 +135,19 @@ function g2ml_cronVerifyToken(?string $providedToken, ?string $storedToken): boo
         return false;
     }
 
+    // A stored token that is missing or empty must refuse everyone.
     if (!is_string($storedToken) || $storedToken === '')
     {
         return false;
     }
 
+    // A stored token shorter than 32 characters is too weak, so it refuses everyone.
     if (strlen($storedToken) < 32)
     {
         return false;
     }
 
+    // Hash both tokens first, so the comparison takes the same time whatever their lengths.
     $providedDigest = hash('sha256', $providedToken, true);
     $storedDigest   = hash('sha256', $storedToken, true);
 
@@ -163,11 +175,13 @@ function g2ml_cronReadPresentedToken(array $server, array $get, array $post = []
         return $server['HTTP_X_G2ML_CRON_TOKEN'];
     }
 
+    // A non-empty token field in the POST body.
     if (isset($post['token']) && is_string($post['token']) && $post['token'] !== '')
     {
         return $post['token'];
     }
 
+    // A non-empty token in the address.
     if (isset($get['token']) && is_string($get['token']) && $get['token'] !== '')
     {
         return $get['token'];
@@ -195,18 +209,22 @@ function g2ml_cronNormaliseJobName(mixed $rawJob): ?string
         return 'all';
     }
 
+    // Anything that is not text is invalid.
     if (!is_string($rawJob))
     {
         return null;
     }
 
+    // An empty text means run everything.
     if ($rawJob === '')
     {
         return 'all';
     }
 
+    // The only job names that are accepted.
     $validJobNames = ['deletion', 'retention', 'all'];
 
+    // Accept the name only when it is exactly one of them.
     if (in_array($rawJob, $validJobNames, true))
     {
         return $rawJob;
@@ -257,6 +275,7 @@ function g2ml_cronAcquireLock(): bool
 {
     $row = dbSelectOne("SELECT GET_LOCK(CONCAT(DATABASE(), ':g2ml_cron'), 0) AS lockResult", '', []);
 
+    // No row or a database failure: the lock was not acquired.
     if (!is_array($row))
     {
         return false;
@@ -324,6 +343,7 @@ function g2ml_cronDeletionMode(mixed $enabledSetting, mixed $dryRunSetting): str
         return 'disabled';
     }
 
+    // Only the exact value false unlocks live erasure; anything else stays in dry-run.
     if ($dryRunSetting !== false)
     {
         return 'dry-run';
@@ -355,13 +375,16 @@ function g2ml_cronClampInt(mixed $value, int $min, int $max, int $fallback): int
         return $fallback;
     }
 
+    // The value as a whole number.
     $intValue = (int) $value;
 
+    // Below the minimum: use the minimum.
     if ($intValue < $min)
     {
         return $min;
     }
 
+    // Above the maximum: use the maximum.
     if ($intValue > $max)
     {
         return $max;
@@ -394,45 +417,56 @@ function g2ml_cronRunJobs(string $jobName, int $timeBudgetSeconds): array
     $startTime = microtime(true);
     $deadline  = $startTime + $timeBudgetSeconds;
 
+    // The environment is unknown unless the helper below can say.
     $environment = 'unknown';
 
+    // Ask the environment helper when it is loaded.
     if (function_exists('g2ml_getEnvironment'))
     {
         $environment = g2ml_getEnvironment();
     }
 
+    // The reports of the jobs that ran, and whether any of them stopped early.
     $jobs    = [];
     $partial = false;
 
+    // Run the deletion job when it was asked for.
     if ($jobName === 'all' || $jobName === 'deletion')
     {
         $jobs['deletion'] = g2ml_cronRunDeletionJob($timeBudgetSeconds);
 
-        if (($jobs['deletion']['partial'] ?? false) === true)
+        // Note that the run stopped early when the deletion job says so.
+        if (isset($jobs['deletion']['partial']) && $jobs['deletion']['partial'] === true)
         {
             $partial = true;
         }
     }
 
+    // Run the retention job when it was asked for.
     if ($jobName === 'all' || $jobName === 'retention')
     {
         $remainingSeconds = (int) round($deadline - microtime(true));
 
+        // Always give retention at least one second.
         if ($remainingSeconds < 1)
         {
             $remainingSeconds = 1;
         }
 
+        // How many records each retention step may handle at a time, within 50 and 2000.
         $batchSize = g2ml_cronClampInt(getSetting('retention.batch_size', 500), 50, 2000, 500);
 
+        // Run the retention job with the time that is left.
         $jobs['retention'] = g2ml_cronRunRetentionJob($remainingSeconds, $batchSize);
 
-        if (($jobs['retention']['partial'] ?? false) === true)
+        // Note that the run stopped early when the retention job says so.
+        if (isset($jobs['retention']['partial']) && $jobs['retention']['partial'] === true)
         {
             $partial = true;
         }
     }
 
+    // How long the whole run took, in milliseconds.
     $elapsedMs = (int) round((microtime(true) - $startTime) * 1000);
 
     return [
@@ -493,22 +527,28 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
     $enabledSetting = getSetting('gdpr.deletion_job_enabled', false);
     $dryRunSetting  = getSetting('gdpr.deletion_job_dry_run', true);
 
+    // Work out what the job may do from its two settings.
     $mode = g2ml_cronDeletionMode($enabledSetting, $dryRunSetting);
 
+    // Switched off: touch nothing.
     if ($mode === 'disabled')
     {
         return ['enabled' => false];
     }
 
+    // How long a request waits before it is due, and how many may be carried out in one run.
     $graceDays  = g2ml_cronEffectiveGraceDays(getSetting('compliance.data_deletion_grace_days', 30));
     $batchLimit = g2ml_cronClampInt(getSetting('gdpr.deletion_job_batch', 10), 1, 100, 10);
 
+    // Find the requests whose waiting time is over.
     $dueRequests = g2ml_cronFindDueDeletionRequests($graceDays, $batchLimit);
 
+    // The query failed: log it and report the error.
     if ($dueRequests === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — failed to query due deletion requests.');
 
+        // Report that the query failed.
         return [
             'enabled' => true,
             'mode'    => $mode,
@@ -516,14 +556,17 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
         ];
     }
 
+    // Dry run: only record which requests would be carried out.
     if ($mode === 'dry-run')
     {
         $wouldProcess = [];
 
+        // Log each due request without changing anything.
         foreach ($dueRequests as $dueRequest)
         {
             $requestUID = (int) $dueRequest['requestUID'];
 
+            // Write a log entry saying this request is due.
             logActivity('data_deletion_due_dryrun', 'success', null, [
                 'userUID' => (int) $dueRequest['userUID'],
                 'logData' => [
@@ -533,9 +576,11 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
                 ],
             ]);
 
+            // Remember its number in the list.
             $wouldProcess[] = $requestUID;
         }
 
+        // Report how many are due and which would be carried out.
         return [
             'enabled'      => true,
             'mode'         => $mode,
@@ -550,8 +595,10 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
     // ------------------------------------------------------------------------
     $actorUIDSetting = getSetting('gdpr.deletion_job_actor_uid', null);
 
+    // No account is recorded unless the setting holds a number.
     $actorUID = 0;
 
+    // Use the number in the setting.
     if (is_numeric($actorUIDSetting))
     {
         $actorUID = (int) $actorUIDSetting;
@@ -562,10 +609,12 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — gdpr.deletion_job_actor_uid is unset or does not name an active account; refusing to run live.');
 
+        // Log the refusal.
         logActivity('cron_deletion_job_run', 'error', null, [
             'logData' => ['error' => 'actor_not_configured'],
         ]);
 
+        // Report that no active account is recorded.
         return [
             'enabled' => true,
             'mode'    => $mode,
@@ -587,6 +636,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
     // Set when the recorded account stops being usable during this batch (#342).
     $actorLost = false;
 
+    // Carry out each due request, until time runs out or the account is lost.
     foreach ($dueRequests as $dueRequest)
     {
         if (microtime(true) >= $deadline)
@@ -595,6 +645,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
             break;
         }
 
+        // The request's number, and the number of the account it is for.
         $requestUID = (int) $dueRequest['requestUID'];
         $userUID    = (int) $dueRequest['userUID'];
 
@@ -603,6 +654,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
         // transactional. No reimplementation here.
         $success = g2ml_processDataDeletion($requestUID, $actorUID);
 
+        // Count the request as carried out or as failed.
         if ($success === true)
         {
             $status    = 'success';
@@ -615,6 +667,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
             g2ml_serverLog('[Go2My.Link] ERROR: g2ml_cronRunDeletionJob — g2ml_processDataDeletion failed for requestUID ' . $requestUID);
         }
 
+        // Log what happened to this request.
         logActivity('data_deletion_executed', $status, null, [
             'userUID' => $userUID,
             'logData' => ['requestUID' => $requestUID],
@@ -771,6 +824,7 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
     // Upgrade backups past their seven days go whatever the switch says (D-126).
     $backupsReport = g2ml_retentionPurgeUpgradeBackups(); // This copy's own folder.
 
+    // The master switch for the sweeps that are not always run.
     $enforcementEnabled = getSetting('retention.enforcement_enabled', false);
 
     if ($enforcementEnabled !== true)
@@ -799,8 +853,10 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
     $anonymiseDays = g2ml_cronClampInt(getSetting('retention.activity_log_anonymise_days', 0), 0, 3650, 0);
     $purgeDays     = g2ml_cronClampInt(getSetting('retention.activity_log_purge_days', 0), 0, 3650, 0);
 
+    // Anonymise old activity-log rows, as far as the settings say.
     $anonymiseReport = g2ml_retentionAnonymiseActivityLog($anonymiseDays, $batchSize, $deadline);
 
+    // The purge report; one of the cases below fills it in.
     $purgeReport = [];
 
     if ($purgeDays <= 0)
@@ -823,6 +879,7 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
             . $anonymiseDays . '); skipping the purge sweep this run.'
         );
 
+        // Report that the purge was skipped because of the settings.
         $purgeReport = ['skipped' => 'misconfigured'];
     }
     else
@@ -830,6 +887,7 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         $purgeReport = g2ml_retentionPurgeActivityLog($purgeDays, $batchSize, $deadline);
     }
 
+    // Remove expired export files and run the session sweep.
     $exportReport   = g2ml_retentionPurgeExpiredExports($deadline);
     $sessionsReport = g2ml_retentionCleanSessions();
 
@@ -845,13 +903,15 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
     // Saved contact-form messages, after the number of months set (#352, D-073).
     $messagesReport = g2ml_retentionPurgeContactMessages(g2ml_retentionPeriod(getSetting('retention.contact_message_months', 0), G2ML_RETENTION_MAX_MONTHS), $batchSize, $deadline); // Delete what is too old.
 
+    // Assume the run finished in time.
     $partial = false;
 
     $partialCandidates = [$messagesReport, $anonymiseReport, $purgeReport, $exportReport, $formsReport, $erasureReport, $errorRecordsReport, $invitationsReport, $consentReport, $handOversReport]; // Any of these may have run out of time.
 
+    // Note that the run stopped early when any sweep did.
     foreach ($partialCandidates as $subReport)
     {
-        if (($subReport['partial'] ?? false) === true)
+        if (isset($subReport['partial']) && $subReport['partial'] === true)
         {
             $partial = true;
         }
@@ -1123,6 +1183,7 @@ function g2ml_retentionErasureFollowUps(float $deadline): array
         return ['orgChoices' => ['settled' => 0, 'partial' => false], 'domains' => ['blocked' => 0, 'partial' => false], 'partial' => false];
     }
 
+    // Settle expired organisation questions, and block the web addresses an erased organisation freed.
     $orgChoices = g2ml_orgChoiceApplyExpired(50, $deadline);
     $domains    = g2ml_blockFreedDomains(50, $deadline);
 
@@ -1194,6 +1255,7 @@ function g2ml_retentionPurgeFormAttempts(int $batchSize, float $deadline): array
     // Set when a delete fails (#342).
     $deleteFailed = false;
 
+    // Delete in batches until a batch comes up short, time runs out or a delete fails.
     while (true)
     {
         if (microtime(true) >= $deadline)
@@ -1202,6 +1264,7 @@ function g2ml_retentionPurgeFormAttempts(int $batchSize, float $deadline): array
             break;
         }
 
+        // Delete one batch of old form attempt records.
         $affected = dbDelete(
             "DELETE FROM `tblFormAttempts`
               WHERE `createdAt` < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY)
@@ -1218,9 +1281,11 @@ function g2ml_retentionPurgeFormAttempts(int $batchSize, float $deadline): array
             break;
         }
 
+        // Add this batch to the counts.
         $totalSwept = $totalSwept + $affected;
         $batches    = $batches + 1;
 
+        // A batch smaller than the limit means nothing is left.
         if ($affected < $batchSize)
         {
             break;
@@ -1277,6 +1342,7 @@ function g2ml_retentionAnonymiseActivityLog(int $olderThanDays, int $batchSize, 
     // Set when an update fails (#342).
     $updateFailed = false;
 
+    // Update in batches until a batch comes up short, time runs out or an update fails.
     while (true)
     {
         if (microtime(true) >= $deadline)
@@ -1285,6 +1351,7 @@ function g2ml_retentionAnonymiseActivityLog(int $olderThanDays, int $batchSize, 
             break;
         }
 
+        // Anonymise one batch of old activity rows.
         $affected = dbUpdate(
             "UPDATE `tblActivityLog`
                 SET `ipAddress` = '0.0.0.0', `requestUserAgent` = NULL
@@ -1303,9 +1370,11 @@ function g2ml_retentionAnonymiseActivityLog(int $olderThanDays, int $batchSize, 
             break;
         }
 
+        // Add this batch to the counts.
         $totalSwept = $totalSwept + $affected;
         $batches    = $batches + 1;
 
+        // A batch smaller than the limit means nothing is left.
         if ($affected < $batchSize)
         {
             break;
@@ -1384,6 +1453,7 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
     // Set when a day cannot be found or purged (#342).
     $purgeFailed = false;
 
+    // Purge one day at a time, oldest first, until none is left, time runs out or a step fails.
     while (true)
     {
         if (microtime(true) >= $deadline)
@@ -1407,11 +1477,13 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
             break;
         }
 
+        // No day is old enough: finished.
         if ($oldest === null || $oldest['purgeDay'] === null)
         {
             break;
         }
 
+        // Purge that day; null means a step failed and nothing was deleted.
         $dayReport = g2ml_retentionPurgeActivityLogDay((string) $oldest['purgeDay']);
 
         if ($dayReport === null)
@@ -1420,6 +1492,7 @@ function g2ml_retentionPurgeActivityLog(int $olderThanDays, int $batchSize, floa
             break;
         }
 
+        // Add the day to the totals.
         $totalSwept = $totalSwept + $dayReport['deleted'];
         $countsKept = $countsKept + $dayReport['clicks'];
         $days       = $days + 1;
@@ -1462,20 +1535,25 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
 {
     $parsedDay = DateTimeImmutable::createFromFormat('!Y-m-d', $day, new DateTimeZone('UTC'));
 
+    // Refuse text that is not a real day in this format.
     if ($parsedDay === false || $parsedDay->format('Y-m-d') !== $day)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — not a day: ' . $day);
 
+        // Nothing was deleted.
         return null;
     }
 
+    // The start of the day, and the start of the next day.
     $dayStart = $parsedDay->format('Y-m-d 00:00:00');
     $dayEnd   = $parsedDay->modify('+1 day')->format('Y-m-d 00:00:00');
 
+    // Everything below happens in one transaction; without one, stop.
     if (dbBeginTransaction() !== true)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not start a transaction, so nothing was deleted.');
 
+        // Nothing was deleted.
         return null;
     }
 
@@ -1496,17 +1574,20 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
         {
             dbRollback();
 
+            // Log only a database failure; a day with no rows is not an error.
             if ($lockedRows === false)
             {
                 g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not read the day ' . $day . '.');
             }
 
+            // Nothing was deleted.
             return null;
         }
 
         // The highest row number locked above.
         $maxLogUID = (int) $lockedRows[0]['maxLogUID'];
 
+        // Count the day's successful redirects for each link.
         $groups = dbSelect(
             'SELECT `orgHandle`, `shortCode`, COUNT(*) AS `clicks` FROM `tblActivityLog` '
             . "WHERE `logAction` = 'redirect' AND `logStatus` = 'success' "
@@ -1517,20 +1598,25 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
             [$dayStart, $dayEnd, $maxLogUID]
         );
 
+        // The count failed: undo and stop.
         if ($groups === false)
         {
             dbRollback();
             g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not count the clicks of ' . $day . ', so nothing was deleted.');
 
+            // Nothing was deleted.
             return null;
         }
 
+        // The running total of clicks kept.
         $clicksKept = 0;
 
+        // Add each link's clicks to its purged-clicks count.
         foreach ($groups as $group)
         {
             $clicks = (int) $group['clicks'];
 
+            // Add this link's clicks to the stored count, creating the row if needed.
             $kept = dbUpdate(
                 'INSERT INTO `tblDailyClickCounts` (`orgHandle`, `shortCode`, `statDate`, `purgedClicks`) '
                 . 'VALUES (?, ?, ?, ?) '
@@ -1545,34 +1631,42 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
                 dbRollback();
                 g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not keep the click counts of ' . $day . ' (has migration 050 been run?), so nothing was deleted.');
 
+                // Nothing was deleted.
                 return null;
             }
 
+            // Add to the running total.
             $clicksKept = $clicksKept + $clicks;
         }
 
+        // Delete the day's rows, up to the highest row number locked above.
         $deleted = dbDelete(
             'DELETE FROM `tblActivityLog` WHERE `createdAt` >= ? AND `createdAt` < ? AND `logUID` <= ?',
             'ssi',
             [$dayStart, $dayEnd, $maxLogUID]
         );
 
+        // The delete failed: undo, so the counts are not kept either.
         if ($deleted === false || $deleted < 0)
         {
             dbRollback();
             g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — DELETE failed for ' . $day . '; its counts were not kept either.');
 
+            // Nothing was deleted.
             return null;
         }
 
+        // Make the changes permanent; if that fails, undo them.
         if (dbCommit() !== true)
         {
             dbRollback();
             g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — could not commit ' . $day . '.');
 
+            // Nothing was deleted.
             return null;
         }
 
+        // Done: how many rows were deleted and how many clicks were kept.
         return ['deleted' => $deleted, 'clicks' => $clicksKept];
     }
     catch (\Throwable $purgeError)
@@ -1580,6 +1674,7 @@ function g2ml_retentionPurgeActivityLogDay(string $day): ?array
         dbRollback();
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_retentionPurgeActivityLogDay — ' . get_class($purgeError) . ' for ' . $day . '; nothing was deleted.');
 
+        // Nothing was deleted.
         return null;
     }
 }
@@ -2017,6 +2112,7 @@ function g2ml_retentionCleanSessions(): array
 {
     $swept = 0;
 
+    // Run the existing session sweep when it is loaded, and report its count.
     if (function_exists('cleanExpiredSessions'))
     {
         $swept = cleanExpiredSessions();
@@ -2048,6 +2144,7 @@ function g2ml_retentionPathIsConfined(string $realBaseDir, string $realFilePath)
         return false;
     }
 
+    // The base folder with one separator at its end, so a sibling folder that shares the same start does not count as inside.
     $confinedPrefix = rtrim($realBaseDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
 
     return (strncmp($realFilePath, $confinedPrefix, strlen($confinedPrefix)) === 0);
@@ -2075,13 +2172,16 @@ function g2ml_cronReportUnknownCopy(string $environment, string $channel): void
         return;
     }
 
+    // Without the database and error-log helpers nothing can be recorded.
     if (!function_exists('dbSelectOne') || !function_exists('g2ml_logError'))
     {
         return;
     }
 
+    // The title the entry is recorded under, also used to see whether it was already recorded today.
     $title = 'This copy is not marked as live: account erasure, data retention and other clean-ups are not running';
 
+    // Look for an entry with this title from the last day.
     $recent = dbSelectOne(
         'SELECT `errorUID` FROM `tblErrorLog` '
         . 'WHERE `createdAt` > DATE_SUB(NOW(), INTERVAL 1 DAY) AND `errorTitle` = ? LIMIT 1',
@@ -2095,6 +2195,7 @@ function g2ml_cronReportUnknownCopy(string $environment, string $channel): void
         return;
     }
 
+    // Record the problem as a critical error, with the instructions for fixing it.
     g2ml_logError(
         'critical',
         null,
@@ -2146,22 +2247,26 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
     {
         $environment = 'production';
 
+        // Use the environment helper when it is loaded.
         if (function_exists('g2ml_getEnvironment'))
         {
             $environment = g2ml_getEnvironment();
         }
     }
 
+    // Work out which copy of the site this is when the caller did not say.
     if ($channel === null)
     {
         $channel = g2ml_currentCopyChannel();
     }
 
+    // This copy may not run the jobs: do nothing.
     if (!g2ml_jobsAllowed($channel, $environment))
     {
         return;
     }
 
+    // The dispatch endpoint is already running the jobs in this request: do nothing.
     if (defined('G2ML_CRON_DISPATCH'))
     {
         return;
@@ -2173,18 +2278,22 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
         return;
     }
 
+    // The chance setting: one request in this many may run the sweeps; 0 or below means never.
     $divisor = g2ml_cronClampInt(getSetting('retention.probabilistic_divisor', 500), 0, PHP_INT_MAX, 500);
 
+    // The page-load fallback is switched off.
     if ($divisor <= 0)
     {
         return;
     }
 
+    // Only one request in the divisor goes on.
     if (mt_rand(1, $divisor) !== 1)
     {
         return;
     }
 
+    // The master switch for the sweeps that are not always run.
     $enforcementEnabled = getSetting('retention.enforcement_enabled', false);
 
     if ($enforcementEnabled !== true)
@@ -2194,6 +2303,7 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
         $offTimeBudget = g2ml_cronClampInt(getSetting('retention.fallback_time_budget_seconds', 2), 1, 30, 2);
         $offBatchSize  = g2ml_cronClampInt(getSetting('retention.batch_size', 500), 50, 2000, 500);
 
+        // Stop by this time.
         $offDeadline = microtime(true) + $offTimeBudget;
 
         g2ml_retentionPurgeFormAttempts($offBatchSize, $offDeadline);
@@ -2203,14 +2313,17 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
         g2ml_retentionSweepStrayExportFiles($offDeadline); // Half-written or unrecorded export files (#366).
         g2ml_retentionPurgeUpgradeBackups(); // Upgrade backups past seven days (D-126).
 
+        // Nothing more is run in this request.
         return;
     }
 
+    // Another run holds the lock: skip quietly.
     if (g2ml_cronAcquireLock() !== true)
     {
         return;
     }
 
+    // Run the retention job, and always let go of the lock afterwards.
     try
     {
         $timeBudget = g2ml_cronClampInt(getSetting('retention.fallback_time_budget_seconds', 2), 1, 30, 2);

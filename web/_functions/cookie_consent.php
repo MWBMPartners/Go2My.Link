@@ -42,7 +42,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -427,13 +436,16 @@ function g2ml_recordConsent(string $type, bool $given, string $method = 'banner'
 {
     $validTypes = ['essential', 'analytics', 'functional', 'marketing'];
 
+    // Refuse a consent type that is not one of the four known ones.
     if (!in_array($type, $validTypes, true))
     {
         return false;
     }
 
+    // Get the database connection.
     $db = getDB();
 
+    // Without a database connection the decision cannot be recorded.
     if ($db === null)
     {
         return false;
@@ -450,8 +462,23 @@ function g2ml_recordConsent(string $type, bool $given, string $method = 'banner'
     } else {
         $consentGiven = 0;
     }
-    $ipAddress      = g2ml_clientIpOrDefault($_SERVER['REMOTE_ADDR'] ?? null);
-    $userAgent      = $_SERVER['HTTP_USER_AGENT'] ?? null;
+    if (isset($_SERVER['REMOTE_ADDR'])) // The web server reported the visitor's address.
+    {
+        $reportedAddress = $_SERVER['REMOTE_ADDR']; // Use it.
+    }
+    else // Not reported.
+    {
+        $reportedAddress = null; // The helper below then falls back to its default.
+    }
+    $ipAddress      = g2ml_clientIpOrDefault($reportedAddress);
+    if (isset($_SERVER['HTTP_USER_AGENT'])) // The browser sent its name.
+    {
+        $userAgent = $_SERVER['HTTP_USER_AGENT']; // Use it.
+    }
+    else // No browser name sent.
+    {
+        $userAgent = null; // Nothing to record.
+    }
     if (function_exists('g2ml_detectJurisdiction')) {
         $jurisdiction = g2ml_detectJurisdiction();
     } else {
@@ -480,6 +507,7 @@ function g2ml_recordConsent(string $type, bool $given, string $method = 'banner'
     // Calculate expiry date
     $expiresAt = date('Y-m-d H:i:s', strtotime("+{$expiryDays} days"));
 
+    // Write the record; any failure is logged and reported as false.
     try
     {
         $sql = "INSERT INTO tblConsentRecords
@@ -487,6 +515,7 @@ function g2ml_recordConsent(string $type, bool $given, string $method = 'banner'
                  ipAddress, userAgent, jurisdiction, consentVersion, expiresAt)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
+        // Prepare the insert, bind the values, run it and close the statement.
         $stmt = $db->prepare($sql);
         $stmt->bind_param(
             'ississssss',
@@ -508,6 +537,7 @@ function g2ml_recordConsent(string $type, bool $given, string $method = 'banner'
             ]);
         }
 
+        // The record was written.
         return true;
     }
     catch (\Throwable $e)
@@ -590,8 +620,16 @@ function g2ml_detectJurisdiction(): string
         $default = 'EU';
     }
 
-    $acceptLang = $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '';
+    if (isset($_SERVER['HTTP_ACCEPT_LANGUAGE'])) // The browser sent a language list.
+    {
+        $acceptLang = $_SERVER['HTTP_ACCEPT_LANGUAGE']; // Use it.
+    }
+    else // No language list.
+    {
+        $acceptLang = ''; // Treated as empty, so the default jurisdiction is used.
+    }
 
+    // With no language information at all, use the default jurisdiction.
     if ($acceptLang === '')
     {
         return $default;
@@ -621,6 +659,7 @@ function g2ml_detectJurisdiction(): string
         return $jurisdictionMap[$primary];
     }
 
+    // The first two letters of the language tag.
     $prefix = substr($primary, 0, 2);
 
     // EU language prefixes
@@ -628,11 +667,13 @@ function g2ml_detectJurisdiction(): string
                     'fi', 'el', 'cs', 'sk', 'hu', 'ro', 'bg', 'hr', 'sl',
                     'et', 'lv', 'lt', 'mt', 'ga', 'lb'];
 
+    // A language from an EU country means the EU rules.
     if (in_array($prefix, $euLanguages, true))
     {
         return 'EU';
     }
 
+    // A two-letter language that is in the table.
     if (isset($jurisdictionMap[$prefix]))
     {
         return $jurisdictionMap[$prefix];
