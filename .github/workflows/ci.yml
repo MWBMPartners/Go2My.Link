@@ -127,7 +127,7 @@ jobs:
             --config '{"rules":{}}' || true
 
   # ===========================================================================
-  # Backend — PHP syntax lint + PHPStan (hard gates) + PHP_CodeSniffer (advisory)
+  # Backend — PHP syntax lint + PHPStan (hard gates) + House-style check (see quality.yml)
   # Emits the required status check: "Backend (ubuntu-latest)"
   # ===========================================================================
   backend:

@@ -1,0 +1,5 @@
+# Commits the commit message check skips (scripts/ci-check-commits.sh).
+# Only add a commit here when it is already shared and cannot be reworded without
+# rewriting history. Full 40-character hash first, then a reason.
+4ff51bbbd1cd1e5dd38b29a5056f597809ae015c wip commit made before the check existed (#341)
+93cacb8131d307fc175ffe61cb0234e642887964 wip commit made before the check existed (#341)

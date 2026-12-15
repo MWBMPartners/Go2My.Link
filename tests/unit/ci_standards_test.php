@@ -321,6 +321,34 @@ test('commit message check: accepts the project form and refuses the rest (#341)
     }
 });
 
+test('commit message check: a listed old commit is skipped and nothing else is (#341)', function (): void
+{
+    $folder = _g2mlCiStandardsRepository(); // A throw-away repository.
+
+    if ($folder === '') // Git is not available here.
+    {
+        return; // Nothing to test.
+    }
+
+    try
+    {
+        _g2mlCiStandardsCommit($folder, 'code.txt', 'wip(setup): an old commit'); // A subject that breaks the form.
+        $hash = trim(_g2mlCiStandardsRun($folder, 'git rev-parse HEAD')[1]); // Its full hash.
+        assert_same(1, _g2mlCiStandardsCheck($folder, 'ci-check-commits.sh', 'wip/x'), 'Not listed yet'); // Refused without the list.
+
+        mkdir($folder . '/.github/lint', 0777, true); // Where the list lives.
+        file_put_contents($folder . '/.github/lint/commit-message-exceptions.txt', "# a comment\n" . $hash . " reason\n"); // List it.
+        assert_same(0, _g2mlCiStandardsCheck($folder, 'ci-check-commits.sh', 'wip/x'), 'Listed commit skipped'); // Now skipped.
+
+        _g2mlCiStandardsCommit($folder, 'code.txt', 'Another bad subject'); // A second bad commit, not listed.
+        assert_same(1, _g2mlCiStandardsCheck($folder, 'ci-check-commits.sh', 'wip/x'), 'A different bad commit still fails'); // Still refused.
+    }
+    finally
+    {
+        _g2mlCiStandardsRemove($folder); // Tidy up.
+    }
+});
+
 test('no workflow starts on pull_request_target, which GitHub blocks by default', function (): void
 {
     $folder = dirname(__DIR__, 2) . '/.github/workflows'; // Where the workflows are.

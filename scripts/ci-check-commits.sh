@@ -50,10 +50,25 @@ case "${AUTHOR}:${BRANCH_NAME}" in
         ;;
 esac
 
-if ! COMMITS=$(git log --no-merges --format='%h %s' "$1..$2")
+if ! COMMITS=$(git log --no-merges --format='%H %s' "$1..$2")
 then
     echo "Commit message check: git could not list the commits from $1 to $2." >&2
     exit 2
+fi
+
+# Two commits already on the shared working branch were written before this check
+# existed and cannot be reworded without rewriting history, which is not allowed.
+# Their full hashes are listed in .github/lint/commit-message-exceptions.txt (one
+# per line, "#" starts a comment). They are skipped; nothing else is.
+EXCEPTIONS_FILE=".github/lint/commit-message-exceptions.txt"
+if [ -f "${EXCEPTIONS_FILE}" ]
+then
+    # Keep the exact full hashes only (comments and blank lines are dropped).
+    HASHES=$(grep -E '^[0-9a-f]{40}([[:space:]]|$)' "${EXCEPTIONS_FILE}" | cut -c1-40 || true)
+    for HASH in ${HASHES}
+    do
+        COMMITS=$(printf '%s\n' "${COMMITS}" | grep -v "^${HASH} " || true)
+    done
 fi
 
 if [ -z "${COMMITS}" ]
