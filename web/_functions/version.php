@@ -19,8 +19,8 @@
  * THE VERSION NUMBER
  *
  * G2ML_VERSION is the one place the code says which version it is (standard
- * B12.1 point 3: one source for the version number). The release workflow will
- * refuse to make a release whose number does not match it (piece U4).
+ * B12.1 point 3: one source for the version number). The release workflow
+ * refuses to make a release whose number does not match it (piece U4).
  *
  * Version numbers follow Semantic Versioning (https://semver.org/) in the four
  * forms the standard allows, one for each branch:

@@ -67,6 +67,11 @@ auth_creds\.php$
 (^|/)error_log$
 (^|/)php_errors\.log$
 (^|/)\.g2ml-service-folder$
+# Settings files that usually hold passwords or keys (web/.env, x.env,
+# .env.local). The repository ignores them, but one added by force must never be
+# uploaded or put in a release (#384).
+\.env$
+(^|/)\.env\.
 # Written by this script itself, one per copy
 (^|/)\.g2ml-channel$
 # A test copy's hidden pass, written by this script itself (#357)

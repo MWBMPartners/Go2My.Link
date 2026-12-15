@@ -249,7 +249,7 @@ SFTP to Dreamhost). Manual VS Code FTP-Sync is no longer the deployment path.
 | 🔍 `quality.yml` | PR / protected-branch push / weekly | Copied library list and known faults, changed-code coverage, rendered pages, PHP security scan (all but the list are warning only; see `docs/CI_CHECKS.md`) |
 | 🐬 `mariadb-import.yml` | Push / PR touching `web/**` or `tests/**`, plus manual dispatch | MariaDB 11.4: imports schema/procedures/seeds, then runs the database suite on PHP 8.4 (#330) (**advisory, not required — see #183**) |
 | 🚢 `sftp-deploy.yml` | Push to `main`/`alpha`/`beta` touching `web/**`, the workflow or its two scripts; manual run | SFTP upload by `scripts/sftp-deploy.sh` (**gated by `vars.SFTP_ENABLED`**) |
-| 🏷️ `release.yml` | Tag push | Per-component releases |
+| 🏷️ `release.yml` | Manual run only | Signed release of the whole platform (#384) |
 
 ### 🔒 Making the integration tests a required check (owner action)
 
@@ -959,6 +959,7 @@ Never uploaded and never removed, in every copy:
 | `.g2ml-static-pass` | A test copy's hidden-pass code (#357); the upload writes a new one for test copies only, before any code, and never removes it |
 | `*.mmdb` | The country database is uploaded on its own, with no removals, and only when a run downloaded it |
 | `.git/`, `.github/`, `.vscode/`, `.idea/`, `.gitignore`, `.gitkeep`, `.gitattributes`, `README.md`, `DEV_NOTES.md`, `CLAUDE.md`, `.DS_Store`, `Thumbs.db` | Repository clutter |
+| `*.env`, `.env.*` | Settings files that usually hold passwords or keys (#384) |
 
 `.user.ini` and `.htaccess` are **not** in this list. The repository owns them
 (they keep PHP error messages off the screen), so an upload replaces any change
@@ -970,20 +971,50 @@ or change the file in the repository.
 > lftp treats an unquoted `|` as a pipe
 > ([#156](https://github.com/MWBMPartners/Go2My.Link/issues/156)).
 
-## 📦 Building and signing a release (#384, not in use yet)
+## 📦 Making a signed release (#384)
 
-These run on your own computer or a GitHub runner, never on the hosting. No release workflow calls them yet (piece U4),
-no key has been made and nothing is published. The GitHub upload above is unaffected.
+The site's install button (not built yet) will accept only releases signed with a key listed in
+`web/_functions/update_keys.php`. That list is empty and no key has been made, so **no release can be made yet**. The
+GitHub upload above is unaffected.
 
-1. Once only: `php scripts/release-keygen.php --secret-file=$HOME/g2ml-release.key` makes the key. The secret half goes
-   only to that file. Follow what it prints, and the steps at the top of `web/_functions/update_keys.php`.
-2. `sh scripts/build-release.sh --out=FOLDER --key-id=ID --min-from=VERSION` builds from the last commit. The version
-   and build number come from `web/_functions/version.php`; raise the build number there before each release. The
-   release's tag is `v<version>+build<N>`.
-3. `php scripts/release-sign.php --kind=manifest --file=FOLDER/release-manifest.json --key-file=FILE` signs it.
+### Once only (the owner)
+
+1. `php scripts/release-keygen.php --secret-file=$HOME/g2ml-release.key` makes the key. The secret half goes only to
+   that file.
+2. In **Settings → Environments**, make an environment called `release` and allow only the branches `main`,
+   `release-candidate`, `beta` and `alpha`.
+3. Put the secret key into that environment, not into the repository secrets:
+   `gh secret set G2ML_RELEASE_SECRET_KEY --env release < $HOME/g2ml-release.key`. Keep a safe copy somewhere private,
+   then delete the file.
+4. Add the printed entry (the public half only) to `web/_functions/update_keys.php` and commit it.
+
+### Each release
+
+1. In `web/_functions/version.php`, set the version and raise `G2ML_BUILD` above the build of every earlier release on
+   any branch. It never restarts (D-139). The first release needs build 2 or higher.
+2. Get that commit onto the branch: `main` for `1.4.0`, `release-candidate` for `1.4.0-rc.1`, `beta` for
+   `1.4.0-beta.1`, `alpha` for `1.4.0-alpha.1`.
+3. **Actions → "🚀 Create Release" → Run workflow** on that branch. Type the same version and build number, and the
+   oldest version that may upgrade straight to this one.
+
+The run stops if anything disagrees: another branch, a commit that is no longer the newest one, a version or build
+that differs from the code, a build number already used, or a commit that does not come after the last release of the
+same channel. The tag is `v<version>+build<N>`.
+
+The release carries the zip, `release-manifest.json`, its `.sig`, and a copy of the signed channel list. The newest
+version in each channel is in `channels.json` and `channels.json.sig` on the release tagged `update-index`.
+
+### When a run fails
+
+- **A draft release was left behind:** nothing was published. Delete the draft, then start a new run.
+- **The release is published but the channel list was not updated:** download `channels.json` and `channels.json.sig`
+  from that release and put them on `update-index` with `gh release upload update-index channels.json channels.json.sig
+  --clobber`.
+- **The channel list is lost:** tick "start_channel_list" on the next run. The other channels show nothing until they
+  are next released.
 
 The paths that are never uploaded or put in a release are in `web/_functions/protected_paths.txt`. Change them there
-only.
+only. They include `.env` files.
 
 ## 🔍 Environment Detection
 

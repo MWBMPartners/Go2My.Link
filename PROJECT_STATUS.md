@@ -219,7 +219,7 @@ credentials. See `.github/HANDOFF.md`.)_
 - 🔗 QR codes excluded from project — will be a separate first-party service with future integration
 - 📁 Component A directory renamed from `GoToMy.Link` to `Go2My.Link` (domain name match)
 - 🏢 Admin dashboard separated to `admin.go2my.link` subdomain (`_admin/public_html/`)
-- 🚀 **Release workflow** — GitHub Actions `release.yml` supports per-component releases (A, B, C, Admin, All) with PHP lint, tagging, and auto-generated release notes
+- 🚀 **Release workflow** — `release.yml` makes signed releases of the whole platform, started by hand (#384); it cannot run until the owner makes the signing key
 - 📡 **OpenAPI/Swagger docs** — Issue #75 added to Phase 6 for interactive API documentation at `/api/docs`
 - 🏷️ **Product rename** — Corrected from "GoToMyLink" to "Go2My.Link" across all files, repo, and project board
 - 📋 **Issue templates** — Added Bug Report, Feature Request, Phase Task forms + PR template

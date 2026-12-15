@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📦 The release workflow makes signed releases (#384, U4)
+
+- ✨ "Create Release" now builds the whole platform from one commit, signs it, checks it the way a site would, and
+  attaches the zip, the signed list of contents and the signed channel list. It is still started only by hand.
+- 🔒 It refuses any branch but `main`, `release-candidate`, `beta` and `alpha`; a version or build number that differs
+  from `version.php`; a build number already used; and a commit older than the last release of its channel.
+- 🔒 `.env` files are never uploaded or put in a release.
+- 🗑️ Per-component releases (`component-a/v…` and the like) are gone, as the updater plan says.
+- ⚠️ It cannot run until the owner makes the signing key (checklist A85). Rehearsed only with a stand-in for GitHub.
+- ⚠️ Not yet reviewed.
+
 ### 🔔 Being told that upgrade steps are waiting (#383, W9, D-129)
 
 - ✨ Global administrators see a banner on the dashboard while database upgrade steps are waiting, with a

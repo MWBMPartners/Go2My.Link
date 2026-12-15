@@ -487,42 +487,13 @@ Since #317 the move is run by `web/_sql/move_old_data.php` and tested end to end
 
 ## 🚀 Release Process
 
-Releases are managed via the **"🚀 Create Release"** GitHub Actions workflow (`.github/workflows/release.yml`). Each component can be released independently, allowing separate deployment cycles.
+Releases are made by the **"🚀 Create Release"** GitHub Actions workflow (`.github/workflows/release.yml`), started by
+hand. Each release is the whole platform, signed; there are no per-component releases. How to run it, and the set-up it
+needs first, are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#-making-a-signed-release-384).
 
-### 📋 How to Create a Release
-
-1. Go to **Actions** → **"🚀 Create Release"** → **"Run workflow"**
-2. Select the **component** to release:
-   - `all — Full Platform` → tags as `v0.5.0`
-   - `component-a — Main Website (go2my.link)` → tags as `component-a/v0.5.0`
-   - `component-a-admin — Admin Dashboard (admin.go2my.link)` → tags as `component-a-admin/v0.5.0`
-   - `component-b — Redirect Engine (g2my.link)` → tags as `component-b/v0.5.0`
-   - `component-c — LinksPage (lnks.page)` → tags as `component-c/v0.5.0`
-3. Enter the **version number** (e.g., `0.5.0` — no `v` prefix)
-4. Optionally mark as **pre-release** and add **release notes**
-5. Click **"Run workflow"**
-
-### ⚙️ What the Workflow Does
-
-1. **📥 Checkout** — Full git history for changelog generation
-2. **🔍 Parse inputs** — Determines tag format, release name, and component path
-3. **🔎 Tag check** — Verifies the tag doesn't already exist
-4. **🔍 PHP Lint** — Validates PHP syntax in the component's directory before release
-5. **📝 Release notes** — Auto-generates changelog from commits since last tag for that component
-6. **🏷️ Create tag** — Creates annotated Git tag and pushes to origin
-7. **📦 GitHub Release** — Creates a GitHub Release with the generated notes
-
-### 🏷️ Tag Format Summary
-
-| Scope | Tag Example | Component Path |
-| --- | --- | --- |
-| Full platform | `v0.5.0` | `web/` |
-| Main Website | `component-a/v0.5.0` | `web/Go2My.Link/public_html/` |
-| Admin Dashboard | `component-a-admin/v0.5.0` | `web/Go2My.Link/_admin/public_html/` |
-| Redirect Engine | `component-b/v0.5.0` | `web/G2My.Link/public_html/` |
-| LinksPage | `component-c/v0.5.0` | `web/Lnks.page/public_html/` |
-
-> 💡 **Tip:** Concurrent releases are prevented — only one release can run at a time. The workflow uses `actions/checkout@v6` and runs PHP lint with `php-parallel-lint` on PHP 8.4 (the release workflow still has no 8.5 or 8.6 leg).
+- The checks it makes are PHP, in `scripts/release-workflow-lib.php`, so they can be tested without GitHub.
+- Three jobs: code checks; build and sign (holds the key, can only read); publish (can write, never sees the key).
+- A release is made as a draft, read back and compared, and only then published. The channel list is updated last.
 
 ## 📋 Issue Closure Protocol
 

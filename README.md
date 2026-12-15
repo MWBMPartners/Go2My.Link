@@ -163,25 +163,10 @@ Go2My.Link/
 
 ### 🚀 Releasing
 
-Releases are managed via GitHub Actions. Each component can be released independently:
-
-1. Go to **Actions** → **"🚀 Create Release"** → **"Run workflow"**
-2. Select the component (A, B, C, Admin, or All)
-3. Enter the version number (e.g., `0.5.0`)
-4. Optionally mark as pre-release and add notes
-5. The workflow will lint PHP, create a Git tag, and publish a GitHub Release
-
-**Tag format:**
-
-| Scope | Tag Example |
-| --- | --- |
-| Full platform | `v0.5.0` |
-| Component A (Main Website) | `component-a/v0.5.0` |
-| Component A (Admin Dashboard) | `component-a-admin/v0.5.0` |
-| Component B (Redirect Engine) | `component-b/v0.5.0` |
-| Component C (LinksPage) | `component-c/v0.5.0` |
-
-> See [DEV_NOTES.md](DEV_NOTES.md) for detailed release process documentation.
+A release is the whole platform, signed, made by the **"🚀 Create Release"** GitHub Actions workflow. A person starts it;
+nothing else does. `main` makes stable versions; `release-candidate`, `beta` and `alpha` make pre-releases. The tag is
+`v<version>+build<N>`, taken from `web/_functions/version.php`. It needs a signing key that has not been made yet:
+see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#-making-a-signed-release-384).
 
 ---
 
