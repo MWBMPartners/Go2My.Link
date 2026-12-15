@@ -49,16 +49,22 @@ function _g2mlCollationDocsTestFiles(): array
     );
 }
 
+// Make one test for each developer document that must state the collation.
 foreach (_g2mlCollationDocsTestFiles() as $relativePath)
 {
+    // This test reads one document and looks for the collation name.
     test('states the required collation utf8mb4_unicode_ci: ' . $relativePath . ' (#196)', function () use ($relativePath): void
     {
+        // Build the full path of the document from the repository root.
         $fullPath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . $relativePath;
 
+        // The document must exist.
         assert_true(is_file($fullPath), $relativePath . ' does not exist');
 
+        // Read the whole document.
         $contents = file_get_contents($fullPath);
 
+        // The read must have worked, and the text must name the collation the project requires.
         assert_true($contents !== false, 'Could not read ' . $relativePath);
         assert_true(
             str_contains((string) $contents, 'utf8mb4_unicode_ci'),

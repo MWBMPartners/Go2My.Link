@@ -97,13 +97,16 @@ function g2ml_w4_connect(string $name): mysqli
 {
     global $socket, $host, $port, $user, $password;
 
+    // Connect to the named throwaway database.
     $connection = g2ml_test_connect($socket, $host, $port, $name, $user, $password);
 
+    // Stop when the connection could not be made.
     if ($connection === null)
     {
         throw new RuntimeException('Could not connect to the throwaway database ' . $name);
     }
 
+    // Use four-byte Unicode on the connection.
     mysqli_set_charset($connection, 'utf8mb4');
 
     return $connection;
@@ -119,8 +122,10 @@ function g2ml_w4_create(string $name): void
 {
     global $g2mlW4;
 
+    // Drop any earlier database of this name.
     g2ml_w4_drop($name);
 
+    // Make the database with the project's character set and collation, or stop.
     if (mysqli_query($g2mlW4['admin'], 'CREATE DATABASE `' . $name . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci') === false)
     {
         throw new RuntimeException('Could not create the throwaway database ' . $name);
@@ -137,11 +142,13 @@ function g2ml_w4_drop(string $name): void
 {
     global $g2mlW4;
 
+    // Only databases whose names start with the test prefix may be dropped.
     if (strncmp($name, 'g2ml_w4_', 8) !== 0)
     {
         return;
     }
 
+    // Drop the database.
     mysqli_query($g2mlW4['admin'], 'DROP DATABASE IF EXISTS `' . $name . '`');
 }
 
@@ -155,11 +162,13 @@ function g2ml_w4_removeFolder(string $folder): void
 {
     global $g2mlW4;
 
+    // Only a folder inside the test's own temporary folder may be removed.
     if (strpos($folder, $g2mlW4['tmp']) !== 0 || !is_dir($folder))
     {
         return;
     }
 
+    // Remove each entry in the folder, going into sub-folders first.
     foreach (scandir($folder) as $entry)
     {
         if ($entry === '.' || $entry === '..')
@@ -167,8 +176,10 @@ function g2ml_w4_removeFolder(string $folder): void
             continue;
         }
 
+        // Work out the entry's path.
         $path = $folder . '/' . $entry;
 
+        // A folder is emptied first; a file is deleted.
         if (is_dir($path))
         {
             g2ml_w4_removeFolder($path);
@@ -179,6 +190,7 @@ function g2ml_w4_removeFolder(string $folder): void
         }
     }
 
+    // Remove the folder itself.
     rmdir($folder);
 }
 
@@ -190,6 +202,7 @@ register_shutdown_function(function () use (&$g2mlW4)
         g2ml_w4_drop($g2mlW4[$key]);
     }
 
+    // Remove the test's temporary folder.
     g2ml_w4_removeFolder($g2mlW4['tmp']);
 });
 
@@ -207,6 +220,7 @@ function g2ml_w4_inMode(int $mode, callable $body)
     $before = $driver->report_mode;
     mysqli_report($mode);
 
+    // Run the body, then always put the earlier reporting mode back.
     try
     {
         return $body();
@@ -228,17 +242,21 @@ function g2ml_w4_rows(mysqli $connection, string $sql): array
 {
     $result = mysqli_query($connection, $sql);
 
+    // Stop with the database's message when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Query failed: ' . mysqli_error($connection));
     }
 
+    // Start the list of rows.
     $rows = array();
 
+    // Turn each row into a list of text values.
     while ($row = mysqli_fetch_row($result))
     {
         $line = array();
 
+        // Show a null as the word null inside angle brackets.
         foreach ($row as $cell)
         {
             if ($cell === null)
@@ -251,9 +269,11 @@ function g2ml_w4_rows(mysqli $connection, string $sql): array
             }
         }
 
+        // Add the row to the list.
         $rows[] = $line;
     }
 
+    // Free the result.
     mysqli_free_result($result);
 
     return $rows;
@@ -276,6 +296,7 @@ function g2ml_w4_bodyWords(string $body): string
             return ' ';
         }
 
+        // Anything else is kept as it is.
         return $m[1];
     }, $body);
 
@@ -296,13 +317,16 @@ function g2ml_w4_fingerprint(mysqli $connection, string $name, bool $columnPosit
     $quoted = "'" . mysqli_real_escape_string($connection, $name) . "'";
     $order  = '`TABLE_NAME`, `ORDINAL_POSITION`';
 
+    // Without column positions, order the columns by name.
     if ($columnPositions === false)
     {
         $order = '`TABLE_NAME`, `COLUMN_NAME`';
     }
 
+    // Start the fingerprint of the database.
     $print = array();
 
+    // Read the tables, columns, indexes, foreign keys, routines, routine bodies, setting keys and wording keys.
     $print['tables']        = g2ml_w4_rows($connection, "SELECT `TABLE_NAME`, `TABLE_TYPE`, `ENGINE`, `TABLE_COLLATION` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = " . $quoted . " ORDER BY `TABLE_NAME`");
     $print['columns']       = g2ml_w4_rows($connection, "SELECT `TABLE_NAME`, `COLUMN_NAME`, `COLUMN_TYPE`, `IS_NULLABLE`, IFNULL(`COLUMN_DEFAULT`, '<null>'), `EXTRA`, IFNULL(`COLLATION_NAME`, '') FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = " . $quoted . " ORDER BY " . $order);
     $print['indexes']       = g2ml_w4_rows($connection, "SELECT `TABLE_NAME`, `INDEX_NAME`, `SEQ_IN_INDEX`, `COLUMN_NAME`, `NON_UNIQUE`, `INDEX_TYPE` FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = " . $quoted . " ORDER BY `TABLE_NAME`, `INDEX_NAME`, `SEQ_IN_INDEX`");
@@ -312,6 +336,7 @@ function g2ml_w4_fingerprint(mysqli $connection, string $name, bool $columnPosit
     $print['settingKeys']   = g2ml_w4_rows($connection, 'SELECT `settingID`, `settingScope` FROM `' . $name . '`.`tblSettings` ORDER BY `settingID`, `settingScope`');
     $print['wordingKeys']   = g2ml_w4_rows($connection, 'SELECT `localeCode`, `translationKey` FROM `' . $name . '`.`tblTranslations` ORDER BY `localeCode`, `translationKey`');
 
+    // Reduce each routine body to its words, so comments and spacing do not matter.
     foreach ($print['routineBodies'] as $key => $row)
     {
         $print['routineBodies'][$key][1] = g2ml_w4_bodyWords($row[1]);
@@ -336,21 +361,26 @@ function g2ml_w4_difference(array $expected, array $actual): string
             continue;
         }
 
+        // The rows of the other side for this part, or none.
         $other = array();
 
+        // Use the other side's rows for this part when it has them.
         if (isset($actual[$part]))
         {
             $other = $actual[$part];
         }
 
+        // Compare two rows by their serialised text.
         $compare = function ($a, $b): int
         {
             return strcmp(serialize($a), serialize($b));
         };
 
+        // The rows only on one side and only on the other.
         $missing = array_map('serialize', array_udiff($rows, $other, $compare));
         $extra   = array_map('serialize', array_udiff($other, $rows, $compare));
 
+        // Report the first part that differs, with a sample of each side.
         return $part . ': ' . count($rows) . ' expected, ' . count($other) . ' found. Only in expected: ' . substr(implode(' | ', array_slice($missing, 0, 3)), 0, 300) . '. Only in actual: ' . substr(implode(' | ', array_slice($extra, 0, 3)), 0, 300);
     }
 
@@ -372,23 +402,28 @@ function g2ml_w4_rowHashes(mysqli $connection, string $name): array
     $tables = g2ml_w4_rows($connection, "SELECT `TABLE_NAME` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = " . $quoted . " AND `TABLE_TYPE` = 'BASE TABLE' AND `TABLE_NAME` NOT IN ('tblUpgradeLedger', 'tblUpgradeRuns') ORDER BY `TABLE_NAME`");
     $hashes = array();
 
+    // Allow very long hash lists.
     mysqli_query($connection, 'SET SESSION group_concat_max_len = 1000000000');
 
+    // Hash each table's rows.
     foreach ($tables as $table)
     {
         $columns = g2ml_w4_rows($connection, "SELECT `COLUMN_NAME` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = " . $quoted . " AND `TABLE_NAME` = '" . mysqli_real_escape_string($connection, $table[0]) . "' AND `DATA_TYPE` NOT IN ('timestamp', 'datetime') ORDER BY `COLUMN_NAME`");
         $parts   = array();
 
+        // Turn each column into a hashable piece of text, with a marker for null.
         foreach ($columns as $column)
         {
             $parts[] = "IFNULL(HEX(`" . $column[0] . "`), '<N>')";
         }
 
+        // A table with no columns has nothing to hash.
         if (count($parts) === 0)
         {
             continue;
         }
 
+        // Hash each row, then hash the sorted list of row hashes and record the count with it.
         $inner = 'SELECT MD5(CONCAT_WS(CHAR(31), ' . implode(', ', $parts) . ')) AS `h` FROM `' . $name . '`.`' . $table[0] . '`';
         $rows  = g2ml_w4_rows($connection, "SELECT COUNT(*), MD5(IFNULL(GROUP_CONCAT(`h` ORDER BY `h` SEPARATOR ''), '')) FROM (" . $inner . ") `x`");
         $hashes[$table[0]] = $rows[0][0] . ':' . $rows[0][1];
@@ -412,15 +447,18 @@ function g2ml_w4_rowSets(mysqli $connection, string $name): array
     $tables = g2ml_w4_rows($connection, "SELECT `TABLE_NAME` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = " . $quoted . " AND `TABLE_TYPE` = 'BASE TABLE' AND `TABLE_NAME` NOT IN ('tblUpgradeLedger', 'tblUpgradeRuns') ORDER BY `TABLE_NAME`");
     $sets   = array();
 
+    // Read each table's columns and row hashes.
     foreach ($tables as $table)
     {
         $columns = array();
 
+        // Collect the column names.
         foreach (g2ml_w4_rows($connection, "SELECT `COLUMN_NAME` FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = " . $quoted . " AND `TABLE_NAME` = '" . mysqli_real_escape_string($connection, $table[0]) . "' ORDER BY `COLUMN_NAME`") as $column)
         {
             $columns[] = $column[0];
         }
 
+        // Keep the columns and the hashes of the rows.
         $sets[$table[0]] = array('columns' => $columns, 'rows' => g2ml_w4_rowsOver($connection, $name, $table[0], $columns));
     }
 
@@ -440,18 +478,22 @@ function g2ml_w4_rowsOver(mysqli $connection, string $name, string $table, array
 {
     $parts = array();
 
+    // Turn each column into a hashable piece of text, with a marker for null.
     foreach ($columns as $column)
     {
         $parts[] = "IFNULL(HEX(`" . $column . "`), '<N>')";
     }
 
+    // Hash each row and keep the hashes.
     $hashes = array();
 
+    // Add each row's hash.
     foreach (g2ml_w4_rows($connection, 'SELECT MD5(CONCAT_WS(CHAR(31), ' . implode(', ', $parts) . ')) FROM `' . $name . '`.`' . $table . '`') as $row)
     {
         $hashes[] = $row[0];
     }
 
+    // Sort the hashes, so the order of rows does not matter.
     sort($hashes);
 
     return $hashes;
@@ -473,12 +515,14 @@ function g2ml_w4_runAll(string $name, string $mode, array $options = array(), bo
 {
     global $g2mlW4;
 
+    // Connect, and start with no carried-over run.
     $connection = g2ml_w4_connect($name);
     $carry      = array();
     $answers    = array();
     $cuts       = 0;
     $answer     = array();
 
+    // Call the engine again and again until it finishes, up to the call limit.
     for ($call = 1; $call <= $limit; $call = $call + 1)
     {
         if ($newConnection === true && $call > 1)
@@ -487,37 +531,45 @@ function g2ml_w4_runAll(string $name, string $mode, array $options = array(), bo
             $connection = g2ml_w4_connect($name);
         }
 
+        // Call the engine and keep what it printed, which must be nothing.
         ob_start();
         $answer  = g2ml_planRun($connection, $g2mlW4['root'], $mode, $carry + $options);
         $printed = ob_get_clean();
 
+        // Remember the answer.
         assert_same('', $printed, 'the engine printed something');
         $answers[] = $answer;
 
+        // Count the calls that cut a file part way.
         if ($answer['progress'] !== null)
         {
             $cuts = $cuts + 1;
         }
 
+        // When a phase is done, start the next one with nothing carried.
         if ($answer['status'] === 'phase-done')
         {
             $carry = array();
             continue;
         }
 
+        // Stop unless the run is only paused.
         if ($answer['status'] !== 'paused')
         {
             break;
         }
 
+        // Carry the run's identity into the next call.
         $carry = array('runID' => $answer['runID'], 'runToken' => $answer['runToken']);
 
+        // Also carry how far a cut file got.
         if ($answer['progress'] !== null)
         {
             $carry['resume'] = $answer['progress'];
         }
     }
 
+    // Close the connection and hand back the last answer, the number of calls and cuts, and every answer.
     mysqli_close($connection);
 
     return array('last' => $answer, 'calls' => count($answers), 'cuts' => $cuts, 'answers' => $answers);
@@ -533,6 +585,7 @@ function g2ml_w4_ledger(mysqli $connection): array
 {
     $record = array();
 
+    // Make a map from each step to its status.
     foreach (g2ml_w4_rows($connection, 'SELECT `stepID`, `stepStatus`, `statementsDone`, IFNULL(`outcomeMessage`, \'\') FROM `tblUpgradeLedger` ORDER BY `stepID`') as $row)
     {
         $record[$row[0]] = $row[1];
@@ -587,12 +640,15 @@ function g2ml_w4_writeManifest(string $folder, array $files): array
         }
     }
 
+    // Build the list of steps from the files.
     $steps = array();
 
+    // Write each file and describe it as a step.
     foreach ($files as $file)
     {
         file_put_contents($folder . '/' . $file['file'], $file['sql']);
 
+        // The defaults for a test step.
         $entry = array(
             'file'                    => $file['file'],
             'kind'                    => 'migration',
@@ -614,19 +670,23 @@ function g2ml_w4_writeManifest(string $folder, array $files): array
             'note'                    => 'A test step made by tests/integration/plan_engine_test.php.',
         );
 
+        // Replace each default the file gave.
         foreach ($file['entry'] as $key => $value)
         {
             $entry[$key] = $value;
         }
 
+        // A step that cannot be run twice has no reason for running twice.
         if ($entry['rerunnable'] === false)
         {
             $entry['rerunnableBecause'] = '';
         }
 
+        // Add the step to the list.
         $steps[] = $entry;
     }
 
+    // Check the list is sound.
     $manifest = array('manifestVersion' => 1, 'steps' => $steps);
     $errors   = g2ml_stepsValidate($manifest, $folder);
     assert_same(array(), $errors, 'the test list of steps must be sound');
@@ -652,12 +712,15 @@ function g2ml_w4_smallSchema(): array
 // The tests
 // ----------------------------------------------------------------------------
 
+// A fresh install through the engine matches the command-line import, table by table and row by row.
 test('plan engine db: a fresh install through the engine matches the command-line import, table by table and row by row', function (): void
 {
     global $g2mlW4, $db, $database;
 
+    // Make a throwaway database for the fresh install.
     g2ml_w4_create($g2mlW4['fresh']);
 
+    // Run the whole install, remembering the caller's reporting mode first.
     $before = (new mysqli_driver())->report_mode;
     $run    = g2ml_w4_runAll($g2mlW4['fresh'], 'fresh', array('budgetSeconds' => 60));
     assert_same($before, (new mysqli_driver())->report_mode, 'the caller\'s reporting mode is put back');
@@ -667,6 +730,7 @@ test('plan engine db: a fresh install through the engine matches the command-lin
     assert_same(0, $run['last']['runID']);
     assert_same('', $run['last']['runToken'], 'no secret is handed out once the lock is given back');
 
+    // Connect to the installed database.
     $fresh = g2ml_w4_connect($g2mlW4['fresh']);
 
     // The structure: the same as the test database, which CI fills with the command-line client.
@@ -676,6 +740,7 @@ test('plan engine db: a fresh install through the engine matches the command-lin
     $newKeys   = array('settingKeys' => $new['settingKeys'], 'wordingKeys' => $new['wordingKeys']);
     unset($reference['settingKeys'], $reference['wordingKeys'], $new['settingKeys'], $new['wordingKeys']);
 
+    // The structure must match the command-line import.
     assert_same('', g2ml_w4_difference($reference, $new), 'the structure differs from the command-line import');
 
     // Other tests add rows to the test database, so its keys must include the new ones.
@@ -688,6 +753,7 @@ test('plan engine db: a fresh install through the engine matches the command-lin
         assert_same(0, count($missing), $part . ' made by the engine that the command-line import lacks');
     }
 
+    // Sanity checks: enough setting keys, wording keys, procedures and tables were made.
     assert_true(count($newKeys['settingKeys']) > 50, 'too few setting keys');
     assert_true(count($newKeys['wordingKeys']) > 100, 'too few wording keys');
     assert_true(count($new['routines']) >= 2, 'the stored procedures were not made');
@@ -696,6 +762,7 @@ test('plan engine db: a fresh install through the engine matches the command-lin
     $referenceName = (string) getenv('G2ML_W4_REFERENCE_DB');
     $label         = 'command-line client (' . $referenceName . ')';
 
+    // Without a named reference database, build one with the plain runner straight from the SQL files.
     if ($referenceName === '')
     {
         $referenceName = $g2mlW4['runner'];
@@ -703,11 +770,13 @@ test('plan engine db: a fresh install through the engine matches the command-lin
         g2ml_w4_create($referenceName);
         $runner = g2ml_w4_connect($referenceName);
 
+        // Run every schema, procedure and seed file into it, in order.
         foreach (array('schema', 'procedures', 'seeds') as $folder)
         {
             $files = glob($g2mlW4['sql'] . '/' . $folder . '/*.sql');
             sort($files);
 
+            // Run each file.
             foreach ($files as $file)
             {
                 g2ml_w4_runFile($runner, $file);
@@ -715,16 +784,20 @@ test('plan engine db: a fresh install through the engine matches the command-lin
         }
     }
 
+    // Take fingerprints of the reference and the engine's database.
     $refConnection = g2ml_w4_connect($referenceName);
     $refPrint      = g2ml_w4_fingerprint($refConnection, $referenceName);
     $newPrint      = g2ml_w4_fingerprint($fresh, $g2mlW4['fresh']);
 
+    // The two databases must have the same structure and keys.
     assert_same('', g2ml_w4_difference($refPrint, $newPrint), 'the database differs from the ' . $label . ' (structure, setting keys or wording keys)');
 
+    // Hash every table's rows in both databases.
     $refHashes = g2ml_w4_rowHashes($refConnection, $referenceName);
     $newHashes = g2ml_w4_rowHashes($fresh, $g2mlW4['fresh']);
     $differ    = array();
 
+    // Collect the tables whose rows differ.
     foreach ($refHashes as $table => $hash)
     {
         if (!isset($newHashes[$table]) || $newHashes[$table] !== $hash)
@@ -733,35 +806,42 @@ test('plan engine db: a fresh install through the engine matches the command-lin
         }
     }
 
+    // Enough tables were hashed, and no table differs.
     assert_true(count($newHashes) > 30, 'too few tables were hashed');
     assert_same(array(), $differ, 'rows differ from the ' . $label . ' in: ' . implode(', ', $differ));
     assert_same(array_keys($refHashes), array_keys($newHashes));
 });
 
+// After a fresh install, the record shows every install step done, every upgrade step as baseline, and nothing from the old-data move or actions.
 test('plan engine db: after a fresh install the record shows every install step done, every upgrade step as baseline, and nothing else', function (): void
 {
     global $g2mlW4;
 
+    // Read the record of what was done.
     $fresh    = g2ml_w4_connect($g2mlW4['fresh']);
     $record   = g2ml_w4_ledger($fresh);
     $manifest = g2ml_w4_manifest();
 
+    // Every install step must be recorded as done.
     foreach (g2ml_stepsForMode($manifest, 'fresh')['steps'] as $step)
     {
         assert_true(isset($record[$step['stepID']]), $step['stepID'] . ' has no record');
         assert_same('done', $record[$step['stepID']], $step['stepID']);
     }
 
+    // Every upgrade step must be recorded, and each migration is a baseline because the install already holds it.
     foreach (g2ml_stepsForMode($manifest, 'upgrade')['steps'] as $step)
     {
         assert_true(isset($record[$step['stepID']]), $step['stepID'] . ' has no record');
 
+        // Each migration in the upgrade list is recorded as a baseline, because the install already holds it.
         if ($step['kind'] === 'migration')
         {
             assert_same('baseline', $record[$step['stepID']], $step['stepID'] . ' is contained in the install');
         }
     }
 
+    // The old-data move and the actions are never recorded.
     foreach (array_keys($record) as $stepID)
     {
         assert_false(strpos($stepID, 'data-move:') === 0 || strpos($stepID, 'action:') === 0, $stepID . ' must never be recorded by the engine');
@@ -783,12 +863,15 @@ test('plan engine db: after a fresh install the record shows every install step 
     assert_same('', $plan['currentPhase']);
 });
 
+// The probe checks answer correctly on a real database, including index columns and missing rows.
 test('plan engine db: the probe checks answer correctly on a real database, including indexColumn and noRow', function (): void
 {
     global $g2mlW4;
 
+    // Connect to the installed database.
     $fresh = g2ml_w4_connect($g2mlW4['fresh']);
 
+    // Each kind of check says yes or no as it should, and unsafe names or unknown checks give no answer.
     assert_true(g2ml_planProbeCheck($fresh, array('check' => 'table', 'table' => 'tblSettings')));
     assert_false(g2ml_planProbeCheck($fresh, array('check' => 'table', 'table' => 'tblNoSuchTable')));
     assert_true(g2ml_planProbeCheck($fresh, array('check' => 'column', 'table' => 'tblSettings', 'column' => 'settingScopeRefKey')));
@@ -813,19 +896,23 @@ test('plan engine db: the probe checks answer correctly on a real database, incl
             continue;
         }
 
+        // Note the steps whose check does not hold.
         if ($entry['probe'] !== null && g2ml_planProbe($fresh, $entry['probe']) !== 'applied')
         {
             $notHolding[] = $entry['file'];
         }
     }
 
+    // No check may fail.
     assert_same(array(), $notHolding, 'these probes do not hold on a fresh install: ' . implode(', ', $notHolding));
 });
 
+// Running the engine again changes nothing, in both reporting modes.
 test('plan engine db: running the engine again changes nothing, in both reporting modes', function (): void
 {
     global $g2mlW4;
 
+    // Note the structure, rows and record before running it again.
     $fresh  = g2ml_w4_connect($g2mlW4['fresh']);
     $before = array(
         'print'  => g2ml_w4_fingerprint($fresh, $g2mlW4['fresh']),
@@ -834,6 +921,7 @@ test('plan engine db: running the engine again changes nothing, in both reportin
         'runs'   => g2ml_w4_rows($fresh, 'SELECT * FROM `tblUpgradeRuns` ORDER BY `runID`'),
     );
 
+    // Run the engine in each mode under each reporting mode.
     foreach (array(MYSQLI_REPORT_OFF, MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT) as $mode)
     {
         g2ml_w4_inMode($mode, function () use ($fresh, $mode, $g2mlW4): void
@@ -844,6 +932,7 @@ test('plan engine db: running the engine again changes nothing, in both reportin
                 $answer  = g2ml_planRun($fresh, $g2mlW4['root'], $engineMode);
                 $printed = ob_get_clean();
 
+                // The engine printed nothing.
                 assert_same('', $printed);
 
                 if ($engineMode === 'fresh') // A finished install is never installed again (S1): refused, and nothing written.
@@ -855,12 +944,14 @@ test('plan engine db: running the engine again changes nothing, in both reportin
                     assert_same('nothing-to-do', $answer['status'], $engineMode . ': ' . $answer['message']);
                 }
 
+                // It ran no steps, and put the caller's reporting mode back.
                 assert_same(array(), $answer['stepsRun']);
                 assert_same($mode, (new mysqli_driver())->report_mode, 'the engine put the caller\'s mode back');
             }
         });
     }
 
+    // Note the structure, rows and record afterwards.
     $after = array(
         'print'  => g2ml_w4_fingerprint($fresh, $g2mlW4['fresh']),
         'rows'   => g2ml_w4_rowHashes($fresh, $g2mlW4['fresh']),
@@ -868,13 +959,16 @@ test('plan engine db: running the engine again changes nothing, in both reportin
         'runs'   => g2ml_w4_rows($fresh, 'SELECT * FROM `tblUpgradeRuns` ORDER BY `runID`'),
     );
 
+    // Nothing changed.
     assert_same($before, $after, 'a second run changed something');
 });
 
+// Stopping after a few steps, and cutting files part way, then carrying on on a new connection each time gives the same result as one run.
 test('plan engine db: stopping after a few steps, and cutting files part way, then carrying on on a NEW connection each time gives the same database', function (): void
 {
     global $g2mlW4;
 
+    // Make a database for the resumed install.
     g2ml_w4_create($g2mlW4['resume']);
 
     // Stop after three steps: paused, the lock kept, nothing part-done.
@@ -889,9 +983,11 @@ test('plan engine db: stopping after a few steps, and cutting files part way, th
     $carry = array('runID' => $first['runID'], 'runToken' => $first['runToken']);
     $run   = g2ml_w4_runAll($g2mlW4['resume'], 'fresh', $carry + array('maxStatements' => 5), true, 2000);
 
+    // It finished, and files were cut and carried on several times.
     assert_same('finished', $run['last']['status'], $run['last']['message']);
     assert_true($run['cuts'] > 3, 'files were cut and carried on only ' . $run['cuts'] . ' times');
 
+    // Every call carried on the same run, and each step was done or cut.
     foreach ($run['answers'] as $answer)
     {
         if ($answer['status'] === 'paused')
@@ -899,6 +995,7 @@ test('plan engine db: stopping after a few steps, and cutting files part way, th
             assert_same($first['runID'], $answer['runID'], 'every call carried on the same run');
         }
 
+        // Each step run is done or cut.
         foreach ($answer['stepsRun'] as $step)
         {
             assert_true(in_array($step['outcome'], array('done', 'cut'), true), $step['stepID'] . ' ' . $step['outcome'] . ' ' . $step['message']);
@@ -909,15 +1006,18 @@ test('plan engine db: stopping after a few steps, and cutting files part way, th
     $fresh  = g2ml_w4_connect($g2mlW4['fresh']);
     $resume = g2ml_w4_connect($g2mlW4['resume']);
 
+    // The resumed install matches the one-run install in structure, rows and record.
     assert_same('', g2ml_w4_difference(g2ml_w4_fingerprint($fresh, $g2mlW4['fresh']), g2ml_w4_fingerprint($resume, $g2mlW4['resume'])));
     assert_same(g2ml_w4_rowHashes($fresh, $g2mlW4['fresh']), g2ml_w4_rowHashes($resume, $g2mlW4['resume']));
     assert_same(g2ml_w4_ledger($fresh), g2ml_w4_ledger($resume), 'the record says the same');
 });
 
+// An older database with no record is adopted by the checks, and the upgrade brings it to the shape of a fresh install.
 test('plan engine db: an older database with no record is adopted by the checks, and the upgrade brings it to the shape of a fresh install', function (): void
 {
     global $g2mlW4;
 
+    // Install into a database, then take it back to an older shape.
     g2ml_w4_create($g2mlW4['adopt']);
     $install = g2ml_w4_runAll($g2mlW4['adopt'], 'fresh', array('budgetSeconds' => 60));
     assert_same('finished', $install['last']['status'], $install['last']['message']);
@@ -925,14 +1025,17 @@ test('plan engine db: an older database with no record is adopted by the checks,
     // Make it older: undo migrations 059 to 056, then drop the record (a site from before the ledger).
     $older = g2ml_w4_connect($g2mlW4['adopt']);
 
+    // Undo the four newest migrations, and remove the record's tables.
     foreach (array('059_org_choice_organisation', '058_signin_length', '057_test_copy_access', '056_terms_acceptance') as $undo)
     {
         g2ml_w4_runFile($older, $g2mlW4['sql'] . '/migrations_undo/' . $undo . '.sql');
     }
 
+    // The older database must lack the columns the undone migrations added.
     assert_same('0', g2ml_w4_rows($older, "SELECT COUNT(*) FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblUsers' AND `COLUMN_NAME` = 'termsVersion'")[0][0], 'undo 056 removed its column');
     mysqli_query($older, 'DROP TABLE `tblUpgradeLedger`, `tblUpgradeRuns`');
 
+    // The state is detected as adoptable, with upgrade as the suggested mode.
     $state = g2ml_planDetectState($older, $g2mlW4['root']);
     assert_same('adoptable', $state['state']);
     assert_same('upgrade', $state['suggestedMode']);
@@ -942,26 +1045,31 @@ test('plan engine db: an older database with no record is adopted by the checks,
     assert_true($plan['ok'], $plan['message']);
     $byID  = array();
 
+    // Index the plan's items by step.
     foreach ($plan['items'] as $item)
     {
         $byID[$item['stepID']] = $item;
     }
 
+    // The four undone migrations must be planned to run.
     foreach (array('migration:056_terms_acceptance', 'migration:057_test_copy_access', 'migration:058_signin_length', 'migration:059_org_choice_organisation') as $stepID)
     {
         assert_same('run', $byID[$stepID]['action'], $stepID);
         assert_same('not-applied', $byID[$stepID]['probeResult'], $stepID);
     }
 
+    // The steps whose changes are already there are adopted.
     foreach (array('migration:009_cuercode_qr_integration', 'migration:044_shared_g2my_codes', 'migration:044_shared_g2my_codes:again-after-code', 'seed:103_masked_log_address_words', 'seed:116_signin_length') as $stepID)
     {
         assert_same('adopt', $byID[$stepID]['action'], $stepID . ': ' . $byID[$stepID]['reason']);
     }
 
+    // A procedure has no check and is run again, and the record's own migration runs because its tables were dropped.
     assert_same('run', $byID['procedure:sp_lookupShortURL']['action'], 'a procedure has no check and is re-imported');
     assert_same('run', $byID['migration:060_upgrade_ledger']['action'], 'the record\'s own tables were dropped, so 060 makes them again');
     $blocking = array();
 
+    // Nothing in the plan may need a person.
     foreach ($plan['summary']['needsPerson'] as $entry)
     {
         if ($entry['blocking'] === true)
@@ -970,6 +1078,7 @@ test('plan engine db: an older database with no record is adopted by the checks,
         }
     }
 
+    // Nothing in the plan may need a person, and no stop point is set.
     assert_same(array(), $blocking, 'nothing in the plan should need a person');
     assert_same('', $plan['summary']['stopsAt']);
 
@@ -980,6 +1089,7 @@ test('plan engine db: an older database with no record is adopted by the checks,
     $run = g2ml_w4_runAll($g2mlW4['adopt'], 'upgrade', array('budgetSeconds' => 60));
     assert_same('finished', $run['last']['status'], $run['last']['message']);
 
+    // After the upgrade, the new steps are done and the existing ones adopted.
     $record = g2ml_w4_ledger($older);
     assert_same('done', $record['migration:056_terms_acceptance']);
     assert_same('done', $record['migration:059_org_choice_organisation']);
@@ -995,14 +1105,17 @@ test('plan engine db: an older database with no record is adopted by the checks,
     assert_same('nothing-to-do', $again['status'], $again['message']);
 });
 
+// A test copy applies only the steps that add, and every row that was there is still there, unchanged.
 test('plan engine db: a test copy applies only the steps that add, and every row that was there is still there, unchanged', function (): void
 {
     global $g2mlW4;
 
+    // Install into a database, then make it look like a test copy with a missing migration and procedure.
     g2ml_w4_create($g2mlW4['copy']);
     $install = g2ml_w4_runAll($g2mlW4['copy'], 'fresh', array('budgetSeconds' => 60));
     assert_same('finished', $install['last']['status'], $install['last']['message']);
 
+    // Connect to the installed database.
     $copy = g2ml_w4_connect($g2mlW4['copy']);
 
     // A step that only adds is missing (056 undone); a procedure and a seed that replaces wording are waiting too.
@@ -1024,19 +1137,24 @@ test('plan engine db: a test copy applies only the steps that add, and every row
     assert_true($plan['state']['testCopy']);
     assert_same('beta', $plan['state']['channel']);
 
+    // Index the plan's items by step.
     $byID = array();
 
+    // Look at each planned item.
     foreach ($plan['items'] as $item)
     {
         $byID[$item['stepID']] = $item;
     }
 
+    // The missing migration is planned to run, but the procedure and the seed wait for the live copy.
     assert_same('run', $byID['migration:056_terms_acceptance']['action']);
     assert_same('waits-for-live', $byID['procedure:sp_lookupShortURL']['action']);
     assert_same('waits-for-live', $byID['seed:103_masked_log_address_words']['action']);
 
+    // Note every row before the run.
     $rowsBefore = g2ml_w4_rowSets($copy, $g2mlW4['copy']);
 
+    // Run the upgrade as a test copy.
     $run = g2ml_planRun($copy, $g2mlW4['root'], 'upgrade', array('copyChannel' => 'alpha'));
     assert_same('test-copy', $run['mode']);
     assert_same('finished', $run['status'], $run['message']);
@@ -1049,6 +1167,7 @@ test('plan engine db: a test copy applies only the steps that add, and every row
     assert_same('0', g2ml_w4_rows($copy, "SELECT COUNT(*) FROM `information_schema`.`ROUTINES` WHERE `ROUTINE_SCHEMA` = DATABASE() AND `ROUTINE_NAME` = 'sp_lookupShortURL'")[0][0], 'a test copy never makes the live procedure');
     assert_same('1', g2ml_w4_rows($copy, "SELECT COUNT(*) FROM `tblTranslations` WHERE `translationKey` = 'legal.privacy_retention_invitations_notes_kept' AND `translationValue` LIKE '%(edited by hand)'")[0][0], 'a test copy never replaces wording');
 
+    // Nothing was recorded for the procedure or the seed.
     $record = g2ml_w4_ledger($copy);
     assert_false(isset($record['procedure:sp_lookupShortURL']), 'nothing was recorded for the procedure');
     assert_false(isset($record['seed:103_masked_log_address_words']), 'nothing was recorded for the seed');
@@ -1063,17 +1182,21 @@ test('plan engine db: a test copy applies only the steps that add, and every row
     }
 });
 
+// Two runs on two connections: the second is refused by the lock, and a stale run is taken over only when asked.
 test('plan engine db: two runs on two connections: the second is refused by the lock, and a stale run is taken over only when asked', function (): void
 {
     global $g2mlW4;
 
+    // Make a database and two connections to it.
     g2ml_w4_create($g2mlW4['lock']);
     $first  = g2ml_w4_connect($g2mlW4['lock']);
     $second = g2ml_w4_connect($g2mlW4['lock']);
 
+    // The first run pauses after two steps, holding the lock.
     $a = g2ml_planRun($first, $g2mlW4['root'], 'fresh', array('maxSteps' => 2));
     assert_same('paused', $a['status'], $a['message']);
 
+    // The second run is refused, names the run that holds the lock and does nothing.
     $b = g2ml_planRun($second, $g2mlW4['root'], 'fresh');
     assert_same('refused', $b['status']);
     assert_false($b['ok']);
@@ -1091,6 +1214,7 @@ test('plan engine db: two runs on two connections: the second is refused by the 
     assert_same('refused', $stale['status']);
     assert_contains('take over', $stale['message']);
 
+    // With the take-over option the second connection finishes the install and marks the old run as taken over.
     $taken = g2ml_w4_runAll($g2mlW4['lock'], 'fresh', array('takeOverStale' => true, 'budgetSeconds' => 60));
     assert_same('finished', $taken['last']['status'], $taken['last']['message']);
     assert_contains('taken over', $taken['answers'][0]['message'] . ' ' . $taken['last']['message']);
@@ -1108,6 +1232,7 @@ test('plan engine db: two runs on two connections: the second is refused by the 
     assert_same(array(), $back['stepsRun']);
 });
 
+// A step that fails part way stops the run, is recorded as failed with a plain sentence, and carries on from the failed statement when fixed.
 test('plan engine db: a step that fails part way stops the run, is recorded as failed with a plain sentence, and carries on from the failed statement when retried', function (): void
 {
     global $g2mlW4;
@@ -1119,6 +1244,7 @@ test('plan engine db: a step that fails part way stops the run, is recorded as f
         array('file' => 'migrations/100_w4_second.sql', 'sql' => "CREATE TABLE IF NOT EXISTS `tblW4Second` (`id` INT NOT NULL PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;\n", 'entry' => array('probe' => array(array('check' => 'table', 'table' => 'tblW4Second')), 'probeBecause' => '')),
     ));
 
+    // Install the first release into a database.
     g2ml_w4_create($g2mlW4['fail']);
     $connection = g2ml_w4_connect($g2mlW4['fail']);
     $installed  = g2ml_planRun($connection, $g2mlW4['tmp'] . '/one', 'fresh', array('manifest' => $one, 'sqlRoot' => $g2mlW4['tmp'] . '/one'));
@@ -1136,6 +1262,7 @@ test('plan engine db: a step that fails part way stops the run, is recorded as f
     ));
     $options = array('manifest' => $two, 'sqlRoot' => $g2mlW4['tmp'] . '/two');
 
+    // Run the upgrade with a failing step; it stops there and gives the lock back.
     $failed = g2ml_planRun($connection, $g2mlW4['tmp'] . '/two', 'upgrade', $options);
     assert_same('failed', $failed['status'], $failed['message']);
     assert_false($failed['ok']);
@@ -1146,6 +1273,7 @@ test('plan engine db: a step that fails part way stops the run, is recorded as f
     assert_false(strpos($failed['message'], 'tblW4Missing') !== false, 'the sentence never names what the statement holds');
     assert_false(strpos($failed['message'], 'twelve') !== false, 'the sentence never holds a value');
 
+    // The record says the step failed after two statements, and later steps did not run.
     $row = g2ml_w4_rows($connection, "SELECT `stepStatus`, `statementsDone`, `outcomeMessage` FROM `tblUpgradeLedger` WHERE `stepID` = 'migration:101_w4_fails'")[0];
     assert_same('failed', $row[0]);
     assert_same('2', $row[1], 'the record says where it stopped');
@@ -1156,6 +1284,7 @@ test('plan engine db: a step that fails part way stops the run, is recorded as f
     // The plan says it carries on from the failed statement.
     $plan = g2ml_planBuild($connection, $g2mlW4['tmp'] . '/two', 'upgrade', $options);
 
+    // Look at the failing step in the plan; it resumes at the third statement.
     foreach ($plan['items'] as $item)
     {
         if ($item['stepID'] === 'migration:101_w4_fails')
@@ -1176,6 +1305,7 @@ test('plan engine db: a step that fails part way stops the run, is recorded as f
     assert_same('finished', $fixed['status'], $fixed['message']);
     assert_same(2, $fixed['stepsRun'][0]['statementsRun'], 'only the last two statements ran');
 
+    // After the fix, the failing step and the one after it are done, and the record holds no leftover message.
     $record = g2ml_w4_ledger($connection);
     assert_same('done', $record['migration:101_w4_fails']);
     assert_same('done', $record['migration:102_w4_after']);
@@ -1192,6 +1322,7 @@ function g2ml_w4_releaseThree(): array
 {
     global $g2mlW4;
 
+    // The folder and the release files for the next test.
     $folder = $g2mlW4['tmp'] . '/three';
     $files  = array(
         g2ml_w4_smallSchema(),
@@ -1217,6 +1348,7 @@ function g2ml_w4_items(array $plan): array
 {
     $byID = array();
 
+    // Index the plan's items by step.
     foreach ($plan['items'] as $item)
     {
         $byID[$item['stepID']] = $item;
@@ -1225,10 +1357,12 @@ function g2ml_w4_items(array $plan): array
     return $byID;
 }
 
+// Steps that were cut off are run again when safe, recorded as done when complete, and left for a person otherwise.
 test('plan engine db: steps that were cut off are run again when safe, recorded as done when complete, left for a person otherwise, and waited for while the server still runs them', function (): void
 {
     global $g2mlW4;
 
+    // Build the three-step release and connect to the earlier database.
     $three      = g2ml_w4_releaseThree();
     $root       = $g2mlW4['tmp'] . '/three';
     $options    = array('manifest' => $three, 'sqlRoot' => $root);
@@ -1238,12 +1372,14 @@ test('plan engine db: steps that were cut off are run again when safe, recorded 
     $lock = g2ml_runLockAcquire($connection, array('via' => 'wizard'));
     assert_true($lock['acquired'], 'the test took the lock');
 
+    // Pretend a run started three steps and then stopped.
     foreach (array('110_w4_safe', '111_w4_unsafe', '112_w4_complete') as $name)
     {
         $file = 'migrations/' . $name . '.sql';
         assert_true(g2ml_ledgerRecordStart($connection, 'migration:' . $name, 'migration', $file, g2ml_ledgerChecksumFile($root . '/' . $file), array('runID' => $lock['runID'], 'via' => 'wizard'), $lock['runID'], $lock['token']));
     }
 
+    // Give back the lock, as a stopped run would.
     assert_true(g2ml_runLockRelease($connection, $lock['runID'], $lock['token'], 'stopped'));
 
     // 112's change is in place (it finished just before the request died); 110 and 111 did nothing.
@@ -1254,6 +1390,7 @@ test('plan engine db: steps that were cut off are run again when safe, recorded 
     mysqli_query($busy, "/* g2ml-upgrade step=migration:111_w4_unsafe run=" . (int) $lock['runID'] . " */\nSELECT SLEEP(3)", MYSQLI_ASYNC);
     usleep(300000);
 
+    // Read which steps the server is still running.
     $running = g2ml_planRunningSteps($connection);
     assert_true($running['ok'], 'the process list can be read on the test server');
     assert_true(isset($running['steps']['migration:111_w4_unsafe']), 'the marked statement is seen');
@@ -1270,6 +1407,7 @@ test('plan engine db: steps that were cut off are run again when safe, recorded 
     assert_same('waiting', $stopped['status'], $stopped['message']);
     assert_true($stopped['lockReleased'], 'the lock is given back while waiting');
 
+    // The safe step ran and the complete one was recorded, while the step the server may still be running is left alone.
     $record = g2ml_w4_ledger($connection);
     assert_same('done', $record['migration:110_w4_safe']);
     assert_same('done', $record['migration:112_w4_complete']);
@@ -1277,6 +1415,7 @@ test('plan engine db: steps that were cut off are run again when safe, recorded 
     assert_same('1', g2ml_w4_rows($connection, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblW4Safe'")[0][0]);
     assert_same('1', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` = 30')[0][0], '112 was not run a second time');
 
+    // End the busy query.
     mysqli_reap_async_query($busy);
     mysqli_close($busy);
 
@@ -1285,6 +1424,7 @@ test('plan engine db: steps that were cut off are run again when safe, recorded 
     assert_same('needs-person', $byID['migration:111_w4_unsafe']['action'], $byID['migration:111_w4_unsafe']['reason']);
     assert_true($byID['migration:111_w4_unsafe']['blocking'], 'a person must decide before the run goes on');
 
+    // With a person needed, the run stops, gives back the lock and leaves the step marked as interrupted without running it.
     $first = g2ml_planRun($connection, $root, 'upgrade', $options);
     assert_same('needs-person', $first['status'], $first['message']);
     assert_true($first['lockReleased'], 'the lock is given back when a person is needed');
@@ -1301,21 +1441,26 @@ test('plan engine db: steps that were cut off are run again when safe, recorded 
     assert_same('done', g2ml_w4_ledger($connection)['migration:111_w4_unsafe']);
     assert_same('1', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` = 20')[0][0]);
 
+    // Running again finds nothing to do.
     $again = g2ml_planRun($connection, $root, 'upgrade', $options);
     assert_same('nothing-to-do', $again['status'], $again['message']);
 });
 
+// A resume is trusted only while the run has not renewed since the pause; otherwise a safe file starts again from its top.
 test('plan engine db: a resume is trusted only while the run has not renewed since the pause; otherwise a safe file starts again from its top', function (): void
 {
     global $g2mlW4;
 
+    // Build ten insert statements for a seed that is safe to run twice.
     $lines = '';
 
+    // Add one statement for each of ten rows.
     for ($row = 1; $row <= 10; $row = $row + 1)
     {
         $lines = $lines . 'INSERT IGNORE INTO `tblW4Probe` (`id`, `label`) VALUES (' . (100 + $row) . ", 'row " . $row . "');\n";
     }
 
+    // Write a one-seed release into a folder.
     $folder   = $g2mlW4['tmp'] . '/cut';
     $manifest = g2ml_w4_writeManifest($folder, array(
         g2ml_w4_smallSchema(),
@@ -1323,6 +1468,7 @@ test('plan engine db: a resume is trusted only while the run has not renewed sin
     ));
     $options  = array('manifest' => $manifest, 'sqlRoot' => $folder);
 
+    // Make a database and connect to it.
     g2ml_w4_create($g2mlW4['cut']);
     $connection = g2ml_w4_connect($g2mlW4['cut']);
 
@@ -1352,10 +1498,12 @@ test('plan engine db: a resume is trusted only while the run has not renewed sin
     assert_same('done', g2ml_w4_ledger($connection)['seed:001_w4_rows']);
 });
 
+// A finished install is never installed again, so an upgrade step added later is run and never written off as a baseline.
 test('plan engine db: a finished install is never "installed" again, so an upgrade step added later is run, never written off as baseline (S1)', function (): void
 {
     global $g2mlW4;
 
+    // The first and a later migration, and the folder for the first release.
     $schema = g2ml_w4_smallSchema();
     $first  = array('file' => 'migrations/130_w4_first.sql', 'sql' => "CREATE TABLE IF NOT EXISTS `tblW4First` (`id` INT NOT NULL PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;\n", 'entry' => array('probe' => array(array('check' => 'table', 'table' => 'tblW4First')), 'probeBecause' => ''));
     $later  = array('file' => 'migrations/131_w4_later.sql', 'sql' => "CREATE TABLE IF NOT EXISTS `tblW4Later` (`id` INT NOT NULL PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;\n", 'entry' => array('probe' => array(array('check' => 'table', 'table' => 'tblW4Later')), 'probeBecause' => ''));
@@ -1364,6 +1512,7 @@ test('plan engine db: a finished install is never "installed" again, so an upgra
     $oneRoot = $g2mlW4['tmp'] . '/again1';
     $one     = g2ml_w4_writeManifest($oneRoot, array($schema, $first));
 
+    // Install the first release; its migration is recorded as a baseline.
     g2ml_w4_create($g2mlW4['again']);
     $connection = g2ml_w4_connect($g2mlW4['again']);
     $install    = g2ml_planRun($connection, $oneRoot, 'fresh', array('manifest' => $one, 'sqlRoot' => $oneRoot));
@@ -1375,9 +1524,11 @@ test('plan engine db: a finished install is never "installed" again, so an upgra
     $two     = g2ml_w4_writeManifest($twoRoot, array($schema, $first, $later));
     $options = array('manifest' => $two, 'sqlRoot' => $twoRoot);
 
+    // A second release with an extra migration cannot be installed over the finished install; planning and running both refuse.
     $plan = g2ml_planBuild($connection, $twoRoot, 'fresh', $options);
     assert_same('refused', $plan['status'], 'a finished install cannot be installed again: ' . $plan['message']);
 
+    // Running as an install is refused too, and the new step is not recorded.
     $again = g2ml_planRun($connection, $twoRoot, 'fresh', $options);
     assert_same('refused', $again['status'], $again['message']);
     assert_false(isset(g2ml_w4_ledger($connection)['migration:131_w4_later']), 'the new upgrade step was written off as baseline without running');
@@ -1389,6 +1540,7 @@ test('plan engine db: a finished install is never "installed" again, so an upgra
     assert_same('1', g2ml_w4_rows($connection, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblW4Later'")[0][0]);
 });
 
+// Every connection the engine uses gets the session the SQL files are written for.
 test('plan engine db: every connection the engine uses gets the session the SQL files are written for (S2)', function (): void
 {
     global $g2mlW4;
@@ -1402,6 +1554,7 @@ test('plan engine db: every connection the engine uses gets the session the SQL 
     $options  = array('manifest' => $manifest, 'sqlRoot' => $root, 'maxSteps' => 1);
     $expected = array('ERROR_FOR_DIVISION_BY_ZERO', 'NO_ENGINE_SUBSTITUTION', 'NO_ZERO_DATE', 'NO_ZERO_IN_DATE', 'STRICT_TRANS_TABLES'); // As web/_sql/schema/000_create_database.sql sets it.
 
+    // Make a database for this test.
     g2ml_w4_create($g2mlW4['sess']);
 
     // A connection with a session nothing in the files expects.
@@ -1431,27 +1584,33 @@ test('plan engine db: every connection the engine uses gets the session the SQL 
     $answer = array();
     $carry  = array();
 
+    // Run the install in steps of one, each on a new connection set up with an odd session.
     for ($call = 1; $call <= 10; $call = $call + 1)
     {
         $connection = $odd();
         $answer     = g2ml_planRun($connection, $root, 'fresh', $carry + $options);
         mysqli_close($connection);
 
+        // Stop when the run is no longer paused.
         if ($answer['status'] !== 'paused')
         {
             break;
         }
 
+        // Carry the run's identity into the next call.
         $carry = array('runID' => $answer['runID'], 'runToken' => $answer['runToken']);
     }
 
+    // The install must have finished.
     assert_same('finished', $answer['status'], $answer['message']);
 
+    // Read back what the seed and the procedure recorded.
     $check  = g2ml_w4_connect($g2mlW4['sess']);
     $labels = g2ml_w4_rows($check, 'SELECT `label` FROM `tblW4Probe` WHERE `id` IN (1, 2) ORDER BY `id`');
     assert_same('+00:00', $labels[0][0], 'the seed ran with the time zone the files expect');
     assert_same('utf8mb4', $labels[1][0], 'the seed ran with the character set the files expect');
 
+    // The procedure must keep the SQL mode the files expect.
     $routine = g2ml_w4_rows($check, "SELECT `SQL_MODE` FROM `information_schema`.`ROUTINES` WHERE `ROUTINE_SCHEMA` = DATABASE() AND `ROUTINE_NAME` = 'sp_w4_mode'");
     assert_same(1, count($routine), 'the procedure was made');
     $modes = explode(',', $routine[0][0]);
@@ -1477,6 +1636,7 @@ function g2ml_w4_callRelease(bool $withCall): array
     ); // A finished install records 139 as baseline, which is how the record shows the install has ended.
     $root  = $g2mlW4['tmp'] . '/call0';
 
+    // With a call, add a migration that calls the slow procedure.
     if ($withCall === true)
     {
         $files[] = array('file' => 'migrations/140_w4_calls.sql', 'sql' => "CALL `sp_w4_slow`();\n", 'entry' => array('rerunnable' => false, 'probe' => array(array('check' => 'rowValue', 'table' => 'tblW4Probe', 'where' => array('id' => 50))), 'probeBecause' => ''));
@@ -1486,13 +1646,16 @@ function g2ml_w4_callRelease(bool $withCall): array
     return array('root' => $root, 'manifest' => g2ml_w4_writeManifest($root, $files));
 }
 
+// While a step that calls a procedure runs, the server is seen as busy, though the process list shows only the statement inside the procedure.
 test('plan engine db: while a step that CALLs a procedure runs, the server is seen as busy, though the process list shows only the statement inside the procedure (S3)', function (): void
 {
     global $g2mlW4, $socket, $host, $port, $user, $password;
 
+    // Two releases: one without and one with the call.
     $zero = g2ml_w4_callRelease(false);
     $one  = g2ml_w4_callRelease(true);
 
+    // Install the first release, then make the slow procedure.
     g2ml_w4_create($g2mlW4['call']);
     $connection = g2ml_w4_connect($g2mlW4['call']);
     $install    = g2ml_planRun($connection, $zero['root'], 'fresh', array('manifest' => $zero['manifest'], 'sqlRoot' => $zero['root']));
@@ -1508,6 +1671,7 @@ test('plan engine db: while a step that CALLs a procedure runs, the server is se
     $sawBusy  = false; // The engine saw that a step is still running.
     $until    = microtime(true) + 8.0;
 
+    // Watch the process list for up to eight seconds until the slow statement shows.
     while (microtime(true) < $until && $sawBusy === false)
     {
         foreach (g2ml_w4_rows($connection, 'SHOW FULL PROCESSLIST') as $row)
@@ -1518,6 +1682,7 @@ test('plan engine db: while a step that CALLs a procedure runs, the server is se
             }
         }
 
+        // When the inner statement is seen, ask the engine whether it sees a running step.
         if ($sawInner === true)
         {
             $running = g2ml_planRunningSteps($connection);
@@ -1526,6 +1691,7 @@ test('plan engine db: while a step that CALLs a procedure runs, the server is se
             break;
         }
 
+        // Wait a tenth of a second before looking again.
         usleep(100000);
     }
 
@@ -1535,6 +1701,7 @@ test('plan engine db: while a step that CALLs a procedure runs, the server is se
     fclose($pipes[2]);
     proc_close($process);
 
+    // The slow statement was seen, and the engine saw a busy server while it ran, and the second process finished.
     assert_true($sawInner, 'the slow statement inside the procedure was seen running (the second process said: ' . $printed . ' ' . $errors . ')');
     assert_true($sawBusy, 'while the CALL ran, the engine did not see that a step was still running');
     assert_same('finished', $printed, $errors);
@@ -1545,14 +1712,17 @@ test('plan engine db: while a step that CALLs a procedure runs, the server is se
     assert_false($after['busy'], 'the engine still thinks a step is running after the request ended');
 });
 
+// A cut-off step is waited for while another connection of the engine still works, and is never started twice.
 test('plan engine db: a cut-off step is waited for while another connection of the engine still works, and never started twice (S3)', function (): void
 {
     global $g2mlW4;
 
+    // Use the release with the call, and clear what an earlier test left.
     $one        = g2ml_w4_callRelease(true);
     $connection = g2ml_w4_connect($g2mlW4['call']);
     $options    = array('manifest' => $one['manifest'], 'sqlRoot' => $one['root']);
 
+    // Remove the row the procedure writes and the record of the step.
     mysqli_query($connection, 'DELETE FROM `tblW4Probe` WHERE `id` = 50');
     mysqli_query($connection, "DELETE FROM `tblUpgradeLedger` WHERE `stepID` = 'migration:140_w4_calls'");
 
@@ -1568,16 +1738,20 @@ test('plan engine db: a cut-off step is waited for while another connection of t
     mysqli_query($busy, '/* ' . G2ML_PLAN_MARKER . ' step=migration:140_w4_calls run=' . (int) $lock['runID'] . " */\nCALL `sp_w4_slow`()", MYSQLI_ASYNC);
     usleep(500000);
 
+    // Planning must say to wait for the step.
     $plan = g2ml_w4_items(g2ml_planBuild($connection, $one['root'], 'upgrade', $options));
     assert_same('wait', $plan['migration:140_w4_calls']['action'], $plan['migration:140_w4_calls']['reason']);
 
+    // Running must also wait, and leave the step alone.
     $run = g2ml_planRun($connection, $one['root'], 'upgrade', $options);
     assert_same('waiting', $run['status'], $run['message']);
     assert_same('started', g2ml_w4_ledger($connection)['migration:140_w4_calls'], 'the step is left alone');
 
+    // End the busy query.
     mysqli_reap_async_query($busy);
     mysqli_close($busy);
 
+    // The procedure ran once, not twice.
     assert_same('1', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` = 50')[0][0], 'the procedure ran once, not twice');
 
     // Once that connection has gone, 140 (not safe to run twice, its check holds) is recorded as done without running again.
@@ -1587,6 +1761,7 @@ test('plan engine db: a cut-off step is waited for while another connection of t
     assert_same('1', g2ml_w4_rows($connection, 'SELECT COUNT(*) FROM `tblW4Probe` WHERE `id` = 50')[0][0]);
 });
 
+// An ordinary busy query of the site, on the same database user, does not hold the engine up.
 test('plan engine db: an ordinary busy query of the site, on the same database user, does not hold the engine up (S3)', function (): void
 {
     global $g2mlW4;
@@ -1596,10 +1771,12 @@ test('plan engine db: an ordinary busy query of the site, on the same database u
     mysqli_query($site, 'SELECT SLEEP(2)', MYSQLI_ASYNC); // A slow page of the live site.
     usleep(300000);
 
+    // The engine must not take that query for a running step.
     $running = g2ml_planRunningSteps($connection);
     assert_true($running['ok']);
     assert_false($running['busy'], 'a query that is not the engine\'s is not taken for a running step');
 
+    // End the busy query.
     mysqli_reap_async_query($site);
     mysqli_close($site);
 });

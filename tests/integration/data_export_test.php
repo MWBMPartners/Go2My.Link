@@ -125,62 +125,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlDataExportTestHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the local machine when no database host is given.
     if ($g2mlDataExportTestHost === false || $g2mlDataExportTestHost === '')
     {
         $g2mlDataExportTestHost = '127.0.0.1';
     }
 
+    // Tell the application the database host.
     define('DB_HOST', $g2mlDataExportTestHost);
 }
 
+// Take the database port from the environment when the application has none yet.
 if (!defined('DB_PORT'))
 {
     $g2mlDataExportTestPortRaw = getenv('G2ML_TEST_DB_PORT');
 
+    // Use the standard MySQL port when none is given.
     if ($g2mlDataExportTestPortRaw === false || $g2mlDataExportTestPortRaw === '')
     {
         $g2mlDataExportTestPortRaw = '3306';
     }
 
+    // Tell the application the database port.
     define('DB_PORT', (int) $g2mlDataExportTestPortRaw);
 }
 
+// Take the database user from the environment when the application has none yet.
 if (!defined('DB_USER'))
 {
     $g2mlDataExportTestUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use the administrator account when none is given.
     if ($g2mlDataExportTestUser === false || $g2mlDataExportTestUser === '')
     {
         $g2mlDataExportTestUser = 'root';
     }
 
+    // Tell the application the database user.
     define('DB_USER', $g2mlDataExportTestUser);
 }
 
+// Take the database password from the environment when the application has none yet.
 if (!defined('DB_PASS'))
 {
     $g2mlDataExportTestPass = getenv('G2ML_TEST_DB_PASS');
 
+    // An unset password means an empty password.
     if ($g2mlDataExportTestPass === false)
     {
         $g2mlDataExportTestPass = '';
     }
 
+    // Tell the application the database password.
     define('DB_PASS', $g2mlDataExportTestPass);
 }
 
+// Take the database name from the environment when the application has none yet.
 if (!defined('DB_NAME'))
 {
     $g2mlDataExportTestName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the project's usual development database name when none is given.
     if ($g2mlDataExportTestName === false || $g2mlDataExportTestName === '')
     {
         $g2mlDataExportTestName = 'mwtools_Go2MyLink';
     }
 
+    // Tell the application the database name.
     define('DB_NAME', $g2mlDataExportTestName);
 }
 
+// Use the four-byte Unicode character set when the application has none yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -198,11 +213,13 @@ if (!defined('G2ML_UPLOADS'))
 {
     $g2mlDataExportTestUploadsDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_it_uploads';
 
+    // Make the uploads folder when it does not exist yet.
     if (!is_dir($g2mlDataExportTestUploadsDir))
     {
         mkdir($g2mlDataExportTestUploadsDir, 0750, true);
     }
 
+    // Define the uploads location as that folder.
     define('G2ML_UPLOADS', $g2mlDataExportTestUploadsDir);
 }
 
@@ -231,6 +248,7 @@ function g2ml_dataexport_test_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop with the database's message when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -253,15 +271,18 @@ function g2ml_dataexport_test_insert_user(mysqli $db, string $orgHandle, string 
         . 'VALUES (?, ?, ?, ?, ?, ?, 1, NOW())'
     );
 
+    // Fixed made-up values for the user's columns.
     $username     = $marker;
     $email        = $marker . '@dataexport138.test';
     $passwordHash = 'x';
     $firstName    = 'Export';
     $lastName     = 'Tester';
 
+    // Bind the values and run the statement.
     mysqli_stmt_bind_param($statement, 'ssssss', $orgHandle, $username, $email, $passwordHash, $firstName, $lastName);
     $ok = mysqli_stmt_execute($statement);
 
+    // Close the statement and stop when the insert failed.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -269,6 +290,7 @@ function g2ml_dataexport_test_insert_user(mysqli $db, string $orgHandle, string 
         throw new RuntimeException('Insert (user) failed: ' . $error);
     }
 
+    // Read the new user's number and close the statement.
     $userUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -296,12 +318,14 @@ function g2ml_dataexport_test_insert_shorturl(mysqli $db, int $userUID, string $
         . 'VALUES (?, ?, ?, ?, ?, 1, ?, ?)'
     );
 
+    // Fixed made-up values for the link's columns, with a window of dates around now.
     $shortCode      = $marker;
     $destinationURL = 'https://example.com/' . $marker;
     $title          = 'Data export test link';
     $startDate      = date('Y-m-d H:i:s', time() - 3600);
     $endDate        = date('Y-m-d H:i:s', time() + 3600);
 
+    // Bind the link values to the insert.
     mysqli_stmt_bind_param(
         $statement,
         'ssssiss',
@@ -314,8 +338,10 @@ function g2ml_dataexport_test_insert_shorturl(mysqli $db, int $userUID, string $
         $endDate
     );
 
+    // Run the insert.
     $ok = mysqli_stmt_execute($statement);
 
+    // Close the statement and stop when the insert failed.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -323,6 +349,7 @@ function g2ml_dataexport_test_insert_shorturl(mysqli $db, int $userUID, string $
         throw new RuntimeException('Insert (short URL) failed: ' . $error);
     }
 
+    // Read the new link's number and close the statement.
     $urlUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -349,12 +376,14 @@ function g2ml_dataexport_test_insert_session(mysqli $db, int $userUID, string $m
         . 'VALUES (?, ?, ?, ?, ?, ?, 1)'
     );
 
+    // Fixed made-up values for the session's columns.
     $sessionToken = hash('sha256', $marker);
     $ipAddress    = '203.0.113.138';
     $userAgent    = 'IntegrationTest/1.0';
     $deviceInfo   = 'Chrome 120 on macOS';
     $expiresAt    = date('Y-m-d H:i:s', time() + 3600);
 
+    // Bind the session values to the insert.
     mysqli_stmt_bind_param(
         $statement,
         'isssss',
@@ -366,8 +395,10 @@ function g2ml_dataexport_test_insert_session(mysqli $db, int $userUID, string $m
         $expiresAt
     );
 
+    // Run the insert.
     $ok = mysqli_stmt_execute($statement);
 
+    // Close the statement and stop when the insert failed.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -375,6 +406,7 @@ function g2ml_dataexport_test_insert_session(mysqli $db, int $userUID, string $m
         throw new RuntimeException('Insert (session) failed: ' . $error);
     }
 
+    // Read the new session's number and close the statement.
     $sessionUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -409,6 +441,7 @@ function g2ml_dataexport_test_insert_linkspage(mysqli $db, int $userUID, string 
         . 'VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
     );
 
+    // Fixed made-up values for the LinksPage's columns.
     $slug            = $marker . '-page';
     $pageTitle       = 'Data Export Test Page';
     $pageDescription = 'Seeded for the #219 data export / erasure regression test.';
@@ -416,6 +449,7 @@ function g2ml_dataexport_test_insert_linkspage(mysqli $db, int $userUID, string 
     $fontFamily      = 'Georgia';
     $socialLinks     = json_encode(['twitter' => 'https://twitter.com/' . $marker]);
 
+    // Bind the LinksPage values to the insert.
     mysqli_stmt_bind_param(
         $statement,
         'issssss',
@@ -428,8 +462,10 @@ function g2ml_dataexport_test_insert_linkspage(mysqli $db, int $userUID, string 
         $socialLinks
     );
 
+    // Run the insert.
     $ok = mysqli_stmt_execute($statement);
 
+    // Close the statement and stop when the insert failed.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -437,6 +473,7 @@ function g2ml_dataexport_test_insert_linkspage(mysqli $db, int $userUID, string 
         throw new RuntimeException('Insert (LinksPage) failed: ' . $error);
     }
 
+    // Read the new page's number and close the statement.
     $pageUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -461,14 +498,17 @@ function g2ml_dataexport_test_insert_linkspage_item(mysqli $db, int $pageUID, st
         . 'VALUES (?, ?, ?, ?, ?)'
     );
 
+    // Fixed made-up values for the item's columns.
     $itemTitle       = 'Data Export Test Link';
     $itemURL         = 'https://example.com/' . $marker;
     $itemDescription = 'Seeded item for the #219 data export / erasure regression test.';
     $sortOrder       = 0;
 
+    // Bind the values and run the statement.
     mysqli_stmt_bind_param($statement, 'isssi', $pageUID, $itemTitle, $itemURL, $itemDescription, $sortOrder);
     $ok = mysqli_stmt_execute($statement);
 
+    // Close the statement and stop when the insert failed.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -476,6 +516,7 @@ function g2ml_dataexport_test_insert_linkspage_item(mysqli $db, int $pageUID, st
         throw new RuntimeException('Insert (LinksPage item) failed: ' . $error);
     }
 
+    // Read the new item's number and close the statement.
     $itemUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -524,6 +565,7 @@ function g2ml_dataexport_test_cleanup(mysqli $db, int $userUID): void
     mysqli_stmt_execute($deleteLinksPagesStatement);
     mysqli_stmt_close($deleteLinksPagesStatement);
 
+    // Find the export files this user made, so they can be deleted from disk.
     $selectStatement = mysqli_prepare(
         $db,
         'SELECT `exportFilePath` FROM `tblDataDeletionRequests` WHERE `userUID` = ? AND `requestType` = \'export\''
@@ -532,38 +574,46 @@ function g2ml_dataexport_test_cleanup(mysqli $db, int $userUID): void
     mysqli_stmt_execute($selectStatement);
     $result = mysqli_stmt_get_result($selectStatement);
 
+    // Go through each export request row.
     while (($row = mysqli_fetch_assoc($result)) !== null)
     {
         $exportFilePath = $row['exportFilePath'];
 
+        // Delete the export file when it is still on disk.
         if (is_string($exportFilePath) && $exportFilePath !== '' && is_file($exportFilePath))
         {
             unlink($exportFilePath);
         }
     }
 
+    // Close the lookup statement.
     mysqli_stmt_close($selectStatement);
 
+    // Delete the user's data requests.
     $deleteRequestsStatement = mysqli_prepare($db, 'DELETE FROM `tblDataDeletionRequests` WHERE `userUID` = ?');
     mysqli_stmt_bind_param($deleteRequestsStatement, 'i', $userUID);
     mysqli_stmt_execute($deleteRequestsStatement);
     mysqli_stmt_close($deleteRequestsStatement);
 
+    // Delete the user's sessions.
     $deleteSessionsStatement = mysqli_prepare($db, 'DELETE FROM `tblUserSessions` WHERE `userUID` = ?');
     mysqli_stmt_bind_param($deleteSessionsStatement, 'i', $userUID);
     mysqli_stmt_execute($deleteSessionsStatement);
     mysqli_stmt_close($deleteSessionsStatement);
 
+    // Delete the user's consent records.
     $deleteConsentStatement = mysqli_prepare($db, 'DELETE FROM `tblConsentRecords` WHERE `userUID` = ?');
     mysqli_stmt_bind_param($deleteConsentStatement, 'i', $userUID);
     mysqli_stmt_execute($deleteConsentStatement);
     mysqli_stmt_close($deleteConsentStatement);
 
+    // Delete the links the user created.
     $deleteShortUrlsStatement = mysqli_prepare($db, 'DELETE FROM `tblShortURLs` WHERE `createdByUserUID` = ?');
     mysqli_stmt_bind_param($deleteShortUrlsStatement, 'i', $userUID);
     mysqli_stmt_execute($deleteShortUrlsStatement);
     mysqli_stmt_close($deleteShortUrlsStatement);
 
+    // Delete the user.
     $deleteUserStatement = mysqli_prepare($db, 'DELETE FROM `tblUsers` WHERE `userUID` = ?');
     mysqli_stmt_bind_param($deleteUserStatement, 'i', $userUID);
     mysqli_stmt_execute($deleteUserStatement);
@@ -586,6 +636,7 @@ test('g2ml_requestDataExport (#138): succeeds against the real schema and export
         . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
     );
 
+    // Add the default organisation.
     g2ml_dataexport_test_exec(
         $db,
         "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -598,10 +649,12 @@ test('g2ml_requestDataExport (#138): succeeds against the real schema and export
     // cleanup ever ran.
     $marker = 'dataexport138_' . substr(hash('sha256', (string) microtime(true)), 0, 12);
 
+    // Seed a user, a link and a session.
     $userUID    = g2ml_dataexport_test_insert_user($db, '[default]', $marker);
     $urlUID     = g2ml_dataexport_test_insert_shorturl($db, $userUID, '[default]', $marker);
     $sessionUID = g2ml_dataexport_test_insert_session($db, $userUID, $marker);
 
+    // Run the export.
     $result = g2ml_requestDataExport($userUID);
 
     assert_true(
@@ -610,8 +663,18 @@ test('g2ml_requestDataExport (#138): succeeds against the real schema and export
         . 'expiresAt/deviceType/browserName/osName SELECTs throw under '
         . 'MYSQLI_REPORT_STRICT and are swallowed as "Export failed")'
     );
-    assert_true(($result['requestUID'] ?? 0) > 0, 'A successful export returns a positive requestUID');
+    // The request number is read once, as 0 when the export returned none.
+    if (isset($result['requestUID'])) // The export reported a request number.
+    {
+        $reportedRequestUID = $result['requestUID']; // Use it.
+    }
+    else // No request number came back.
+    {
+        $reportedRequestUID = 0; // Zero fails the positive-number check below.
+    }
+    assert_true($reportedRequestUID > 0, 'A successful export returns a positive requestUID'); // A real request number is positive.
 
+    // Read the request's number from the result.
     $requestUID = (int) $result['requestUID'];
 
     // The function does not return the export file path — it lives on the
@@ -626,16 +689,21 @@ test('g2ml_requestDataExport (#138): succeeds against the real schema and export
     $requestRow = mysqli_stmt_get_result($pathStatement)->fetch_assoc();
     mysqli_stmt_close($pathStatement);
 
+    // Check the request row was written.
     assert_true($requestRow !== null, 'The export request row was written');
 
+    // Read the path of the export file.
     $exportFilePath = $requestRow['exportFilePath'];
 
+    // Check the path was stored and the file exists.
     assert_true(is_string($exportFilePath) && $exportFilePath !== '', 'The export request row stores an export file path');
     assert_true(is_file($exportFilePath), 'The export JSON file actually exists on disk');
 
+    // Read and decode the file.
     $exportJson = file_get_contents($exportFilePath);
     $exportData = json_decode($exportJson, true);
 
+    // Check the file's contents are well formed.
     assert_true(is_array($exportData), 'The export file contains valid, decodable JSON');
     assert_true(isset($exportData['data']['profile']), 'The export payload has a profile section');
     assert_same($userUID, (int) $exportData['data']['profile']['userUID'], 'The export payload profile is the seeded user');
@@ -643,10 +711,13 @@ test('g2ml_requestDataExport (#138): succeeds against the real schema and export
     // ---- The previously-broken tblShortURLs SELECT. ----
     $shortUrls = $exportData['data']['short_urls'];
 
+    // Check the seeded link appears.
     assert_true(is_array($shortUrls) && count($shortUrls) >= 1, 'The seeded short URL appears in the export');
 
+    // Look for the seeded link by its short code.
     $matchedUrl = null;
 
+    // Go through the exported links.
     foreach ($shortUrls as $urlRow)
     {
         if ($urlRow['shortCode'] === $marker)
@@ -655,6 +726,7 @@ test('g2ml_requestDataExport (#138): succeeds against the real schema and export
         }
     }
 
+    // Check the link was found and uses the real column names.
     assert_true($matchedUrl !== null, 'The seeded short URL is present in the export by shortCode');
     assert_true(array_key_exists('startDate', $matchedUrl), 'The export uses the schema-valid startDate column');
     assert_true(array_key_exists('endDate', $matchedUrl), 'The export uses the schema-valid endDate column');
@@ -663,10 +735,13 @@ test('g2ml_requestDataExport (#138): succeeds against the real schema and export
     // ---- The previously-broken tblUserSessions SELECT. ----
     $sessions = $exportData['data']['sessions'];
 
+    // Check the seeded session appears.
     assert_true(is_array($sessions) && count($sessions) >= 1, 'The seeded session appears in the export');
 
+    // Look for the seeded session by its number.
     $matchedSession = null;
 
+    // Go through the exported sessions.
     foreach ($sessions as $sessionRow)
     {
         if ((int) $sessionRow['sessionUID'] === $sessionUID)
@@ -675,6 +750,7 @@ test('g2ml_requestDataExport (#138): succeeds against the real schema and export
         }
     }
 
+    // Check the session was found and uses the real column names.
     assert_true($matchedSession !== null, 'The seeded session is present in the export by sessionUID');
     assert_true(array_key_exists('deviceInfo', $matchedSession), 'The export uses the schema-valid deviceInfo column');
     assert_same('Chrome 120 on macOS', $matchedSession['deviceInfo'], 'The seeded deviceInfo value round-trips through the export');
@@ -701,6 +777,7 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
         . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
     );
 
+    // Add the default organisation.
     g2ml_dataexport_test_exec(
         $db,
         "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -708,6 +785,7 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
         . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
     );
 
+    // Seed the first user with a page and an item.
     $marker  = 'dataexport219_' . substr(hash('sha256', (string) microtime(true)), 0, 12);
     $userUID = g2ml_dataexport_test_insert_user($db, '[default]', $marker);
     $pageUID = g2ml_dataexport_test_insert_linkspage($db, $userUID, $marker);
@@ -731,10 +809,21 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     // ------------------------------------------------------------------
     $result = g2ml_requestDataExport($userUID);
 
-    assert_true($result['success'], 'Export must succeed with a LinksPage present: ' . ($result['error'] ?? ''));
+    // The failure text is read once, as an empty string when the export gave none.
+    if (isset($result['error'])) // The export reported an error message.
+    {
+        $exportError = $result['error']; // Show it in the failure message.
+    }
+    else // No error message came back.
+    {
+        $exportError = ''; // Nothing to add to the failure message.
+    }
+    assert_true($result['success'], 'Export must succeed with a LinksPage present: ' . $exportError); // The export worked with a LinksPage present.
 
+    // Read the request's number from the result.
     $requestUID = (int) $result['requestUID'];
 
+    // Read the export file's path from the request row.
     $pathStatement = mysqli_prepare(
         $db,
         'SELECT `exportFilePath` FROM `tblDataDeletionRequests` WHERE `requestUID` = ? LIMIT 1'
@@ -744,11 +833,14 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     $requestRow = mysqli_stmt_get_result($pathStatement)->fetch_assoc();
     mysqli_stmt_close($pathStatement);
 
+    // Check the request row was written.
     assert_true($requestRow !== null, 'The export request row was written');
 
+    // Read the file's path and check it exists.
     $exportFilePath = $requestRow['exportFilePath'];
     assert_true(is_string($exportFilePath) && is_file($exportFilePath), 'The export JSON file actually exists on disk');
 
+    // Read and decode the file.
     $exportData = json_decode((string) file_get_contents($exportFilePath), true);
     assert_true(is_array($exportData), 'The export file contains valid, decodable JSON');
 
@@ -757,8 +849,10 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     $linkspages = $exportData['data']['linkspages'];
     assert_true(is_array($linkspages) && count($linkspages) >= 1, 'The seeded LinksPage appears in the export');
 
+    // Look for the seeded page by its number.
     $matchedPage = null;
 
+    // Go through the exported pages.
     foreach ($linkspages as $pageRow)
     {
         if ((int) $pageRow['pageUID'] === $pageUID)
@@ -767,6 +861,7 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
         }
     }
 
+    // Check the page was found and its details are right.
     assert_true($matchedPage !== null, 'The seeded page is present in the export by pageUID');
     assert_same($marker . '-page', $matchedPage['slug'], 'The export must carry the page\'s real slug — an acceptance criterion of #219');
     assert_same('Data Export Test Page', $matchedPage['pageTitle'], 'The export must carry the page\'s real title');
@@ -785,6 +880,7 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     // clause — exactly the kind of fault a single-user test cannot catch.
     $leakedPage = null;
 
+    // Go through the exported pages looking for the second user's page.
     foreach ($linkspages as $pageRow)
     {
         if ((int) $pageRow['pageUID'] === $otherPageUID)
@@ -793,6 +889,7 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
         }
     }
 
+    // Check the second user's page did not leak into the export.
     assert_true($leakedPage === null, 'The SECOND user\'s LinksPage must NOT appear in the FIRST user\'s export — a scoping/privacy check, not just a presence check');
 
     // ---- LinksPage items section (previously entirely missing — #219). ----
@@ -800,8 +897,10 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     $items = $exportData['data']['linkspage_items'];
     assert_true(is_array($items) && count($items) >= 1, 'The seeded item appears in the export');
 
+    // Look for the seeded item by its page number.
     $matchedItem = null;
 
+    // Go through the exported items.
     foreach ($items as $itemRow)
     {
         if ((int) $itemRow['pageUID'] === $pageUID)
@@ -810,6 +909,7 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
         }
     }
 
+    // Check the item was found and its details are right.
     assert_true($matchedItem !== null, 'The seeded item is present in the export by pageUID');
     assert_same('Data Export Test Link', $matchedItem['itemTitle'], 'The export must carry the item\'s real title — an acceptance criterion of #219');
     assert_same('https://example.com/' . $marker, $matchedItem['itemURL'], 'The export must carry the item\'s real URL');
@@ -824,6 +924,7 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     $seededItemRow = mysqli_stmt_get_result($seededItemLookupStatement)->fetch_assoc();
     mysqli_stmt_close($seededItemLookupStatement);
 
+    // Check the looked-up row is the same item as the exported one.
     assert_true($seededItemRow !== null, 'The item this test inserted (looked up by its own itemUID) really exists before erasure');
     assert_same($matchedItem['itemTitle'], $seededItemRow['itemTitle'], 'The exported item and the item at this itemUID are the same row');
 
@@ -831,6 +932,7 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     // NEVER appear in the FIRST user's export.
     $leakedItem = null;
 
+    // Go through the exported items looking for the second user's item.
     foreach ($items as $itemRow)
     {
         if ((int) $itemRow['pageUID'] === $otherPageUID)
@@ -839,6 +941,7 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
         }
     }
 
+    // Check the second user's item did not leak into the export.
     assert_true($leakedItem === null, 'The SECOND user\'s LinksPage item must NOT appear in the FIRST user\'s export');
 
     // ------------------------------------------------------------------
@@ -850,20 +953,24 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     $anonymiseResult = g2ml_anonymiseUserData($userUID);
     assert_true($anonymiseResult, 'Anonymisation must succeed with a LinksPage present');
 
+    // Look for the first user's page after the erasure.
     $pageLookupStatement = mysqli_prepare($db, 'SELECT `pageUID` FROM `tblLinksPages` WHERE `pageUID` = ?');
     mysqli_stmt_bind_param($pageLookupStatement, 'i', $pageUID);
     mysqli_stmt_execute($pageLookupStatement);
     $pageStillThere = mysqli_stmt_get_result($pageLookupStatement)->fetch_assoc();
     mysqli_stmt_close($pageLookupStatement);
 
+    // Check the page is gone.
     assert_true($pageStillThere === null, 'The LinksPage row must be GONE after account deletion — the #219 right-to-erasure gap');
 
+    // Look for the first user's item after the erasure.
     $itemLookupStatement = mysqli_prepare($db, 'SELECT `itemUID` FROM `tblLinksPageItems` WHERE `pageUID` = ?');
     mysqli_stmt_bind_param($itemLookupStatement, 'i', $pageUID);
     mysqli_stmt_execute($itemLookupStatement);
     $itemStillThere = mysqli_stmt_get_result($itemLookupStatement)->fetch_assoc();
     mysqli_stmt_close($itemLookupStatement);
 
+    // Check the item is gone too.
     assert_true($itemStillThere === null, 'The item must be gone too, via FK_item_page ON DELETE CASCADE');
 
     // ---- Isolation (review round 1 — #219): anonymising the FIRST user
@@ -878,14 +985,17 @@ test('g2ml_requestDataExport / g2ml_anonymiseUserData (#219): a user\'s LinksPag
     $otherPageStillThere = mysqli_stmt_get_result($otherPageLookupStatement)->fetch_assoc();
     mysqli_stmt_close($otherPageLookupStatement);
 
+    // Check the second user's page survived.
     assert_true($otherPageStillThere !== null, 'The SECOND user\'s LinksPage must SURVIVE the FIRST user\'s erasure — anonymising one account must never delete another user\'s page');
 
+    // Look for the second user's item.
     $otherItemLookupStatement = mysqli_prepare($db, 'SELECT `itemUID` FROM `tblLinksPageItems` WHERE `itemUID` = ?');
     mysqli_stmt_bind_param($otherItemLookupStatement, 'i', $otherItemUID);
     mysqli_stmt_execute($otherItemLookupStatement);
     $otherItemStillThere = mysqli_stmt_get_result($otherItemLookupStatement)->fetch_assoc();
     mysqli_stmt_close($otherItemLookupStatement);
 
+    // Check the second user's item survived.
     assert_true($otherItemStillThere !== null, 'The SECOND user\'s LinksPage item must SURVIVE the FIRST user\'s erasure too');
 
     // Cleanup — idempotent, safe on rerun (see file docblock). The first
@@ -979,6 +1089,7 @@ test('g2ml_requestDataExport (#311): a failure part way through writing gives an
     g2ml_dataexport_test_cleanup($db, $userUID); // Tidy up.
 });
 
+// An unusable exports folder gives an error and no request row.
 test('g2ml_requestDataExport (#311): an unusable exports folder gives an error and no request row', function () use ($db): void
 {
     $marker    = 'dataexport311b_' . substr(hash('sha256', (string) microtime(true)), 0, 12);
@@ -987,6 +1098,7 @@ test('g2ml_requestDataExport (#311): an unusable exports folder gives an error a
     $aside     = $exportDir . '_aside_' . $marker;
     $hadFolder = is_dir($exportDir);
 
+    // Move any real exports folder out of the way.
     if ($hadFolder)
     {
         rename($exportDir, $aside);
@@ -995,21 +1107,25 @@ test('g2ml_requestDataExport (#311): an unusable exports folder gives an error a
     // A plain file where the folder should be: it cannot be made or written into.
     file_put_contents($exportDir, 'in the way');
 
+    // Run the export with a plain file where the folder should be.
     try
     {
         $result = g2ml_requestDataExport($userUID);
 
+        // Check it was not reported ready.
         g2ml_dataexport_test_assert_not_ready($db, $userUID, $result);
     }
     finally
     {
         unlink($exportDir);
 
+        // Put the real exports folder back.
         if ($hadFolder)
         {
             rename($aside, $exportDir);
         }
 
+        // Tidy up the test data.
         g2ml_dataexport_test_cleanup($db, $userUID);
     }
 });

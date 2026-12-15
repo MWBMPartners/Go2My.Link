@@ -60,6 +60,7 @@ test('isExportRequestDownloadable (#162): a requestUID belonging to a DIFFERENT 
     );
 });
 
+// A database failure (false) is never downloadable.
 test('isExportRequestDownloadable (#162): a DB error (false) is rejected', function (): void
 {
     assert_false(
@@ -72,6 +73,7 @@ test('isExportRequestDownloadable (#162): a DB error (false) is rejected', funct
 // 🚦 Status guard — only 'completed' is downloadable
 // ============================================================================
 
+// A request that is still pending is not downloadable.
 test('isExportRequestDownloadable (#162): a pending request is rejected', function (): void
 {
     $row = [
@@ -81,9 +83,11 @@ test('isExportRequestDownloadable (#162): a pending request is rejected', functi
         'exportExpiresAt' => date('Y-m-d H:i:s', time() + 3600),
     ];
 
+    // Ask whether the pending row can be downloaded.
     assert_false(g2ml_isExportRequestDownloadable($row), 'A pending export must not be downloadable');
 });
 
+// A request being processed is not downloadable.
 test('isExportRequestDownloadable (#162): a processing request is rejected', function (): void
 {
     $row = [
@@ -93,9 +97,11 @@ test('isExportRequestDownloadable (#162): a processing request is rejected', fun
         'exportExpiresAt' => date('Y-m-d H:i:s', time() + 3600),
     ];
 
+    // Ask whether the processing row can be downloaded.
     assert_false(g2ml_isExportRequestDownloadable($row), 'A processing export must not be downloadable');
 });
 
+// A rejected request is not downloadable.
 test('isExportRequestDownloadable (#162): a rejected request is rejected', function (): void
 {
     $row = [
@@ -105,6 +111,7 @@ test('isExportRequestDownloadable (#162): a rejected request is rejected', funct
         'exportExpiresAt' => date('Y-m-d H:i:s', time() + 3600),
     ];
 
+    // Ask whether the rejected row can be downloaded.
     assert_false(g2ml_isExportRequestDownloadable($row), 'A rejected export must not be downloadable');
 });
 
@@ -112,6 +119,7 @@ test('isExportRequestDownloadable (#162): a rejected request is rejected', funct
 // ⏰ Expiry guard — 'completed' but expired (or missing expiry) is rejected
 // ============================================================================
 
+// A completed request whose link has expired is not downloadable.
 test('isExportRequestDownloadable (#162): a completed but EXPIRED request is rejected', function (): void
 {
     $row = [
@@ -121,9 +129,11 @@ test('isExportRequestDownloadable (#162): a completed but EXPIRED request is rej
         'exportExpiresAt' => date('Y-m-d H:i:s', time() - 3600),
     ];
 
+    // The expired row is refused even though its status is completed.
     assert_false(g2ml_isExportRequestDownloadable($row), 'An expired export must not be downloadable, even when completed');
 });
 
+// A completed request with no expiry date is not downloadable.
 test('isExportRequestDownloadable (#162): a completed request with a null exportExpiresAt is rejected', function (): void
 {
     $row = [
@@ -133,9 +143,11 @@ test('isExportRequestDownloadable (#162): a completed request with a null export
         'exportExpiresAt' => null,
     ];
 
+    // A missing expiry date is not read as never expiring.
     assert_false(g2ml_isExportRequestDownloadable($row), 'A missing expiry must not be treated as "never expires"');
 });
 
+// A completed request with an empty file path is not downloadable.
 test('isExportRequestDownloadable (#162): a completed request with an empty exportFilePath is rejected', function (): void
 {
     $row = [
@@ -145,6 +157,7 @@ test('isExportRequestDownloadable (#162): a completed request with an empty expo
         'exportExpiresAt' => date('Y-m-d H:i:s', time() + 3600),
     ];
 
+    // An empty file path is refused.
     assert_false(g2ml_isExportRequestDownloadable($row), 'An empty exportFilePath must not be treated as downloadable');
 });
 
@@ -152,6 +165,7 @@ test('isExportRequestDownloadable (#162): a completed request with an empty expo
 // ✅ The one genuinely downloadable shape
 // ============================================================================
 
+// A completed request that has not expired is downloadable.
 test('isExportRequestDownloadable (#162): a completed, unexpired request IS downloadable', function (): void
 {
     $row = [
@@ -161,5 +175,6 @@ test('isExportRequestDownloadable (#162): a completed, unexpired request IS down
         'exportExpiresAt' => date('Y-m-d H:i:s', time() + 3600),
     ];
 
+    // The completed row with a future expiry date is accepted.
     assert_true(g2ml_isExportRequestDownloadable($row), 'A completed request with a future expiry must be downloadable');
 });

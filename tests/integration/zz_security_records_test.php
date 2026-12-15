@@ -102,6 +102,7 @@ foreach ($g2mlSecurityTestVisitors as $g2mlSecurityTestName => $g2mlSecurityTest
             $token  = g2mlSecurityTest_rows($db, 'csrf_failure', 'error'); // The token.
             $limit  = g2mlSecurityTest_rows($db, 'rate_limited', 'failed'); // The limit.
 
+            // Each of the three records was written once.
             assert_same(1, count($signIn), 'Unknown address recorded once');
             assert_same(1, count($token), 'Refused token recorded once');
             assert_same(1, count($limit), 'Reached limit recorded once');
@@ -110,6 +111,7 @@ foreach ($g2mlSecurityTestVisitors as $g2mlSecurityTestName => $g2mlSecurityTest
             assert_same(null, $signIn[0]['userUID'], 'No account number');
             assert_false(str_contains((string) $signIn[0]['data'], 'nobody348@'), 'Never the whole address');
 
+            // For a visitor whose details must not be kept, the records must hold no address, referring page or browser details.
             if ($g2mlSecurityTestVisitor['minimal'])
             {
                 assert_false(str_contains((string) $signIn[0]['data'], 'email'), 'No address at all');
@@ -147,6 +149,7 @@ test('security records (#348): repeats are capped per address, and refusals and 
         g2mlLimitsTest_setting($db, 'ratelimit.anonymous_per_hour', '1', 'integer'),
     ];
 
+    // The first link is allowed for this visitor.
     try
     {
         assert_same(201, g2mlLimitsTest_shorten([]), 'First link');
@@ -174,6 +177,7 @@ test('security records (#348): repeats are capped per address, and refusals and 
             assert_false(str_contains($rows[8]['data'], 'furtherNotRecorded'), 'Only the last says so');
         }
 
+        // The refused links are not counted for the CAPTCHA, but every failed sign-in is.
         $counts = g2mlLimitsTest_query($db, "SELECT `formKey`, COUNT(*) AS `n` FROM `tblFormAttempts` WHERE `formKey` IN ('login_failure', 'anonymous_link') GROUP BY `formKey` ORDER BY `formKey`");
         assert_same(1, (int) $counts[0]['n'], 'Refused links are still not counted');
         assert_same(13, (int) $counts[1]['n'], 'Every failed sign-in still counts for the CAPTCHA');
@@ -190,6 +194,7 @@ test('security records (#348): repeats are capped per address, and refusals and 
             $undo();
         }
 
+        // Clear the counts and records this test made.
         g2mlSecurityTest_clear($db);
     }
 });
@@ -222,6 +227,7 @@ test('security records (#348): the account lock works as before while its record
             assert_contains('temporarily locked', $answer['body']);
         }
 
+        // The wrong-password, locked-account and locked-out records are written the expected number of times.
         assert_same(2, count(g2mlSecurityTest_rows($db, 'login', 'wrong_password')));
         assert_same(1, count(g2mlSecurityTest_rows($db, 'login', 'account_locked')));
         assert_same(10, count(g2mlSecurityTest_rows($db, 'login', 'locked_out')));
@@ -234,6 +240,7 @@ test('security records (#348): the account lock works as before while its record
             $undo();
         }
 
+        // Remove the test account and the records the test made.
         g2mlLimitsTest_query($db, "DELETE FROM `tblUsers` WHERE `email` = ?", [$email]);
         g2mlSecurityTest_clear($db);
     }
@@ -244,13 +251,16 @@ test('security records (#348): a bad token on the LinksPage age check writes no 
     g2mlSecurityTest_clear($db); // Start clean.
     $before = null; // The address to put back.
 
+    // Remember the visitor address that was set before, so it can be put back.
     if (isset($_SERVER['REMOTE_ADDR']))
     {
         $before = $_SERVER['REMOTE_ADDR'];
     }
 
+    // Pretend to be a visitor on a documentation address.
     $_SERVER['REMOTE_ADDR'] = '198.51.100.48';
 
+    // A bad token on the age check writes no record, while the same call for another form does.
     try
     {
         assert_false(g2ml_validateCSRFToken('wrong', 'linkspage_agegate_confirm_some-page'));
@@ -271,6 +281,7 @@ test('security records (#348): a bad token on the LinksPage age check writes no 
             $_SERVER['REMOTE_ADDR'] = $before;
         }
 
+        // Put the visitor address back, then remove the attempt counts and records.
         g2mlLimitsTest_query($db, 'DELETE FROM `tblFormAttempts`');
         g2mlSecurityTest_clear($db);
     }
@@ -307,11 +318,13 @@ test('security records (#348): role refusals and wrong current passwords are cap
     g2mlSecurityTest_clear($db); // Start clean.
     $before = null; // The address to put back.
 
+    // Remember the visitor address that was set before, so it can be put back.
     if (isset($_SERVER['REMOTE_ADDR']))
     {
         $before = $_SERVER['REMOTE_ADDR'];
     }
 
+    // Use the local test address and create an account to attack with wrong passwords.
     $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
     $email = 'flood348@secrec.test';
     g2mlLimitsTest_query($db, 'DELETE FROM `tblUsers` WHERE `email` = ?', [$email]);
@@ -351,6 +364,7 @@ test('security records (#348): role refusals and wrong current passwords are cap
             $_SERVER['REMOTE_ADDR'] = $before;
         }
 
+        // Put the visitor address back, then remove the counts, records and test account.
         g2mlLimitsTest_query($db, 'DELETE FROM `tblFormAttempts`');
         g2mlSecurityTest_clear($db);
         g2mlLimitsTest_query($db, 'DELETE FROM `tblUsers` WHERE `email` = ?', [$email]);
@@ -412,6 +426,7 @@ test('security records (#348): a switched-off account takes as long to refuse as
         sort($oneCheck); // Smallest first.
         sort($refusal); // Smallest first.
 
+        // The password check must have used measurable time, and a refused sign-in must cost at least 60 percent of one check, so a refusal cannot skip the hash.
         assert_true($oneCheck[4] > 0.01, 'A password check used no measurable processor time (' . $oneCheck[4] . ' s), so the comparison would prove nothing');
         assert_true($refusal[4] > $oneCheck[4] * 0.6, 'Median refusal used ' . $refusal[4] . ' s of processor time; median single check uses ' . $oneCheck[4] . ' s');
     }

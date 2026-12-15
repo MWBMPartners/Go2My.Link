@@ -117,6 +117,7 @@ test('#384 U8: switching it on on the live copy saves a boolean row that reads b
 {
     g2mlInstallSwitchTest_clean($db); // Start from the seed.
 
+    // Switch the install setting on and off inside a child process, then read the rows back; the cleanup in finally always runs.
     try
     {
         $out = g2mlInstallSwitchTest_run('live', '
@@ -160,6 +161,7 @@ test('#384 U8: a System row saved before the fix as the text "1" (typed string) 
         $rows = g2mlInstallSwitchTest_rows($db); // As written.
         assert_same('string', $rows[1]['settingDataType'], 'the old row is a string'); // The old fault.
 
+        // Read the setting in a fresh child process, as the update screen would.
         $out = g2mlInstallSwitchTest_run('live', '
             loadSettingsCache();
             $out["read"] = getSetting("updates.install_button", false);

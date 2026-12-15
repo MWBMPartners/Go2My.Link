@@ -25,35 +25,43 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 1) . '/../web/_functions/security.php';
 
+// A correct password hashes and then verifies as true.
 test('g2ml_hashPassword + g2ml_verifyPassword: correct password round-trips to true', function (): void
 {
     $plaintext = 'CorrectHorseBatteryStaple!2026';
     $hash      = g2ml_hashPassword($plaintext);
 
+    // Verify the original password against its own hash.
     assert_true(g2ml_verifyPassword($plaintext, $hash), 'A freshly hashed password must verify against its own hash');
 });
 
+// A wrong password does not verify.
 test('g2ml_verifyPassword: wrong password returns false', function (): void
 {
     $hash = g2ml_hashPassword('the-real-password');
 
+    // Check a different password against the real password's hash.
     assert_false(g2ml_verifyPassword('a-different-password', $hash), 'An incorrect password must not verify');
 });
 
+// The stored hash is never the plain password.
 test('g2ml_hashPassword: hash differs from the plaintext', function (): void
 {
     $plaintext = 'plaintext-secret';
     $hash      = g2ml_hashPassword($plaintext);
 
+    // Compare the hash with the plain password.
     assert_not_same($plaintext, $hash, 'The stored hash must never equal the plaintext');
 });
 
+// Two hashes of one password differ, because each uses a random salt.
 test('g2ml_hashPassword: two hashes of the same password differ (random salt)', function (): void
 {
     $plaintext = 'same-input-twice';
     $hashOne   = g2ml_hashPassword($plaintext);
     $hashTwo   = g2ml_hashPassword($plaintext);
 
+    // Compare the two hashes.
     assert_not_same($hashOne, $hashTwo, 'Each hash should use a fresh random salt, so two hashes differ');
 });
 

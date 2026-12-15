@@ -39,6 +39,7 @@ require_once dirname(__DIR__, 1) . '/../web/_functions/form_rate_limit.php';
 // g2ml_formRateLimitKeyIsValid()
 // ----------------------------------------------------------------------------
 
+// Every form key the limiter knows is accepted.
 test('g2ml_formRateLimitKeyIsValid: accepts exactly the six known keys', function (): void
 {
     assert_true(g2ml_formRateLimitKeyIsValid('org_choice'), 'org_choice (#247) is a recognised form key');
@@ -49,6 +50,7 @@ test('g2ml_formRateLimitKeyIsValid: accepts exactly the six known keys', functio
     assert_true(g2ml_formRateLimitKeyIsValid('anonymous_link'), 'anonymous_link is a recognised key (#332)');
 });
 
+// Anything that is not an exact known key is refused, including near-misses.
 test('g2ml_formRateLimitKeyIsValid: refuses anything else, including a near-miss', function (): void
 {
     assert_false(g2ml_formRateLimitKeyIsValid('login'), 'login is not one of the recognised keys');
@@ -72,36 +74,45 @@ test('g2ml_formRateLimitTake: an unrecognised form key is refused, not counted',
 // g2ml_formRateLimitIpHash()
 // ----------------------------------------------------------------------------
 
+// The visitor hash is a 64-character lower-case hex digest.
 test('g2ml_formRateLimitIpHash: returns a 64-character lower-case hex digest', function (): void
 {
     $_SERVER['REMOTE_ADDR'] = '203.0.113.10';
 
+    // Hash the visitor address set above.
     $hash = g2ml_formRateLimitIpHash();
 
+    // Check the length and the allowed characters.
     assert_same(64, strlen($hash), 'A SHA-256 HMAC digest in hex is always 64 characters');
     assert_same(1, preg_match('/^[0-9a-f]{64}$/', $hash), 'The digest is lower-case hexadecimal only');
 });
 
+// Different visitor addresses give different hashes.
 test('g2ml_formRateLimitIpHash: two different visitor addresses hash to two different values', function (): void
 {
     $_SERVER['REMOTE_ADDR'] = '203.0.113.10';
     $firstHash = g2ml_formRateLimitIpHash();
 
+    // Change the address and hash again.
     $_SERVER['REMOTE_ADDR'] = '203.0.113.20';
     $secondHash = g2ml_formRateLimitIpHash();
 
+    // The two hashes must differ, so two visitors do not share one counter.
     assert_not_same($firstHash, $secondHash, 'Different IP addresses must not collide onto the same rate-limit bucket');
 });
 
+// The same address gives the same hash twice.
 test('g2ml_formRateLimitIpHash: the SAME visitor address hashes to the SAME value twice', function (): void
 {
     $_SERVER['REMOTE_ADDR'] = '203.0.113.30';
     $firstCall  = g2ml_formRateLimitIpHash();
     $secondCall = g2ml_formRateLimitIpHash();
 
+    // Both hashes must match, or attempts could never be counted.
     assert_same($firstCall, $secondCall, 'The same address must hash the same way on a repeat visit, or counting attempts would never work');
 });
 
+// Addresses in the same IPv6 block count as one visitor.
 test('g2ml_formRateLimitNormaliseIp: one IPv6 block counts as one visitor', function (): void
 {
     assert_same(

@@ -76,6 +76,7 @@ function g2mlDisplayHttpTest_save(string $root, array $fields, string $sessionID
         }
     }
 
+    // The page must carry a Display form token; the response headers are shown if it does not.
     assert_true($token !== '', 'No Display form: ' . $page['headers']);
 
     $answer = g2mlFailTest_request(

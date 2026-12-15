@@ -42,10 +42,12 @@ function g2ml_w3u_read(string $relative): string
     return (string) file_get_contents(dirname(__DIR__, 2) . '/web/_sql/' . $relative);
 }
 
+// The checksum of a file is the same whatever line endings it uses and whether or not it starts with a byte-order mark.
 test('ledger (W3): the checksum ignores line endings and a byte-order mark', function (): void
 {
     $unix = g2ml_ledgerChecksumText("SELECT 1;\nSELECT 2;\n");
 
+    // The checksum is 64 characters long, and unchanged by Windows or old Mac line endings or a byte-order mark, but changed by different text.
     assert_same(64, strlen($unix));
     assert_same($unix, g2ml_ledgerChecksumText("SELECT 1;\r\nSELECT 2;\r\n"));
     assert_same($unix, g2ml_ledgerChecksumText("SELECT 1;\rSELECT 2;\r"));
@@ -54,15 +56,18 @@ test('ledger (W3): the checksum ignores line endings and a byte-order mark', fun
     assert_same(hash('sha256', "a\nb"), g2ml_ledgerChecksumText("a\r\nb"));
 });
 
+// The checksum of a file is the checksum of its text; a missing file and a folder give an empty string.
 test('ledger (W3): the checksum of a file, and of a missing file', function (): void
 {
     $path = dirname(__DIR__, 2) . '/web/_sql/schema/060_upgrade_ledger.sql';
 
+    // Compare the file checksum with the text checksum, then try a missing file and a folder.
     assert_same(g2ml_ledgerChecksumText((string) file_get_contents($path)), g2ml_ledgerChecksumFile($path));
     assert_same('', g2ml_ledgerChecksumFile($path . '.missing'));
     assert_same('', g2ml_ledgerChecksumFile(dirname($path)));
 });
 
+// A step name is the kind, a colon and the file name without its folder or ending.
 test('ledger (W3): step names', function (): void
 {
     assert_same('migration:060_upgrade_ledger', g2ml_ledgerStepID('migration', '060_upgrade_ledger.sql'));
@@ -71,6 +76,7 @@ test('ledger (W3): step names', function (): void
     assert_same('schema:noextension', g2ml_ledgerStepID('schema', 'noextension'));
 });
 
+// Quoted values, quoted names and network addresses in an error message are replaced by markers.
 test('ledger (W3): the sentence is cleaned before it is stored', function (): void
 {
     assert_same("Duplicate entry '[removed]' for key '[removed]'", g2ml_ledgerCleanMessage("Duplicate entry 'jo@example.com' for key 'UQ_email'"));
@@ -98,13 +104,16 @@ test('ledger (W3): e-mail and IPv6 addresses are masked, and text after an unmat
     assert_same('Step 3 of 5 finished at 10 seconds', g2ml_ledgerCleanMessage('Step 3 of 5 finished at 10 seconds'));
 });
 
+// The ledger library must say it needs its own autocommit connection, and each write function must have a guard.
 test('ledger (W3): the file header says the ledger needs its own autocommit connection, and the write functions have a guard', function (): void
 {
     $library = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/setup/ledger.php');
 
+    // The file header must say so in words.
     assert_contains('OWN connection', $library);
     assert_contains('autocommit', $library);
 
+    // Each write function must call the transaction guard within its first 2,500 characters.
     foreach (array('g2ml_ledgerRecordStart', 'g2ml_ledgerRecordProgress', 'g2ml_ledgerRecordFinish', 'g2ml_ledgerRecordMarked', 'g2ml_ledgerMarkInterrupted', 'g2ml_runLockAcquire', 'g2ml_runLockRenew', 'g2ml_runLockRelease') as $function)
     {
         $start = strpos($library, 'function ' . $function . '(');
@@ -114,29 +123,35 @@ test('ledger (W3): the file header says the ledger needs its own autocommit conn
     }
 });
 
+// The comments about the account number must match what the code does.
 test('ledger (W3): the account-number comments agree with what the code does', function (): void
 {
     $schema = g2ml_w3u_read('schema/060_upgrade_ledger.sql');
     $mig    = g2ml_w3u_read('migrations/060_upgrade_ledger.sql');
 
+    // Neither SQL file may claim the number is cleared when an account is erased, and each states that it is kept twice.
     foreach (array($schema, $mig) as $text)
     {
         assert_false(str_contains($text, 'after that account is erased'), 'nothing clears these columns');
         assert_same(2, substr_count($text, 'The account number is kept'));
     }
 
+    // The privacy inventory must list both ledger tables.
     $inventory = (string) file_get_contents(dirname(__DIR__, 2) . '/docs/privacy/data-inventory.md');
     assert_contains('`tblUpgradeLedger`', $inventory);
     assert_contains('`tblUpgradeRuns`', $inventory);
 });
 
+// The decision table says what to do with a step, given its saved row, its file checksum and whether it can run again.
 test('ledger (W3): the decision table', function (): void
 {
     $sum  = str_repeat('a', 64);
     $diff = str_repeat('b', 64);
 
+    // A step with no saved row is new.
     assert_same('new', g2ml_ledgerClassify(null, $sum, false));
 
+    // A step that is finished in any of four ways counts as applied, or as changed or offered again when its file changed.
     foreach (array('done', 'baseline', 'adopted', 'skipped') as $status)
     {
         $row = array('stepStatus' => $status, 'fileChecksum' => $sum);
@@ -149,11 +164,13 @@ test('ledger (W3): the decision table', function (): void
     assert_same('applied', g2ml_ledgerClassify(array('stepStatus' => 'baseline', 'fileChecksum' => ''), $diff, false));
     assert_same('applied', g2ml_ledgerClassify(array('stepStatus' => 'done', 'fileChecksum' => $sum), '', false));
 
+    // A step that has started, been interrupted or failed gives its own answer.
     assert_same('in-progress', g2ml_ledgerClassify(array('stepStatus' => 'started', 'fileChecksum' => $sum), $diff, false));
     assert_same('interrupted', g2ml_ledgerClassify(array('stepStatus' => 'interrupted', 'fileChecksum' => $sum), $sum, true));
     assert_same('failed', g2ml_ledgerClassify(array('stepStatus' => 'failed', 'fileChecksum' => $sum), $sum, false));
 });
 
+// The lists of statuses, kinds and ways hold the expected values.
 test('ledger (W3): the lists of statuses, kinds and ways', function (): void
 {
     assert_same(array('started', 'done', 'failed', 'interrupted', 'baseline', 'adopted', 'skipped'), g2ml_ledgerStatuses());
@@ -162,6 +179,7 @@ test('ledger (W3): the lists of statuses, kinds and ways', function (): void
     assert_same(600, G2ML_LEDGER_STALE_SECONDS);
 });
 
+// The schema, the migration and the undo for step 060 must exist and agree.
 test('ledger (W3): schema 060, migration 060 and undo 060 exist and agree', function (): void
 {
     $schema = g2ml_w3u_read('schema/060_upgrade_ledger.sql');
@@ -194,8 +212,10 @@ test('ledger (W3): the library never calls GET_LOCK and has no statement text co
     $code    = (string) preg_replace('#/\*.*?\*/#s', '', $library); // Comments may explain why.
     $code    = (string) preg_replace('#^\s*//.*$#m', '', $code);
 
+    // Outside comments, the library never asks for or releases a lock.
     assert_same(0, preg_match('/GET_LOCK|RELEASE_LOCK/i', $code));
 
+    // The schema has no column that could hold statement text.
     $schema = g2ml_w3u_read('schema/060_upgrade_ledger.sql');
     assert_same(0, preg_match('/`(statement|statementText|sqlText|query|value|values)`/i', $schema));
 });

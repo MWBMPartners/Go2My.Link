@@ -50,26 +50,32 @@ if (!defined('ENCRYPTION_SALT'))
     define('ENCRYPTION_SALT', str_repeat('a1b2c3d4', 8));
 }
 
+// Define a made-up second encryption key of valid length when none is set.
 if (!defined('ENCRYPTION_KEY_SECONDARY'))
 {
     define('ENCRYPTION_KEY_SECONDARY', str_repeat('9f8e7d6c', 8));
 }
 
+// Use the live copy channel when none is set.
 if (!defined('G2ML_COPY_CHANNEL'))
 {
     define('G2ML_COPY_CHANNEL', 'live');
 }
 
+// Start with an empty session, as a command-line run has none.
 $_SESSION = array();
 
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/database_helpers.php';
 
+// Make database calls return false on failure instead of throwing, so the tests can look at the result.
 mysqli_report(MYSQLI_REPORT_OFF);
 
+// Read the host names of the old and new test servers from the environment.
 $g2mlTsOldHost = getenv('G2ML_TS_OLD_HOST');
 $g2mlTsNewHost = getenv('G2ML_TS_NEW_HOST');
 
+// Without both host names there is no test environment, so say so and stop without a failure.
 if ($g2mlTsOldHost === false || $g2mlTsOldHost === '' || $g2mlTsNewHost === false || $g2mlTsNewHost === '')
 {
     echo 'SKIPPED (no two-server test environment)' . PHP_EOL;
@@ -78,9 +84,11 @@ if ($g2mlTsOldHost === false || $g2mlTsOldHost === '' || $g2mlTsNewHost === fals
 
 require_once __DIR__ . '/two_server/helpers.php';
 
+// Connect to the old and new servers as the administrator account.
 $g2mlTsOldRoot = g2ml_ts_root('old');
 $g2mlTsNewRoot = g2ml_ts_root('new');
 
+// If either server cannot be reached, say so and stop without a failure.
 if ($g2mlTsOldRoot === null || $g2mlTsNewRoot === null)
 {
     echo 'SKIPPED (no two-server test environment: a server is not reachable)' . PHP_EOL;
@@ -91,33 +99,42 @@ if ($g2mlTsOldRoot === null || $g2mlTsNewRoot === null)
 echo 'Old server: ' . mysqli_get_server_info($g2mlTsOldRoot) . PHP_EOL;
 echo 'New server: ' . mysqli_get_server_info($g2mlTsNewRoot) . PHP_EOL;
 
+// Try the third, plain server, which is optional.
 $g2mlTsPlainRoot = g2ml_ts_root('plain');
 
+// Say which version the plain server runs, when it is there.
 if ($g2mlTsPlainRoot !== null)
 {
     echo 'Plain server: ' . mysqli_get_server_info($g2mlTsPlainRoot) . PHP_EOL;
 }
 
+// Find every two-server test file.
 $testFiles = glob(__DIR__ . '/two_server/*_test.php');
 
+// Stop with a failure when there are none, because that would hide a broken setup.
 if ($testFiles === false || count($testFiles) === 0)
 {
     echo 'No two-server tests found' . PHP_EOL;
     exit(1);
 }
 
+// Run the files in name order.
 sort($testFiles);
 
+// Load each test file, which registers its tests.
 foreach ($testFiles as $testFile)
 {
     require_once $testFile;
 }
 
+// Run every registered test and count the failures.
 $failureCount = g2ml_test_run_all();
 
+// Exit with a failure code when any test failed.
 if ($failureCount > 0)
 {
     exit(1);
 }
 
+// Every test passed.
 exit(0);

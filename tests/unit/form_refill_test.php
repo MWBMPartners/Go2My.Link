@@ -79,6 +79,7 @@ function g2ml_refillTestRequest(array $server, array $post, int $userUID, callab
             unset($_SESSION['user_uid']);
         }
 
+        // Run the test body inside the prepared request.
         $body();
     }
     finally
@@ -88,6 +89,7 @@ function g2ml_refillTestRequest(array $server, array $post, int $userUID, callab
         $_SESSION = $savedSession;
         unset($GLOBALS['_g2ml_form_refilled']);
 
+        // Put the saved refill marker back when there was one.
         if ($savedGlobal !== null)
         {
             $GLOBALS['_g2ml_form_refilled'] = $savedGlobal;
@@ -117,22 +119,26 @@ function g2ml_refillTestOwnSite(string $method = 'POST'): array
 // Where a request came from
 // ============================================================================
 
+// Test: D-094: a form posted from this exact site is accepted (Origin and Sec-Fetch-Site)
 test('D-094: a form posted from this exact site is accepted (Origin and Sec-Fetch-Site)', function (): void
 {
     assert_true(g2ml_formRequestIsOwnSite(g2ml_refillTestOwnSite()));
 });
 
+// Test: D-094: Origin alone, or Sec-Fetch-Site alone, is enough when it names this site
 test('D-094: Origin alone, or Sec-Fetch-Site alone, is enough when it names this site', function (): void
 {
     $originOnly = g2ml_refillTestOwnSite();
     unset($originOnly['HTTP_SEC_FETCH_SITE']);
     assert_true(g2ml_formRequestIsOwnSite($originOnly), 'Origin only');
 
+    // Take the own-site headers and leave out the Origin one.
     $fetchOnly = g2ml_refillTestOwnSite();
     unset($fetchOnly['HTTP_ORIGIN']);
     assert_true(g2ml_formRequestIsOwnSite($fetchOnly), 'Sec-Fetch-Site only');
 });
 
+// Test: D-094 cross-site: another website is refused
 test('D-094 cross-site: another website is refused', function (): void
 {
     $server = g2ml_refillTestOwnSite();
@@ -141,6 +147,7 @@ test('D-094 cross-site: another website is refused', function (): void
     assert_false(g2ml_formRequestIsOwnSite($server));
 });
 
+// Test: D-094 cross-site: our other address under the same domain is refused
 test('D-094 cross-site: our other address under the same domain is refused', function (): void
 {
     $server = g2ml_refillTestOwnSite();
@@ -148,12 +155,14 @@ test('D-094 cross-site: our other address under the same domain is refused', fun
     $server['HTTP_SEC_FETCH_SITE'] = 'same-site';
     assert_false(g2ml_formRequestIsOwnSite($server), 'Origin of the main site, posting to the dashboard');
 
+    // Take the own-site headers, leave out the Origin one and add a same-site marker.
     $fetchOnly = g2ml_refillTestOwnSite();
     unset($fetchOnly['HTTP_ORIGIN']);
     $fetchOnly['HTTP_SEC_FETCH_SITE'] = 'same-site';
     assert_false(g2ml_formRequestIsOwnSite($fetchOnly), 'same-site is not same-origin');
 });
 
+// Test: D-094 cross-site: a sandboxed frame ("null" origin) is refused
 test('D-094 cross-site: a sandboxed frame ("null" origin) is refused', function (): void
 {
     $server = g2ml_refillTestOwnSite();
@@ -162,6 +171,7 @@ test('D-094 cross-site: a sandboxed frame ("null" origin) is refused', function 
     assert_false(g2ml_formRequestIsOwnSite($server));
 });
 
+// Test: D-094 cross-site: a lookalike host, a plain-http origin and another port are refused
 test('D-094 cross-site: a lookalike host, a plain-http origin and another port are refused', function (): void
 {
     foreach (['https://admin.go2my.link.evil.example', 'http://admin.go2my.link', 'https://admin.go2my.link:8443', 'https://admin.go2my.link/'] as $origin)
@@ -173,6 +183,7 @@ test('D-094 cross-site: a lookalike host, a plain-http origin and another port a
     }
 });
 
+// Test: D-094 cross-site: a matching Origin does not outweigh a cross-site Sec-Fetch-Site
 test('D-094 cross-site: a matching Origin does not outweigh a cross-site Sec-Fetch-Site', function (): void
 {
     $server = g2ml_refillTestOwnSite();
@@ -180,6 +191,7 @@ test('D-094 cross-site: a matching Origin does not outweigh a cross-site Sec-Fet
     assert_false(g2ml_formRequestIsOwnSite($server));
 });
 
+// Test: D-094: with neither header the request is refused (it cannot be shown to be ours)
 test('D-094: with neither header the request is refused (it cannot be shown to be ours)', function (): void
 {
     $server = g2ml_refillTestOwnSite();
@@ -187,18 +199,21 @@ test('D-094: with neither header the request is refused (it cannot be shown to b
     assert_false(g2ml_formRequestIsOwnSite($server));
 });
 
+// Test: D-094: a local copy over plain http still matches itself
 test('D-094: a local copy over plain http still matches itself', function (): void
 {
     $server = ['HTTP_HOST' => 'localhost:8080', 'HTTP_ORIGIN' => 'http://localhost:8080'];
     assert_true(g2ml_formRequestIsOwnSite($server));
 });
 
+// Test: D-094: behind a proxy, X-Forwarded-Proto "https" makes the request HTTPS, as for the cookie rule
 test('D-094: behind a proxy, X-Forwarded-Proto "https" makes the request HTTPS, as for the cookie rule', function (): void
 {
     $server = ['HTTP_HOST' => 'alpha.go2my.link', 'HTTP_X_FORWARDED_PROTO' => 'https', 'HTTP_ORIGIN' => 'https://alpha.go2my.link'];
     assert_true(g2ml_formRequestIsOwnSite($server), 'https Origin through a proxy');
     assert_true(g2ml_sessionCookieSecure('alpha', $server), 'The cookie rule agrees that this request is HTTPS');
 
+    // Change the Origin to plain http while the request is known to be HTTPS.
     $server['HTTP_ORIGIN'] = 'http://alpha.go2my.link';
     assert_false(g2ml_formRequestIsOwnSite($server), 'A plain-http Origin is refused once the request is known to be HTTPS');
 });
@@ -207,6 +222,7 @@ test('D-094: behind a proxy, X-Forwarded-Proto "https" makes the request HTTPS, 
 // Secret fields
 // ============================================================================
 
+// Test: D-094: passwords, tokens, cards, keys, secrets and robot checks are never put back
 test('D-094: passwords, tokens, cards, keys, secrets and robot checks are never put back', function (): void
 {
     foreach (['password', 'confirm_password', 'current_password', 'new_password', '_csrf_token', 'key_name', 'api_key', 'card_number', 'cvc', 'iban', 'new_salt', 'client_secret', 'otp_code', 'cf-turnstile-response', 'h-captcha-response', 'g-recaptcha-response', '_g2ml_form_owner', 'PASSWORD', 'pass', 'pass2', 'user_pass', 'pass[0]', 'pwd', 'new_pwd', 'newPwd', 'pin', 'PIN', 'card-pin', 'pinCode', 'userPass'] as $name)
@@ -214,6 +230,7 @@ test('D-094: passwords, tokens, cards, keys, secrets and robot checks are never 
         assert_true(g2ml_formFieldIsSecret($name), $name . ' must count as secret');
     }
 
+    // Check that ordinary field names do not count as secret.
     foreach (['title', 'notes', 'email', 'destination_url', 'org_description', 'delete_reason', 'reason', 'custom_html', 'passage', 'compass', 'bypass_cache', 'passenger_name', 'pinned', 'pinpoint', 'spin', 'opinion', 'shipping', 'pinterest', 'social[Pinterest]', 'pwdx', 'is_published'] as $name)
     {
         assert_false(g2ml_formFieldIsSecret($name), $name . ' is ordinary typing');
@@ -224,6 +241,7 @@ test('D-094: passwords, tokens, cards, keys, secrets and robot checks are never 
 // Case 1: a refused POST
 // ============================================================================
 
+// Test: D-094: a refused form from our own site, shown to this account, gets its typing back with a notice
 test('D-094: a refused form from our own site, shown to this account, gets its typing back with a notice', function (): void
 {
     $mark = g2ml_formOwnerMark(42);
@@ -237,6 +255,7 @@ test('D-094: a refused form from our own site, shown to this account, gets its t
     });
 });
 
+// Test: D-094 cross-site: a refused form from another website gets nothing back
 test('D-094 cross-site: a refused form from another website gets nothing back', function (): void
 {
     $server = g2ml_refillTestOwnSite();
@@ -250,6 +269,7 @@ test('D-094 cross-site: a refused form from another website gets nothing back', 
     });
 });
 
+// Test: D-094: a form shown to another account, or to nobody, is not refilled for this account
 test('D-094: a form shown to another account, or to nobody, is not refilled for this account', function (): void
 {
     foreach ([g2ml_formOwnerMark(7), g2ml_formOwnerMark(0), '', 'x'] as $mark)
@@ -260,12 +280,14 @@ test('D-094: a form shown to another account, or to nobody, is not refilled for 
         });
     }
 
+    // Check a form posted with no owner mark gives nothing back.
     g2ml_refillTestRequest(g2ml_refillTestOwnSite(), ['title' => 'no mark at all'], 42, function (): void
     {
         assert_same(null, g2ml_formTypedBack(['title']), 'A form without the mark');
     });
 });
 
+// Test: D-094: a form shown signed out is refilled only while still signed out
 test('D-094: a form shown signed out is refilled only while still signed out', function (): void
 {
     $server = g2ml_refillTestOwnSite();
@@ -273,17 +295,20 @@ test('D-094: a form shown signed out is refilled only while still signed out', f
     $server['HTTP_ORIGIN'] = 'https://go2my.link';
     $mark = g2ml_formOwnerMark(0);
 
+    // Check a form shown signed out is refilled while still signed out.
     g2ml_refillTestRequest($server, ['contact_message' => 'hello', G2ML_FORM_OWNER_FIELD => $mark], 0, function (): void
     {
         assert_same(['contact_message' => 'hello'], g2ml_formTypedBack(['contact_message']));
     });
 
+    // Check it is not refilled when someone has signed in since.
     g2ml_refillTestRequest($server, ['contact_message' => 'hello', G2ML_FORM_OWNER_FIELD => $mark], 9, function (): void
     {
         assert_same(null, g2ml_formTypedBack(['contact_message']), 'Someone has signed in since: not theirs');
     });
 });
 
+// Test: D-094: only the named form on a page with several is refilled
 test('D-094: only the named form on a page with several is refilled', function (): void
 {
     $mark = g2ml_formOwnerMark(42);
@@ -293,6 +318,7 @@ test('D-094: only the named form on a page with several is refilled', function (
     });
 });
 
+// Test: D-094: bad UTF-8, lists inside lists and over-long values are left out; one-level lists are kept
 test('D-094: bad UTF-8, lists inside lists and over-long values are left out; one-level lists are kept', function (): void
 {
     $mark = g2ml_formOwnerMark(42);
@@ -310,6 +336,7 @@ test('D-094: bad UTF-8, lists inside lists and over-long values are left out; on
     });
 });
 
+// Test: D-094: g2ml_formRefillPosted() removes what may not be put back from $_POST on a refusal
 test('D-094: g2ml_formRefillPosted() removes what may not be put back from $_POST on a refusal', function (): void
 {
     $server = g2ml_refillTestOwnSite();
@@ -321,6 +348,7 @@ test('D-094: g2ml_formRefillPosted() removes what may not be put back from $_POS
         assert_false(isset($_POST['first_name']));
     });
 
+    // Make the owner mark for a signed-out person.
     $mark = g2ml_formOwnerMark(0);
     g2ml_refillTestRequest(g2ml_refillTestOwnSite(), ['email' => 'me@example.com', 'password' => 'secret1', G2ML_FORM_OWNER_FIELD => $mark], 0, function (): void
     {
@@ -334,25 +362,30 @@ test('D-094: g2ml_formRefillPosted() removes what may not be put back from $_POS
 // Case 2: the dashboard sign-in ran out
 // ============================================================================
 
+// Test: D-094: typing sent as the sign-in ran out is kept, then given once to the same account at the same address
 test('D-094: typing sent as the sign-in ran out is kept, then given once to the same account at the same address', function (): void
 {
     $mark = g2ml_formOwnerMark(42);
     $kept = null;
 
+    // Check typing is kept when the sign-in ran out, without the secret fields.
     g2ml_refillTestRequest(g2ml_refillTestOwnSite(), ['title' => 'My link', 'notes' => 'n', 'new_password' => 'p', '_csrf_token' => 't', G2ML_FORM_OWNER_FIELD => $mark], 0, function () use (&$kept): void
     {
         assert_true(g2ml_formStashAfterSignInEnded(42));
         $kept = $_SESSION['_g2ml_form_stash'];
     });
 
+    // Check these results, the first being: Secret fields are never kept
     assert_same(['title' => 'My link', 'notes' => 'n'], $kept['values'], 'Secret fields are never kept');
     assert_same(42, $kept['userUID']);
     assert_same('/links/edit?code=abc', $kept['address']);
     assert_true($kept['expires'] <= time() + 3600 && $kept['expires'] > time() + 3500, 'Kept for one hour');
 
+    // Put the kept typing in the session and make a visit by the same account.
     $saved = $_SESSION;
     $_SESSION['_g2ml_form_stash'] = $kept;
 
+    // Run the visit, then put the earlier session back.
     try
     {
         g2ml_refillTestRequest(g2ml_refillTestOwnSite('GET'), [], 42, function (): void
@@ -370,11 +403,13 @@ test('D-094: typing sent as the sign-in ran out is kept, then given once to the 
     }
 });
 
+// Test: D-094: kept typing is never given to another account, at another address, or after its hour
 test('D-094: kept typing is never given to another account, at another address, or after its hour', function (): void
 {
     $saved = $_SESSION;
     $stash = ['userUID' => 42, 'address' => '/links/edit?code=abc', 'values' => ['title' => 'private'], 'expires' => time() + 3600];
 
+    // Try each case that must not give the kept typing back, then put the earlier session back.
     try
     {
         $_SESSION['_g2ml_form_stash'] = $stash;
@@ -383,12 +418,14 @@ test('D-094: kept typing is never given to another account, at another address, 
             assert_same(null, g2ml_formTypedBack(['title']), 'Another account');
         });
 
+        // Check that a signed-out visit gets nothing.
         $_SESSION['_g2ml_form_stash'] = $stash;
         g2ml_refillTestRequest(g2ml_refillTestOwnSite('GET'), [], 0, function (): void
         {
             assert_same(null, g2ml_formTypedBack(['title']), 'Signed out');
         });
 
+        // Check that another address gets nothing.
         $_SESSION['_g2ml_form_stash'] = $stash;
         $other = g2ml_refillTestOwnSite('GET');
         $other['REQUEST_URI'] = '/links/edit?code=xyz';
@@ -397,14 +434,17 @@ test('D-094: kept typing is never given to another account, at another address, 
             assert_same(null, g2ml_formTypedBack(['title']), 'Another address');
         });
 
+        // Check that the kept typing is removed after its hour.
         $_SESSION['_g2ml_form_stash'] = $stash;
         g2ml_formStashTidy(time() + 3601);
         assert_false(isset($_SESSION['_g2ml_form_stash']), 'Removed after its hour');
 
+        // Check that another account signing in removes it.
         $_SESSION['_g2ml_form_stash'] = $stash;
         g2ml_formStashKeepOnlyFor(7);
         assert_false(isset($_SESSION['_g2ml_form_stash']), 'Another account signing in removes it');
 
+        // Check that the same account signing in keeps it.
         $_SESSION['_g2ml_form_stash'] = $stash;
         g2ml_formStashKeepOnlyFor(42);
         assert_true(isset($_SESSION['_g2ml_form_stash']), 'The same account signing in keeps it');
@@ -415,6 +455,7 @@ test('D-094: kept typing is never given to another account, at another address, 
     }
 });
 
+// Test: D-094 cross-site: nothing is kept for a form from another site, another account, or nobody
 test('D-094 cross-site: nothing is kept for a form from another site, another account, or nobody', function (): void
 {
     $cross = g2ml_refillTestOwnSite();
@@ -422,37 +463,44 @@ test('D-094 cross-site: nothing is kept for a form from another site, another ac
     $cross['HTTP_SEC_FETCH_SITE'] = 'cross-site';
     $mark = g2ml_formOwnerMark(42);
 
+    // Check that nothing is kept for a form from another website.
     g2ml_refillTestRequest($cross, ['title' => 'planted', G2ML_FORM_OWNER_FIELD => $mark], 0, function (): void
     {
         assert_false(g2ml_formStashAfterSignInEnded(42), 'Another website');
         assert_false(isset($_SESSION['_g2ml_form_stash']));
     });
 
+    // Check that nothing is kept for a form shown to another account.
     g2ml_refillTestRequest(g2ml_refillTestOwnSite(), ['title' => 'x', G2ML_FORM_OWNER_FIELD => g2ml_formOwnerMark(7)], 0, function (): void
     {
         assert_false(g2ml_formStashAfterSignInEnded(42), 'A form shown to another account');
     });
 
+    // Check that nothing is kept when no account is known to have been signed in.
     g2ml_refillTestRequest(g2ml_refillTestOwnSite(), ['title' => 'x', G2ML_FORM_OWNER_FIELD => $mark], 0, function (): void
     {
         assert_false(g2ml_formStashAfterSignInEnded(0), 'No account is known to have been signed in');
     });
 
+    // Check that nothing is kept for a visit that is not a POST.
     g2ml_refillTestRequest(g2ml_refillTestOwnSite('GET'), ['title' => 'x', G2ML_FORM_OWNER_FIELD => $mark], 0, function (): void
     {
         assert_false(g2ml_formStashAfterSignInEnded(42), 'Only a POST is kept');
     });
 
+    // Check that too much text is not kept.
     g2ml_refillTestRequest(g2ml_refillTestOwnSite(), ['custom_html' => str_repeat('y', G2ML_FORM_STASH_MAX_BYTES + 10), G2ML_FORM_OWNER_FIELD => $mark], 0, function (): void
     {
         assert_false(g2ml_formStashAfterSignInEnded(42), 'Too much text is not kept');
     });
 });
 
+// Test: D-094: on a visit, g2ml_formRefillPosted() writes kept values into $_POST but the method stays GET
 test('D-094: on a visit, g2ml_formRefillPosted() writes kept values into $_POST but the method stays GET', function (): void
 {
     $saved = $_SESSION;
 
+    // Put kept values in the session, visit, and then put the earlier session back.
     try
     {
         $_SESSION['_g2ml_form_stash'] = ['userUID' => 42, 'address' => '/links/edit?code=abc', 'values' => ['title' => 'T', 'form_type' => 'basic_settings'], 'expires' => time() + 3600];
@@ -475,11 +523,13 @@ test('D-094: on a visit, g2ml_formRefillPosted() writes kept values into $_POST 
 // The owner mark printed with every token
 // ============================================================================
 
+// Test: D-094: g2ml_csrfField() prints the token first, then the owner mark of the person shown the form
 test('D-094: g2ml_csrfField() prints the token first, then the owner mark of the person shown the form', function (): void
 {
     $saved = $_SESSION;
     $_SESSION['user_uid'] = 42;
 
+    // Print the token field and check the owner mark that follows it, then put the earlier session back.
     try
     {
         $html = g2ml_csrfField('refill_mark_form');
@@ -498,19 +548,23 @@ test('D-094: g2ml_csrfField() prints the token first, then the owner mark of the
 // D-093: how long a form and idle session data last
 // ============================================================================
 
+// Test: D-093: a form token lasts 24 hours by default, and is still single-use
 test('D-093: a form token lasts 24 hours by default, and is still single-use', function (): void
 {
     assert_same(86400, g2ml_formTokenLifetime());
 
+    // Make a token, and check how long it stays live.
     $token = g2ml_generateCSRFToken('refill_lifetime_form');
     $live  = g2ml_csrfLiveTokens('refill_lifetime_form', time() + 86400 - 5);
     assert_same(1, count($live), 'Still valid just under 24 hours later');
     assert_same(0, count(g2ml_csrfLiveTokens('refill_lifetime_form', time() + 86400 + 5)), 'Gone just over 24 hours later');
 
+    // Check the results.
     assert_true(g2ml_validateCSRFToken($token, 'refill_lifetime_form'));
     assert_false(g2ml_validateCSRFToken($token, 'refill_lifetime_form'), 'Used once');
 });
 
+// Test: D-093: idle session data is kept one hour longer than a form token (25 hours)
 test('D-093: idle session data is kept one hour longer than a form token (25 hours)', function (): void
 {
     assert_same(90000, g2ml_sessionIdleSeconds());
@@ -538,6 +592,7 @@ function g2ml_refillTestStorageChild(string $folder): array
     unlink($file);
     $answer = json_decode($output, true);
 
+    // Give back a marker result when the child printed something that is not a list.
     if (!is_array($answer))
     {
         return ['set' => null, 'raw' => $output];
@@ -546,10 +601,12 @@ function g2ml_refillTestStorageChild(string $folder): array
     return $answer;
 }
 
+// Test: D-093: the session folder is made private and PHP is pointed at it with the idle time
 test('D-093: the session folder is made private and PHP is pointed at it with the idle time', function (): void
 {
     $folder = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_sessions_' . bin2hex(random_bytes(4));
 
+    // Make the folder in a child process and check what it did, then remove the folder.
     try
     {
         $answer = g2ml_refillTestStorageChild($folder);
@@ -570,10 +627,12 @@ test('D-093: the session folder is made private and PHP is pointed at it with th
     }
 });
 
+// Test: D-093: a folder that cannot be made leaves the host settings alone
 test('D-093: a folder that cannot be made leaves the host settings alone', function (): void
 {
     $blocker = tempnam(sys_get_temp_dir(), 'g2ml_block_');
 
+    // Ask for a folder under a plain file, then remove the file.
     try
     {
         $answer = g2ml_refillTestStorageChild($blocker . DIRECTORY_SEPARATOR . 'sessions');
@@ -590,6 +649,7 @@ test('D-093: a folder that cannot be made leaves the host settings alone', funct
 // The code that must use all this
 // ============================================================================
 
+// Test: D-093/D-094: page_init sets the storage before session_start and remembers whose sign-in ran out
 test('D-093/D-094: page_init sets the storage before session_start and remembers whose sign-in ran out', function (): void
 {
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_includes/page_init.php');
@@ -607,6 +667,7 @@ test('D-093/D-094: page_init sets the storage before session_start and remembers
     assert_contains('g2ml_formStashKeepOnlyFor($userUID);', (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/session.php'));
 });
 
+// Test: D-094: every covered form calls the shared helper in its refusal branch
 test('D-094: every covered form calls the shared helper in its refusal branch', function (): void
 {
     $root  = dirname(__DIR__, 2) . '/web/Go2My.Link/';
@@ -631,6 +692,7 @@ test('D-094: every covered form calls the shared helper in its refusal branch', 
         '_admin/public_html/pages/security/breach-response.php',
     ];
 
+    // Check each page uses the refill functions and shows the notice.
     foreach ($pages as $page)
     {
         $source = (string) file_get_contents($root . $page);
@@ -639,6 +701,7 @@ test('D-094: every covered form calls the shared helper in its refusal branch', 
     }
 });
 
+// Test: D-094: the contact page no longer shows posted text before the token is checked
 test('D-094: the contact page no longer shows posted text before the token is checked', function (): void
 {
     $source  = (string) file_get_contents(dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/pages/contact/index.php');
@@ -647,12 +710,14 @@ test('D-094: the contact page no longer shows posted text before the token is ch
     assert_true($refused !== false && $cleared !== false && $cleared > $refused, 'The refusal branch replaces every posted value');
 });
 
+// Test: D-094: form_refill.php uses no shorthand (??, ??=, ternary, match, alternative syntax)
 test('D-094: form_refill.php uses no shorthand (??, ??=, ternary, match, alternative syntax)', function (): void
 {
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/form_refill.php');
 
     $previous = ''; // The last token that is not space or a comment.
 
+    // Go through every token of the file's source.
     foreach (token_get_all($source) as $token)
     {
         if (is_array($token))
@@ -673,20 +738,24 @@ test('D-094: form_refill.php uses no shorthand (??, ??=, ternary, match, alterna
     }
 });
 
+// Test: D-094: the new words are seeded and match the English in the code
 test('D-094: the new words are seeded and match the English in the code', function (): void
 {
     $seed = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_sql/seeds/113_accessibility_statement_translations.sql');
     $code = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/form_refill.php');
 
+    // Check each new key is in the code and the seed with the same English.
     foreach (['form.refill_after_refusal', 'form.refill_after_signin'] as $key)
     {
         assert_same(1, preg_match("/g2ml_words\\('" . preg_quote($key, '/') . "', '([^']+)'\\)/", $code, $codeMatch), $key . ' in the code');
         assert_contains("('en-GB', '" . $key . "', '" . $codeMatch[1] . "', 'Forms', 1)", $seed, $key . ' seeded with the same English');
     }
 
+    // Check the results.
     assert_contains("('en-GB', 'form.error_session', 'Your session has expired. Please reload the page and try again.', 'Forms', 1)", $seed);
 });
 
+// Only the main site and the dashboard keep 25-hour sessions.
 test('D-093: only the main site and the dashboard keep 25-hour sessions; g2my.link and lnks.page keep the host lifetime', function (): void
 {
     assert_true(g2ml_sessionStorageWanted('A'));
@@ -696,12 +765,14 @@ test('D-093: only the main site and the dashboard keep 25-hour sessions; g2my.li
     assert_false(g2ml_sessionStorageWanted(''), 'Unknown');
 });
 
+// Test: D-093: a set-up problem is logged at most once an hour
 test('D-093: a set-up problem is logged at most once an hour', function (): void
 {
     $folder = sys_get_temp_dir() . '/g2ml_logonce_' . bin2hex(random_bytes(4));
     $marker = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_session_setup_' . substr(hash('sha256', $folder), 0, 16) . '.flag';
     $now    = time();
 
+    // Log a problem and check how often it is logged again, then remove the marker file.
     try
     {
         assert_true(g2ml_sessionStorageLogOnce($folder, '[Go2My.Link] TEST: first line (D-093).', $now), 'The first problem is logged');
@@ -719,6 +790,7 @@ test('D-093: a set-up problem is logged at most once an hour', function (): void
     }
 });
 
+// Test: D-093: a refused setting puts back every setting already changed, and the folder is changed last
 test('D-093: a refused setting puts back every setting already changed, and the folder is changed last', function (): void
 {
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/session.php');

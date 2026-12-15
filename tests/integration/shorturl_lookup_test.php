@@ -46,6 +46,7 @@ function g2ml_test_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // A rejected setup query stops the suite with the database's message and the SQL.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -78,16 +79,20 @@ function g2ml_test_insert_shorturl(mysqli $db, string $shortCode, ?string $desti
         . '`utmSource`, `utmMedium`, `utmCampaign`, `utmTerm`, `utmContent`) '
         . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
+    // Prepare the insert for one link row.
     $statement = mysqli_prepare($db, $sql);
 
+    // A prepare failure is a setup fault, so stop with the database's message.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare failed: ' . mysqli_error($db));
     }
 
+    // The link belongs to the default organisation and points at a plain web address.
     $orgHandle       = '[default]';
     $destinationType = 'url';
 
+    // Bind the organisation, code, destination, dates, on/off flag and the five UTM values to the statement.
     mysqli_stmt_bind_param(
         $statement,
         'sssssssisssss',
@@ -106,8 +111,10 @@ function g2ml_test_insert_shorturl(mysqli $db, string $shortCode, ?string $desti
         $utmContent
     );
 
+    // Run the insert.
     $executed = mysqli_stmt_execute($statement);
 
+    // A failed insert is a setup fault: close the statement and stop with its error.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -115,6 +122,7 @@ function g2ml_test_insert_shorturl(mysqli $db, string $shortCode, ?string $desti
         throw new RuntimeException('Insert failed: ' . $error);
     }
 
+    // Close the statement.
     mysqli_stmt_close($statement);
 }
 
@@ -137,15 +145,19 @@ function g2ml_test_lookup(mysqli $db, string $domain, string $shortCode): array
         . '@outUtmSource, @outUtmMedium, @outUtmCampaign, @outUtmTerm, @outUtmContent)'
     );
 
+    // A prepare failure for the lookup call stops the test with the database's message.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare CALL failed: ' . mysqli_error($db));
     }
 
+    // Pass the domain and the short code to the call.
     mysqli_stmt_bind_param($statement, 'ss', $domain, $shortCode);
 
+    // Run the call.
     $executed = mysqli_stmt_execute($statement);
 
+    // A failed call is closed and stopped with its error message.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -153,8 +165,10 @@ function g2ml_test_lookup(mysqli $db, string $domain, string $shortCode): array
         throw new RuntimeException('CALL failed: ' . $error);
     }
 
+    // Close the statement.
     mysqli_stmt_close($statement);
 
+    // Read the OUT values the procedure left in session variables.
     $result = mysqli_query(
         $db,
         'SELECT @outDest AS destination, @outStatus AS status, @outOrg AS orgHandle, '
@@ -162,14 +176,17 @@ function g2ml_test_lookup(mysqli $db, string $domain, string $shortCode): array
         . '@outUtmTerm AS utmTerm, @outUtmContent AS utmContent'
     );
 
+    // Stop when that read failed.
     if ($result === false)
     {
         throw new RuntimeException('Reading OUT parameters failed: ' . mysqli_error($db));
     }
 
+    // Take the one row and free the result.
     $row = mysqli_fetch_assoc($result);
     mysqli_free_result($result);
 
+    // Stop when no row came back.
     if ($row === null)
     {
         throw new RuntimeException('No OUT-parameter row returned');
@@ -210,6 +227,7 @@ function g2ml_register_integration_tests(mysqli $db): void
         . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
     );
 
+    // Make sure the default organisation exists, with a fallback address, on the Free plan.
     g2ml_test_exec(
         $db,
         "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -267,6 +285,7 @@ function g2ml_register_integration_tests(mysqli $db): void
     {
         $outcome = g2ml_test_lookup($db, 'g2my.link', 'itlive');
 
+        // The code resolves to success with its stored destination in the default organisation, and no UTM values come back.
         assert_same('success', $outcome['status'], 'A live, active, in-window code resolves to success');
         assert_same('https://example.com/live-destination', $outcome['destination'], 'The destination URL is returned verbatim');
         assert_same('[default]', $outcome['orgHandle'], 'Unknown domain falls back to the [default] org');
@@ -285,6 +304,7 @@ function g2ml_register_integration_tests(mysqli $db): void
     {
         $outcome = g2ml_test_lookup($db, 'g2my.link', 'itutm');
 
+        // The UTM link resolves normally, and all five UTM values come back as stored.
         assert_same('success', $outcome['status'], 'The UTM-configured row still resolves normally');
         assert_same('https://example.com/utm-destination', $outcome['destination'], 'The destination URL is unaffected by UTM projection');
         assert_same('newsletter', $outcome['utmSource'], 'utmSource is projected verbatim');
@@ -303,6 +323,7 @@ function g2ml_register_integration_tests(mysqli $db): void
     {
         $outcome = g2ml_test_lookup($db, 'g2my.link', 'itutmgone');
 
+        // The expired UTM link reports expired, and every UTM value is null.
         assert_same('expired', $outcome['status'], 'The row still resolves to expired, unaffected by having UTM columns set');
         assert_same(null, $outcome['utmSource'], '(#92) UTM projection is success-only — expired must return null, never the stored value');
         assert_same(null, $outcome['utmMedium'], '(#92) UTM projection is success-only — expired must return null, never the stored value');
@@ -318,6 +339,7 @@ function g2ml_register_integration_tests(mysqli $db): void
     {
         $outcome = g2ml_test_lookup($db, 'g2my.link', 'itgone');
 
+        // A past end date gives expired.
         assert_same('expired', $outcome['status'], 'A row past its endDate resolves to expired');
     });
 
@@ -328,6 +350,7 @@ function g2ml_register_integration_tests(mysqli $db): void
     {
         $outcome = g2ml_test_lookup($db, 'g2my.link', 'does-not-exist-xyz');
 
+        // An unknown code gives not_found.
         assert_same('not_found', $outcome['status'], 'A code that does not exist resolves to not_found');
     });
 
@@ -338,6 +361,7 @@ function g2ml_register_integration_tests(mysqli $db): void
     {
         $outcome = g2ml_test_lookup($db, 'g2my.link', 'itsoon');
 
+        // A start date in the future gives not_yet_active.
         assert_same('not_yet_active', $outcome['status'], 'A row whose startDate is in the future resolves to not_yet_active');
     });
 }

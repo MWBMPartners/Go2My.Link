@@ -50,21 +50,26 @@ function g2ml_test_favicon_confine(string $uploadsDir, string $orgFaviconPath): 
     $safeName    = basename($orgFaviconPath);
     $faviconFile = $uploadsDir . DIRECTORY_SEPARATOR . $safeName;
 
+    // Follow any links and .. parts to where the uploads folder and the favicon really are.
     $resolvedUploadsDir = realpath($uploadsDir);
     $resolvedFavicon    = realpath($faviconFile);
 
+    // Assume the file is outside the uploads folder until it is shown to be inside.
     $isConfined = false;
 
+    // Both paths must really exist before the file can be inside the folder.
     if ($resolvedUploadsDir !== false && $resolvedFavicon !== false)
     {
         $prefix = $resolvedUploadsDir . DIRECTORY_SEPARATOR;
 
+        // Inside means the real favicon path starts with the real uploads path and a separator.
         if (strncmp($resolvedFavicon, $prefix, strlen($prefix)) === 0)
         {
             $isConfined = true;
         }
     }
 
+    // Serve the file only when it is confined, exists and is an ordinary file.
     if ($isConfined === true && file_exists($faviconFile) && is_file($faviconFile))
     {
         return $faviconFile;
@@ -86,9 +91,11 @@ function g2ml_test_favicon_tree(): string
 {
     $root = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_favicon_' . bin2hex(random_bytes(6));
 
+    // Make the uploads folder and the secret folder, readable by the owner only.
     mkdir($root . DIRECTORY_SEPARATOR . '_uploads', 0700, true);
     mkdir($root . DIRECTORY_SEPARATOR . '_auth_keys', 0700, true);
 
+    // Put a real favicon in the uploads folder and a secret file in the other folder.
     file_put_contents($root . DIRECTORY_SEPARATOR . '_uploads' . DIRECTORY_SEPARATOR . 'org-fav.ico', 'ICON');
     file_put_contents($root . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . 'auth_creds.php', '<?php // SECRET');
 
@@ -99,17 +106,21 @@ function g2ml_test_favicon_tree(): string
 // Tests
 // ----------------------------------------------------------------------------
 
+// A plain favicon name inside the uploads folder is served.
 test('favicon confinement: a plain org-fav.ico is served', function (): void
 {
     $root       = g2ml_test_favicon_tree();
     $uploadsDir = $root . DIRECTORY_SEPARATOR . '_uploads';
 
+    // Ask the guard for that favicon.
     $result = g2ml_test_favicon_confine($uploadsDir, 'org-fav.ico');
 
+    // The favicon is served, and it is the file inside the uploads folder.
     assert_not_same(false, $result, 'A legitimate favicon filename must be served');
     assert_same(realpath($uploadsDir . DIRECTORY_SEPARATOR . 'org-fav.ico'), realpath((string) $result), 'It must resolve to the file inside _uploads');
 });
 
+// A name that tries to climb out of the uploads folder is not served.
 test('favicon confinement: ../../_auth_keys/auth_creds.php is confined / rejected', function (): void
 {
     $root       = g2ml_test_favicon_tree();
@@ -120,6 +131,7 @@ test('favicon confinement: ../../_auth_keys/auth_creds.php is confined / rejecte
     // never resolve to the real secret outside the uploads dir.
     $result = g2ml_test_favicon_confine($uploadsDir, '../../_auth_keys/auth_creds.php');
 
+    // The traversal name must not be served.
     assert_same(false, $result, 'A traversal payload must not be served');
 
     // Belt-and-braces: confirm the real secret was NOT what got selected.
@@ -127,22 +139,28 @@ test('favicon confinement: ../../_auth_keys/auth_creds.php is confined / rejecte
     assert_not_same($secret, $result, 'The escaped secret path must never be returned');
 });
 
+// An absolute path is cut down to its last part and not served.
 test('favicon confinement: an absolute path is collapsed by basename and rejected', function (): void
 {
     $root       = g2ml_test_favicon_tree();
     $uploadsDir = $root . DIRECTORY_SEPARATOR . '_uploads';
 
+    // Ask the guard for a system file by its absolute path.
     $result = g2ml_test_favicon_confine($uploadsDir, '/etc/passwd');
 
+    // The guard must refuse it.
     assert_same(false, $result, 'An absolute path must be collapsed by basename and not served');
 });
 
+// A favicon name that does not exist is not served.
 test('favicon confinement: a missing-but-legitimate filename is not served', function (): void
 {
     $root       = g2ml_test_favicon_tree();
     $uploadsDir = $root . DIRECTORY_SEPARATOR . '_uploads';
 
+    // Ask the guard for a file that is not there.
     $result = g2ml_test_favicon_confine($uploadsDir, 'does-not-exist.ico');
 
+    // The guard must refuse it, so the default favicon is used.
     assert_same(false, $result, 'A non-existent favicon falls through to the default');
 });

@@ -47,6 +47,7 @@ declare(strict_types=1);
 // 📖 Reference: https://www.php.net/manual/en/function.date-default-timezone-set.php
 // ============================================================================
 
+// Set the clock to UTC for the whole test run.
 date_default_timezone_set('UTC');
 
 // ============================================================================
@@ -61,8 +62,10 @@ date_default_timezone_set('UTC');
 // The list is never cleared. A test may only save it and put it back.
 // ============================================================================
 
+// Report every error level, so nothing is hidden from the tests.
 error_reporting(E_ALL);
 
+// Start the list of recorded deprecation notices empty.
 $GLOBALS['g2ml_test_deprecations'] = array();
 
 /**
@@ -82,6 +85,7 @@ function g2ml_test_record_deprecation(int $errno, string $errstr, string $errfil
         return false;
     }
 
+    // Record the notice's message, file and line for the report at the end.
     $GLOBALS['g2ml_test_deprecations'][] = array(
         'message' => $errstr,
         'file'    => $errfile,
@@ -91,6 +95,7 @@ function g2ml_test_record_deprecation(int $errno, string $errstr, string $errfil
     return true;
 }
 
+// Hand every deprecation notice, from PHP or from trigger_error(), to the recorder above.
 set_error_handler('g2ml_test_record_deprecation', E_DEPRECATED | E_USER_DEPRECATED);
 
 /**
@@ -195,6 +200,7 @@ function g2ml_test_export(mixed $value): string
         return "'" . $value . "'";
     }
 
+    // A true or false value is shown as the word true or false.
     if (is_bool($value))
     {
         if ($value === true)
@@ -202,14 +208,17 @@ function g2ml_test_export(mixed $value): string
             return 'true';
         }
 
+        // Any other boolean is false.
         return 'false';
     }
 
+    // A null is shown as the word null.
     if ($value === null)
     {
         return 'null';
     }
 
+    // Any other plain value, such as a number, is shown as its text.
     if (is_scalar($value))
     {
         return (string) $value;
@@ -300,6 +309,7 @@ function assert_throws(callable $callback, ?string $expectedClass = null, string
     $threw  = false;
     $actual = null;
 
+    // Run the callback and keep whatever it throws, if anything.
     try
     {
         $callback();
@@ -310,12 +320,14 @@ function assert_throws(callable $callback, ?string $expectedClass = null, string
         $actual = $caught;
     }
 
+    // Not throwing at all is a failure.
     if ($threw === false)
     {
         $detail = 'Expected callback to throw, but it returned normally';
         throw new G2mlAssertionError(g2ml_test_format_message($detail, $message));
     }
 
+    // Throwing something of the wrong class is a failure too.
     if ($expectedClass !== null && !($actual instanceof $expectedClass))
     {
         $detail = 'Expected throwable of type ' . $expectedClass
@@ -357,11 +369,13 @@ function g2ml_test_sort_json_keys(mixed $value): mixed
         return $value;
     }
 
+    // Sort the keys of every nested array first.
     foreach ($value as $key => $item)
     {
         $value[$key] = g2ml_test_sort_json_keys($item);
     }
 
+    // Sort the keys at this level, but leave a plain list in its own order.
     if (!array_is_list($value))
     {
         ksort($value, SORT_STRING);
@@ -396,6 +410,7 @@ function assert_json_same(array $expected, mixed $actual, string $message = ''):
         throw new G2mlAssertionError(g2ml_test_format_message($detail, $message));
     }
 
+    // Decode the text as JSON; text that is not valid JSON fails the check with the parser's message.
     try
     {
         $decoded = json_decode($actual, true, 512, JSON_THROW_ON_ERROR);
@@ -406,9 +421,11 @@ function assert_json_same(array $expected, mixed $actual, string $message = ''):
         throw new G2mlAssertionError(g2ml_test_format_message($detail, $message));
     }
 
+    // Sort the keys on both sides, so the order the database returns keys in does not matter.
     $sortedExpected = g2ml_test_sort_json_keys($expected);
     $sortedActual   = g2ml_test_sort_json_keys($decoded);
 
+    // The two sorted structures must be identical.
     if ($sortedExpected !== $sortedActual)
     {
         $detail = 'Expected JSON holding ' . json_encode($sortedExpected)
@@ -435,11 +452,13 @@ function g2ml_test_run_all(): int
     $passed = 0;
     $failed = 0;
 
+    // Run each registered test in turn.
     foreach ($tests as $entry)
     {
         $name     = $entry['name'];
         $callback = $entry['callback'];
 
+        // Count a pass, or a failure with its message; an unexpected error also counts as a failure.
         try
         {
             $callback();
@@ -460,14 +479,17 @@ function g2ml_test_run_all(): int
         }
     }
 
+    // Collect the deprecation notices recorded during the run.
     $deprecations = g2ml_test_get_deprecations();
 
+    // Print each recorded deprecation notice and count it as one failure.
     foreach ($deprecations as $notice)
     {
         $failed = $failed + 1;
         echo 'DEPRECATED  ' . $notice['message'] . ' in ' . $notice['file'] . ':' . $notice['line'] . PHP_EOL;
     }
 
+    // Print a blank line, a rule and the totals.
     echo PHP_EOL;
     echo str_repeat('-', 60) . PHP_EOL;
     echo $passed . ' passed, ' . $failed . ' failed' . PHP_EOL;

@@ -51,6 +51,7 @@ function g2ml_test_guard_destination(string $destination): string
 {
     $safe = g2ml_sanitiseURL($destination);
 
+    // A destination that failed the address check is dropped to an empty string.
     if ($safe === false)
     {
         return '';
@@ -71,6 +72,7 @@ function g2ml_test_guard_fallback(string $fallback, string $mainSiteURL): string
 {
     $safe = g2ml_sanitiseURL($fallback);
 
+    // A fallback that failed the address check is replaced by the main site address.
     if ($safe === false)
     {
         return $mainSiteURL;
@@ -83,26 +85,31 @@ function g2ml_test_guard_fallback(string $fallback, string $mainSiteURL): string
 // Destination guard
 // ----------------------------------------------------------------------------
 
+// A javascript: address must be dropped to empty.
 test('scheme guard: javascript: destination is dropped to empty', function (): void
 {
     assert_same('', g2ml_test_guard_destination('javascript:alert(1)'), 'javascript: must not survive as a destination');
 });
 
+// A data: address must be dropped to empty.
 test('scheme guard: data: destination is dropped to empty', function (): void
 {
     assert_same('', g2ml_test_guard_destination('data:text/html,<script>alert(1)</script>'), 'data: must not survive as a destination');
 });
 
+// A vbscript: address must be dropped to empty.
 test('scheme guard: vbscript: destination is dropped to empty', function (): void
 {
     assert_same('', g2ml_test_guard_destination('vbscript:msgbox(1)'), 'vbscript: must not survive as a destination');
 });
 
+// An ordinary https address comes through unchanged.
 test('scheme guard: a benign https destination survives unchanged', function (): void
 {
     assert_same('https://example.com/x', g2ml_test_guard_destination('https://example.com/x'), 'https destinations are emitted as-is');
 });
 
+// An ordinary http address comes through unchanged.
 test('scheme guard: a benign http destination survives unchanged', function (): void
 {
     assert_same('http://example.com/path', g2ml_test_guard_destination('http://example.com/path'), 'http destinations are emitted as-is');
@@ -112,16 +119,19 @@ test('scheme guard: a benign http destination survives unchanged', function (): 
 // Fallback guard
 // ----------------------------------------------------------------------------
 
+// A javascript: fallback is replaced by the main site address.
 test('scheme guard: javascript: fallback is replaced by the main site', function (): void
 {
     assert_same('https://go2my.link', g2ml_test_guard_fallback('javascript:alert(document.domain)', 'https://go2my.link'), 'A malicious fallback must drop to the safe main site');
 });
 
+// A data: fallback is replaced by the main site address.
 test('scheme guard: data: fallback is replaced by the main site', function (): void
 {
     assert_same('https://go2my.link', g2ml_test_guard_fallback('data:text/html,x', 'https://go2my.link'), 'A data: fallback must drop to the safe main site');
 });
 
+// An ordinary https fallback comes through unchanged.
 test('scheme guard: a benign https fallback survives unchanged', function (): void
 {
     assert_same('https://example.com/org-fallback', g2ml_test_guard_fallback('https://example.com/org-fallback', 'https://go2my.link'), 'A valid org fallback is emitted as-is');

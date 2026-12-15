@@ -143,6 +143,7 @@ test('log e-mail masking (#347): decoding never puts a control character into a 
 
     assert_same($whole, g2ml_maskLogEmails('bob%0Aevil%40x.com'), 'Not split at the new line'); // One address.
 
+    // Build several encoded line breaks and control characters, as they might arrive in a log line.
     $texts = [
         g2ml_maskLogEmails('bob%0D%0Afake%20line%40x.com'),
         g2ml_maskLogEmails('a%2500%40x.com%250Aforged'),

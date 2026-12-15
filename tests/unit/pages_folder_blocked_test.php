@@ -70,6 +70,7 @@ function _g2mlPagesBlockedRead(string $relative): string
 {
     $full = dirname(__DIR__, 2) . '/' . $relative;
 
+    // The file must exist, or the test fails and names it.
     assert_true(is_file($full), 'Expected file not found: ' . $relative);
 
     return (string) file_get_contents($full);
@@ -86,6 +87,7 @@ function _g2mlPagesBlockedRule(string $htaccess): ?array
 {
     $matches = array();
 
+    // Look for the /pages/ rule and note where in the file it starts; no match means there is no rule.
     if (preg_match('/^RewriteRule (\^pages\(\/\|\$\)) - \[R=404,L\]$/m', $htaccess, $matches, PREG_OFFSET_CAPTURE) !== 1)
     {
         return null;
@@ -97,6 +99,7 @@ function _g2mlPagesBlockedRule(string $htaccess): ?array
     );
 }
 
+// Run the checks below once for each site folder.
 foreach (_g2mlPagesBlockedRoots() as $g2mlPagesBlockedLabel => $g2mlPagesBlockedRoot)
 {
     test('pages folder: the ' . $g2mlPagesBlockedLabel . ' .htaccess blocks direct requests to /pages/ and sits above the rules that would act first (#285)', function () use ($g2mlPagesBlockedRoot): void
@@ -104,23 +107,29 @@ foreach (_g2mlPagesBlockedRoots() as $g2mlPagesBlockedLabel => $g2mlPagesBlocked
         $htaccess = _g2mlPagesBlockedRead($g2mlPagesBlockedRoot . '/.htaccess');
         $rule     = _g2mlPagesBlockedRule($htaccess);
 
+        // The /pages/ rule must be in the file.
         assert_true($rule !== null, $g2mlPagesBlockedRoot . '/.htaccess has no rule sending /pages/ to the front controller as an unknown route');
 
+        // Find the two rewrite rules that would otherwise act first.
         $phpRule  = strpos($htaccess, 'RewriteRule ^(.+)$ $1.php [L]');
         $catchAll = strpos($htaccess, 'RewriteRule ^(.*)$ index.php?route=$1 [QSA,L]');
 
+        // Both of those rules must exist, and the /pages/ rule must sit above each of them.
         assert_true($phpRule !== false, 'The ".php" rewrite rule was not found');
         assert_true($catchAll !== false, 'The catch-all route rule was not found');
         assert_true($rule['position'] < $phpRule, 'The /pages/ rule must come before the ".php" rewrite, or /pages/home would be rewritten to the file first');
         assert_true($rule['position'] < $catchAll, 'The /pages/ rule must come before the catch-all route');
     });
 
+    // The ErrorDocument 404 line must point at the branded 404 route.
     test('pages folder: the ' . $g2mlPagesBlockedLabel . ' ErrorDocument 404 line sends the answer to the front controller\'s branded 404 page (#285)', function () use ($g2mlPagesBlockedRoot): void
     {
         $htaccess = _g2mlPagesBlockedRead($g2mlPagesBlockedRoot . '/.htaccess');
 
+        // The line must be in the file.
         assert_contains('ErrorDocument 404 /index.php?route=errors/404', $htaccess);
 
+        // Read the front controller, which the checks below look at.
         $source = _g2mlPagesBlockedRead($g2mlPagesBlockedRoot . '/index.php');
 
         // The main site's router finds the page file itself; the dashboard's
@@ -129,6 +138,7 @@ foreach (_g2mlPagesBlockedRoots() as $g2mlPagesBlockedLabel => $g2mlPagesBlocked
         {
             $resolved = resolveRoute('errors/404', dirname(__DIR__, 2) . '/' . $g2mlPagesBlockedRoot . '/pages');
 
+            // The route must find the branded 404 page file.
             assert_true($resolved['file'] !== null, 'The route errors/404 no longer finds the branded 404 page');
         }
         else
@@ -137,39 +147,47 @@ foreach (_g2mlPagesBlockedRoots() as $g2mlPagesBlockedLabel => $g2mlPagesBlocked
         }
     });
 
+    // The front controller must load page files with an include, which the rule does not touch.
     test('pages folder: the ' . $g2mlPagesBlockedLabel . ' front controller loads page files with a PHP include, which the rule does not touch (#285)', function () use ($g2mlPagesBlockedRoot): void
     {
         $source = _g2mlPagesBlockedRead($g2mlPagesBlockedRoot . '/index.php');
 
+        // The include line must be in the front controller.
         assert_contains("require \$resolved['file'];", $source);
     });
 }
 
+// The pattern must block /pages and everything below it, and nothing else.
 test('pages folder: the rule\'s pattern matches /pages and everything below it, and nothing else (#285)', function (): void
 {
     $rule = _g2mlPagesBlockedRule(_g2mlPagesBlockedRead('web/Go2My.Link/public_html/.htaccess'));
 
+    // The rule must exist in the main site's file.
     assert_true($rule !== null, 'The /pages/ rule is missing');
 
     // Apache gives a per-directory rule the path without its leading slash.
     $pattern = '#' . $rule['pattern'] . '#';
 
+    // Every path in or below /pages is blocked.
     foreach (array('pages', 'pages/', 'pages/about/', 'pages/login/index.php', 'pages/errors/404/', 'pages/home') as $blocked)
     {
         assert_same(1, preg_match($pattern, $blocked), $blocked . ' should be blocked');
     }
 
+    // Every path outside /pages is allowed, including near-misses.
     foreach (array('', 'about', 'about/pages', 'pagesx', 'pages-x/', 'help/pages', 'api/v1/pages') as $allowed)
     {
         assert_same(0, preg_match($pattern, $allowed), $allowed . ' should not be blocked');
     }
 });
 
+// Both sites must carry the same rule.
 test('pages folder: both .htaccess files carry the same rule (#285)', function (): void
 {
     $main      = _g2mlPagesBlockedRule(_g2mlPagesBlockedRead('web/Go2My.Link/public_html/.htaccess'));
     $dashboard = _g2mlPagesBlockedRule(_g2mlPagesBlockedRead('web/Go2My.Link/_admin/public_html/.htaccess'));
 
+    // Both files must have the rule, and the patterns must be the same.
     assert_true($main !== null && $dashboard !== null, 'One of the .htaccess files has no /pages/ rule');
     assert_same($main['pattern'], $dashboard['pattern']);
 });

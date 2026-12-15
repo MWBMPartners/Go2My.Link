@@ -44,62 +44,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlLogFitTestHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the local machine when no database host is given.
     if ($g2mlLogFitTestHost === false || $g2mlLogFitTestHost === '')
     {
         $g2mlLogFitTestHost = '127.0.0.1';
     }
 
+    // Tell the application the database host.
     define('DB_HOST', $g2mlLogFitTestHost);
 }
 
+// Take the database port from the environment when the application has none yet.
 if (!defined('DB_PORT'))
 {
     $g2mlLogFitTestPortRaw = getenv('G2ML_TEST_DB_PORT');
 
+    // Use the standard MySQL port when none is given.
     if ($g2mlLogFitTestPortRaw === false || $g2mlLogFitTestPortRaw === '')
     {
         $g2mlLogFitTestPortRaw = '3306';
     }
 
+    // Tell the application the database port, as a number.
     define('DB_PORT', (int) $g2mlLogFitTestPortRaw);
 }
 
+// Take the database user from the environment when the application has none yet.
 if (!defined('DB_USER'))
 {
     $g2mlLogFitTestUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use the administrator account when none is given.
     if ($g2mlLogFitTestUser === false || $g2mlLogFitTestUser === '')
     {
         $g2mlLogFitTestUser = 'root';
     }
 
+    // Tell the application the database user.
     define('DB_USER', $g2mlLogFitTestUser);
 }
 
+// Take the database password from the environment when the application has none yet.
 if (!defined('DB_PASS'))
 {
     $g2mlLogFitTestPass = getenv('G2ML_TEST_DB_PASS');
 
+    // An unset password means an empty password.
     if ($g2mlLogFitTestPass === false)
     {
         $g2mlLogFitTestPass = '';
     }
 
+    // Tell the application the database password.
     define('DB_PASS', $g2mlLogFitTestPass);
 }
 
+// Take the database name from the environment when the application has none yet.
 if (!defined('DB_NAME'))
 {
     $g2mlLogFitTestName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the project's usual development database name when none is given.
     if ($g2mlLogFitTestName === false || $g2mlLogFitTestName === '')
     {
         $g2mlLogFitTestName = 'mwtools_Go2MyLink';
     }
 
+    // Tell the application the database name.
     define('DB_NAME', $g2mlLogFitTestName);
 }
 
+// Use the four-byte Unicode character set when the application has no setting yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -138,13 +153,16 @@ function g2ml_logfit_test_request(array $server, callable $callback): mixed
     $savedLog    = (string) ini_get('error_log');
     $logFile     = (string) tempnam(sys_get_temp_dir(), 'g2ml_logfit_');
 
+    // Copy the wanted values into the request the code under test will see.
     foreach ($server as $key => $value)
     {
         $_SERVER[$key] = $value;
     }
 
+    // Send the PHP error log to a temporary file for the moment, so the test does not fill the real one.
     ini_set('error_log', $logFile);
 
+    // Run the callback, then always put the request values and the log setting back and delete the temporary log.
     try
     {
         return $callback();
@@ -206,6 +224,7 @@ function g2ml_logfit_test_agents(): array
 // API request log
 // ============================================================================
 
+// A bad browser name or route must still write the row, and the failed-sign-in backoff must count it.
 test('API log (#331): a bad browser name or route still writes the row, and the failed-sign-in backoff counts it', function () use ($db): void
 {
     $ip = '198.51.100.31';
@@ -213,10 +232,12 @@ test('API log (#331): a bad browser name or route still writes the row, and the 
     mysqli_query($db, "UPDATE `tblSettings` SET `settingValue` = '5' WHERE `settingID` = 'api.preauth_fail_per_minute'");
     loadSettingsCache();
 
+    // Build the attempts: each odd browser name on a normal route, then two odd routes.
     try
     {
         $attempts = [];
 
+        // One attempt for each odd browser name.
         foreach (g2ml_logfit_test_agents() as $agent)
         {
             $attempts[] = ['/api/v1/urls', 'GET', $agent];
@@ -226,6 +247,7 @@ test('API log (#331): a bad browser name or route still writes the row, and the 
         $attempts[] = ["/api/v1/\xFF\xFE", 'GET', 'ua'];
         $attempts[] = ['/api/v1/' . str_repeat('é', 400), "G\xFF", 'ua'];
 
+        // Log each attempt as a failed sign-in with no key.
         foreach ($attempts as $index => $attempt)
         {
             g2ml_logfit_test_request([], function () use ($attempt, $ip): void
@@ -233,23 +255,28 @@ test('API log (#331): a bad browser name or route still writes the row, and the 
                 g2ml_apiLogRequest(null, $attempt[0], $attempt[1], 401, 3, $ip, $attempt[2], null);
             });
 
+            // After each attempt there must be one more stored row.
             assert_same($index + 1, count(g2ml_logfit_test_rows($db, 'tblAPIRequestLog', $ip)), 'Attempt ' . $index . ' must write its row');
         }
 
+        // Read all the stored rows and start counting routes that were cut.
         $rows = g2ml_logfit_test_rows($db, 'tblAPIRequestLog', $ip);
         $longRoutes = 0;
 
+        // Each stored browser name must be valid text and no longer than its column.
         foreach ($rows as $row)
         {
             assert_true(mb_check_encoding((string) $row['userAgent'], 'UTF-8'));
             assert_true(mb_strlen((string) $row['userAgent'], 'UTF-8') <= 500);
 
+            // Count the routes that were cut to exactly 255 characters.
             if (mb_strlen((string) $row['endpoint'], 'UTF-8') === 255)
             {
                 $longRoutes++;
             }
         }
 
+        // Exactly one route was cut, and all five failed attempts count toward the backoff.
         assert_same(1, $longRoutes, 'The long route is cut to 255 characters');
         assert_false(g2ml_apiCheckPreAuthBackoff($ip)['allowed'], 'All five failed sign-ins must count');
     }
@@ -265,12 +292,14 @@ test('API log (#331): a bad browser name or route still writes the row, and the 
 // Activity log
 // ============================================================================
 
+// Over-long or badly encoded request values must still write the activity row.
 test('activity log (#331): over-long or badly encoded request values still write the row', function () use ($db): void
 {
     $ip = '198.51.100.32';
     g2ml_logfit_test_clear($db, 'tblActivityLog', $ip);
     loadSettingsCache();
 
+    // The request values to try, each one too long or badly encoded.
     $cases = [
         'long host name'        => ['HTTP_HOST' => str_repeat('h', 600)],
         'bad host name'         => ['HTTP_HOST' => "host\xFF.test"],
@@ -280,15 +309,18 @@ test('activity log (#331): over-long or badly encoded request values still write
         'long browser version'  => ['HTTP_USER_AGENT' => 'Mozilla/5.0 (Windows NT ' . str_repeat('9', 90) . ') Chrome/' . str_repeat('1', 90) . ' Safari/1'],
     ];
 
+    // Add each odd browser name as a case too.
     foreach (g2ml_logfit_test_agents() as $name => $agent)
     {
         $cases[$name] = ['HTTP_USER_AGENT' => $agent];
     }
 
+    // Count how many rows should be saved.
     try
     {
         $expected = 0;
 
+        // Run each case as two events with that case's request values.
         foreach ($cases as $name => $server)
         {
             $server['REMOTE_ADDR'] = $ip;
@@ -301,11 +333,13 @@ test('activity log (#331): over-long or badly encoded request values still write
                     return logActivity($event[0], $event[1], 401);
                 });
 
+                // Each event must be saved, and one more row is expected.
                 $expected++;
                 assert_true($saved, $name . ': ' . $event[0] . ' must be saved');
             }
         }
 
+        // Every event must have written one row.
         assert_same($expected, count(g2ml_logfit_test_rows($db, 'tblActivityLog', $ip)));
     }
     finally
@@ -314,12 +348,14 @@ test('activity log (#331): over-long or badly encoded request values still write
     }
 });
 
+// Over-long or badly encoded values given with the event must be cut to their columns.
 test('activity log (#331): over-long or badly encoded context values are cut to their columns', function () use ($db): void
 {
     $ip = '198.51.100.33';
     g2ml_logfit_test_clear($db, 'tblActivityLog', $ip);
     loadSettingsCache();
 
+    // Log one event whose values are too long or badly encoded.
     try
     {
         $saved = g2ml_logfit_test_request(['REMOTE_ADDR' => $ip], function (): bool
@@ -335,21 +371,26 @@ test('activity log (#331): over-long or badly encoded context values are cut to 
             ]);
         });
 
+        // The event must be saved.
         assert_true($saved);
 
+        // Read the stored row; there must be exactly one.
         $rows = g2ml_logfit_test_rows($db, 'tblActivityLog', $ip);
         assert_same(1, count($rows));
 
+        // The longest each column holds, in characters.
         $limits = [
             'logAction' => 100, 'logStatus' => 50, 'orgHandle' => 50, 'shortCode' => 50,
             'scanSource' => 50, 'countryCode' => 2, 'regionCode' => 10, 'cityName' => 255,
         ];
 
+        // Each value must be cut to exactly its column's limit.
         foreach ($limits as $column => $limit)
         {
             assert_same($limit, mb_strlen((string) $rows[0][$column], 'UTF-8'), $column);
         }
 
+        // The long address must fit its column and still be valid text.
         assert_true(strlen((string) $rows[0]['destinationURL']) <= 65535);
         assert_true(mb_check_encoding((string) $rows[0]['destinationURL'], 'UTF-8'));
     }
@@ -359,16 +400,19 @@ test('activity log (#331): over-long or badly encoded context values are cut to 
     }
 });
 
+// Details nested too deeply or too large are replaced by a note, and the row is kept.
 test('activity log (#331): details nested too deeply or too large are replaced by a note, and the row is kept', function () use ($db): void
 {
     $ip = '198.51.100.34';
     g2ml_logfit_test_clear($db, 'tblActivityLog', $ip);
     loadSettingsCache();
 
+    // Build a value nested a given number of levels deep.
     $nested = function (int $levels): array
     {
         $data = ['a' => 'end'];
 
+        // Wrap the value in one more level each time round.
         for ($level = 1; $level < $levels; $level++)
         {
             $data = ['a' => $data];
@@ -377,6 +421,7 @@ test('activity log (#331): details nested too deeply or too large are replaced b
         return $data;
     };
 
+    // The notes the log keeps in place of details that are too deep or too large, and the four cases to try.
     $deepNote  = ['_note' => 'log data omitted from activity log (nested too deeply)'];
     $largeNote = ['_note' => 'log data omitted from activity log (too large)'];
     $cases     = [
@@ -386,17 +431,20 @@ test('activity log (#331): details nested too deeply or too large are replaced b
         [['big' => str_repeat('a', 70000)], $largeNote],
     ];
 
+    // Try each case in turn.
     try
     {
         foreach ($cases as $index => $case)
         {
             g2ml_logfit_test_clear($db, 'tblActivityLog', $ip);
 
+            // Log the case's details in a sign-in event.
             $saved = g2ml_logfit_test_request(['REMOTE_ADDR' => $ip], function () use ($case): bool
             {
                 return logActivity('login', 'wrong_password', 401, ['logData' => $case[0]]);
             });
 
+            // The event must be saved, once, with the expected details.
             assert_true($saved, 'Case ' . $index . ' must be saved');
             $rows = g2ml_logfit_test_rows($db, 'tblActivityLog', $ip);
             assert_same(1, count($rows));
@@ -413,6 +461,7 @@ test('activity log (#331): details nested too deeply or too large are replaced b
 // Consent records and sessions
 // ============================================================================
 
+// A bad browser name must still record the consent choice.
 test('consent record (#331): a bad browser name still records the choice', function () use ($db): void
 {
     $ip = '198.51.100.35';
@@ -421,10 +470,12 @@ test('consent record (#331): a bad browser name still records the choice', funct
     $savedSession = $_SESSION;
     $_SESSION     = [];
 
+    // Count how many choices should be recorded.
     try
     {
         $expected = 0;
 
+        // Record a consent choice with each odd browser name.
         foreach (g2ml_logfit_test_agents() as $name => $agent)
         {
             $saved = g2ml_logfit_test_request(['REMOTE_ADDR' => $ip, 'HTTP_USER_AGENT' => $agent], function (): bool
@@ -432,10 +483,12 @@ test('consent record (#331): a bad browser name still records the choice', funct
                 return g2ml_recordConsent('analytics', false, 'banner');
             });
 
+            // One more row is expected, and the choice must have been saved.
             $expected++;
             assert_true($saved, $name);
         }
 
+        // Every choice must have written one row.
         assert_same($expected, count(g2ml_logfit_test_rows($db, 'tblConsentRecords', $ip)));
     }
     finally
@@ -446,23 +499,28 @@ test('consent record (#331): a bad browser name still records the choice', funct
     }
 });
 
+// A bad browser name must still create the signed-in session.
 test('session (#331): a bad browser name still creates the signed-in session', function () use ($db): void
 {
     $ip     = '198.51.100.36';
     $marker = 'logfit331_' . bin2hex(random_bytes(6));
     $email  = $marker . '@example.test';
 
+    // Make sure the Free plan and the default organisation exist.
     mysqli_query($db, "INSERT IGNORE INTO `tblSubscriptionTiers` (`tierID`, `tierName`) VALUES ('free', 'Free')");
     mysqli_query($db, "INSERT IGNORE INTO `tblOrganisations` (`orgHandle`, `orgName`, `tierID`, `isActive`) VALUES ('[default]', 'Default Test Org', 'free', 1)");
 
+    // Add a test user to sign in.
     $insert = $db->prepare("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `emailVerified`) VALUES ('[default]', ?, ?, 'x', 1)");
     $insert->bind_param('ss', $marker, $email);
     $insert->execute();
     $userUID = (int) $insert->insert_id;
     $insert->close();
 
+    // Keep the session so it can be put back.
     $savedSession = $_SESSION;
 
+    // Create a session for the user with each odd browser name.
     try
     {
         foreach (g2ml_logfit_test_agents() as $name => $agent)
@@ -472,9 +530,11 @@ test('session (#331): a bad browser name still creates the signed-in session', f
                 return createUserSession($userUID);
             });
 
+            // Each session must be created and return its token.
             assert_true(is_string($token), $name);
         }
 
+        // Three sessions must be stored for this address.
         assert_same(3, count(g2ml_logfit_test_rows($db, 'tblUserSessions', $ip)));
     }
     finally
@@ -489,6 +549,7 @@ test('session (#331): a bad browser name still creates the signed-in session', f
 // Error log
 // ============================================================================
 
+// Very long or badly encoded headers must each be cut, and none lost.
 test('error log (#331): very long or badly encoded headers are each cut, and none is lost', function () use ($db): void
 {
     $ip    = '198.51.100.37';
@@ -503,22 +564,27 @@ test('error log (#331): very long or badly encoded headers are each cut, and non
         g2ml_logfit_test_clear($db, 'tblErrorLog', $ip);
         $server = ['REMOTE_ADDR' => $ip];
 
+        // Give every header name a very long value.
         foreach ($names as $name)
         {
             $server[$name] = $name . str_repeat($filler, 12000);
         }
 
+        // Log a warning under those headers.
         g2ml_logfit_test_request($server, function (): void
         {
             g2ml_logError('warning', 1, 'g2ml331 headers');
         });
 
+        // Read the stored row; there must be exactly one.
         $rows = g2ml_logfit_test_rows($db, 'tblErrorLog', $ip);
         assert_same(1, count($rows), 'The row must be saved');
 
+        // The stored headers must decode into an array.
         $headers = json_decode((string) $rows[0]['requestHeaders'], true);
         assert_true(is_array($headers));
 
+        // Each header must be kept, start with its own name and be cut to 1,000 characters.
         foreach ($names as $name)
         {
             assert_true(isset($headers[$name]), $name . ' must be kept');
@@ -527,5 +593,6 @@ test('error log (#331): very long or badly encoded headers are each cut, and non
         }
     }
 
+    // Remove the test rows.
     g2ml_logfit_test_clear($db, 'tblErrorLog', $ip);
 });
