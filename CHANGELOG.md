@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔀 Putting a prepared release in place, and going back (#384, U7, D-103, D-127, D-129)
+
+- ✨ New `web/_functions/update_switch.php` and `update_switch_core.php`: put the copy U6 prepared in place of the
+  live site's code with plain PHP folder renames (no command line), check the site, and put the old code back if
+  anything is wrong. Nothing calls them yet (the Updates screen is U8). The database is never touched: the
+  administrator is sent to the setup wizard for any waiting upgrade steps.
+- 🔒 The prepared copy is found through `_upgrade/staged.json` only and checked again in full (signature, every
+  file, nothing extra, U6's self-test). The code on the server must be the version the page runs, and no release
+  folder may be or hold a link. One lock with U6, so two requests never work at once.
+- ✨ The site is closed with W5's maintenance file for the swap (never the database setting, so a test copy never
+  pauses the live site), and the switch refuses if the site is already closed for another reason. Server files
+  written since the copy was prepared are copied in again. A fresh `.g2ml-build` says `via=install-button`, and
+  the setup wizard says "Last installed with the update button".
+- ✨ Each move is recorded in a journal (`_upgrade/switch.json`) before it is made. The test-copy pass file moves
+  together with the web folders. Afterwards the key pages are asked for and the files and `version.php` are
+  checked; any failure, or any move that fails, puts every folder back exactly. If the request is stopped
+  part-way, the next request to any page or the setup wizard finishes or reverses the swap first (falling back to
+  the copy kept in `_upgrade/escape/` if `_functions` is missing at that moment) and asks the visitor to try again.
+- ✨ One previous release is kept in `_upgrade/previous/` for going back from the dashboard (once), and an escape
+  hatch page with a one-time code can put it back for an hour even if the new code is broken. DEPLOYMENT.md
+  explains how to go back by hand.
+- 🔒 A `.htaccess` or `.user.ini` among the server files in a public web folder is no longer copied into a new copy
+  (it could make another file run as PHP); it is named instead, like a PHP file there.
+- 🧪 `tests/run.php` now allows 512 MB: the run had reached about 125 MB of PHP's usual 128 MB.
+- ⚠️ Not yet reviewed. Tested only on PHP 8.6 on macOS with throwaway folders and PHP's own small web server;
+  not tried on DreamHost or against the real addresses.
+
 ### 📦 The release workflow makes signed releases (#384, U4)
 
 - ✨ "Create Release" now builds the whole platform from one commit, signs it, checks it the way a site would, and

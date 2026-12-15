@@ -301,6 +301,7 @@ test('device #354: every page with its own document is listed, with how it handl
         '_functions/error_page.php'                   => '@media (forced-colors: active)', // Server fault page.
         '_functions/test_gate.php'                    => '@media (prefers-contrast:more)', // Test-copy sign-in.
         '_functions/auth.php'                         => 'name="color-scheme" content="light dark"', // Unstyled refusal: the browser's own colours.
+        '_functions/update_switch_core.php'           => 'name="color-scheme" content="light dark"', // The update's escape hatch (#384, U7): unstyled, the browser's own colours.
     );
     $web   = dirname(__DIR__, 2) . '/web/'; // The folder searched.
     $found = array(); // Files that print a whole document.

@@ -1140,7 +1140,7 @@ test('#384 U6: the credentials name is matched exactly, so xauth_creds.php is no
 
 test('#384 U6: a PHP script among the server files in a public web folder is never carried, and is named', function (): void
 {
-    foreach (array('Go2My.Link/public_html/a.php', 'Go2My.Link/public_html/.well-known/x/b.PHP5', 'G2My.Link/public_html/c.phtml', 'Lnks.page/Public_HTML/d.phar', 'Go2My.Link/_admin/public_html/e.pht') as $path) // Scripts in a web root.
+    foreach (array('Go2My.Link/public_html/a.php', 'Go2My.Link/public_html/.well-known/x/b.PHP5', 'G2My.Link/public_html/c.phtml', 'Lnks.page/Public_HTML/d.phar', 'Go2My.Link/_admin/public_html/e.pht', 'Go2My.Link/public_html/.well-known/.htaccess', 'G2My.Link/public_html/.well-known/x/.user.ini') as $path) // Scripts, and rule files that could make other files run as scripts (U7), in a web root.
     {
         assert_true(g2ml_updateIsRefusedCarryPath($path), $path); // Refused.
     }

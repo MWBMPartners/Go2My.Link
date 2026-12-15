@@ -33,6 +33,17 @@
 declare(strict_types=1);
 
 // ============================================================================
+// 🧮 Memory for the whole run.
+// ============================================================================
+// Every test runs in this one process, and one of them builds a release of
+// this repository's own commit in memory (release_scripts_test.php). By
+// December 2026 the run reached about 125 MB, just under PHP's usual 128 MB
+// limit, so the limit is raised for the tests only. The site itself is not
+// affected.
+// 📖 https://www.php.net/manual/en/ini.core.php#ini.memory-limit
+ini_set('memory_limit', '512M');
+
+// ============================================================================
 // 🔧 Test environment constants — defined BEFORE loading any app file.
 // ============================================================================
 // g2ml_encrypt / g2ml_decrypt expect ENCRYPTION_SALT to be a non-empty hex

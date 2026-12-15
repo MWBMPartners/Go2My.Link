@@ -38,9 +38,10 @@
  *      GeoIP database and the rest of the protected list) from the live site
  *      into the new copy, reading the live site and never changing it, within
  *      size limits (a log over 5 MiB is left behind; any other file over
- *      128 MiB, or over 512 MiB in all, refuses the job). A PHP script found
- *      among them inside a public web root (public_html) is never copied: it
- *      is reported by name, because the release does not contain it;
+ *      128 MiB, or over 512 MiB in all, refuses the job). A PHP script, or a
+ *      file of rules (.htaccess, .user.ini), found among them inside a public
+ *      web root (public_html) is never copied: it is reported by name,
+ *      because the release does not contain it;
  *   6. for a test copy, writes the "hidden pass" rule into the four .htaccess
  *      files with a new random code, the same way scripts/test-copy-pass.sh
  *      does for the GitHub upload;
@@ -79,7 +80,7 @@
  * [release-only] items (the updater's own _upgrade/ folder and .g2ml-build)
  * are never copied: they describe the old code or hold this very work.
  *
- * WHAT U7 MUST KNOW
+ * WHAT U7 RELIES ON (update_switch.php and update_switch_core.php do each)
  *
  * - Trust ONLY <copy>/_upgrade/staged.json to find a ready copy. Never pick a
  *   folder from _upgrade/staging/ by its name: one ending ".partial" was never
@@ -99,6 +100,8 @@
  *   (newest first, at most two). The next staging run removes a listed copy
  *   it no longer keeps, so when U7 moves a ready copy out of _upgrade/staging/
  *   it must update staged.json in the same step.
+ * - Staging refuses to start while U7's journal (_upgrade/switch.json) is
+ *   there: a swap left part-way is put right first by the next page request.
  *
  * TESTING
  *
@@ -140,6 +143,7 @@ unset($g2mlGuardScriptPath); // Tidy up.
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'update_sources.php'; // The host list, the fetchers, and (through it) the U2 checks.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php'; // g2ml_serverLog().
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'update_switch_core.php'; // U7's journal, so staging never starts while a swap is unfinished.
 
 /** The updater's work folder at the top of a copy. Protected from the upload and from releases. */
 const G2ML_UPDATE_WORK_FOLDER = '_upgrade';
@@ -1551,12 +1555,20 @@ function g2ml_updateIsLogPath(string $relative): bool
 }
 
 /**
- * Whether a file found among the server files is a PHP script inside a public
- * web root (a "public_html" folder). The release never holds such a file
- * among the server files (the protected list keeps every protected name out
- * of a release), so one there was put on the server by someone else, and
- * copying it would let it run again from the new copy. It is never carried;
- * it is reported by name instead.
+ * Whether a file found among the server files is a PHP script, or a file of
+ * rules that changes how the web server or PHP treat files (.htaccess or
+ * .user.ini), inside a public web root (a "public_html" folder). The release
+ * never holds such a file among the server files (the protected list keeps
+ * every protected name out of a release), so one there was put on the server
+ * by someone else, and copying it would let it run, or keep changing how other
+ * files run, from the new copy. It is never carried; it is reported by name
+ * instead, and the old copy (kept by the switch, U7) still has it.
+ *
+ * The web roots' own .htaccess and .user.ini files are not server files: the
+ * repository owns them and the release brings them. Only one inside a server
+ * folder (for example public_html/.well-known/) is refused here. Decided in U7
+ * (#384): such a file could make an uploaded or planted file run as PHP, and
+ * nothing the site writes there needs one.
  *
  * @param  string $relative
  * @return bool
@@ -1570,9 +1582,20 @@ function g2ml_updateIsRefusedCarryPath(string $relative): bool
         return false; // Carried as usual.
     }
 
+    $name = end($parts); // The file's own name.
+
+    // Apache reads .htaccess in every folder it serves, and PHP reads .user.ini
+    // in every folder it runs a script from.
+    // 📖 https://httpd.apache.org/docs/2.4/howto/htaccess.html
+    // 📖 https://www.php.net/manual/en/configuration.file.per-user.php
+    if ($name === '.htaccess' || $name === '.user.ini') // A file of rules.
+    {
+        return true; // Refused.
+    }
+
     // Every name the web server may run as PHP.
     // 📖 https://www.php.net/manual/en/install.unix.apache2.php
-    return (preg_match('/\.(php[0-9]*|phtml|pht|phar)$/D', end($parts)) === 1); // A PHP script.
+    return (preg_match('/\.(php[0-9]*|phtml|pht|phar)$/D', $name) === 1); // A PHP script.
 }
 
 /**
@@ -2376,7 +2399,7 @@ function g2ml_updateStageRelease(array $offer, string $copyRoot, array $context,
     {
         // json_encode() escapes line breaks and other control characters, so
         // an odd file name cannot add a false line to the log.
-        g2ml_serverLog('Go2My.Link update: PHP files among the server files in a public web folder were NOT copied into the new copy (a person should look at them on the live site): ' . (string) json_encode($result['data']['refusedPhp'], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)); // One line in the server's log.
+        g2ml_serverLog('Go2My.Link update: PHP files or rule files (.htaccess, .user.ini) among the server files in a public web folder were NOT copied into the new copy (a person should look at them on the live site): ' . (string) json_encode($result['data']['refusedPhp'], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)); // One line in the server's log.
     }
 
     return $result; // The answer.
@@ -2470,7 +2493,15 @@ function g2ml_updateStageReleaseSteps(array $offer, string $copyRoot, array $con
  */
 function g2ml_updateStageReleaseLocked(array $offer, string $copyRoot, array $context, callable $fetcher, callable $fileFetcher, array $paths): array
 {
-    // 0. Half-made copies left by an earlier run that stopped part-way (the
+    // 0. A swap (U7) left part-way must be put right first: until then the
+    //    prepared copy may be half moved, and staged.json may not describe it.
+    //    Every page request does that (page_init.php), so this is rare.
+    if (g2ml_switchExists(g2ml_switchPaths($copyRoot)['journal'])) // A swap's journal is still there.
+    {
+        return g2ml_updateRefusal('switch-unfinished', 'An earlier install was left part-way. Load any page of the site (which puts it right), then try again.'); // Refused.
+    }
+
+    //    Half-made copies left by an earlier run that stopped part-way (the
     //    lock is held, so none of them is still being made).
     g2ml_updateRemovePartialCopies($paths); // Tidied.
 
@@ -2621,7 +2652,7 @@ function g2ml_updateNotCarriedWords(array $refusedPhp, array $notCarried): strin
 
     if (count($refusedPhp) > 0) // PHP scripts in a web root.
     {
-        $words .= ' ' . count($refusedPhp) . ' PHP file(s) found among the server files in a public web folder were NOT copied, because the release does not contain them; a person should look at them on the live site.'; // Said.
+        $words .= ' ' . count($refusedPhp) . ' PHP file(s) or rule file(s) (.htaccess, .user.ini) found among the server files in a public web folder were NOT copied, because the release does not contain them; a person should look at them on the live site.'; // Said.
     }
 
     if (count($notCarried) > 0) // Big logs.

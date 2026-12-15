@@ -958,7 +958,7 @@ Never uploaded and never removed, in every copy:
 | `.g2ml-build` | What arrived: commit, branch and time. The upload removes it first and writes it last, so it is missing after a partly finished upload. The setup wizard shows it (#383) |
 | `.g2ml-static-pass` | A test copy's hidden-pass code (#357); the upload writes a new one for test copies only, before any code, and never removes it |
 | `*.mmdb` | The country database is uploaded on its own, with no removals, and only when a run downloaded it |
-| `_upgrade/` | The update button's work folder: downloaded releases and new copies being prepared (#384, U6). Only the site itself writes there |
+| `_upgrade/` | The update button's work folder: downloaded releases and new copies being prepared (#384, U6), the previous release kept for going back (`previous/`), the escape hatch's own code (`escape/`) and the journal of a switch in progress (`switch.json`) (#384, U7). Only the site itself writes there |
 | `.git/`, `.github/`, `.vscode/`, `.idea/`, `.gitignore`, `.gitkeep`, `.gitattributes`, `README.md`, `DEV_NOTES.md`, `CLAUDE.md`, `.DS_Store`, `Thumbs.db` | Repository clutter |
 | `*.env`, `.env.*` | Settings files that usually hold passwords or keys (#384) |
 
@@ -2047,7 +2047,9 @@ anything.
   among the server files inside a public web folder (`public_html`), for example under `.well-known/`. The
   release never contains such a file there, so copying it would let something planted on the server run again
   from the new copy. It is left behind, named in the answer, in `staged.json` and in one line of the server's
-  log, for a person to look at.
+  log, for a person to look at. The same goes for a rule file (`.htaccess` or `.user.ini`) among the server
+  files in a public web folder (added in U7): such a file could make another file run as PHP, and the release's
+  own `.htaccess` files are not server files, so nothing needed is lost.
 - **Size limits on the server files.** A log file (`error_log`, `*.log`) over 5 MiB is not copied (the old copy
   keeps it) and is named. Any other server file over 128 MiB, or all of them together over 512 MiB, stops the
   job before anything is downloaded, because something is wrong.
@@ -2061,7 +2063,86 @@ anything.
   files included, is about 21.6 MB, so a normal release still goes ahead). Each request downloads for at most
   25 seconds.
 - **Needs** the `zip` extension as well as `sodium`. Without either, the GitHub upload still works.
-- **Not done here.** Copying again any server file written after the copy was prepared is left to U7.
+- **Not done here.** Copying again any server file written after the copy was prepared is done by U7 (below).
+- **While a switch is unfinished** (U7's journal `_upgrade/switch.json` is there), it refuses to start.
+
+#### 🔀 Putting the prepared copy in place, and going back (#384, U7)
+
+`web/_functions/update_switch.php` (with `update_switch_core.php`) puts the copy U6 prepared in place of the live
+site's code, checks the site, and puts the old code back if anything is wrong. **Nothing calls it yet**: the
+Updates screen, the password check and the e-mails are U8. It uses only PHP's own folder renames, so it needs no
+command line (D-103). It never touches the database: after a switch the administrator is sent to the setup
+wizard (`/setup/`) to run any waiting upgrade steps, which never run by themselves (D-129).
+
+- **What it does, in order.** Takes the one lock that U6 also uses (a second request at the same time is told
+  to wait). Puts right any swap left part-way before. Checks that `version.php` on the server is the version this
+  page is running, that no release folder on the live site is a link or holds one, and that the server files can
+  be measured. Then finds the prepared copy **through `_upgrade/staged.json` only**, and checks it all again: its
+  signature, every file against its signed fingerprint, nothing extra, and U6's self-test. A copy that changed or
+  went missing since it was prepared is refused, and nothing is moved.
+- **The site is closed for the swap** with W5's maintenance file (`_auth_keys/.maintenance`, reason
+  `update-switch`, for at most 30 minutes). Only the file is used, never the database setting, so a test copy's
+  swap never pauses the live site. Short links and LinksPage pages are never paused (W5). If the site is already
+  closed for another reason (for example the setup wizard running steps), the switch refuses.
+- **Late server files.** Server files the live site wrote after the copy was prepared (a new certificate check, a
+  grown `error_log`) are copied in again; ones removed from the live site are removed from the copy; `staged.json`
+  is updated to match.
+- **A fresh `.g2ml-build`** is written into the copy, with `via=install-button`, the commit, version and build.
+  The setup wizard then says "Last installed with the update button".
+- **The swap.** One folder at a time, shared code first and the web folders last: each live folder is renamed into
+  `_upgrade/previous/<old version>-build<N>-<random>/`, then the new one is renamed into its place. The test-copy
+  pass file `.g2ml-static-pass` moves right after the web folders, so it always matches their `.htaccess` files.
+  Server folders at the top (`_auth_keys/`, `_uploads/`, `_logs/`, `.g2ml-channel` and the rest) never move. Every
+  step is recorded first in a journal, `_upgrade/switch.json`.
+- **The self-check.** The live files must match the signed list, `version.php` must say the new version and build,
+  and the carried server files and (on a test copy) the pass file must be right. Then the four key pages are asked
+  for (`https://[test-copy.]go2my.link/`, `g2my.link/`, `lnks.page/` and `admin.go2my.link/setup/`), without
+  following redirects. A page counts as working if it answers 200 with a page, a redirect, 401, 403 or 503
+  (the site is still closed while they are asked). Anything else (a blank page, 404, 500, no answer) fails.
+- **Automatic going back.** If any move fails, or the self-check fails, every move is undone, last first, and the
+  site is exactly as before; the prepared copy stays ready to try again. The reason is kept in
+  `_upgrade/last-attempt.json`.
+- **When it worked.** The site opens again, the prepared copy's record is removed, only **one** previous release
+  is kept in `_upgrade/previous/` (older ones are removed), and `_upgrade/last-switch.json` records what changed.
+- **The escape hatch.** Each switch writes a page with a random name, `recover-<32 letters and digits>.php`, into
+  the new dashboard folder, and shows the administrator its address and a one-time code **once**. Posting the code
+  on that page puts the previous release back, using a copy of the switching code kept in `_upgrade/escape/`
+  (outside the release), so it works even if the new code is broken. It stops working after one hour, removes
+  itself after five wrong codes or once used, and only accepts the code by form (never in the address). It does
+  not change the database.
+- **Going back from the dashboard.** `g2ml_updateRollback()` (for U8's screen) puts the kept previous release
+  back, with the same self-check, if the code on the server is still the one the switch put there. It can be used
+  once; after it, the release that was rolled back is kept until the next switch, but is not offered again.
+- **Needs** what U6 needs, plus curl or `allow_url_fopen` for the self-check pages.
+
+##### If the update button stops part-way
+
+The host can stop a PHP request at any moment. The journal `_upgrade/switch.json` says how far the swap got, and
+**the next request to any page** (or to the setup wizard) finishes the job before anything else: it puts the old
+folders back, or, if the new ones had already passed their self-check, just finishes the tidying. That request
+answers "try again in a moment" (503); the next one is normal. If the `_functions` folder happens to be missing at
+that moment, the copy kept in `_upgrade/escape/` is used.
+
+If the journal cannot be read, nothing is moved. It is renamed to `_upgrade/switch-damaged-<date>-<time>-<code>.json`,
+one line goes in the server's error log, and no new switch or rollback starts until a person has checked the
+folders (as below) and deleted that file.
+
+##### Going back by hand
+
+If a switch went wrong and the escape hatch cannot be used (it expired, or the dashboard folder is not there),
+use SFTP. Nothing here touches the database.
+
+1. Look in `_upgrade/previous/`. There is one folder, named after the version it holds (for example
+   `1.0.0-build72-1a2b3c4d`); its `release.json` says the version and build.
+2. If `_upgrade/switch.json` is there, keep a copy of it to look at, then delete it.
+3. For each item in that folder (`_libraries`, `_schemas`, `_sql`, `_functions`, `_includes`, `assets`,
+   `Lnks.page`, `G2My.Link`, `Go2My.Link`, and `.g2ml-static-pass` and `.g2ml-build` if present): rename the item at
+   the top of the site out of the way (for example add `-broken` to its name), then move the one from
+   `_upgrade/previous/<name>/` to the top of the site. Do not touch `_auth_keys`, `_uploads`, `_logs`, `_backups`,
+   `_sessions` or `.g2ml-channel`.
+4. Delete `_auth_keys/.maintenance` if its reason is `update-switch`, and delete
+   `Go2My.Link/_admin/public_html/recover-*.php` if one is left.
+5. Open the site and the setup wizard to check them, then delete the `-broken` items.
 
 #### ⚙️ The plan engine — how the coming wizard will run the SQL steps (#383, W4)
 
@@ -2802,6 +2883,10 @@ from a fresh look. See owner action **A46** in
 
 🚨 During the old data move, follow [INSTALL.md](INSTALL.md) ("Starting the move
 again") instead: never restore the database once `g2my.link` has switched.
+
+🔀 If the code was installed with the update button, use its escape hatch, or
+"Going back by hand" in the U7 section above, which puts back the release the
+button kept in `_upgrade/previous/`.
 
 1. 🔍 Identify the issue and affected files
 2. 🔄 Revert files via SFTP (restore from `_backups/` or git)

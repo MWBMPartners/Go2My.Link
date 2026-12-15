@@ -82,6 +82,20 @@ if (!in_array($g2mlSetupMethod, array('GET', 'HEAD', 'POST'), true)) // Anything
 // The shared web folder: setup/ -> public_html -> _admin -> Go2My.Link -> web.
 $g2mlWebRoot = dirname(__DIR__, 4); // web/
 
+// An update switch left part-way is put right first, as on every page (#384, U7).
+$g2mlSwitchCore = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'update_switch_core.php'; // The swap's own code.
+
+if (!is_file($g2mlSwitchCore)) // The _functions folder is not in place this moment.
+{
+    $g2mlSwitchCore = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'switch_core.php'; // The copy the swap kept.
+}
+
+if (is_file($g2mlWebRoot . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'switch.json') && is_file($g2mlSwitchCore)) // A swap's journal is there (rare).
+{
+    require_once $g2mlSwitchCore; // Loaded only then.
+    g2ml_switchRecoverForRequest($g2mlWebRoot); // Finished or reversed; this request stops if anything was done.
+}
+
 $g2mlInputFile = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'request_input.php'; // Turns lists sent where text is expected into nothing (#292).
 
 if (file_exists($g2mlInputFile)) // Present.

@@ -211,6 +211,35 @@ if (!defined('G2ML_ROOT'))
     define('G2ML_ROOT', dirname(__DIR__));
 }
 
+// ============================================================================
+// 🩹 Step 2.1: An Update Switch Left Part-Way (#384, U7)
+// ============================================================================
+// If the update button's swap of the site's folders was cut off part-way (the
+// host stopped PHP, the server restarted), the first request afterwards puts
+// the old folders back (or finishes the tidying, when the new ones had already
+// passed their check) before anything else is loaded, then asks the visitor
+// to try again in a moment. Almost always this is one look for one file.
+// update_switch_core.php loads only log_redaction.php beside it, so it works
+// whichever version's folders are in place. If the stop came just as the
+// _functions folder was being swapped, the copy the swap kept in
+// _upgrade/escape/ is used instead.
+// ============================================================================
+
+$g2mlSwitchCore = G2ML_ROOT . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'update_switch_core.php'; // The swap's own code.
+
+if (!is_file($g2mlSwitchCore)) // The _functions folder is not in place this moment.
+{
+    $g2mlSwitchCore = G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'switch_core.php'; // The kept copy.
+}
+
+if (is_file(G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'switch.json') && is_file($g2mlSwitchCore)) // A swap's journal is there (rare).
+{
+    require_once $g2mlSwitchCore; // Loaded only then.
+    g2ml_switchRecoverForRequest(G2ML_ROOT); // Finished or reversed; this request stops if anything was done.
+}
+
+unset($g2mlSwitchCore); // Tidy up.
+
 // Shared directories
 define('G2ML_FUNCTIONS', G2ML_ROOT . DIRECTORY_SEPARATOR . '_functions');
 define('G2ML_INCLUDES',  G2ML_ROOT . DIRECTORY_SEPARATOR . '_includes');

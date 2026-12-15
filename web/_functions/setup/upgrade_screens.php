@@ -99,7 +99,8 @@ function g2ml_upgradeText(string $key, string $english, array $replacements = ar
 
 /**
  * Say which code is on this copy: its version and build number, and, when the
- * GitHub upload left a note, when that upload arrived and from where (W9).
+ * GitHub upload left a note, when that upload arrived and from where (W9), or,
+ * when the update button installed it, when that was (#384 U7).
  *
  * @param  string $copyRoot The copy's top folder.
  * @return string           HTML.
@@ -109,7 +110,11 @@ function g2ml_upgradeCodeArrived(string $copyRoot): string
     $html  = g2ml_upgradeP(g2ml_upgradeText('code_version', 'Code on this copy: version {version}, build {build}.', array('version' => g2ml_currentVersion(), 'build' => (string) g2ml_currentBuild()))); // From the code itself.
     $stamp = g2ml_buildStampRead($copyRoot); // From the upload's note.
 
-    if ($stamp['commit'] !== '' && $stamp['branch'] !== '' && $stamp['uploaded'] !== '') // All three are told.
+    if ($stamp['commit'] !== '' && $stamp['uploaded'] !== '' && $stamp['via'] === 'install-button') // The update button installed it (#384 U7).
+    {
+        $html .= g2ml_upgradeP(g2ml_upgradeText('code_installed', 'Last installed with the update button: {time}, commit {commit}.', array('time' => str_replace(array('T', 'Z'), array(' ', ' UTC'), $stamp['uploaded']), 'commit' => substr($stamp['commit'], 0, 12)))); // Said.
+    }
+    elseif ($stamp['commit'] !== '' && $stamp['branch'] !== '' && $stamp['uploaded'] !== '') // All three are told by the GitHub upload.
     {
         $html .= g2ml_upgradeP(g2ml_upgradeText('code_uploaded', 'Last complete upload from GitHub: {time}, branch {branch}, commit {commit}.', array('time' => str_replace(array('T', 'Z'), array(' ', ' UTC'), $stamp['uploaded']), 'branch' => $stamp['branch'], 'commit' => substr($stamp['commit'], 0, 12)))); // Said.
     }

@@ -483,15 +483,20 @@ function g2ml_releaseMayBeOffered(string $copyChannel, string $version, mixed $b
 /**
  * Read the copy's .g2ml-build file, which the GitHub upload
  * (scripts/sftp-deploy.sh) writes after a complete upload (#383 W9): three
- * lines, "commit=", "branch=" and "uploaded=". Anything that does not have the
- * expected shape is left out, so nothing odd in the file can reach a page.
+ * lines, "commit=", "branch=" and "uploaded=". The update button (#384 U7,
+ * update_switch.php) writes the same three lines and adds "via=install-button"
+ * (and the version and build, which are not read here: version.php says them).
+ * Anything that does not have the expected shape is left out, so nothing odd
+ * in the file can reach a page.
  *
  * @param  string $copyRoot The copy's top folder.
- * @return array<string, string> Keys 'commit', 'branch' and 'uploaded' ('' when not told).
+ * @return array<string, string> Keys 'commit', 'branch', 'uploaded' and 'via'
+ *                               ('' when not told; 'via' is 'install-button'
+ *                               when the update button installed the code).
  */
 function g2ml_buildStampRead(string $copyRoot): array
 {
-    $answer = array('commit' => '', 'branch' => '', 'uploaded' => ''); // Nothing known yet.
+    $answer = array('commit' => '', 'branch' => '', 'uploaded' => '', 'via' => ''); // Nothing known yet.
     $file   = $copyRoot . DIRECTORY_SEPARATOR . '.g2ml-build'; // Where the upload writes it.
 
     if (!is_file($file) || !is_readable($file)) // No file.
@@ -504,6 +509,7 @@ function g2ml_buildStampRead(string $copyRoot): array
         'commit'   => '/^commit=([0-9a-f]{7,40})$/m',
         'branch'   => '/^branch=([A-Za-z0-9._\/-]{1,100})$/m',
         'uploaded' => '/^uploaded=([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$/m',
+        'via'      => '/^via=(install-button)$/m', // Only the one value the update button writes.
     );
 
     foreach ($shapes as $key => $shape) // Each value.

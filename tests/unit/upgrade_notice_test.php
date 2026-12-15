@@ -54,13 +54,19 @@ test('upgrade notice: the upload note is read, and anything odd is left out', fu
     $folder = sys_get_temp_dir() . '/g2ml-un-' . bin2hex(random_bytes(6)); // A folder of its own.
     mkdir($folder, 0700); // Made.
 
-    assert_same(array('commit' => '', 'branch' => '', 'uploaded' => ''), g2ml_buildStampRead($folder)); // No file.
+    assert_same(array('commit' => '', 'branch' => '', 'uploaded' => '', 'via' => ''), g2ml_buildStampRead($folder)); // No file.
 
     file_put_contents($folder . '/.g2ml-build', "commit=0123456789abcdef0123456789abcdef01234567\nbranch=release-candidate\nuploaded=2026-12-15T10:11:12Z\n"); // As the upload writes it.
-    assert_same(array('commit' => '0123456789abcdef0123456789abcdef01234567', 'branch' => 'release-candidate', 'uploaded' => '2026-12-15T10:11:12Z'), g2ml_buildStampRead($folder)); // Read.
+    assert_same(array('commit' => '0123456789abcdef0123456789abcdef01234567', 'branch' => 'release-candidate', 'uploaded' => '2026-12-15T10:11:12Z', 'via' => ''), g2ml_buildStampRead($folder)); // Read.
+
+    file_put_contents($folder . '/.g2ml-build', "commit=0123456789abcdef0123456789abcdef01234567\nbranch=main\nuploaded=2026-12-15T10:11:12Z\nvia=install-button\nversion=1.0.1\nbuild=73\n"); // As the update button writes it (#384 U7).
+    assert_same(array('commit' => '0123456789abcdef0123456789abcdef01234567', 'branch' => 'main', 'uploaded' => '2026-12-15T10:11:12Z', 'via' => 'install-button'), g2ml_buildStampRead($folder)); // Read, with how it arrived.
+
+    file_put_contents($folder . '/.g2ml-build', "via=somewhere-else\n"); // An unknown way.
+    assert_same('', g2ml_buildStampRead($folder)['via'], 'an unknown way of arriving is left out'); // Left out.
 
     file_put_contents($folder . '/.g2ml-build', "commit=unknown\nbranch=<b>x</b>\nuploaded=yesterday\n"); // Odd.
-    assert_same(array('commit' => '', 'branch' => '', 'uploaded' => ''), g2ml_buildStampRead($folder)); // Nothing kept.
+    assert_same(array('commit' => '', 'branch' => '', 'uploaded' => '', 'via' => ''), g2ml_buildStampRead($folder)); // Nothing kept.
 
     unlink($folder . '/.g2ml-build'); // Tidy.
     rmdir($folder); // Tidy.
