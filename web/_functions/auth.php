@@ -783,7 +783,7 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
     {
         $remoteAddress = '0.0.0.0'; // Fall back to the placeholder address.
     }
-    $ipAddress = g2ml_clientIpOrDefault($remoteAddress); // Clean the address for storage.
+    $ipAddress = g2ml_clientIpOrDefault($remoteAddress); // Use the proxy-aware client address; the value given is only a fallback.
 
     // Clear the failed attempts and the lock, and record the time and address of this sign-in.
     dbUpdate(
@@ -2309,7 +2309,7 @@ function _g2ml_sendNewLoginAlert(array $user): void
     {
         $remoteAddress = '0.0.0.0'; // Fall back to the placeholder address.
     }
-    $ipAddress = g2ml_clientIpOrDefault($remoteAddress); // Clean the address for storage.
+    $ipAddress = g2ml_clientIpOrDefault($remoteAddress); // Use the proxy-aware client address; the value given is only a fallback.
     if (isset($_SERVER['HTTP_USER_AGENT'])) // The browser identified itself.
     {
         $userAgent = $_SERVER['HTTP_USER_AGENT']; // Use its description.

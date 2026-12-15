@@ -187,7 +187,7 @@ function g2ml_errorPageText(string $key, string $english, bool $useDatabase): st
             {
                 $translated = $GLOBALS['_g2ml_translations'][$locale][$key]; // Use it.
             }
-            else // Not loaded, so the English text is used by the caller.
+            else // Not loaded, so this function returns the English text.
             {
                 $translated = null; // No translation.
             }

@@ -388,7 +388,7 @@ function g2ml_sessionCookieSecure(string $environment, array $server): bool
         return true;
     }
 
-    // A local address is never marked Secure.
+    // Anything that is neither the live site nor a test copy (local development, for example) is never marked Secure.
     if (!g2ml_isTestEnvironment($environment))
     {
         return false;

@@ -1244,7 +1244,7 @@ function g2ml_afterSaveRedirectAddress(string $method, string $address): string
     // Turn the state into text so it can be kept in the session.
     $encoded = json_encode($state, JSON_INVALID_UTF8_SUBSTITUTE);
 
-    // Text could not be made (for example invalid characters), so there is nothing to keep.
+    // Text could not be made (for example a NAN or INF number, or nesting that is too deep), so there is nothing to keep.
     if ($encoded === false)
     {
         return '';

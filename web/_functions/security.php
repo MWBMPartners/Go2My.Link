@@ -444,7 +444,7 @@ function g2ml_csrfLiveTokens(string $formName, int $now): array
         return [];
     }
 
-    // No stored tokens at all, so none are live.
+    // No tokens are stored for this form name, so none are live.
     if (!isset($_SESSION['_csrf_tokens'][$formName]) || !is_array($_SESSION['_csrf_tokens'][$formName]))
     {
         return [];
@@ -1688,7 +1688,7 @@ function g2ml_browserSeesSameHost(string $sanitisedURL): bool
     // Url::parse() returns null for a bad address. The constructor would throw.
     $parserClass = 'Uri\\WhatWg\\Url';
 
-    // Ask the parser to read the address; it reports a bad address by throwing here.
+    // Ask the parser to read the address; a bad address gives null, and the try is only a safety net.
     try
     {
         $browserUrl = $parserClass::parse($sanitisedURL);
