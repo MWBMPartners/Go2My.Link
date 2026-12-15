@@ -74,7 +74,16 @@
 // ============================================================================
 // Compares the real resolved paths, not just the file names (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -115,6 +124,7 @@ function g2ml_captchaConfigFrom(
         $pairs = ['recaptcha' => $pairs['recaptcha'], 'turnstile' => $pairs['turnstile']]; // Google's first.
     }
 
+    // Go through the providers in order and use the first one that has both of its keys.
     foreach ($pairs as $provider => $pair)
     {
         if ($pair[0] !== '' && $pair[1] !== '')
@@ -127,14 +137,17 @@ function g2ml_captchaConfigFrom(
             ];
         }
 
+        // A provider with only one key filled in is a half-finished setup; remember that.
         if ($pair[0] !== '' || $pair[1] !== '')
         {
             $anyKey = true;
         }
     }
 
+    // Start from "no key at all".
     $state = 'off';
 
+    // Some key was filled in but no provider had both: the setup is incomplete.
     if ($anyKey)
     {
         $state = 'misconfigured';
@@ -279,6 +292,7 @@ function g2ml_captchaAnswerFrom(array $post, string $provider): string
         'recaptcha' => 'g-recaptcha-response',
     ];
 
+    // Use the field only when it exists for this provider and holds a single piece of text.
     if (isset($fields[$provider], $post[$fields[$provider]]) && is_string($post[$fields[$provider]]))
     {
         return $post[$fields[$provider]];
@@ -303,11 +317,13 @@ function g2ml_captchaVerifyAnswer(string $provider, string $answer, string $secr
         'recaptcha' => 'https://www.google.com/recaptcha/api/siteverify',
     ];
 
+    // An unknown provider, or an empty secret key, means the check cannot be made.
     if (!isset($addresses[$provider]) || $secretKey === '')
     {
         return 'unavailable';
     }
 
+    // The visitor sent no answer at all.
     if ($answer === '')
     {
         return 'missing';
@@ -320,28 +336,35 @@ function g2ml_captchaVerifyAnswer(string $provider, string $answer, string $secr
         return 'failed';
     }
 
+    // Send the secret key, the answer and the visitor's address to the provider.
     $reply = g2ml_captchaHttpPost($addresses[$provider], http_build_query([
         'secret'   => $secretKey,
         'response' => $answer,
         'remoteip' => g2ml_getClientIP(),
     ]));
 
+    // No reply at all (no network, or the provider is down): log it and say it is unavailable.
     if ($reply === false)
     {
         g2ml_serverLog('[Go2My.Link] WARNING: CAPTCHA provider could not be reached: ' . $provider);
 
+        // Report that the check could not be made.
         return 'unavailable';
     }
 
+    // Read the provider's reply as JSON.
     $data = json_decode($reply, true);
 
+    // A reply that is not JSON, or has no true or false "success" value, cannot be trusted.
     if (!is_array($data) || !isset($data['success']) || !is_bool($data['success']))
     {
         g2ml_serverLog('[Go2My.Link] WARNING: CAPTCHA provider gave an unreadable reply: ' . $provider);
 
+        // Report that the check could not be made.
         return 'unavailable';
     }
 
+    // The provider says the answer is right.
     if ($data['success'] === true)
     {
         return 'passed';
@@ -351,16 +374,19 @@ function g2ml_captchaVerifyAnswer(string $provider, string $answer, string $secr
     // answer.
     $reasons = [];
 
+    // Take the provider's list of reasons when it sent one; otherwise there are none.
     if (isset($data['error-codes']) && is_array($data['error-codes']))
     {
         $reasons = $data['error-codes'];
     }
 
+    // The provider refused our own secret key: that is our fault, not the visitor's, so log it as an error.
     if (in_array('missing-input-secret', $reasons, true) || in_array('invalid-input-secret', $reasons, true))
     {
         $title  = 'CAPTCHA secret key refused by the provider';
         $detail = $provider . ' did not accept the configured secret key. Every form with a CAPTCHA is being refused.';
 
+        // Use the error log when it is loaded; otherwise write to the server's log.
         if (function_exists('g2ml_logError'))
         {
             g2ml_logError('error', null, $title, $detail);
@@ -370,9 +396,11 @@ function g2ml_captchaVerifyAnswer(string $provider, string $answer, string $secr
             g2ml_serverLog('[Go2My.Link] ERROR: ' . $title . ': ' . $detail);
         }
 
+        // Report that the check could not be made.
         return 'unavailable';
     }
 
+    // Log the provider's reasons for refusing the answer.
     if (count($reasons) > 0)
     {
         g2ml_serverLog('[Go2My.Link] CAPTCHA refused by ' . $provider . ': ' . json_encode($reasons));
@@ -394,6 +422,7 @@ function g2ml_captchaCheck(array $post): string
 {
     $config = g2ml_captchaConfig();
 
+    // No keys at all: the check is switched off, so forms may go ahead.
     if ($config['state'] === 'off')
     {
         return 'not_configured';
@@ -407,13 +436,16 @@ function g2ml_captchaCheck(array $post): string
         return 'unavailable'; // Refused: try again in a few minutes.
     }
 
+    // Some keys are filled in but no provider has both: refuse the form.
     if ($config['state'] !== 'ready')
     {
         g2ml_serverLog('[Go2My.Link] ERROR: CAPTCHA keys are incomplete (a provider needs both its site key and its secret key). Forms are being refused.');
 
+        // Report that the check could not be made.
         return 'unavailable';
     }
 
+    // Find the answer in the submitted fields.
     $answer = g2ml_captchaAnswerFrom($post, $config['provider']);
 
     return g2ml_captchaVerifyAnswer($config['provider'], $answer, $config['secretKey']);
@@ -464,6 +496,7 @@ function g2ml_captchaProviderSources(string $provider): array
         ];
     }
 
+    // Google's box needs scripts and frames from its own hosts and a call back to it.
     if ($provider === 'recaptcha')
     {
         return [
@@ -492,11 +525,14 @@ function g2ml_captchaContentSecurityPolicy(string $provider): string
             $policy[$directive] = "'self'";
         }
 
+        // Add the provider's addresses after the existing ones for that directive.
         $policy[$directive] .= ' ' . implode(' ', $sources);
     }
 
+    // Build the header text from the directive names and their sources.
     $parts = [];
 
+    // Write each directive as its name followed by its sources.
     foreach ($policy as $directive => $sources)
     {
         $parts[] = $directive . ' ' . $sources;
@@ -520,11 +556,13 @@ function g2ml_captchaPrepareWidget(): array
 {
     $config = g2ml_captchaConfig();
 
+    // Without a working setup there is no box to show.
     if ($config['state'] !== 'ready')
     {
         return ['type' => 'none', 'siteKey' => ''];
     }
 
+    // Once the page has been sent a header can no longer be set, so log that instead.
     if (headers_sent())
     {
         g2ml_serverLog('[Go2My.Link] ERROR: too late to send the CAPTCHA security policy; the box may be blocked.');

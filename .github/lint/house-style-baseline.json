@@ -2,7 +2,7 @@
     "note": "House-style problems still allowed, per file and kind (D-053). This list may only shrink. #336 brings it to empty, then this file and scripts/ci-house-style.php are deleted. Lower it with: php scripts/ci-house-style.php --write-baseline",
     "rulesVersion": 2,
     "rulesNote": "Version 2: inline HTML is split per line, so each block of a page template is its own group; groups of declare/use/require, a lone final return and lone closers are exempt; scripts/ is scanned; anonymous class members are not statements. Version 1 was the first set of comment rules (#336 P0).",
-    "total": 15753,
+    "total": 15308,
     "files": {
         "tests/bootstrap.php": {
             "HouseStyle.Comments.GroupComment.Missing": 22
@@ -1085,35 +1085,11 @@
         "web/Lnks.page/public_html_landing/index.php": {
             "HouseStyle.Comments.GroupComment.Missing": 1
         },
-        "web/_functions/captcha.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 29,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
         "web/_functions/display.php": {
             "HouseStyle.Comments.GroupComment.Missing": 3
         },
         "web/_functions/effective_role.php": {
             "HouseStyle.Comments.GroupComment.Missing": 1
-        },
-        "web/_functions/email.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 15,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/_functions/form_rate_limit.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 31,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/_functions/geolocation.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 32,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/_functions/html_sanitiser.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 66,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
-        },
-        "web/_functions/linkspage_manage.php": {
-            "HouseStyle.Comments.GroupComment.Missing": 266,
-            "HouseStyle.Shorthand.NoShorthand.Coalesce": 1
         },
         "web/_functions/log_redaction.php": {
             "HouseStyle.Comments.GroupComment.Missing": 30,

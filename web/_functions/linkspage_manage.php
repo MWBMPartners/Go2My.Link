@@ -270,7 +270,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -457,16 +466,19 @@ function g2ml_linkspageManageIsValidSlug(string $slug): bool
         return false;
     }
 
+    // Only letters, digits, hyphens and underscores, 1 to 100 characters long.
     if (preg_match('/^[A-Za-z0-9_-]{1,100}$/', $slug) !== 1)
     {
         return false;
     }
 
+    // A leading underscore is reserved for internal folders.
     if (str_starts_with($slug, '_'))
     {
         return false;
     }
 
+    // A reserved word is never allowed.
     if (in_array(strtolower($slug), G2ML_LINKSPAGE_RESERVED_SLUGS, true))
     {
         return false;
@@ -491,8 +503,10 @@ function g2ml_linkspageManageValidateHexColour(?string $colour): string|false
         return false;
     }
 
+    // Remove spaces from around the colour.
     $trimmed = trim($colour);
 
+    // Only #RGB to #RRGGBB style values pass.
     if (preg_match('/^#[0-9A-Fa-f]{3,6}$/', $trimmed) !== 1)
     {
         return false;
@@ -519,18 +533,22 @@ function g2ml_linkspageManageValidateFontFamily(?string $fontFamily): string|fal
         return false;
     }
 
+    // Remove spaces from around the value.
     $trimmed = trim($fontFamily);
 
+    // An empty value is not a font family.
     if ($trimmed === '')
     {
         return false;
     }
 
+    // More than 100 characters is too long.
     if (strlen($trimmed) > 100)
     {
         return false;
     }
 
+    // Only letters, digits, spaces, commas, hyphens and quotes pass.
     if (preg_match('/^[A-Za-z0-9 ,\'"\-]+$/', $trimmed) !== 1)
     {
         return false;
@@ -558,6 +576,7 @@ function g2ml_linkspageManageValidateSocialLinks(array $rawSocialLinks): array
 {
     $validated = [];
 
+    // Look at each allowed social network in turn.
     foreach (G2ML_LINKSPAGE_MANAGE_SOCIAL_NETWORKS as $networkKey => $networkLabel)
     {
         if (!isset($rawSocialLinks[$networkKey]) || !is_string($rawSocialLinks[$networkKey]))
@@ -565,15 +584,19 @@ function g2ml_linkspageManageValidateSocialLinks(array $rawSocialLinks): array
             continue;
         }
 
+        // Remove spaces from around what was typed.
         $rawValue = trim($rawSocialLinks[$networkKey]);
 
+        // A blank value means the network is simply not set.
         if ($rawValue === '')
         {
             continue;
         }
 
+        // Check that it is a web address with an allowed scheme.
         $sanitisedURL = g2ml_sanitiseURL($rawValue);
 
+        // A refused address, or one that came back empty, is dropped.
         if ($sanitisedURL === false || $sanitisedURL === '')
         {
             continue;
@@ -587,6 +610,7 @@ function g2ml_linkspageManageValidateSocialLinks(array $rawSocialLinks): array
             continue;
         }
 
+        // Keep the cleaned address for this network.
         $validated[$networkKey] = $sanitisedURL;
     }
 
@@ -628,6 +652,7 @@ function g2ml_linkspageManageListSystemTemplates(): array
         return $rows; // This copy's designs.
     }
 
+    // Read every active system template, in the display order.
     $rows = dbSelect(
         "SELECT templateUID, templateName, templateDescription, templateHTML, templateCSS, templateThumbnail
          FROM tblLinksPageTemplates
@@ -635,6 +660,7 @@ function g2ml_linkspageManageListSystemTemplates(): array
          ORDER BY sortOrder ASC, templateUID ASC"
     );
 
+    // The query failed (database failure): show no templates.
     if ($rows === false)
     {
         return [];
@@ -673,12 +699,14 @@ function g2ml_linkspageManageIsValidSystemTemplate(int $templateUID): bool
         return true; // Both offer it.
     }
 
+    // Look for an active system template with this number.
     $row = dbSelectOne(
         "SELECT templateUID FROM tblLinksPageTemplates WHERE templateUID = ? AND isSystem = 1 AND isActive = 1 LIMIT 1",
         'i',
         [$templateUID]
     );
 
+    // No such template, or the query failed: the number is not valid.
     if ($row === null || $row === false)
     {
         return false;
@@ -705,6 +733,7 @@ function g2ml_linkspageManageBuildTemplatePreviewSampleModel(array $templateRow)
 {
     $sampleTemplateUID = null;
 
+    // Take the template's number from the row when it has one.
     if (isset($templateRow['templateUID']))
     {
         $sampleTemplateUID = (int) $templateRow['templateUID'];
@@ -785,11 +814,13 @@ function g2ml_linkspageManageRenderTemplateCardThumbnail(array $templateRow): st
 {
     $templateHTMLValue = '';
 
+    // Use the template's HTML when it is text.
     if (isset($templateRow['templateHTML']) && is_string($templateRow['templateHTML']))
     {
         $templateHTMLValue = trim($templateRow['templateHTML']);
     }
 
+    // With some HTML and the page renderer loaded, show a live preview.
     if ($templateHTMLValue !== '' && function_exists('g2ml_renderLinksPage'))
     {
         $sampleModel = g2ml_linkspageManageBuildTemplatePreviewSampleModel($templateRow);
@@ -801,6 +832,7 @@ function g2ml_linkspageManageRenderTemplateCardThumbnail(array $templateRow): st
         // renderer's own escaping of the sample data inside the document.
         $safeSrcDoc = htmlspecialchars($renderedHTML, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
+        // Embed the rendered sample page in a sandboxed frame.
         return '<span class="lp-picker-thumb lp-picker-thumb-live">'
             . '<iframe class="lp-picker-thumb-iframe" srcdoc="' . $safeSrcDoc . '" '
             . 'tabindex="-1" aria-hidden="true" loading="lazy" scrolling="no" sandbox="" '
@@ -808,13 +840,16 @@ function g2ml_linkspageManageRenderTemplateCardThumbnail(array $templateRow): st
             . '</span>';
     }
 
+    // No usable HTML: fall back to the stored thumbnail image.
     $templateThumbnailValue = '';
 
+    // Use the thumbnail path when it is text.
     if (isset($templateRow['templateThumbnail']) && is_string($templateRow['templateThumbnail']))
     {
         $templateThumbnailValue = trim($templateRow['templateThumbnail']);
     }
 
+    // With a thumbnail path, show that image.
     if ($templateThumbnailValue !== '')
     {
         return '<span class="lp-picker-thumb lp-picker-thumb-static">'
@@ -849,6 +884,7 @@ function g2ml_linkspageManageListPagesForUser(int $userUID): array
         [$userUID]
     );
 
+    // The query failed (database failure): show no pages.
     if ($rows === false)
     {
         return [];
@@ -881,6 +917,7 @@ function g2ml_linkspageManageGetPageForOwner(int $pageUID, int $userUID): ?array
         [$pageUID, $userUID]
     );
 
+    // Not found for this owner, or the query failed: give back nothing.
     if ($row === null || $row === false)
     {
         return null;
@@ -904,6 +941,7 @@ function g2ml_linkspageManageCountActivePagesForUser(int $userUID): int
         [$userUID]
     );
 
+    // No row, or the query failed: count none.
     if ($row === null || $row === false)
     {
         return 0;
@@ -933,6 +971,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
 {
     $slugRaw = '';
 
+    // Take the slug from the form, trimmed, when it is text.
     if (isset($input['slug']) && is_string($input['slug']))
     {
         $slugRaw = trim($input['slug']);
@@ -970,6 +1009,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             $slugReservedError = 'That slug is reserved. Please choose a different one.';
         }
 
+        // Refuse: a reserved slug, with an error code the form understands.
         return [
             'ok'        => false,
             'error'     => $slugReservedError,
@@ -977,6 +1017,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         ];
     }
 
+    // The slug must have an allowed shape and not be reserved.
     if (!g2ml_linkspageManageIsValidSlug($slugRaw))
     {
         if (function_exists('__'))
@@ -988,6 +1029,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             $slugInvalidError = 'Please enter a URL slug using only letters, numbers, hyphens, and underscores (1-100 characters).';
         }
 
+        // Refuse: the slug is not valid.
         return [
             'ok'        => false,
             'error'     => $slugInvalidError,
@@ -995,13 +1037,16 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         ];
     }
 
+    // Take the page title from the form, cleaned and trimmed, when it is text.
     $pageTitleRaw = '';
 
+    // Take the title when it is text.
     if (isset($input['pageTitle']) && is_string($input['pageTitle']))
     {
         $pageTitleRaw = trim(g2ml_sanitiseInput($input['pageTitle']));
     }
 
+    // A page title is required.
     if ($pageTitleRaw === '')
     {
         if (function_exists('__'))
@@ -1013,6 +1058,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             $pageTitleRequiredError = 'Please enter a page title.';
         }
 
+        // Refuse: no title was given.
         return [
             'ok'        => false,
             'error'     => $pageTitleRequiredError,
@@ -1020,6 +1066,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         ];
     }
 
+    // A title over 255 characters is refused.
     if (mb_strlen($pageTitleRaw) > 255)
     {
         if (function_exists('__'))
@@ -1031,6 +1078,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             $pageTitleTooLongError = 'Page title must be 255 characters or fewer.';
         }
 
+        // Refuse: the title is too long.
         return [
             'ok'        => false,
             'error'     => $pageTitleTooLongError,
@@ -1038,13 +1086,16 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         ];
     }
 
+    // Take the description from the form, cleaned and trimmed, when it is text.
     $pageDescriptionRaw = '';
 
+    // Take the description when it is text.
     if (isset($input['pageDescription']) && is_string($input['pageDescription']))
     {
         $pageDescriptionRaw = trim(g2ml_sanitiseInput($input['pageDescription']));
     }
 
+    // A description over the length limit is refused.
     if (mb_strlen($pageDescriptionRaw) > G2ML_LINKSPAGE_MANAGE_DESCRIPTION_MAX_LENGTH)
     {
         if (function_exists('__'))
@@ -1056,6 +1107,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             $pageDescriptionTooLongError = 'Page description must be ' . G2ML_LINKSPAGE_MANAGE_DESCRIPTION_MAX_LENGTH . ' characters or fewer.';
         }
 
+        // Refuse: the description is too long.
         return [
             'ok'        => false,
             'error'     => $pageDescriptionTooLongError,
@@ -1063,6 +1115,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         ];
     }
 
+    // An empty description is stored as no value.
     if ($pageDescriptionRaw === '')
     {
         $pageDescriptionValue = null;
@@ -1072,13 +1125,16 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         $pageDescriptionValue = $pageDescriptionRaw;
     }
 
+    // Take the avatar address from the form, trimmed, when it is text.
     $avatarRaw = '';
 
+    // Take the avatar address when it is text.
     if (isset($input['avatarPath']) && is_string($input['avatarPath']))
     {
         $avatarRaw = trim($input['avatarPath']);
     }
 
+    // An empty avatar address is stored as no value.
     if ($avatarRaw === '')
     {
         $avatarValue = null;
@@ -1106,6 +1162,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         $avatarScheme  = false;
         $avatarProblem = null;
 
+        // Read the scheme and run the stricter link check, but only when the address was accepted.
         if ($sanitisedAvatar !== false)
         {
             $avatarScheme = strtolower((string) parse_url($sanitisedAvatar, PHP_URL_SCHEME));
@@ -1115,6 +1172,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             $avatarProblem = g2ml_destinationProblem($sanitisedAvatar);
         }
 
+        // Refuse an avatar that failed the checks, is over 500 characters, is not https, or has a link problem.
         if ($sanitisedAvatar === false || mb_strlen($sanitisedAvatar) > 500 || $avatarScheme !== 'https' || $avatarProblem !== null)
         {
             if (function_exists('__'))
@@ -1126,6 +1184,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
                 $avatarInvalidError = 'The avatar must be a valid https:// image URL.';
             }
 
+            // Refuse: the avatar address is not acceptable.
             return [
                 'ok'        => false,
                 'error'     => $avatarInvalidError,
@@ -1133,15 +1192,19 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             ];
         }
 
+        // Keep the cleaned avatar address.
         $avatarValue = $sanitisedAvatar;
     }
 
+    // Start with no template chosen.
     $templateUIDValue = null;
 
+    // A template number was sent, so it must be one of the active system templates.
     if (isset($input['templateUID']) && is_string($input['templateUID']) && trim($input['templateUID']) !== '')
     {
         $templateUIDCandidate = (int) trim($input['templateUID']);
 
+        // Refuse a number that is not an active system template.
         if (!g2ml_linkspageManageIsValidSystemTemplate($templateUIDCandidate))
         {
             if (function_exists('__'))
@@ -1155,6 +1218,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
 
             $templateInvalidError .= g2ml_testCopyLiveNote('design'); // A test copy says when live refused (D-086).
 
+            // Refuse: the template is not valid.
             return [
                 'ok'        => false,
                 'error'     => $templateInvalidError,
@@ -1162,16 +1226,20 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             ];
         }
 
+        // Keep the chosen template number.
         $templateUIDValue = $templateUIDCandidate;
     }
 
+    // Take the theme colour from the form, trimmed, when it is text.
     $themeColourRaw = '';
 
+    // Take the colour when it is text.
     if (isset($input['themeColour']) && is_string($input['themeColour']))
     {
         $themeColourRaw = trim($input['themeColour']);
     }
 
+    // An empty theme colour is stored as no value.
     if ($themeColourRaw === '')
     {
         $themeColourValue = null;
@@ -1180,6 +1248,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
     {
         $validatedThemeColour = g2ml_linkspageManageValidateHexColour($themeColourRaw);
 
+        // Refuse a theme colour that is not a hex value.
         if ($validatedThemeColour === false)
         {
             if (function_exists('__'))
@@ -1191,6 +1260,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
                 $themeColourInvalidError = 'Theme colour must be a hex value like #1E88E5.';
             }
 
+            // Refuse: the theme colour is not valid.
             return [
                 'ok'        => false,
                 'error'     => $themeColourInvalidError,
@@ -1198,16 +1268,20 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             ];
         }
 
+        // Keep the validated theme colour.
         $themeColourValue = $validatedThemeColour;
     }
 
+    // Take the background colour from the form, trimmed, when it is text.
     $backgroundColourRaw = '';
 
+    // Take the colour when it is text.
     if (isset($input['backgroundColour']) && is_string($input['backgroundColour']))
     {
         $backgroundColourRaw = trim($input['backgroundColour']);
     }
 
+    // An empty background colour is stored as no value.
     if ($backgroundColourRaw === '')
     {
         $backgroundColourValue = null;
@@ -1216,6 +1290,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
     {
         $validatedBackgroundColour = g2ml_linkspageManageValidateHexColour($backgroundColourRaw);
 
+        // Refuse a background colour that is not a hex value.
         if ($validatedBackgroundColour === false)
         {
             if (function_exists('__'))
@@ -1227,6 +1302,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
                 $backgroundColourInvalidError = 'Background colour must be a hex value like #FFFFFF.';
             }
 
+            // Refuse: the background colour is not valid.
             return [
                 'ok'        => false,
                 'error'     => $backgroundColourInvalidError,
@@ -1234,16 +1310,20 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             ];
         }
 
+        // Keep the validated background colour.
         $backgroundColourValue = $validatedBackgroundColour;
     }
 
+    // Take the font family from the form, trimmed, when it is text.
     $fontFamilyRaw = '';
 
+    // Take the font family when it is text.
     if (isset($input['fontFamily']) && is_string($input['fontFamily']))
     {
         $fontFamilyRaw = trim($input['fontFamily']);
     }
 
+    // An empty font family is stored as no value.
     if ($fontFamilyRaw === '')
     {
         $fontFamilyValue = null;
@@ -1252,6 +1332,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
     {
         $validatedFontFamily = g2ml_linkspageManageValidateFontFamily($fontFamilyRaw);
 
+        // Refuse a font family with characters that are not allowed.
         if ($validatedFontFamily === false)
         {
             if (function_exists('__'))
@@ -1263,6 +1344,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
                 $fontFamilyInvalidError = 'Font family may only contain letters, numbers, spaces, commas, hyphens, and quotes.';
             }
 
+            // Refuse: the font family is not valid.
             return [
                 'ok'        => false,
                 'error'     => $fontFamilyInvalidError,
@@ -1270,9 +1352,11 @@ function _g2ml_linkspageManageValidateFields(array $input): array
             ];
         }
 
+        // Keep the validated font family.
         $fontFamilyValue = $validatedFontFamily;
     }
 
+    // Social icons are shown only when the form sent exactly true.
     if (isset($input['showSocialIcons']) && $input['showSocialIcons'] === true)
     {
         $showSocialIconsValue = 1;
@@ -1282,15 +1366,19 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         $showSocialIconsValue = 0;
     }
 
+    // Take the social links from the form when they are a list.
     $rawSocialLinksInput = [];
 
+    // Take the list when there is one.
     if (isset($input['socialLinks']) && is_array($input['socialLinks']))
     {
         $rawSocialLinksInput = $input['socialLinks'];
     }
 
+    // Keep only the allowed networks with acceptable addresses.
     $validatedSocialLinks = g2ml_linkspageManageValidateSocialLinks($rawSocialLinksInput);
 
+    // No social links left means none are stored.
     if (count($validatedSocialLinks) === 0)
     {
         $socialLinksValue = null;
@@ -1306,6 +1394,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         {
             g2ml_serverLog('[Go2My.Link] WARNING: LinksPage social links could not be written as JSON (' . json_last_error_msg() . '); the page was not saved.');
 
+            // Choose the message to show for the refusal.
             if (function_exists('__'))
             {
                 $socialLinksInvalidError = __('linkspage.error.url_invalid');
@@ -1315,6 +1404,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
                 $socialLinksInvalidError = 'Please enter a valid http:// or https:// URL.';
             }
 
+            // Refuse: the social links could not be saved.
             return [
                 'ok'        => false,
                 'error'     => $socialLinksInvalidError,
@@ -1323,6 +1413,7 @@ function _g2ml_linkspageManageValidateFields(array $input): array
         }
     }
 
+    // The page is published only when the form sent exactly true.
     if (isset($input['isPublished']) && $input['isPublished'] === true)
     {
         $isPublishedValue = 1;
@@ -1367,6 +1458,7 @@ function g2ml_linkspageManageCreatePage(int $userUID, string $orgHandle, array $
 {
     $validation = _g2ml_linkspageManageValidateFields($input);
 
+    // The first problem found is passed straight back to the caller.
     if ($validation['ok'] === false)
     {
         return [
@@ -1377,6 +1469,7 @@ function g2ml_linkspageManageCreatePage(int $userUID, string $orgHandle, array $
         ];
     }
 
+    // Count the user's active pages and ask whether one more is allowed by the plan.
     $currentPageCount = g2ml_linkspageManageCountActivePagesForUser($userUID);
     $limitCheck        = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCount);
 
@@ -1409,6 +1502,7 @@ function g2ml_linkspageManageCreatePage(int $userUID, string $orgHandle, array $
 
         $limitMessage .= g2ml_testCopyLiveNote('maxLinksPages'); // A test copy says when live refused (D-086).
 
+        // Refuse: the plan's page limit is reached.
         return [
             'success'   => false,
             'pageUID'   => null,
@@ -1417,6 +1511,7 @@ function g2ml_linkspageManageCreatePage(int $userUID, string $orgHandle, array $
         ];
     }
 
+    // The checked and cleaned values.
     $fields = $validation['fields'];
 
     // 🐛 Bind-type mapping, one letter per value IN THE SAME ORDER as the
@@ -1471,6 +1566,7 @@ function g2ml_linkspageManageCreatePage(int $userUID, string $orgHandle, array $
         ]
     );
 
+    // The insert failed (database failure): work out why.
     if ($insertedPageUID === false)
     {
         if (function_exists('dbLastErrno') && dbLastErrno() === 1062)
@@ -1484,6 +1580,7 @@ function g2ml_linkspageManageCreatePage(int $userUID, string $orgHandle, array $
                 $slugTakenError = 'That URL slug is already taken. Please choose a different one.';
             }
 
+            // Refuse: another page already uses this slug.
             return [
                 'success'   => false,
                 'pageUID'   => null,
@@ -1492,6 +1589,7 @@ function g2ml_linkspageManageCreatePage(int $userUID, string $orgHandle, array $
             ];
         }
 
+        // Choose the message for a failure we cannot explain better.
         if (function_exists('__'))
         {
             $createFailedError = __('linkspage.error.create_failed');
@@ -1501,6 +1599,7 @@ function g2ml_linkspageManageCreatePage(int $userUID, string $orgHandle, array $
             $createFailedError = 'Could not create the LinksPage. Please try again.';
         }
 
+        // Refuse: the page could not be created.
         return [
             'success'   => false,
             'pageUID'   => null,
@@ -1509,6 +1608,7 @@ function g2ml_linkspageManageCreatePage(int $userUID, string $orgHandle, array $
         ];
     }
 
+    // Record the creation in the activity log when logging is loaded.
     if (function_exists('logActivity'))
     {
         logActivity('create_linkspage', 'success', 200, [
@@ -1539,6 +1639,7 @@ function g2ml_linkspageManageUpdatePage(int $userUID, int $pageUID, array $input
 {
     $existingPage = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
 
+    // The page does not exist or does not belong to this user.
     if ($existingPage === null)
     {
         if (function_exists('__'))
@@ -1550,6 +1651,7 @@ function g2ml_linkspageManageUpdatePage(int $userUID, int $pageUID, array $input
             $pageNotFoundEditError = 'LinksPage not found, or you do not have permission to edit it.';
         }
 
+        // Refuse: nothing to edit.
         return [
             'success'   => false,
             'error'     => $pageNotFoundEditError,
@@ -1557,8 +1659,10 @@ function g2ml_linkspageManageUpdatePage(int $userUID, int $pageUID, array $input
         ];
     }
 
+    // Check and clean the submitted fields.
     $validation = _g2ml_linkspageManageValidateFields($input);
 
+    // The first problem found is passed straight back to the caller.
     if ($validation['ok'] === false)
     {
         return [
@@ -1568,6 +1672,7 @@ function g2ml_linkspageManageUpdatePage(int $userUID, int $pageUID, array $input
         ];
     }
 
+    // The checked and cleaned values.
     $fields = $validation['fields'];
 
     // 🔒 Ownership enforced again on the UPDATE itself (defence in depth,
@@ -1616,6 +1721,7 @@ function g2ml_linkspageManageUpdatePage(int $userUID, int $pageUID, array $input
         ]
     );
 
+    // The update failed (database failure): work out why.
     if ($affectedRows === false)
     {
         if (function_exists('dbLastErrno') && dbLastErrno() === 1062)
@@ -1629,6 +1735,7 @@ function g2ml_linkspageManageUpdatePage(int $userUID, int $pageUID, array $input
                 $slugTakenError = 'That URL slug is already taken. Please choose a different one.';
             }
 
+            // Refuse: another page already uses this slug.
             return [
                 'success'   => false,
                 'error'     => $slugTakenError,
@@ -1636,6 +1743,7 @@ function g2ml_linkspageManageUpdatePage(int $userUID, int $pageUID, array $input
             ];
         }
 
+        // Choose the message for a failure we cannot explain better.
         if (function_exists('__'))
         {
             $updateFailedError = __('linkspage.error.update_failed');
@@ -1645,6 +1753,7 @@ function g2ml_linkspageManageUpdatePage(int $userUID, int $pageUID, array $input
             $updateFailedError = 'Could not update the LinksPage. Please try again.';
         }
 
+        // Refuse: the page could not be updated.
         return [
             'success'   => false,
             'error'     => $updateFailedError,
@@ -1652,6 +1761,7 @@ function g2ml_linkspageManageUpdatePage(int $userUID, int $pageUID, array $input
         ];
     }
 
+    // Record the change in the activity log when logging is loaded.
     if (function_exists('logActivity'))
     {
         logActivity('update_linkspage', 'success', 200, [
@@ -1694,6 +1804,7 @@ function g2ml_linkspageManageSetPublished(int $userUID, int $pageUID, bool $isPu
     // reliably answer.
     $existingPage = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
 
+    // The page does not exist or does not belong to this user.
     if ($existingPage === null)
     {
         if (function_exists('__'))
@@ -1705,12 +1816,14 @@ function g2ml_linkspageManageSetPublished(int $userUID, int $pageUID, bool $isPu
             $pageNotFoundEditError = 'LinksPage not found, or you do not have permission to edit it.';
         }
 
+        // Refuse: nothing to publish or unpublish.
         return [
             'success' => false,
             'error'   => $pageNotFoundEditError,
         ];
     }
 
+    // Turn the wanted state into 1 or 0 for the database.
     if ($isPublished === true)
     {
         $publishedValue = 1;
@@ -1720,6 +1833,7 @@ function g2ml_linkspageManageSetPublished(int $userUID, int $pageUID, bool $isPu
         $publishedValue = 0;
     }
 
+    // Write the new state, limited to this user's own page.
     $affectedRows = dbUpdate(
         "UPDATE tblLinksPages SET isPublished = ? WHERE pageUID = ? AND userUID = ?",
         'iii',
@@ -1741,12 +1855,14 @@ function g2ml_linkspageManageSetPublished(int $userUID, int $pageUID, bool $isPu
             $updateFailedError = 'Could not update the LinksPage. Please try again.';
         }
 
+        // Refuse: the page could not be updated.
         return [
             'success' => false,
             'error'   => $updateFailedError,
         ];
     }
 
+    // Record the change in the activity log when logging is loaded.
     if (function_exists('logActivity'))
     {
         logActivity('toggle_linkspage_published', 'success', 200, [
@@ -1777,6 +1893,7 @@ function g2ml_linkspageManageDeletePage(int $userUID, int $pageUID): array
         [$pageUID, $userUID]
     );
 
+    // The delete failed (database failure), or no row was removed (no such page for this user).
     if ($deletedRows === false || $deletedRows === 0)
     {
         if (function_exists('__'))
@@ -1788,12 +1905,14 @@ function g2ml_linkspageManageDeletePage(int $userUID, int $pageUID): array
             $pageNotFoundDeleteError = 'LinksPage not found, or you do not have permission to delete it.';
         }
 
+        // Refuse: nothing was deleted.
         return [
             'success' => false,
             'error'   => $pageNotFoundDeleteError,
         ];
     }
 
+    // Record the deletion in the activity log when logging is loaded.
     if (function_exists('logActivity'))
     {
         logActivity('delete_linkspage', 'success', 200, [
@@ -1834,6 +1953,7 @@ function g2ml_linkspageManageListItemsForPage(int $pageUID, int $userUID): array
         [$pageUID, $userUID]
     );
 
+    // The query failed (database failure): show no items.
     if ($rows === false)
     {
         return [];
@@ -1862,6 +1982,7 @@ function g2ml_linkspageManageGetItemForOwner(int $itemUID, int $userUID): ?array
         [$itemUID, $userUID]
     );
 
+    // Not found for this owner, or the query failed: give back nothing.
     if ($row === null || $row === false)
     {
         return null;
@@ -1893,6 +2014,7 @@ function g2ml_linkspageManageListShortURLsForUser(int $userUID): array
         [$userUID]
     );
 
+    // The query failed (database failure): offer no short URLs.
     if ($rows === false)
     {
         return [];
@@ -1933,11 +2055,13 @@ function _g2ml_linkspageManageResolveRequiresAgeGate(bool $ownerRequestedGate, ?
 {
     $autoDetectedAdultDomain = false;
 
+    // Ask the adult-site list, when it is loaded.
     if (function_exists('g2ml_isAdultDomain'))
     {
         $autoDetectedAdultDomain = g2ml_isAdultDomain($resolvedURL);
     }
 
+    // Gate the link when the owner asked for it or the site is on the list.
     if ($ownerRequestedGate === true || $autoDetectedAdultDomain === true)
     {
         return 1;
@@ -1976,6 +2100,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
 {
     $ownedPage = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
 
+    // The page does not exist or does not belong to this user.
     if ($ownedPage === null)
     {
         if (function_exists('__'))
@@ -1987,6 +2112,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             $pageNotFoundEditError = 'LinksPage not found, or you do not have permission to edit it.';
         }
 
+        // Refuse: nothing to add to.
         return [
             'success' => false,
             'itemUID' => null,
@@ -2005,13 +2131,16 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
         [$pageUID]
     );
 
+    // Start with no items counted.
     $currentItemCount = 0;
 
+    // Use the count when the query gave a row with a count.
     if ($currentItemCountRow !== null && $currentItemCountRow !== false && isset($currentItemCountRow['itemCount']))
     {
         $currentItemCount = (int) $currentItemCountRow['itemCount'];
     }
 
+    // A page that already has the most items allowed refuses another.
     if ($currentItemCount >= G2ML_LINKSPAGE_MAX_ITEMS_PER_PAGE)
     {
         if (function_exists('__'))
@@ -2023,6 +2152,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             $itemsMaxError = 'This page already has the maximum of ' . G2ML_LINKSPAGE_MAX_ITEMS_PER_PAGE . ' links.';
         }
 
+        // Refuse: the page is full.
         return [
             'success' => false,
             'itemUID' => null,
@@ -2030,25 +2160,31 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
         ];
     }
 
+    // Take the link source from the form when it is text.
     $source = '';
 
+    // Take the source when it is text.
     if (isset($input['source']) && is_string($input['source']))
     {
         $source = $input['source'];
     }
 
+    // The short URL number and the address the item will point to, filled in below.
     $resolvedURLUID = null;
     $resolvedItemURL = null;
 
+    // The item comes from one of the user's own short URLs.
     if ($source === 'shorturl')
     {
         $urlUIDCandidate = 0;
 
+        // Take the number from the form when it was sent.
         if (isset($input['urlUID']))
         {
             $urlUIDCandidate = (int) $input['urlUID'];
         }
 
+        // A number of zero or less means no short URL was chosen.
         if ($urlUIDCandidate <= 0)
         {
             if (function_exists('__'))
@@ -2060,6 +2196,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
                 $shortURLRequiredError = 'Please choose one of your short URLs.';
             }
 
+            // Refuse: no short URL was chosen.
             return [
                 'success' => false,
                 'itemUID' => null,
@@ -2075,6 +2212,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             [$urlUIDCandidate, $userUID]
         );
 
+        // No such active short URL for this user, or the query failed: refuse.
         if ($ownedShortURL === null || $ownedShortURL === false)
         {
             if (function_exists('__'))
@@ -2086,6 +2224,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
                 $shortURLNotFoundError = 'That short URL was not found, or you do not have permission to use it.';
             }
 
+            // Refuse: the short URL was not found.
             return [
                 'success' => false,
                 'itemUID' => null,
@@ -2093,13 +2232,16 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             ];
         }
 
+        // The address of the short link's site, for the default domain.
         $shortDomain = 'g2my.link';
 
+        // Use the organisation's own default short domain when that lookup is loaded.
         if (function_exists('getDefaultShortDomain'))
         {
             $shortDomain = getDefaultShortDomain((string) $ownedShortURL['orgHandle']);
         }
 
+        // Use the short URL's number and build its address from the domain and the code.
         $resolvedURLUID  = (int) $ownedShortURL['urlUID'];
         $resolvedItemURL = 'https://' . $shortDomain . '/' . $ownedShortURL['shortCode'];
     }
@@ -2107,22 +2249,26 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
     {
         $manualURLRaw = '';
 
+        // Take the typed address from the form, trimmed, when it is text.
         if (isset($input['manualURL']) && is_string($input['manualURL']))
         {
             $manualURLRaw = trim($input['manualURL']);
         }
 
+        // Check that the address is a web address with an allowed scheme.
         $sanitisedManualURL = g2ml_sanitiseURL($manualURLRaw);
 
         // The stricter link check, on the already-cleaned address. A failure
         // gets the same "not a valid address" error as any other bad link.
         $manualURLProblem = null;
 
+        // Run the stricter link check on the cleaned address.
         if ($sanitisedManualURL !== false)
         {
             $manualURLProblem = g2ml_destinationProblem($sanitisedManualURL);
         }
 
+        // Refuse an address that was not accepted or has a link problem.
         if ($sanitisedManualURL === false || $manualURLProblem !== null)
         {
             if (function_exists('__'))
@@ -2134,6 +2280,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
                 $urlInvalidError = 'Please enter a valid http:// or https:// URL.';
             }
 
+            // Refuse: the address is not valid.
             return [
                 'success' => false,
                 'itemUID' => null,
@@ -2141,6 +2288,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             ];
         }
 
+        // A typed address has no short URL number; any other source is refused below.
         $resolvedURLUID  = null;
         $resolvedItemURL = $sanitisedManualURL;
     }
@@ -2155,6 +2303,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             $sourceRequiredError = 'Please choose a link source.';
         }
 
+        // Refuse: the source is not one this form allows.
         return [
             'success' => false,
             'itemUID' => null,
@@ -2162,13 +2311,16 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
         ];
     }
 
+    // Take the item title from the form, cleaned and trimmed, when it is text.
     $itemTitleRaw = '';
 
+    // Take the title when it is text.
     if (isset($input['itemTitle']) && is_string($input['itemTitle']))
     {
         $itemTitleRaw = trim(g2ml_sanitiseInput($input['itemTitle']));
     }
 
+    // A title is required.
     if ($itemTitleRaw === '')
     {
         if (function_exists('__'))
@@ -2180,6 +2332,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             $itemTitleRequiredError = 'Please enter a title for this link.';
         }
 
+        // Refuse: no title was given.
         return [
             'success' => false,
             'itemUID' => null,
@@ -2187,6 +2340,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
         ];
     }
 
+    // A title over 255 characters is refused.
     if (mb_strlen($itemTitleRaw) > 255)
     {
         if (function_exists('__'))
@@ -2198,6 +2352,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             $itemTitleTooLongError = 'The link title must be 255 characters or fewer.';
         }
 
+        // Refuse: the title is too long.
         return [
             'success' => false,
             'itemUID' => null,
@@ -2205,13 +2360,16 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
         ];
     }
 
+    // Take the description from the form, cleaned and trimmed, when it is text.
     $itemDescriptionRaw = '';
 
+    // Take the description when it is text.
     if (isset($input['itemDescription']) && is_string($input['itemDescription']))
     {
         $itemDescriptionRaw = trim(g2ml_sanitiseInput($input['itemDescription']));
     }
 
+    // A description over the length limit is refused.
     if (mb_strlen($itemDescriptionRaw) > G2ML_LINKSPAGE_MANAGE_DESCRIPTION_MAX_LENGTH)
     {
         if (function_exists('__'))
@@ -2223,6 +2381,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             $itemDescriptionTooLongError = 'The link description must be ' . G2ML_LINKSPAGE_MANAGE_DESCRIPTION_MAX_LENGTH . ' characters or fewer.';
         }
 
+        // Refuse: the description is too long.
         return [
             'success' => false,
             'itemUID' => null,
@@ -2230,6 +2389,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
         ];
     }
 
+    // An empty description is stored as no value.
     if ($itemDescriptionRaw === '')
     {
         $itemDescriptionValue = null;
@@ -2239,13 +2399,16 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
         $itemDescriptionValue = $itemDescriptionRaw;
     }
 
+    // Take the icon address from the form, trimmed, when it is text.
     $itemIconRaw = '';
 
+    // Take the address when it is text.
     if (isset($input['itemIcon']) && is_string($input['itemIcon']))
     {
         $itemIconRaw = trim($input['itemIcon']);
     }
 
+    // An empty icon address is stored as no value.
     if ($itemIconRaw === '')
     {
         $itemIconValue = null;
@@ -2267,6 +2430,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
         $iconScheme  = false;
         $iconProblem = null;
 
+        // Read the scheme and run the stricter link check, but only when the address was accepted.
         if ($sanitisedIcon !== false)
         {
             $iconScheme = strtolower((string) parse_url($sanitisedIcon, PHP_URL_SCHEME));
@@ -2275,6 +2439,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             $iconProblem = g2ml_destinationProblem($sanitisedIcon);
         }
 
+        // Refuse an icon that failed the checks, is over 500 characters, is not https, or has a link problem.
         if ($sanitisedIcon === false || mb_strlen($sanitisedIcon) > 500 || $iconScheme !== 'https' || $iconProblem !== null)
         {
             if (function_exists('__'))
@@ -2286,6 +2451,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
                 $iconInvalidError = 'The icon must be a valid https:// image URL.';
             }
 
+            // Refuse: the icon address is not acceptable.
             return [
                 'success' => false,
                 'itemUID' => null,
@@ -2293,6 +2459,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             ];
         }
 
+        // Keep the cleaned icon address.
         $itemIconValue = $sanitisedIcon;
     }
 
@@ -2302,26 +2469,32 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
     // _g2ml_linkspageManageResolveRequiresAgeGate()'s docblock.
     $ownerRequestedAgeGate = false;
 
+    // The owner's box counts only when the form sent exactly true.
     if (isset($input['requiresAgeGate']) && $input['requiresAgeGate'] === true)
     {
         $ownerRequestedAgeGate = true;
     }
 
+    // Work out the final age-gate value for this link.
     $requiresAgeGateValue = _g2ml_linkspageManageResolveRequiresAgeGate($ownerRequestedAgeGate, $resolvedItemURL);
 
+    // Find the highest sort position already on the page.
     $maxSortRow = dbSelectOne(
         "SELECT MAX(sortOrder) AS maxSort FROM tblLinksPageItems WHERE pageUID = ?",
         'i',
         [$pageUID]
     );
 
+    // Start from the first position.
     $nextSortOrder = 0;
 
+    // Put the new item after the highest existing one, when there is one.
     if ($maxSortRow !== null && $maxSortRow !== false && $maxSortRow['maxSort'] !== null)
     {
         $nextSortOrder = (int) $maxSortRow['maxSort'] + 1;
     }
 
+    // Save the new item.
     $insertedItemUID = dbInsert(
         "INSERT INTO tblLinksPageItems
             (pageUID, urlUID, itemTitle, itemURL, itemDescription, itemIcon, requiresAgeGate, sortOrder)
@@ -2339,6 +2512,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
         ]
     );
 
+    // The insert failed (database failure).
     if ($insertedItemUID === false)
     {
         if (function_exists('__'))
@@ -2350,6 +2524,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
             $itemAddFailedError = 'Could not add the link. Please try again.';
         }
 
+        // Refuse: the link could not be added.
         return [
             'success' => false,
             'itemUID' => null,
@@ -2357,6 +2532,7 @@ function g2ml_linkspageManageAddItem(int $userUID, int $pageUID, array $input): 
         ];
     }
 
+    // Record the addition in the activity log when logging is loaded.
     if (function_exists('logActivity'))
     {
         logActivity('add_linkspage_item', 'success', 200, [
@@ -2396,6 +2572,7 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
 {
     $existingItem = g2ml_linkspageManageGetItemForOwner($itemUID, $userUID);
 
+    // The item does not exist or does not belong to this user.
     if ($existingItem === null)
     {
         if (function_exists('__'))
@@ -2407,19 +2584,23 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
             $itemNotFoundEditError = 'Link not found, or you do not have permission to edit it.';
         }
 
+        // Refuse: nothing to edit.
         return [
             'success' => false,
             'error'   => $itemNotFoundEditError,
         ];
     }
 
+    // Take the title from the form, cleaned and trimmed, when it is text.
     $itemTitleRaw = '';
 
+    // Take the title when it is text.
     if (isset($input['itemTitle']) && is_string($input['itemTitle']))
     {
         $itemTitleRaw = trim(g2ml_sanitiseInput($input['itemTitle']));
     }
 
+    // A title is required.
     if ($itemTitleRaw === '')
     {
         if (function_exists('__'))
@@ -2431,12 +2612,14 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
             $itemTitleRequiredError = 'Please enter a title for this link.';
         }
 
+        // Refuse: no title was given.
         return [
             'success' => false,
             'error'   => $itemTitleRequiredError,
         ];
     }
 
+    // A title over 255 characters is refused.
     if (mb_strlen($itemTitleRaw) > 255)
     {
         if (function_exists('__'))
@@ -2448,19 +2631,23 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
             $itemTitleTooLongError = 'The link title must be 255 characters or fewer.';
         }
 
+        // Refuse: the title is too long.
         return [
             'success' => false,
             'error'   => $itemTitleTooLongError,
         ];
     }
 
+    // Take the description from the form, cleaned and trimmed, when it is text.
     $itemDescriptionRaw = '';
 
+    // Take the description when it is text.
     if (isset($input['itemDescription']) && is_string($input['itemDescription']))
     {
         $itemDescriptionRaw = trim(g2ml_sanitiseInput($input['itemDescription']));
     }
 
+    // A description over the length limit is refused.
     if (mb_strlen($itemDescriptionRaw) > G2ML_LINKSPAGE_MANAGE_DESCRIPTION_MAX_LENGTH)
     {
         if (function_exists('__'))
@@ -2472,12 +2659,14 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
             $itemDescriptionTooLongError = 'The link description must be ' . G2ML_LINKSPAGE_MANAGE_DESCRIPTION_MAX_LENGTH . ' characters or fewer.';
         }
 
+        // Refuse: the description is too long.
         return [
             'success' => false,
             'error'   => $itemDescriptionTooLongError,
         ];
     }
 
+    // An empty description is stored as no value.
     if ($itemDescriptionRaw === '')
     {
         $itemDescriptionValue = null;
@@ -2487,13 +2676,16 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
         $itemDescriptionValue = $itemDescriptionRaw;
     }
 
+    // Take the icon address from the form, trimmed, when it is text.
     $itemIconRaw = '';
 
+    // Take the address when it is text.
     if (isset($input['itemIcon']) && is_string($input['itemIcon']))
     {
         $itemIconRaw = trim($input['itemIcon']);
     }
 
+    // An empty icon address is stored as no value.
     if ($itemIconRaw === '')
     {
         $itemIconValue = null;
@@ -2514,6 +2706,7 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
         $iconScheme  = false;
         $iconProblem = null;
 
+        // Read the scheme and run the stricter link check, but only when the address was accepted.
         if ($sanitisedIcon !== false)
         {
             $iconScheme = strtolower((string) parse_url($sanitisedIcon, PHP_URL_SCHEME));
@@ -2522,6 +2715,7 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
             $iconProblem = g2ml_destinationProblem($sanitisedIcon);
         }
 
+        // Refuse an icon that failed the checks, is over 500 characters, is not https, or has a link problem.
         if ($sanitisedIcon === false || mb_strlen($sanitisedIcon) > 500 || $iconScheme !== 'https' || $iconProblem !== null)
         {
             if (function_exists('__'))
@@ -2533,12 +2727,14 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
                 $iconInvalidError = 'The icon must be a valid https:// image URL.';
             }
 
+            // Refuse: the icon address is not acceptable.
             return [
                 'success' => false,
                 'error'   => $iconInvalidError,
             ];
         }
 
+        // Keep the cleaned icon address.
         $itemIconValue = $sanitisedIcon;
     }
 
@@ -2548,22 +2744,26 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
     {
         $manualURLRaw = '';
 
+        // Take the typed address from the form, trimmed, when it is text.
         if (isset($input['manualURL']) && is_string($input['manualURL']))
         {
             $manualURLRaw = trim($input['manualURL']);
         }
 
+        // Check that the address is a web address with an allowed scheme.
         $sanitisedManualURL = g2ml_sanitiseURL($manualURLRaw);
 
         // The stricter link check, on the already-cleaned address. A failure
         // gets the same "not a valid address" error as any other bad link.
         $manualURLProblem = null;
 
+        // Run the stricter link check on the cleaned address.
         if ($sanitisedManualURL !== false)
         {
             $manualURLProblem = g2ml_destinationProblem($sanitisedManualURL);
         }
 
+        // Refuse an address that was not accepted or has a link problem.
         if ($sanitisedManualURL === false || $manualURLProblem !== null)
         {
             if (function_exists('__'))
@@ -2575,6 +2775,7 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
                 $urlInvalidError = 'Please enter a valid http:// or https:// URL.';
             }
 
+            // Refuse: the address is not valid.
             return [
                 'success' => false,
                 'error'   => $urlInvalidError,
@@ -2593,11 +2794,13 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
     // URL. See _g2ml_linkspageManageResolveRequiresAgeGate()'s docblock.
     $ownerRequestedAgeGate = false;
 
+    // The owner's box counts only when the form sent exactly true.
     if (isset($input['requiresAgeGate']) && $input['requiresAgeGate'] === true)
     {
         $ownerRequestedAgeGate = true;
     }
 
+    // Work out the final age-gate value for this link.
     $requiresAgeGateValue = _g2ml_linkspageManageResolveRequiresAgeGate($ownerRequestedAgeGate, $itemURLValue);
 
     // 🔒 Ownership enforced again on the UPDATE itself via a correlated
@@ -2617,6 +2820,7 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
         ]
     );
 
+    // The update failed (database failure).
     if ($affectedRows === false)
     {
         if (function_exists('__'))
@@ -2628,12 +2832,14 @@ function g2ml_linkspageManageUpdateItem(int $userUID, int $itemUID, array $input
             $itemUpdateFailedError = 'Could not update the link. Please try again.';
         }
 
+        // Refuse: the link could not be updated.
         return [
             'success' => false,
             'error'   => $itemUpdateFailedError,
         ];
     }
 
+    // Record the change in the activity log when logging is loaded.
     if (function_exists('logActivity'))
     {
         logActivity('update_linkspage_item', 'success', 200, [
@@ -2665,6 +2871,7 @@ function g2ml_linkspageManageDeleteItem(int $userUID, int $itemUID): array
         [$itemUID, $userUID]
     );
 
+    // The delete failed (database failure), or no row was removed (no such item for this user).
     if ($deletedRows === false || $deletedRows === 0)
     {
         if (function_exists('__'))
@@ -2676,12 +2883,14 @@ function g2ml_linkspageManageDeleteItem(int $userUID, int $itemUID): array
             $itemNotFoundDeleteError = 'Link not found, or you do not have permission to delete it.';
         }
 
+        // Refuse: nothing was deleted.
         return [
             'success' => false,
             'error'   => $itemNotFoundDeleteError,
         ];
     }
 
+    // Record the deletion in the activity log when logging is loaded.
     if (function_exists('logActivity'))
     {
         logActivity('delete_linkspage_item', 'success', 200, [
@@ -2707,6 +2916,7 @@ function g2ml_linkspageManageToggleItemActive(int $userUID, int $itemUID): array
 {
     $existingItem = g2ml_linkspageManageGetItemForOwner($itemUID, $userUID);
 
+    // The item does not exist or does not belong to this user.
     if ($existingItem === null)
     {
         if (function_exists('__'))
@@ -2718,6 +2928,7 @@ function g2ml_linkspageManageToggleItemActive(int $userUID, int $itemUID): array
             $itemNotFoundEditError = 'Link not found, or you do not have permission to edit it.';
         }
 
+        // Refuse: nothing to switch.
         return [
             'success'  => false,
             'isActive' => null,
@@ -2725,6 +2936,7 @@ function g2ml_linkspageManageToggleItemActive(int $userUID, int $itemUID): array
         ];
     }
 
+    // Switch the state: active becomes inactive and the other way round.
     if ((int) $existingItem['isActive'] === 1)
     {
         $newActiveValue = 0;
@@ -2734,6 +2946,7 @@ function g2ml_linkspageManageToggleItemActive(int $userUID, int $itemUID): array
         $newActiveValue = 1;
     }
 
+    // Write the new state, limited to items on this user's pages.
     $affectedRows = dbUpdate(
         "UPDATE tblLinksPageItems SET isActive = ?
          WHERE itemUID = ? AND pageUID IN (SELECT pageUID FROM tblLinksPages WHERE userUID = ?)",
@@ -2741,6 +2954,7 @@ function g2ml_linkspageManageToggleItemActive(int $userUID, int $itemUID): array
         [$newActiveValue, $itemUID, $userUID]
     );
 
+    // The update failed (database failure).
     if ($affectedRows === false)
     {
         if (function_exists('__'))
@@ -2752,6 +2966,7 @@ function g2ml_linkspageManageToggleItemActive(int $userUID, int $itemUID): array
             $itemUpdateFailedError = 'Could not update the link. Please try again.';
         }
 
+        // Refuse: the link could not be updated.
         return [
             'success'  => false,
             'isActive' => null,
@@ -2759,6 +2974,7 @@ function g2ml_linkspageManageToggleItemActive(int $userUID, int $itemUID): array
         ];
     }
 
+    // Record the change in the activity log when logging is loaded.
     if (function_exists('logActivity'))
     {
         logActivity('toggle_linkspage_item', 'success', 200, [
@@ -2797,6 +3013,7 @@ function g2ml_linkspageManageMoveItem(int $userUID, int $itemUID, string $direct
             $moveDirectionInvalidError = 'Invalid move direction.';
         }
 
+        // Refuse: the direction is not up or down.
         return [
             'success' => false,
             'moved'   => false,
@@ -2804,8 +3021,10 @@ function g2ml_linkspageManageMoveItem(int $userUID, int $itemUID, string $direct
         ];
     }
 
+    // Look up the item for this user.
     $existingItem = g2ml_linkspageManageGetItemForOwner($itemUID, $userUID);
 
+    // The item does not exist or does not belong to this user.
     if ($existingItem === null)
     {
         if (function_exists('__'))
@@ -2817,6 +3036,7 @@ function g2ml_linkspageManageMoveItem(int $userUID, int $itemUID, string $direct
             $itemNotFoundEditError = 'Link not found, or you do not have permission to edit it.';
         }
 
+        // Refuse: nothing to move.
         return [
             'success' => false,
             'moved'   => false,
@@ -2824,9 +3044,11 @@ function g2ml_linkspageManageMoveItem(int $userUID, int $itemUID, string $direct
         ];
     }
 
+    // The page the item is on, and the item's place in the order.
     $pageUID          = (int) $existingItem['pageUID'];
     $currentSortOrder = (int) $existingItem['sortOrder'];
 
+    // Moving up: find the item just before this one.
     if ($direction === 'up')
     {
         $sibling = dbSelectOne(
@@ -2860,27 +3082,33 @@ function g2ml_linkspageManageMoveItem(int $userUID, int $itemUID, string $direct
         ];
     }
 
+    // The neighbour's number and place in the order.
     $siblingItemUID    = (int) $sibling['itemUID'];
     $siblingSortOrder  = (int) $sibling['sortOrder'];
 
+    // Start a transaction so both items change together or not at all.
     dbBeginTransaction();
 
+    // Give this item the neighbour's place.
     $firstUpdate = dbUpdate(
         "UPDATE tblLinksPageItems SET sortOrder = ? WHERE itemUID = ? AND pageUID = ?",
         'iii',
         [$siblingSortOrder, $itemUID, $pageUID]
     );
 
+    // Give the neighbour this item's old place.
     $secondUpdate = dbUpdate(
         "UPDATE tblLinksPageItems SET sortOrder = ? WHERE itemUID = ? AND pageUID = ?",
         'iii',
         [$currentSortOrder, $siblingItemUID, $pageUID]
     );
 
+    // If either change failed, undo both and refuse.
     if ($firstUpdate === false || $secondUpdate === false)
     {
         dbRollback();
 
+        // Choose the message to show for the failure.
         if (function_exists('__'))
         {
             $reorderFailedError = __('linkspage.error.reorder_failed');
@@ -2890,6 +3118,7 @@ function g2ml_linkspageManageMoveItem(int $userUID, int $itemUID, string $direct
             $reorderFailedError = 'Could not reorder the links. Please try again.';
         }
 
+        // Refuse: the order was not changed.
         return [
             'success' => false,
             'moved'   => false,
@@ -2897,6 +3126,7 @@ function g2ml_linkspageManageMoveItem(int $userUID, int $itemUID, string $direct
         ];
     }
 
+    // Both changes worked: make them permanent.
     dbCommit();
 
     return [
@@ -2941,6 +3171,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
 {
     $ownedPage = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
 
+    // The page does not exist or does not belong to this user.
     if ($ownedPage === null)
     {
         if (function_exists('__'))
@@ -2952,6 +3183,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
             $pageNotFoundEditError = 'LinksPage not found, or you do not have permission to edit it.';
         }
 
+        // Refuse: nothing to edit.
         return [
             'success'    => false,
             'error'      => $pageNotFoundEditError,
@@ -2961,15 +3193,19 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
         ];
     }
 
+    // Clearing means both boxes are empty.
     $isClearing = false;
 
+    // Both empty: this is a clear.
     if (trim($customHTMLRaw) === '' && trim($customCSSRaw) === '')
     {
         $isClearing = true;
     }
 
+    // The organisation that owns the page, when it is known.
     $orgHandle = null;
 
+    // Take the organisation from the page row when it is text.
     if (isset($ownedPage['orgHandle']) && is_string($ownedPage['orgHandle']))
     {
         $orgHandle = $ownedPage['orgHandle'];
@@ -2981,11 +3217,13 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
     {
         $allowed = false;
 
+        // Without the permission check being loaded, nothing is allowed.
         if (function_exists('g2ml_linkspageCustomHtmlAllowedForOrg'))
         {
             $allowed = g2ml_linkspageCustomHtmlAllowedForOrg($orgHandle);
         }
 
+        // Refuse when the plan or the switch does not allow custom HTML.
         if ($allowed !== true)
         {
             if (function_exists('__'))
@@ -2999,6 +3237,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
 
             $customHTMLUnavailableError .= g2ml_testCopyLiveNote('hasCustomHTML', 'linkspage.custom_html_enabled'); // A test copy says when live refused (D-086).
 
+            // Refuse: custom HTML is not available.
             return [
                 'success'    => false,
                 'error'      => $customHTMLUnavailableError,
@@ -3022,6 +3261,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
             $customHTMLTooLargeError = 'The custom HTML is too large. Please keep it under ' . (int) (G2ML_CUSTOM_HTML_MAX_BYTES / 1000) . ' KB.';
         }
 
+        // Refuse: the HTML is too large.
         return [
             'success'    => false,
             'error'      => $customHTMLTooLargeError,
@@ -3031,6 +3271,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
         ];
     }
 
+    // Refuse CSS over the size cap.
     if (defined('G2ML_CUSTOM_CSS_MAX_BYTES') && strlen($customCSSRaw) > G2ML_CUSTOM_CSS_MAX_BYTES)
     {
         if (function_exists('__'))
@@ -3042,6 +3283,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
             $customCSSTooLargeError = 'The custom CSS is too large. Please keep it under ' . (int) (G2ML_CUSTOM_CSS_MAX_BYTES / 1000) . ' KB.';
         }
 
+        // Refuse: the CSS is too large.
         return [
             'success'    => false,
             'error'      => $customCSSTooLargeError,
@@ -3069,6 +3311,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
             $sanitiserUnavailableError = 'The custom HTML editor is temporarily unavailable. Please try again later.';
         }
 
+        // Refuse: there is no sanitiser, so nothing is stored.
         return [
             'success'    => false,
             'error'      => $sanitiserUnavailableError,
@@ -3078,6 +3321,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
         ];
     }
 
+    // Clean the CSS when its cleaner is loaded; otherwise there is none to store.
     if (function_exists('g2ml_sanitiseUserCSS'))
     {
         $sanitisedCSS = g2ml_sanitiseUserCSS($customCSSRaw);
@@ -3097,6 +3341,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
         $htmlToStore = $sanitisedHTML;
     }
 
+    // Store the CSS as empty when nothing is left after cleaning.
     if (trim($sanitisedCSS) === '')
     {
         $cssToStore = null;
@@ -3113,6 +3358,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
         [$htmlToStore, $cssToStore, $pageUID, $userUID]
     );
 
+    // The update failed (database failure).
     if ($affectedRows === false)
     {
         if (function_exists('__'))
@@ -3124,6 +3370,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
             $customHTMLSaveFailedError = 'Could not save the custom HTML. Please try again.';
         }
 
+        // Refuse: the custom HTML could not be saved.
         return [
             'success'    => false,
             'error'      => $customHTMLSaveFailedError,
@@ -3133,6 +3380,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
         ];
     }
 
+    // Record the change in the activity log when logging is loaded.
     if (function_exists('logActivity'))
     {
         if ($isClearing === true)
@@ -3144,6 +3392,7 @@ function _g2ml_linkspageManageStoreSanitisedCustom(int $userUID, int $pageUID, s
             $customLogStatus = 'saved';
         }
 
+        // Log whether the page was cleared or saved.
         logActivity('update_linkspage_custom_html', 'success', 200, [
             'userUID' => $userUID,
             'logData' => ['pageUID' => $pageUID, 'action' => $customLogStatus],
@@ -3188,11 +3437,13 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
 {
     $uploadError = UPLOAD_ERR_NO_FILE;
 
+    // Take the upload error code from the file entry when there is one.
     if (isset($file['error']))
     {
         $uploadError = (int) $file['error'];
     }
 
+    // No file was chosen.
     if ($uploadError === UPLOAD_ERR_NO_FILE)
     {
         if (function_exists('__'))
@@ -3204,6 +3455,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
             $uploadNoFileError = 'Please choose an HTML file to upload.';
         }
 
+        // Refuse: no file.
         return [
             'success'    => false,
             'error'      => $uploadNoFileError,
@@ -3213,6 +3465,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
         ];
     }
 
+    // Any other upload error means the upload did not finish.
     if ($uploadError !== UPLOAD_ERR_OK)
     {
         if (function_exists('__'))
@@ -3224,6 +3477,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
             $uploadIncompleteError = 'The file upload did not complete. Please try again.';
         }
 
+        // Refuse: the upload did not finish.
         return [
             'success'    => false,
             'error'      => $uploadIncompleteError,
@@ -3233,20 +3487,25 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
         ];
     }
 
+    // Take the size reported for the upload.
     $fileSize = 0;
 
+    // Use the reported size when there is one.
     if (isset($file['size']))
     {
         $fileSize = (int) $file['size'];
     }
 
+    // The size cap, from the constant when it is defined.
     $maxBytes = 100000;
 
+    // Use the shared cap when it is defined.
     if (defined('G2ML_CUSTOM_HTML_MAX_BYTES'))
     {
         $maxBytes = G2ML_CUSTOM_HTML_MAX_BYTES;
     }
 
+    // A file that is empty or over the cap is refused.
     if ($fileSize <= 0 || $fileSize > $maxBytes)
     {
         if (function_exists('__'))
@@ -3258,6 +3517,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
             $uploadSizeRangeError = 'The HTML file must be between 1 byte and ' . (int) ($maxBytes / 1000) . ' KB.';
         }
 
+        // Refuse: the file size is not allowed.
         return [
             'success'    => false,
             'error'      => $uploadSizeRangeError,
@@ -3271,13 +3531,16 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
     // sanitised regardless, but there is no reason to accept a .php/.js/etc.).
     $fileName = '';
 
+    // Take the file name from the entry when it is text.
     if (isset($file['name']) && is_string($file['name']))
     {
         $fileName = $file['name'];
     }
 
+    // The lower-case extension of the file name.
     $extension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
 
+    // Only .html and .htm files are accepted.
     if ($extension !== 'html' && $extension !== 'htm')
     {
         if (function_exists('__'))
@@ -3289,6 +3552,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
             $uploadWrongTypeError = 'Only .html files are accepted.';
         }
 
+        // Refuse: the file is not an HTML file.
         return [
             'success'    => false,
             'error'      => $uploadWrongTypeError,
@@ -3298,8 +3562,10 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
         ];
     }
 
+    // Take the temporary file path when it is text.
     $tmpName = '';
 
+    // Use the path when it is text.
     if (isset($file['tmp_name']) && is_string($file['tmp_name']))
     {
         $tmpName = $file['tmp_name'];
@@ -3310,6 +3576,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
     // false, so a test override global is honoured there instead.
     $isRealUpload = is_uploaded_file($tmpName);
 
+    // Refuse a file that PHP did not receive as an upload, unless a test has allowed plain files.
     if ($isRealUpload === false && !isset($GLOBALS['g2ml_linkspage_test_allow_plain_upload']))
     {
         if (function_exists('__'))
@@ -3321,6 +3588,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
             $uploadUnreadableError = 'The uploaded file could not be read. Please try again.';
         }
 
+        // Refuse: not a real upload.
         return [
             'success'    => false,
             'error'      => $uploadUnreadableError,
@@ -3330,6 +3598,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
         ];
     }
 
+    // Refuse when there is no path or the file cannot be read.
     if ($tmpName === '' || !is_readable($tmpName))
     {
         if (function_exists('__'))
@@ -3341,6 +3610,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
             $uploadUnreadableError = 'The uploaded file could not be read. Please try again.';
         }
 
+        // Refuse: the file cannot be read.
         return [
             'success'    => false,
             'error'      => $uploadUnreadableError,
@@ -3350,8 +3620,10 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
         ];
     }
 
+    // Read the file, up to one byte more than the cap, so an oversize file can be spotted.
     $contents = file_get_contents($tmpName, false, null, 0, $maxBytes + 1);
 
+    // The read failed (false).
     if ($contents === false)
     {
         if (function_exists('__'))
@@ -3363,6 +3635,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
             $uploadUnreadableError = 'The uploaded file could not be read. Please try again.';
         }
 
+        // Refuse: the file could not be read.
         return [
             'success'    => false,
             'error'      => $uploadUnreadableError,
@@ -3372,6 +3645,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
         ];
     }
 
+    // More than the cap was read, so the file is too large.
     if (strlen($contents) > $maxBytes)
     {
         if (function_exists('__'))
@@ -3383,6 +3657,7 @@ function g2ml_linkspageManageSaveCustomHTMLFromUpload(int $userUID, int $pageUID
             $uploadTooLargeError = 'The HTML file is too large. Please keep it under ' . (int) ($maxBytes / 1000) . ' KB.';
         }
 
+        // Refuse: the file is too large.
         return [
             'success'    => false,
             'error'      => $uploadTooLargeError,

@@ -102,7 +102,16 @@ declare(strict_types=1);
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -225,6 +234,7 @@ function _g2ml_htmlSanitiserStripUrlControlChars(string $value): string
 {
     $stripped = preg_replace('/[\x00-\x20\x7F]+/', '', $value);
 
+    // The pattern failed (null): give back an empty value, never the original.
     if ($stripped === null)
     {
         return '';
@@ -262,6 +272,7 @@ function _g2ml_htmlSanitiserSanitiseHref(string $rawValue): string|false
 {
     $value = _g2ml_htmlSanitiserStripUrlControlChars($rawValue);
 
+    // Nothing left after the clean-up: remove the attribute.
     if ($value === '')
     {
         return false;
@@ -292,16 +303,20 @@ function _g2ml_htmlSanitiserSanitiseHref(string $rawValue): string|false
     {
         $sanitised = g2ml_sanitiseURL($value);
 
+        // The URL check refused it or left nothing: remove the attribute.
         if ($sanitised === false || $sanitised === '')
         {
             return false;
         }
 
+        // The URL check passed: use its cleaned value.
         return $sanitised;
     }
 
+    // Without the URL check, read the scheme myself.
     $scheme = parse_url($value, PHP_URL_SCHEME);
 
+    // Only http and https are allowed.
     if (is_string($scheme) && in_array(strtolower($scheme), ['http', 'https'], true))
     {
         return $value;
@@ -322,6 +337,7 @@ function _g2ml_htmlSanitiserSanitiseImageSrc(string $rawValue): string|false
 {
     $value = _g2ml_htmlSanitiserStripUrlControlChars($rawValue);
 
+    // Nothing left after the clean-up: remove the attribute.
     if ($value === '')
     {
         return false;
@@ -339,6 +355,7 @@ function _g2ml_htmlSanitiserSanitiseImageSrc(string $rawValue): string|false
         return false;
     }
 
+    // A protocol-relative address could load a foreign origin: remove it.
     if (str_starts_with($value, '//'))
     {
         return false;
@@ -355,16 +372,20 @@ function _g2ml_htmlSanitiserSanitiseImageSrc(string $rawValue): string|false
     {
         $sanitised = g2ml_sanitiseURL($value);
 
+        // The URL check refused it or left nothing: remove the attribute.
         if ($sanitised === false || $sanitised === '')
         {
             return false;
         }
 
+        // The URL check passed: use its cleaned value.
         return $sanitised;
     }
 
+    // Without the URL check, read the scheme myself.
     $scheme = parse_url($value, PHP_URL_SCHEME);
 
+    // Only http and https are allowed.
     if (is_string($scheme) && in_array(strtolower($scheme), ['http', 'https'], true))
     {
         return $value;
@@ -391,16 +412,19 @@ function _g2ml_htmlSanitiserSanitiseCssUrl(string $inner): string
     $trimmed = trim($trimmed, "\"'");
     $trimmed = _g2ml_htmlSanitiserStripUrlControlChars($trimmed);
 
+    // Nothing left after the clean-up: use the harmless keyword.
     if ($trimmed === '')
     {
         return 'none';
     }
 
+    // A raster data image is allowed; write it back inside url().
     if (preg_match('#^data:image/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)[;,]#i', $trimmed) === 1)
     {
         return "url('" . $trimmed . "')";
     }
 
+    // An https address is allowed; write it back inside url().
     if (preg_match('#^https://#i', $trimmed) === 1)
     {
         return "url('" . $trimmed . "')";
@@ -431,6 +455,7 @@ function _g2ml_htmlSanitiserCleanCssTokens(string $css): string
     // Remove NUL and C0 control characters except tab/newline/carriage-return.
     $clean = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $css);
 
+    // The pattern failed (null): give back an empty value.
     if ($clean === null)
     {
         return '';
@@ -452,6 +477,7 @@ function _g2ml_htmlSanitiserCleanCssTokens(string $css): string
     // Strip CSS comments FIRST so a keyword cannot be hidden as expr/**/ession.
     $clean = preg_replace('#/\*.*?\*/#s', '', $clean);
 
+    // The comment removal failed (null): give back an empty value.
     if ($clean === null)
     {
         return '';
@@ -464,6 +490,7 @@ function _g2ml_htmlSanitiserCleanCssTokens(string $css): string
     // Remove @import rules entirely (external resource load / smuggling).
     $clean = preg_replace('/@import[^;]*;?/i', '', $clean);
 
+    // The import removal failed (null): give back an empty value.
     if ($clean === null)
     {
         return '';
@@ -476,20 +503,25 @@ function _g2ml_htmlSanitiserCleanCssTokens(string $css): string
     // changing on every re-sanitisation pass and be wrongly treated as mXSS.
     $clean = preg_replace('/expression\s*\(/i', 'blocked(', $clean);
 
+    // The expression() change failed (null): give back an empty value.
     if ($clean === null)
     {
         return '';
     }
 
+    // Rename the old -moz-binding property so it can never take effect.
     $clean = preg_replace('/-moz-binding/i', 'blockedbinding', $clean);
 
+    // The rename failed (null): give back an empty value.
     if ($clean === null)
     {
         return '';
     }
 
+    // Rename the old behavior property so it can never take effect.
     $clean = preg_replace('/behaviou?r\s*:/i', 'blockedbhvr:', $clean);
 
+    // The rename failed (null): give back an empty value.
     if ($clean === null)
     {
         return '';
@@ -498,6 +530,7 @@ function _g2ml_htmlSanitiserCleanCssTokens(string $css): string
     // Remove any javascript:/vbscript: scheme text wherever it appears.
     $clean = preg_replace('/(javascript|vbscript)\s*:/i', 'blocked:', $clean);
 
+    // The scheme change failed (null): give back an empty value.
     if ($clean === null)
     {
         return '';
@@ -513,6 +546,7 @@ function _g2ml_htmlSanitiserCleanCssTokens(string $css): string
         $clean
     );
 
+    // The url() check failed (null): give back an empty value.
     if ($clean === null)
     {
         return '';
@@ -537,11 +571,13 @@ function g2ml_sanitiseUserCSS(?string $css): string
         return '';
     }
 
+    // An empty stylesheet stays empty.
     if ($css === '')
     {
         return '';
     }
 
+    // Cut anything beyond the size cap.
     if (strlen($css) > G2ML_CUSTOM_CSS_MAX_BYTES)
     {
         $css = substr($css, 0, G2ML_CUSTOM_CSS_MAX_BYTES);
@@ -593,6 +629,7 @@ function _g2ml_htmlSanitiserSanitiseAttributes(DOMElement $element): void
         $attributeNames[] = $attributeNode->nodeName;
     }
 
+    // Go through each attribute name from the snapshot.
     foreach ($attributeNames as $attributeName)
     {
         $lowerName = strtolower($attributeName);
@@ -604,18 +641,22 @@ function _g2ml_htmlSanitiserSanitiseAttributes(DOMElement $element): void
             continue;
         }
 
+        // An attribute that is not on the allowlist is removed.
         if (!in_array($lowerName, $allowedAttributes, true))
         {
             $element->removeAttribute($attributeName);
             continue;
         }
 
+        // The attribute's current value.
         $rawValue = $element->getAttribute($attributeName);
 
+        // A link address must pass the link check, or the attribute is removed.
         if ($lowerName === 'href')
         {
             $safeHref = _g2ml_htmlSanitiserSanitiseHref($rawValue);
 
+            // Remove the link address when it is refused; otherwise store the cleaned one.
             if ($safeHref === false)
             {
                 $element->removeAttribute($attributeName);
@@ -625,13 +666,16 @@ function _g2ml_htmlSanitiserSanitiseAttributes(DOMElement $element): void
                 $element->setAttribute($attributeName, $safeHref);
             }
 
+            // Done with this attribute.
             continue;
         }
 
+        // An image source must pass the image check, or the attribute is removed.
         if ($lowerName === 'src')
         {
             $safeSrc = _g2ml_htmlSanitiserSanitiseImageSrc($rawValue);
 
+            // Remove the image source when it is refused; otherwise store the cleaned one.
             if ($safeSrc === false)
             {
                 $element->removeAttribute($attributeName);
@@ -641,13 +685,16 @@ function _g2ml_htmlSanitiserSanitiseAttributes(DOMElement $element): void
                 $element->setAttribute($attributeName, $safeSrc);
             }
 
+            // Done with this attribute.
             continue;
         }
 
+        // A style value must pass the style check, or the attribute is removed when nothing is left.
         if ($lowerName === 'style')
         {
             $safeStyle = _g2ml_htmlSanitiserSanitiseInlineStyle($rawValue);
 
+            // Remove the style when nothing is left; otherwise store the cleaned one.
             if ($safeStyle === '')
             {
                 $element->removeAttribute($attributeName);
@@ -657,6 +704,7 @@ function _g2ml_htmlSanitiserSanitiseAttributes(DOMElement $element): void
                 $element->setAttribute($attributeName, $safeStyle);
             }
 
+            // Done with this attribute.
             continue;
         }
 
@@ -677,11 +725,13 @@ function _g2ml_htmlSanitiserSanitiseElement(DOMElement $element): void
 {
     $parent = $element->parentNode;
 
+    // An element with no parent cannot be removed or unwrapped, so leave it.
     if ($parent === null)
     {
         return;
     }
 
+    // The tag name in lower case.
     $tag = strtolower($element->tagName);
 
     // A namespaced/prefixed tag (e.g. an injected foreign element) is treated
@@ -697,6 +747,7 @@ function _g2ml_htmlSanitiserSanitiseElement(DOMElement $element): void
     // fully sanitised.
     _g2ml_htmlSanitiserSanitiseChildren($element);
 
+    // An allowlisted tag stays, with its attributes cleaned.
     if (in_array($tag, _g2ml_htmlSanitiserAllowedTags(), true))
     {
         _g2ml_htmlSanitiserSanitiseAttributes($element);
@@ -709,6 +760,7 @@ function _g2ml_htmlSanitiserSanitiseElement(DOMElement $element): void
         $parent->insertBefore($element->firstChild, $element);
     }
 
+    // The wrapper itself goes, now that its children have moved up.
     $parent->removeChild($element);
 }
 
@@ -729,11 +781,13 @@ function _g2ml_htmlSanitiserSanitiseChildren(DOMNode $node): void
     // Snapshot the child list — the walk mutates it.
     $children = [];
 
+    // Copy the child list first, because the loop below changes it.
     foreach ($node->childNodes as $child)
     {
         $children[] = $child;
     }
 
+    // Go through the copied children.
     foreach ($children as $child)
     {
         if ($child instanceof DOMElement)
@@ -778,8 +832,10 @@ function _g2ml_sanitiseUserHTMLOnePass(string $html): string
         'UTF-8'
     );
 
+    // A new document to parse into.
     $document = new DOMDocument('1.0', 'UTF-8');
 
+    // Collect parser errors inside libxml instead of printing them, and remember the earlier setting.
     $previousUseErrors = libxml_use_internal_errors(true);
 
     // LIBXML_NONET forbids any network access during parse; the explicit
@@ -789,38 +845,47 @@ function _g2ml_sanitiseUserHTMLOnePass(string $html): string
         LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING
     );
 
+    // Discard the collected errors and put the earlier error setting back.
     libxml_clear_errors();
     libxml_use_internal_errors($previousUseErrors);
 
+    // The parse failed: nothing safe to give back.
     if ($loaded === false)
     {
         return '';
     }
 
+    // Find the body element the fragment was wrapped in.
     $bodyList = $document->getElementsByTagName('body');
 
+    // No body element means nothing safe to give back.
     if ($bodyList->length === 0)
     {
         return '';
     }
 
+    // The first (only) body element.
     $body = $bodyList->item(0);
 
+    // It must be a real element.
     if (!($body instanceof DOMElement))
     {
         return '';
     }
 
+    // Clean everything inside the body.
     _g2ml_htmlSanitiserSanitiseChildren($body);
 
     // Serialise ONLY the (sanitised) children of body — never the html/body
     // wrappers, and never anything the parser hoisted into <head>.
     $output = '';
 
+    // Turn each cleaned child back into HTML text.
     foreach ($body->childNodes as $child)
     {
         $serialised = $document->saveHTML($child);
 
+        // Keep only what could be written as text.
         if (is_string($serialised))
         {
             $output = $output . $serialised;
@@ -848,18 +913,22 @@ function g2ml_sanitiseUserHTML(?string $html): string
         return '';
     }
 
+    // Empty input gives empty output.
     if ($html === '')
     {
         return '';
     }
 
+    // Cut anything beyond the size cap.
     if (strlen($html) > G2ML_CUSTOM_HTML_MAX_BYTES)
     {
         $html = substr($html, 0, G2ML_CUSTOM_HTML_MAX_BYTES);
     }
 
+    // Start from the input and clean it again until it stops changing.
     $current = $html;
 
+    // Try up to the allowed number of passes.
     for ($pass = 0; $pass < G2ML_CUSTOM_HTML_MAX_PASSES; $pass++)
     {
         $next = _g2ml_sanitiseUserHTMLOnePass($current);
@@ -870,6 +939,7 @@ function g2ml_sanitiseUserHTML(?string $html): string
             return $next;
         }
 
+        // The result changed, so run another pass on it.
         $current = $next;
     }
 
@@ -900,13 +970,16 @@ function g2ml_linkspageCustomHtmlKillSwitchEnabled(): bool
         return false;
     }
 
+    // Read the setting, with "off" as the default.
     $value = getSetting('linkspage.custom_html_enabled', false);
 
+    // A true boolean or the number 1 switches it on.
     if ($value === true || $value === 1)
     {
         return true;
     }
 
+    // The words 1, true, yes and on (any case) switch it on.
     if (is_string($value) && in_array(strtolower($value), ['1', 'true', 'yes', 'on'], true))
     {
         return true;
@@ -934,11 +1007,13 @@ function g2ml_linkspageCustomHtmlAllowedForOrg(?string $orgHandle): bool
         return false;
     }
 
+    // No organisation, so no permission.
     if ($orgHandle === null || $orgHandle === '')
     {
         return false;
     }
 
+    // Without the entitlement check, the answer is no.
     if (!function_exists('g2ml_canUseFeature'))
     {
         return false;

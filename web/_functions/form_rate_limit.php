@@ -64,7 +64,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -143,13 +152,16 @@ function g2ml_formRateLimitNormaliseIp(string $ip): string
         return $ip;
     }
 
+    // Turn the text into its packed binary form.
     $packed = inet_pton($ip);
 
+    // If it cannot be packed, or is not 16 bytes (so not IPv6), give it back unchanged.
     if ($packed === false || strlen($packed) !== 16)
     {
         return $ip;
     }
 
+    // An IPv4 address written in IPv6 form: turn it back into plain IPv4.
     if (substr($packed, 0, 12) === str_repeat("\0", 10) . "\xff\xff")
     {
         return (string) inet_ntop(substr($packed, 12));
@@ -179,13 +191,16 @@ function g2ml_formRateLimitIpHash(): string
 {
     static $loggedMissingSecret = false;
 
+    // Start with no secret, so a missing constant gives an empty key.
     $secret = '';
 
+    // Use the secret when the constant is defined.
     if (defined('ENCRYPTION_KEY_SECONDARY'))
     {
         $secret = (string) ENCRYPTION_KEY_SECONDARY;
     }
 
+    // Log the missing secret only once per request.
     if ($secret === '' && !$loggedMissingSecret)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: ENCRYPTION_KEY_SECONDARY is missing or empty, so the stored form-attempt hashes are not secret until it is set.');
@@ -219,6 +234,7 @@ function g2ml_formRateLimitCount(string $formKey, int $windowSeconds): ?int
         [$formKey, g2ml_formRateLimitIpHash(), $windowSeconds]
     );
 
+    // The count could not be read: a database fault, or no row came back.
     if ($countRow === false || $countRow === null)
     {
         return null;
@@ -262,43 +278,54 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows): array
 {
     $unavailable = ['outcome' => 'unavailable', 'attemptUID' => null, 'counts' => []];
 
+    // Refuse a form name this file does not know.
     if (!g2ml_formRateLimitKeyIsValid($formKey))
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_formRateLimitReserve() called with an unrecognised formKey "' . $formKey . '".');
 
+        // Say it cannot be done.
         return $unavailable;
     }
 
+    // The hash of the visitor's address, and the lock name made from it and the form name.
     $ipHash   = g2ml_formRateLimitIpHash();
     $lockName = 'g2ml_form_' . substr(hash('sha256', $formKey . '|' . $ipHash), 0, 40);
 
+    // Take a database lock for this visitor and form, waiting up to 5 seconds.
     $lockRow = dbSelectOne('SELECT GET_LOCK(?, 5) AS `gotLock`', 's', [$lockName]);
 
+    // No answer, or the lock was not given: log it and refuse.
     if (!is_array($lockRow) || (int) $lockRow['gotLock'] !== 1)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_formRateLimitReserve() could not get its database lock for "' . $formKey . '".');
 
+        // Say it cannot be done.
         return $unavailable;
     }
 
     $limited = false; // Whether a maximum has been reached.
     $refused = false; // Whether the answer given is 'limited'; read after the lock is given back.
 
+    // Count and record while the lock is held; the lock is always given back afterwards.
     try
     {
         $counts  = [];
 
+        // Count the attempts in each time window, and note whether any window is already full.
         foreach ($windows as $windowSeconds => $maximum)
         {
             $currentCount = g2ml_formRateLimitCount($formKey, $windowSeconds);
 
+            // If a count cannot be read, say it cannot be done.
             if ($currentCount === null)
             {
                 return $unavailable;
             }
 
+            // Keep the count for this window.
             $counts[$windowSeconds] = $currentCount;
 
+            // A window with a maximum that is already reached means this attempt is refused.
             if ($maximum !== null && $currentCount >= $maximum)
             {
                 $limited = true;
@@ -309,15 +336,18 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows): array
         {
             $refused = true; // This, and only this, is a refusal by the limit.
 
+            // Give back the refusal with the counts found.
             return ['outcome' => 'limited', 'attemptUID' => null, 'counts' => $counts];
         }
 
+        // Record this attempt.
         $attemptUID = dbInsert(
             "INSERT INTO `tblFormAttempts` (`formKey`, `ipHash`) VALUES (?, ?)",
             'ss',
             [$formKey, $ipHash]
         );
 
+        // If the record was not saved, say it cannot be done.
         if (!is_int($attemptUID))
         {
             return $unavailable;
@@ -332,6 +362,7 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows): array
             );
         }
 
+        // Allowed: give back the new record's number and the counts found before it.
         return ['outcome' => 'allowed', 'attemptUID' => $attemptUID, 'counts' => $counts];
     }
     finally
@@ -362,8 +393,10 @@ function g2ml_formRateLimitRelease(?int $attemptUID): void
         return;
     }
 
+    // Delete the record.
     $deleted = dbDelete('DELETE FROM `tblFormAttempts` WHERE `attemptUID` = ?', 'i', [$attemptUID]);
 
+    // The delete failed (or nothing answered): log it, and leave the record to count.
     if ($deleted === false)
     {
         g2ml_serverLog('[Go2My.Link] WARNING: g2ml_formRateLimitRelease() could not remove an attempt record.');
@@ -393,14 +426,17 @@ function g2ml_formRateLimitTake(string $formKey, int $maxPerHour): string
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_formRateLimitTake() called with an unrecognised formKey "' . $formKey . '".');
 
+        // Say it cannot be done.
         return 'unavailable';
     }
 
+    // A limit of 0 or less means no limit, so nothing is recorded.
     if ($maxPerHour <= 0)
     {
         return 'allowed';
     }
 
+    // Reserve one place in the one-hour window.
     $reservation = g2ml_formRateLimitReserve($formKey, [3600 => $maxPerHour]);
 
     return $reservation['outcome'];
@@ -425,8 +461,10 @@ function g2ml_loginCaptchaRequired(int $threshold): bool
         return true;
     }
 
+    // Count the failed sign-ins from this address in the last hour.
     $failures = g2ml_formRateLimitCount('login_failure', 3600);
 
+    // The count could not be read, so ask for the CAPTCHA to be safe.
     if ($failures === null)
     {
         return true;
@@ -453,8 +491,10 @@ function g2ml_loginAttemptReserve(int $threshold): array
         return ['captchaRequired' => true, 'attemptUID' => null];
     }
 
+    // Count this attempt now, with no maximum on the window.
     $reservation = g2ml_formRateLimitReserve('login_failure', [3600 => null]);
 
+    // The place could not be reserved, so ask for the CAPTCHA to be safe.
     if ($reservation['outcome'] !== 'allowed')
     {
         return ['captchaRequired' => true, 'attemptUID' => null];

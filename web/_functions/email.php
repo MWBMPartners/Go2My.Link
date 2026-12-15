@@ -43,7 +43,16 @@
 // admin cron.php endpoint loading the shared cron.php library) was the script
 // being run, which redirected before the endpoint's jobs could run (#198).
 // realpath('') returns the current folder, hence the empty check.
-$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
 if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
@@ -125,6 +134,7 @@ function g2ml_sendEmail(
     // Render the HTML body from the template
     $htmlBody = g2ml_renderEmailTemplate($template, $data);
 
+    // The template could not be rendered, so nothing can be sent: log it and stop.
     if ($htmlBody === false)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_sendEmail failed — template "' . $template . '" could not be rendered.');
@@ -137,6 +147,7 @@ function g2ml_sendEmail(
     // Attempt to render AMP template (graceful fallback if missing or disabled)
     $ampBody = null;
 
+    // Only use the AMP setting when the settings file is loaded; otherwise AMP stays off.
     if (function_exists('getSetting'))
     {
         $ampEnabled = (bool) getSetting('email.amp_enabled', false);
@@ -146,6 +157,7 @@ function g2ml_sendEmail(
         $ampEnabled = false;
     }
 
+    // With AMP switched on, build the AMP version of the message.
     if ($ampEnabled)
     {
         $ampBody = g2ml_renderAmpTemplate($template, $data);
@@ -196,8 +208,10 @@ function g2ml_sendEmail(
             continue;
         }
 
+        // Take the override with line breaks and null bytes removed.
         $replyToOverride = preg_replace('/[\r\n\0]/', '', (string) $extraHeaders[$extraHeaderName]);
 
+        // Use the override only when it is a real e-mail address; otherwise log it and keep the default.
         if ($replyToOverride !== null && $replyToOverride !== '' && filter_var($replyToOverride, FILTER_VALIDATE_EMAIL) !== false)
         {
             $replyTo = $replyToOverride;
@@ -253,6 +267,7 @@ function g2ml_sendEmail(
             continue;
         }
 
+        // Add the cleaned header to the message.
         $headers .= $headerName . ": " . $headerValue . "\r\n";
     }
 
@@ -299,11 +314,13 @@ function g2ml_sendEmail(
             'amp'       => ($ampBody !== null),
         ];
 
+        // Leave the subject out of the log for the contact form, because it is the visitor's own text.
         if ($template !== 'contact_message')
         {
             $logData['subject'] = $subject;
         }
 
+        // Record the send in the activity log.
         logActivity('send_email', $logStatus, $logCode, [
             'logData' => $logData,
         ]);
@@ -362,6 +379,7 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
         $templateDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'email_templates';
     }
 
+    // The file for this template name.
     $templateFile = $templateDir . DIRECTORY_SEPARATOR . $template . '.php';
 
     // Check the template file exists
@@ -379,9 +397,11 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
         $data['siteName'] = 'Go2My.Link';
     }
 
+    // Give the template the addresses of the main site and the admin site.
     $data['siteURL']      = g2ml_currentSiteURL('main');
     $data['dashboardURL'] = g2ml_currentSiteURL('admin');
 
+    // Give the template the current year.
     $data['currentYear'] = date('Y');
 
     // Extract data into local scope so templates can use $firstName, etc.
@@ -392,6 +412,7 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
     // 📖 Reference: https://www.php.net/manual/en/function.ob-start.php
     ob_start();
 
+    // Run the template inside the output buffer; if it throws, discard what it printed and fail.
     try
     {
         require $templateFile;
@@ -437,6 +458,7 @@ function g2ml_renderAmpTemplate(string $template, array $data = []): string|fals
         $templateDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'email_templates' . DIRECTORY_SEPARATOR . 'amp';
     }
 
+    // The file for this AMP template name.
     $templateFile = $templateDir . DIRECTORY_SEPARATOR . $template . '.php';
 
     // Gracefully return false if AMP variant doesn't exist
@@ -452,6 +474,7 @@ function g2ml_renderAmpTemplate(string $template, array $data = []): string|fals
         $data['siteName'] = 'Go2My.Link';
     }
 
+    // Give the template the addresses of the main site and the admin site.
     $data['siteURL']      = g2ml_currentSiteURL('main');
     $data['dashboardURL'] = g2ml_currentSiteURL('admin');
     $data['currentYear'] = date('Y');
@@ -462,6 +485,7 @@ function g2ml_renderAmpTemplate(string $template, array $data = []): string|fals
     // Capture the template output via output buffering
     ob_start();
 
+    // Run the template inside the output buffer; if it throws, discard what it printed and fail.
     try
     {
         require $templateFile;

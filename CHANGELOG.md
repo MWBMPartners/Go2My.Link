@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `breach_response.php` now follow the house style completely (D-053, D-156): no `??` (69 gone) and a comment on every
   group of lines (617 added). The behaviour is meant to be exactly the same. The saved house-style list went down from
   16,911 to 16,225.
+- 🔄 Piece 6a: `captcha.php`, `email.php`, `form_rate_limit.php`, `geolocation.php`, `html_sanitiser.php` and
+  `linkspage_manage.php` now follow the house style completely (D-053, D-156): no `??` (6 gone, all in the direct-access
+  guard) and a comment on every group of lines (439 added). Function comments and file headers were already there. The
+  behaviour is meant to be exactly the same. The saved house-style list went down from 16,911 to 16,466.
 - Not yet reviewed.
 
 ### 🔎 The house-style check now also counts missing comments, and scans tests/ too (#336, piece P0)
