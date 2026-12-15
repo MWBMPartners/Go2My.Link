@@ -658,6 +658,10 @@ function g2ml_switchSteps(array $paths, array $journal): array
 /**
  * Whether anything (a file, a folder or a link) has this name.
  *
+ * The disk changes while a swap runs, so asking again can give another answer
+ * (the analyser is told so, or it would assume the same answer each time).
+ *
+ * @phpstan-impure
  * @param  string $path
  * @return bool
  */
@@ -2393,6 +2397,8 @@ function g2ml_switchMakePrivate(string $path): bool
     }
 
     @chmod($path, 0700); // Only the site's own user may look inside.
+
+    clearstatcache(true, $path); // PHP already forgets what it knew after the two changes above; this makes the look below certainly fresh.
 
     return (is_dir($path) && !is_link($path)); // A real folder now.
 }

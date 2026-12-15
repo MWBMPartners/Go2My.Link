@@ -964,7 +964,7 @@ function g2ml_updateAdminEmailParts(string $kind, array $facts): ?array
         {
             $translated = __($key); // Ask for it.
 
-            if (is_string($translated) && $translated !== $key && $translated !== '') // A real translation.
+            if ($translated !== $key && $translated !== '') // A real translation (the lookup always gives text).
             {
                 $text = $translated; // Used.
             }
@@ -984,7 +984,7 @@ function g2ml_updateAdminEmailParts(string $kind, array $facts): ?array
     {
         $translated = __('updates.email_button'); // Ask for it.
 
-        if (is_string($translated) && $translated !== 'updates.email_button' && $translated !== '') // A real translation.
+        if ($translated !== 'updates.email_button' && $translated !== '') // A real translation (the lookup always gives text).
         {
             $button = $translated; // Used.
         }

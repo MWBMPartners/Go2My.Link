@@ -172,7 +172,7 @@ const G2ML_UPDATE_PASS_MARKER = '# G2ML-TEST-PASS-RULE';
 /** The end of the name of a new copy that is still being made. Only staged.json names a finished one. */
 const G2ML_UPDATE_PARTIAL_SUFFIX = '.partial';
 
-/** How many finished copies are kept: the newest and the one before it. */
+/** How many finished copies are kept: the newest and the one before it. The code in g2ml_updateRecordAndRename() keeps exactly these two. */
 const G2ML_UPDATE_KEEP_COPIES = 2;
 
 /** A log file (error_log, *.log) bigger than this, 5 MiB, is not carried into a new copy; the old copy keeps it. */
@@ -308,6 +308,8 @@ function g2ml_updateMakePrivateFolder(string $path): bool
     }
 
     @chmod($path, 0700); // Only the site's own user may look inside.
+
+    clearstatcache(true, $path); // PHP already forgets what it knew after the two changes above; this makes the look below certainly fresh.
 
     return (is_dir($path) && !is_link($path)); // A real folder now.
 }
@@ -1096,7 +1098,7 @@ function g2ml_updateCheckArchiveEntries(ZipArchive $zip, array $expected): array
         // 📖 https://www.php.net/manual/en/ziparchive.statindex.php
         $stat = $zip->statIndex($index, ZipArchive::FL_UNCHANGED); // Its details as stored.
 
-        if ($stat === false || !isset($stat['name']) || !is_string($stat['name'])) // Unreadable.
+        if ($stat === false) // Unreadable (PHP always gives the name as text when it can read the entry).
         {
             return g2ml_updateRefusal('zip-entry-unreadable', 'Entry ' . ($index + 1) . ' of the archive cannot be read.'); // Refused.
         }
@@ -1164,17 +1166,17 @@ function g2ml_updateCheckArchiveEntries(ZipArchive $zip, array $expected): array
             return g2ml_updateRefusal('zip-entry-mode', '"' . $name . '" has other permissions than the signed manifest says.'); // Refused.
         }
 
-        if (!isset($stat['encryption_method']) || $stat['encryption_method'] !== ZipArchive::EM_NONE) // Locked with a password.
+        if ($stat['encryption_method'] !== ZipArchive::EM_NONE) // Locked with a password (PHP always lists this).
         {
             return g2ml_updateRefusal('zip-entry-encrypted', '"' . $name . '" is encrypted.'); // Refused.
         }
 
-        if (!isset($stat['comp_method']) || ($stat['comp_method'] !== ZipArchive::CM_STORE && $stat['comp_method'] !== ZipArchive::CM_DEFLATE)) // An unusual way of packing.
+        if ($stat['comp_method'] !== ZipArchive::CM_STORE && $stat['comp_method'] !== ZipArchive::CM_DEFLATE) // An unusual way of packing (PHP always lists this).
         {
             return g2ml_updateRefusal('zip-entry-method', '"' . $name . '" is packed in a way releases never use.'); // Refused.
         }
 
-        if (!isset($stat['size']) || $stat['size'] !== $expected[$name]['size']) // Claims another size than the signed list.
+        if ($stat['size'] !== $expected[$name]['size']) // Claims another size than the signed list (PHP always lists this).
         {
             return g2ml_updateRefusal('zip-entry-size', '"' . $name . '" claims another size than the signed manifest says.'); // Refused.
         }
@@ -2102,7 +2104,7 @@ function g2ml_updateSyntaxProblem(string $path): string
         // TOKEN_PARSE makes PHP read the whole file as it would before running
         // it, and throw a ParseError at the first mistake. Nothing is run.
         // 📖 https://www.php.net/manual/en/function.token-get-all.php
-        token_get_all($code, TOKEN_PARSE); // Read it.
+        $tokens = token_get_all($code, TOKEN_PARSE); // Read it; only a ParseError matters, not the tokens.
     }
     catch (ParseError $error) // A mistake in the PHP.
     {
@@ -2948,7 +2950,7 @@ function g2ml_updateRecordAndRename(array $paths, string $staging, string $final
     {
         $before = $paths['staging'] . DIRECTORY_SEPARATOR . $previous['folder']; // Its folder.
 
-        if (is_dir($before) && !is_link($before) && count($kept) < G2ML_UPDATE_KEEP_COPIES) // Still there, and room to keep it.
+        if (is_dir($before) && !is_link($before)) // Still there (the newest plus this one are the two kept, G2ML_UPDATE_KEEP_COPIES).
         {
             $kept[] = $previous['folder']; // Kept.
         }
