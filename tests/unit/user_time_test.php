@@ -39,7 +39,19 @@ test('user time: an empty, unknown or non-text zone means UTC; older names are k
 
     // A current name and an older one both stay.
     assert_same('Europe/London', g2ml_userZoneClean('Europe/London'));
-    assert_same('US/Eastern', g2ml_userZoneClean('US/Eastern'));
+    // Some servers' own time zone data leaves the older names out (CI's PHP does), so ask the same list the code asks.
+    $olderNameKnown = in_array('US/Eastern', DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC), true);
+    // Where the older name is known it must stay; where it is not known, UTC is the right answer.
+    if ($olderNameKnown)
+    {
+        // The older name is kept as it is.
+        assert_same('US/Eastern', g2ml_userZoneClean('US/Eastern'));
+    }
+    else
+    {
+        // The older name is not known on this machine, so it falls back.
+        assert_same('UTC', g2ml_userZoneClean('US/Eastern'));
+    }
 });
 
 test('user time: stored UTC is shown on the person\'s clock, with the zone named (#353)', function (): void

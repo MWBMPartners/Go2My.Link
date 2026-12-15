@@ -67,16 +67,25 @@ class G2mlRedactTestThrower
  */
 function g2mlRedactTest_withArguments(callable $callback): mixed
 {
+    // What the two settings are now, so they can be put back.
     $before = (string) ini_get('zend.exception_ignore_args');
+    // The length limit PHP puts on a text argument in a trace (some servers' php.ini sets it to 0, which prints '...' instead of the value).
+    $beforeLength = (string) ini_get('zend.exception_string_param_max_len');
+    // Put argument values into traces.
     ini_set('zend.exception_ignore_args', '0');
+    // Allow a whole text argument to be printed.
+    ini_set('zend.exception_string_param_max_len', '15');
 
     try
     {
+        // Run the code that throws.
         return $callback();
     }
     finally
     {
+        // Put both settings back as they were.
         ini_set('zend.exception_ignore_args', $before);
+        ini_set('zend.exception_string_param_max_len', $beforeLength);
     }
 }
 
