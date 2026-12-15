@@ -550,13 +550,41 @@ function setSetting(string $settingID, mixed $value, string $scope = 'System', ?
     }
     else
     {
-        // Insert new row
-        $result = dbInsert(
-            "INSERT INTO tblSettings (settingID, settingScope, settingScopeRef, settingValue, isSensitive)
-             VALUES (?, ?, ?, ?, ?)",
-            'ssssi',
-            [$settingID, $scope, $scopeRef, $stringValue, $isSensitiveInt]
+        // Insert new row. It keeps the data type of the seeded Default row of
+        // the same setting, so a switch stays a switch and a number stays a
+        // number. Without this the new row would get the column's default
+        // type, 'string', and would hide the Default row's type from every
+        // reader (the System row is read after the Default row).
+        $typeRow = dbSelectOne(
+            "SELECT `settingDataType` FROM `tblSettings`
+             WHERE `settingID` = ? AND `settingScope` = 'Default' AND `settingScopeRef` IS NULL",
+            's',
+            [$settingID]
         );
+
+        if ($typeRow === false) // The type could not be read.
+        {
+            return false; // Query error: write nothing.
+        }
+
+        if ($typeRow !== null && isset($typeRow['settingDataType']) && $typeRow['settingDataType'] !== '') // A seeded Default row says what type this is.
+        {
+            $result = dbInsert(
+                "INSERT INTO tblSettings (settingID, settingScope, settingScopeRef, settingValue, settingDataType, isSensitive)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+                'sssssi',
+                [$settingID, $scope, $scopeRef, $stringValue, (string) $typeRow['settingDataType'], $isSensitiveInt]
+            );
+        }
+        else // No Default row: the column's own default type applies, as before.
+        {
+            $result = dbInsert(
+                "INSERT INTO tblSettings (settingID, settingScope, settingScopeRef, settingValue, isSensitive)
+                 VALUES (?, ?, ?, ?, ?)",
+                'ssssi',
+                [$settingID, $scope, $scopeRef, $stringValue, $isSensitiveInt]
+            );
+        }
     }
 
     if ($result === false)

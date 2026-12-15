@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ✨ Every event goes to `_logs/upgrade.log` (names from a release are cleaned, hexadecimal runs hidden) and, for a
   release prepared, installed, rolled back or failed, an e-mail to the global administrators (new template
   `update_event.php`). The activity log keeps one staff action, `update_action`.
+- 🐛 Review fixes for the screen: `setSetting()` now gives a new System row the data type of the seeded Default row
+  (before, a saved switch was read back as the text `1` and the install button stayed off for ever); the install
+  switch reads `true`, `1`, `'1'` and `'true'` as on and everything else as off; old wrong passwords are forgotten
+  after 15 minutes and two requests cannot count at once; e-mails name the copy they are about; the escape hatch
+  code is on the screen before any e-mail is sent; Prepare shows what was not carried over; the screen shows no
+  internal code words, labels each password box with its action, says what Install and Roll back will do, and
+  shows whether an escape hatch is still active.
 - 🗃️ New seed `131_updates_screen_words.sql`: the setting (off) and the words of the screen, its menu entry and
   its e-mails. Listed in `web/_sql/steps.json`.
 - 🧪 New `tests/unit/update_updates_screen_test.php` (27 tests over the rules, the page run in its own PHP

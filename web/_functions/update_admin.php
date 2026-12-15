@@ -374,15 +374,22 @@ function g2ml_updateAdminSettingIsOn(): bool
         return false; // Off.
     }
 
-    return (getSetting(G2ML_UPDATE_ADMIN_SETTING, false) === true); // On only when set so.
+    $value = getSetting(G2ML_UPDATE_ADMIN_SETTING, false); // As the settings code reads it.
+
+    if ($value === true || $value === 1 || $value === '1' || $value === 'true') // Every way a saved "on" can be read back.
+    {
+        return true; // On.
+    }
+
+    return false; // Anything else (including empty, 0, 'yes', 'on') is off: when unsure, off.
 }
 
 /**
- * Turn the install button on or off for THIS copy. On: the setting is switched
- * on (it is shared by every copy, because the test copies use the live
- * database) and this copy's marker is written, so the upload stops
- * overwriting it. Off: only this copy's marker goes back to the upload. The
- * shared setting is left alone, so another copy is not switched off by it.
+ * Turn the install button on or off for THIS copy. On: the setting is saved
+ * (on live it goes into the live settings; a test copy keeps its own value
+ * unless it follows live's, #158) and this copy's marker is written, so the
+ * upload stops overwriting it. Off: only this copy's marker goes back to the
+ * upload. The setting is left alone, so another copy is not switched off.
  *
  * @param  string        $copyRoot
  * @param  bool          $on
@@ -395,7 +402,7 @@ function g2ml_updateAdminSetRoute(string $copyRoot, bool $on, ?callable $saveSet
     {
         if (!g2ml_updateAdminRouteWrite($copyRoot, G2ML_UPDATE_ADMIN_ROUTE_UPLOAD)) // Not done.
         {
-            return g2ml_updateRefusal('route-write', 'The route marker could not be changed, so nothing was changed.'); // Refused.
+            return g2ml_updateRefusal('route-write', 'The note that says how this copy is updated could not be changed, so nothing was changed.'); // Refused.
         }
 
         return g2ml_updateResult(true, '', 'This copy is updated by the GitHub upload again.'); // Done.
@@ -403,7 +410,7 @@ function g2ml_updateAdminSetRoute(string $copyRoot, bool $on, ?callable $saveSet
 
     if (!g2ml_updateAdminRouteWrite($copyRoot, G2ML_UPDATE_ADMIN_ROUTE_BUTTON)) // Marker first, so the upload stops before the button works.
     {
-        return g2ml_updateRefusal('route-write', 'The route marker could not be written (the private folder _auth_keys is missing or cannot be written to), so nothing was changed.'); // Refused.
+        return g2ml_updateRefusal('route-write', 'The note that says how this copy is updated could not be written (the private folder _auth_keys is missing or cannot be written to), so nothing was changed.'); // Refused.
     }
 
     if ($saveSetting === null) // The site's own.
@@ -442,7 +449,7 @@ function g2ml_updateAdminSetRoute(string $copyRoot, bool $on, ?callable $saveSet
  * only, never a password.
  *
  * @param  string $copyRoot
- * @return array<string, array{fails: int, until: int}>
+ * @return array<string, array{fails: int, until: int, last: int}>
  */
 function g2ml_updateAdminReauthRead(string $copyRoot): array
 {
@@ -465,7 +472,14 @@ function g2ml_updateAdminReauthRead(string $copyRoot): array
     {
         if (is_array($row) && isset($row['fails'], $row['until']) && is_int($row['fails']) && is_int($row['until'])) // A good row.
         {
-            $kept[(string) $key] = array('fails' => $row['fails'], 'until' => $row['until']); // Kept.
+            $last = 0; // When the last wrong password was typed (0 when not recorded).
+
+            if (isset($row['last']) && is_int($row['last'])) // Recorded.
+            {
+                $last = $row['last']; // Kept.
+            }
+
+            $kept[(string) $key] = array('fails' => $row['fails'], 'until' => $row['until'], 'last' => $last); // Kept.
         }
     }
 
@@ -520,13 +534,62 @@ function g2ml_updateAdminReauthWrite(string $copyRoot, array $counts): bool
  */
 function g2ml_updateAdminReauth(string $copyRoot, int $userUID, #[\SensitiveParameter] string $typed, string $storedHash, int $now): array
 {
+    $lockFile = rtrim($copyRoot, '/' . DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . G2ML_UPDATE_ADMIN_REAUTH_FILE . '.lock'; // Keeps two requests from counting at once.
+
+    if (is_link($lockFile) || is_dir($lockFile)) // Never open through a link.
+    {
+        return array('ok' => false, 'reason' => 'unavailable', 'wait' => 0); // Refused.
+    }
+
+    $handle = @fopen($lockFile, 'c'); // Open, or create it.
+
+    if ($handle === false) // Could not be opened.
+    {
+        return array('ok' => false, 'reason' => 'unavailable', 'wait' => 0); // When unsure, refuse.
+    }
+
+    if (!flock($handle, LOCK_EX)) // Wait for any other request to finish counting.
+    {
+        fclose($handle); // Let go.
+        return array('ok' => false, 'reason' => 'unavailable', 'wait' => 0); // Refused.
+    }
+
+    @chmod($lockFile, 0600); // Private.
+
+    $answer = g2ml_updateAdminReauthCounted($copyRoot, $userUID, $typed, $storedHash, $now); // Read, check and write while holding the lock.
+
+    flock($handle, LOCK_UN); // Release.
+    fclose($handle); // Close.
+
+    return $answer; // The result.
+}
+
+/**
+ * The work of g2ml_updateAdminReauth(), done while its lock is held. Wrong
+ * passwords older than G2ML_UPDATE_ADMIN_REAUTH_LOCK seconds are forgotten, so
+ * a few slips over several days never add up to a lock.
+ *
+ * @param  string $copyRoot
+ * @param  int    $userUID
+ * @param  string $typed
+ * @param  string $storedHash
+ * @param  int    $now
+ * @return array{ok: bool, reason: string, wait: int}
+ */
+function g2ml_updateAdminReauthCounted(string $copyRoot, int $userUID, #[\SensitiveParameter] string $typed, string $storedHash, int $now): array
+{
     $counts = g2ml_updateAdminReauthRead($copyRoot); // What is counted.
     $key    = (string) $userUID; // This account.
-    $row    = array('fails' => 0, 'until' => 0); // Nothing yet.
+    $row    = array('fails' => 0, 'until' => 0, 'last' => 0); // Nothing yet.
 
     if (isset($counts[$key])) // Counted before.
     {
         $row = $counts[$key]; // What it was.
+    }
+
+    if ($row['until'] <= $now && $row['last'] > 0 && ($now - $row['last']) >= G2ML_UPDATE_ADMIN_REAUTH_LOCK) // Old slips.
+    {
+        $row['fails'] = 0; // Forgotten: only the last 15 minutes count.
     }
 
     if ($row['until'] > $now) // Locked.
@@ -566,7 +629,7 @@ function g2ml_updateAdminReauth(string $copyRoot, int $userUID, #[\SensitivePara
         $locked = $now + G2ML_UPDATE_ADMIN_REAUTH_LOCK; // Locked.
     }
 
-    $counts[$key] = array('fails' => $fails, 'until' => $locked); // Counted.
+    $counts[$key] = array('fails' => $fails, 'until' => $locked, 'last' => $now); // Counted.
 
     if (!g2ml_updateAdminReauthWrite($copyRoot, $counts)) // Not counted.
     {
@@ -838,24 +901,24 @@ function g2ml_updateAdminEmailWords(): array
 {
     return array( // Each kind.
         'prepared' => array(
-            'updates.email_subject_prepared' => 'Go2My.Link: a new release was prepared',
+            'updates.email_subject_prepared' => 'Go2My.Link ({copy} copy): a new release was prepared',
             'updates.email_heading_prepared' => 'A new release was prepared',
-            'updates.email_line_prepared'    => 'A global administrator prepared version {version} (build {build}). Nothing on the live site has changed yet.',
+            'updates.email_line_prepared'    => 'On the {copy} copy, a global administrator prepared version {version} (build {build}). Nothing on that copy has changed yet.',
         ),
         'installed' => array(
-            'updates.email_subject_installed' => 'Go2My.Link: a new release was installed',
+            'updates.email_subject_installed' => 'Go2My.Link ({copy} copy): a new release was installed',
             'updates.email_heading_installed' => 'A new release was installed',
-            'updates.email_line_installed'    => 'A global administrator installed version {version} (build {build}) with the install button. The database has not been changed: its steps wait in the setup wizard.',
+            'updates.email_line_installed'    => 'On the {copy} copy, a global administrator installed version {version} (build {build}) with the install button. The database has not been changed: its steps wait in the setup wizard.',
         ),
         'rolled-back' => array(
-            'updates.email_subject_rolled_back' => 'Go2My.Link: the site went back to the earlier version',
+            'updates.email_subject_rolled_back' => 'Go2My.Link ({copy} copy): the site went back to the earlier version',
             'updates.email_heading_rolled_back' => 'The site went back to the earlier version',
-            'updates.email_line_rolled_back'    => 'A global administrator put version {version} (build {build}) back. The database was not changed.',
+            'updates.email_line_rolled_back'    => 'On the {copy} copy, a global administrator put version {version} (build {build}) back. The database was not changed.',
         ),
         'failed' => array(
-            'updates.email_subject_failed' => 'Go2My.Link: an update did not work',
+            'updates.email_subject_failed' => 'Go2My.Link ({copy} copy): an update did not work',
             'updates.email_heading_failed' => 'An update did not work',
-            'updates.email_line_failed'    => 'The update screen tried to {action} and it did not work. The site was left as it was, or put back. The reason given was: {reason}',
+            'updates.email_line_failed'    => 'On the {copy} copy, the update screen tried to {action} and it did not work. The copy was left as it was, or put back. The reason given was: {reason}',
         ),
     ); // The words.
 }
@@ -864,7 +927,7 @@ function g2ml_updateAdminEmailWords(): array
  * The subject and template data of one e-mail. Nothing secret is ever in it.
  *
  * @param  string $kind   'prepared', 'installed', 'rolled-back' or 'failed'.
- * @param  array  $facts  'version', 'build', 'action' and 'reason' (all optional).
+ * @param  array  $facts  'version', 'build', 'action', 'reason' and 'copy' (live, alpha, beta or release-candidate), all optional.
  * @return array{subject: string, data: array}|null  Null for an unknown kind.
  */
 function g2ml_updateAdminEmailParts(string $kind, array $facts): ?array
@@ -877,7 +940,7 @@ function g2ml_updateAdminEmailParts(string $kind, array $facts): ?array
     }
 
     $keys    = array_keys($all[$kind]); // Subject, heading, line.
-    $replace = array('version' => '', 'build' => '', 'action' => '', 'reason' => ''); // What fills the gaps.
+    $replace = array('version' => '', 'build' => '', 'action' => '', 'reason' => '', 'copy' => ''); // What fills the gaps.
 
     foreach ($replace as $name => $empty) // Each gap.
     {
@@ -943,6 +1006,12 @@ function g2ml_updateAdminEmailParts(string $kind, array $facts): ?array
 function g2ml_updateAdminNotify(string $kind, array $facts, ?array $recipients = null, ?callable $sender = null): array
 {
     $count = array('sent' => 0, 'failed' => 0); // Nothing yet.
+
+    if (!isset($facts['copy']) || !is_string($facts['copy']) || $facts['copy'] === '') // The caller did not say which copy.
+    {
+        $facts['copy'] = g2ml_updateAdminCopyName(); // This one.
+    }
+
     $parts = g2ml_updateAdminEmailParts($kind, $facts); // The words.
 
     if ($parts === null) // Unknown kind.
@@ -1017,11 +1086,12 @@ function g2ml_updateAdminNotify(string $kind, array $facts, ?array $recipients =
  * @param  string $copyRoot
  * @param  string $event    'checked', 'prepared', 'prepare-failed', 'installed', 'install-failed', 'rolled-back', 'rollback-failed', 'route-on', 'route-off', 'journal-deleted' or 'refused'.
  * @param  int    $userUID
- * @param  array  $facts    'version', 'build', 'reason' and 'text' (optional).
+ * @param  array  $facts    'version', 'build', 'reason', 'text' and 'copy' (optional).
  * @param  bool   $email    Whether the administrators are e-mailed.
+ * @param  bool   $afterPage  When true, the e-mail is sent after the page has been sent to the browser (so the escape hatch code is on the screen before any mail delay).
  * @return void
  */
-function g2ml_updateAdminReport(string $copyRoot, string $event, int $userUID, array $facts, bool $email = true): void
+function g2ml_updateAdminReport(string $copyRoot, string $event, int $userUID, array $facts, bool $email = true, bool $afterPage = false): void
 {
     $text = ''; // The log line's words.
 
@@ -1052,10 +1122,55 @@ function g2ml_updateAdminReport(string $copyRoot, string $event, int $userUID, a
         $facts['action'] = str_replace('-failed', '', $event); // What was tried.
     }
 
-    if ($kind !== '') // An event that is e-mailed.
+    if ($kind === '') // Not an event that is e-mailed.
     {
-        g2ml_updateAdminNotify($kind, $facts); // Sent.
+        return; // Done.
     }
+
+    if ($afterPage) // The page goes first.
+    {
+        register_shutdown_function(function () use ($kind, $facts): void // Runs when the page is finished.
+        {
+            while (ob_get_level() > 0) // Send every buffer on its way to the browser.
+            {
+                @ob_end_flush(); // One level.
+            }
+
+            flush(); // Push it out.
+
+            if (function_exists('fastcgi_finish_request')) // The browser can be let go while the mail is sent.
+            {
+                @fastcgi_finish_request(); // Done with the browser.
+            }
+
+            g2ml_updateAdminNotify($kind, $facts); // Sent, after the screen has the code.
+        });
+
+        return; // Queued.
+    }
+
+    g2ml_updateAdminNotify($kind, $facts); // Sent.
+}
+
+/**
+ * Which copy this is, in the words an e-mail uses: live, alpha, beta or
+ * release-candidate.
+ *
+ * @return string
+ */
+function g2ml_updateAdminCopyName(): string
+{
+    if (function_exists('g2ml_testCopyName')) // The test-copy code is loaded.
+    {
+        $name = g2ml_testCopyName(); // Null on live.
+
+        if (is_string($name) && $name !== '') // A test copy.
+        {
+            return g2ml_updateAdminCleanText($name, 40); // Its name.
+        }
+    }
+
+    return 'live'; // The live copy, or nothing says otherwise.
 }
 
 // ============================================================================

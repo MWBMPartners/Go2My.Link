@@ -948,3 +948,94 @@ test('#384 U8: the route check comes before any file is built or sent, and it al
     assert_false(str_contains(substr($script, (int) $check, (int) $build - (int) $check), 'if [[ -z "${DRY}" ]]'), 'not skipped on a rehearsal'); // Always.
     assert_true($dry !== false, 'the rehearsal branch exists'); // There.
 });
+
+// ============================================================================
+// Review fixes: wrong-password window, lock file, e-mail copy, plain words
+// ============================================================================
+
+test('#384 U8: wrong passwords older than the lock time are forgotten, so slips over days never lock, and counting is done under a lock file', function (): void
+{
+    $copy = _g2mlUaCopy(); // A copy.
+    $hash = _g2mlUaHash(); // The account's hash.
+    $now  = 1797300000; // A time.
+
+    for ($try = 1; $try < G2ML_UPDATE_ADMIN_REAUTH_MAX; $try = $try + 1) // One short of the limit.
+    {
+        g2ml_updateAdminReauth($copy, 5, 'nope', $hash, $now + $try); // Wrong.
+    }
+
+    $later = $now + 5 + G2ML_UPDATE_ADMIN_REAUTH_LOCK + 1; // Well after those slips.
+    assert_same('wrong', g2ml_updateAdminReauth($copy, 5, 'nope', $hash, $later)['reason'], 'one more slip, long after'); // Counted as the first.
+
+    $counts = g2ml_updateAdminReauthRead($copy); // What is kept.
+    assert_same(1, $counts['5']['fails'], 'only the last 15 minutes count'); // Forgotten.
+    assert_same(0, $counts['5']['until'], 'not locked'); // Open.
+    assert_same($later, $counts['5']['last'], 'the time of the last slip is kept'); // Recorded.
+    assert_true(g2ml_updateAdminReauth($copy, 5, 'right-password', $hash, $later + 1)['ok'], 'the right password works'); // Open.
+
+    assert_true(is_file($copy . '/_auth_keys/' . G2ML_UPDATE_ADMIN_REAUTH_FILE . '.lock'), 'the lock file is used'); // Locked while counting.
+    assert_same('600', decoct(fileperms($copy . '/_auth_keys/' . G2ML_UPDATE_ADMIN_REAUTH_FILE . '.lock') & 0777), 'the lock file is private'); // Private.
+
+    $page = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/update_admin.php'); // The code.
+    assert_contains('flock($handle, LOCK_EX)', $page, 'the read, check and write are done while holding the lock'); // Held.
+
+    _g2mlUaRemove($copy); // Tidy up.
+});
+
+test('#384 U8: the e-mails say which copy they are about, and the install e-mail is queued after the page when asked', function (): void
+{
+    foreach (array('prepared', 'installed', 'rolled-back', 'failed') as $kind) // Each kind.
+    {
+        $parts = g2ml_updateAdminEmailParts($kind, array('version' => '1.0.1', 'build' => 73, 'action' => 'install', 'reason' => 'x', 'copy' => 'beta')); // On the beta copy.
+        assert_contains('beta', $parts['subject'], $kind . ': the subject names the copy'); // Named.
+        assert_contains('beta', $parts['data']['mailLines'][0], $kind . ': the sentence names the copy'); // Named.
+        assert_false(str_contains(json_encode($parts), '{copy}'), $kind . ': the gap is filled'); // Filled.
+    }
+
+    $sent = array(); // What was sent.
+
+    $sender = function (string $to, string $subject, string $template, array $data) use (&$sent): bool // A fake mailer.
+    {
+        $sent[] = $subject; // Kept.
+
+        return true; // Accepted.
+    };
+
+    g2ml_updateAdminNotify('installed', array('version' => '1.0.1', 'build' => 73), array('a@example.invalid'), $sender); // No copy given.
+    assert_contains('(', $sent[0], 'a copy name is added when the caller gave none'); // Added.
+    assert_same('live', g2ml_updateAdminCopyName(), 'with no test copy in play this is the live copy'); // Live.
+
+    $code = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/update_admin.php'); // The code.
+    assert_contains('register_shutdown_function', $code, 'the install e-mail can wait for the page'); // Queued.
+    assert_true(strpos($code, 'fastcgi_finish_request') !== false, 'the browser is let go before the mail is sent'); // Released.
+
+    $page = (string) file_get_contents(_g2mlUaPagePath()); // The page.
+    assert_contains("\$mailAfterPage = (\$updatesWhat === 'installed')", $page, 'the page asks for it after an install'); // Asked.
+});
+
+test('#384 U8: the page shows plain sentences, never internal code words, labels each password box with its action, and says what Install and Roll back will do', function (): void
+{
+    $page = (string) file_get_contents(_g2mlUaPagePath()); // The page.
+
+    foreach (array('(setting-off)', 'route marker', 'route-unknown)', '({reason})') as $word) // Words only the log may hold.
+    {
+        assert_false(str_contains($page, $word), 'the page does not print ' . $word); // Not shown.
+    }
+
+    $update = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/update_admin.php'); // Messages that reach the screen.
+    assert_false(str_contains($update, "'The route marker could not"), 'no message shown to the administrator says route marker'); // Plain.
+
+    assert_false(str_contains($page, "'updates.label_password',"), 'no password box has the same bare label'); // Each has its own.
+
+    foreach (array('check', 'prepare', 'install', 'rollback', 'journal', 'route_on', 'route_off') as $action) // Each action's box.
+    {
+        assert_contains("updates.label_password_" . $action, $page, 'a label for ' . $action); // Named.
+    }
+
+    assert_contains('aria-describedby="updates-install-confirm"', $page, 'Install is described by its sentence'); // Linked.
+    assert_contains('aria-describedby="updates-rollback-confirm"', $page, 'Roll back is described by its sentence'); // Linked.
+    assert_contains('Pressing Install will replace', $page, 'what Install does'); // Said.
+    assert_contains('Pressing Roll back will replace', $page, 'what Roll back does'); // Said.
+    assert_contains("\$updatesStatus['hatchExpires']", $page, 'whether an escape hatch is active is shown'); // Shown.
+    assert_contains("\$updatesOk = g2ml_updateAdminCleanText((string) \$updatesResult['message'], 1200)", $page, 'what Prepare left behind is kept'); // Kept.
+});

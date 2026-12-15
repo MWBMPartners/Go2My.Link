@@ -2147,11 +2147,11 @@ The dashboard page **Staff: updates** (`/staff/updates`, global administrators o
   Install shows only when a release is prepared and the button is on; Roll back only when an earlier version is
   kept. Database steps never run here: after an install the answer links to the setup wizard (D-129).
 - **Every action needs** the page's own token (a different one for each button) **and the signed-in
-  administrator's password typed again.** Five wrong passwords lock the whole screen for 15 minutes, even for the
-  right password afterwards; the counts are in `_auth_keys/.update_reauth` (numbers and times, never a password).
+  administrator's password typed again.** Five wrong passwords within 15 minutes lock the whole screen for 15 minutes, even for the
+  right password afterwards; older wrong passwords are forgotten, two requests cannot count at once (a lock file), and the counts are in `_auth_keys/.update_reauth` (numbers and times, never a password).
   If that file cannot be written, no action is allowed.
 - **The install button is off until it is switched on (D-124).** It works only when all three are true: the setting
-  `updates.install_button` is on (it starts off; test copies share the live database, so it is shared), **this
+  `updates.install_button` is on (it starts off; on the live copy it is the live setting, and a test copy keeps its own value unless it follows live's, #158), **this
   copy's own marker** `_auth_keys/.update-mode` says `install-button`, and the server can check signatures
   (`sodium`). The *Switch the install button on for this copy* button writes the marker and the setting together;
   *Go back to the GitHub upload* removes the marker only, so other copies keep theirs. A copy's marker missing, or

@@ -203,6 +203,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
                 $updatesResult = g2ml_updateAdminPrepare($copyRoot, $updatesContext); // U6, with the real downloader.
                 $updatesWhat   = 'prepared'; // For the log.
                 $updatesOk     = $sayPlain('updates.ok_prepared', 'The release is downloaded, unpacked and self-tested. Nothing on the live site has changed yet.'); // Words.
+
+                if ($updatesResult['ok'] && (string) $updatesResult['message'] !== '') // U6's own answer says what was left behind.
+                {
+                    $updatesOk = g2ml_updateAdminCleanText((string) $updatesResult['message'], 1200); // Kept, so PHP files and server files not carried over are shown before Install.
+                }
             }
             elseif ($updatesAction === 'install' || $updatesAction === 'rollback') // Swap the site's folders.
             {
@@ -275,7 +280,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
             }
 
             // What happened, in the log file, the activity log and (for the main events) an e-mail.
-            $updatesFacts = array('reason' => $updatesResult['reason'], 'text' => g2ml_updateAdminCleanText($updatesResult['message'], 300)); // Cleaned.
+            $updatesFacts = array('reason' => $updatesResult['reason'], 'text' => g2ml_updateAdminCleanText($updatesResult['message'], 300), 'copy' => g2ml_updateAdminCopyName()); // Cleaned, and which copy it was.
 
             if ($updatesResult['ok'] && isset($updatesResult['data']['to']['version'])) // An install: the new version.
             {
@@ -306,7 +311,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
                 ]);
 
                 $sendEmail = ($updatesWhat === 'prepared' || $updatesWhat === 'installed' || $updatesWhat === 'rolled-back'); // The main events are e-mailed.
-                g2ml_updateAdminReport($copyRoot, $updatesWhat, $userUID, $updatesFacts, $sendEmail); // Log file and e-mail.
+                $mailAfterPage = ($updatesWhat === 'installed'); // The escape hatch code is on the screen before any mail is sent.
+                g2ml_updateAdminReport($copyRoot, $updatesWhat, $userUID, $updatesFacts, $sendEmail, $mailAfterPage); // Log file now, e-mail (after the page for an install).
 
                 if ($updatesWhat === 'installed' || $updatesWhat === 'rolled-back') // The site's code changed.
                 {
@@ -436,7 +442,15 @@ if ($updatesChromeUsed) // The header and menu were made early.
                         <?php } elseif ($updatesOffer['state'] === 'none') { // Nothing newer. ?>
                         <?php echo $say('updates.found_none', 'None. This copy is up to date.'); // Words. ?>
                         <?php } elseif ($updatesOffer['state'] === 'refused') { // Found, but not for this copy. ?>
-                        <?php echo $say('updates.found_refused', 'A release was found, but this copy may not take it ({reason}).', ['reason' => g2ml_updateAdminCleanText((string) $updatesOffer['reason'], 60)]); // Words. ?>
+                        <?php if ($updatesOffer['reason'] === 'wrong-channel') { // For another kind of copy. ?>
+                        <?php echo $say('updates.found_refused_channel', 'A release was found, but it is meant for a different kind of copy, so this copy does not take it.'); // Words. ?>
+                        <?php } elseif ($updatesOffer['reason'] === 'already-installed') { // Same version and build. ?>
+                        <?php echo $say('updates.found_refused_same', 'None. The newest release is the one this copy already runs.'); // Words. ?>
+                        <?php } elseif ($updatesOffer['reason'] === 'build-not-newer' || $updatesOffer['reason'] === 'older-version') { // Not newer. ?>
+                        <?php echo $say('updates.found_refused_older', 'A release was found, but it is not newer than the one this copy runs, so it is not offered.'); // Words. ?>
+                        <?php } else { // Anything else. ?>
+                        <?php echo $say('updates.found_refused', 'A release was found, but this copy cannot take it.'); // Words. ?>
+                        <?php } // End of the reason. ?>
                         <?php } elseif ($updatesOffer['state'] === 'failed') { // The check failed. ?>
                         <?php echo $say('updates.found_failed', 'The last check could not tell (GitHub could not be reached, or its answer failed a check).'); // Words. ?>
                         <?php } else { // Never checked. ?>
@@ -474,8 +488,16 @@ if ($updatesChromeUsed) // The header and menu were made early.
                         <?php } elseif ($updatesInstall['reason'] === 'sodium') { // No signature check. ?>
                         <?php echo $say('updates.button_off_sodium', 'Off, because this server cannot check signatures (the PHP sodium extension is missing).'); // Words. ?>
                         <?php } else { // The marker cannot be read. ?>
-                        <?php echo $say('updates.button_off_unknown', 'Off, because this copy\'s route marker could not be read. Switch it off and on again below.'); // Words. ?>
+                        <?php echo $say('updates.button_off_unknown', 'Off, because the note that says how this copy is updated could not be read. Switch the install button off and on again below.'); // Words. ?>
                         <?php } // End of the state. ?>
+                    </dd>
+                    <dt class="col-sm-4"><?php echo $say('updates.label_hatch', 'Escape hatch'); // The name. ?></dt>
+                    <dd class="col-sm-8">
+                        <?php if ((int) $updatesStatus['hatchExpires'] > time()) { // Still working. ?>
+                        <?php echo $say('updates.hatch_active', 'Active until {time}. Its address and code were shown once, after the install.', ['time' => $updatesTime((int) $updatesStatus['hatchExpires'])]); // Words. ?>
+                        <?php } else { // None. ?>
+                        <?php echo $say('updates.hatch_none', 'None is active.'); // Words. ?>
+                        <?php } // End of the hatch. ?>
                     </dd>
                 </dl>
             </div>
@@ -493,7 +515,7 @@ if ($updatesChromeUsed) // The header and menu were made early.
                     <?php echo g2ml_csrfField('updates_check'); // This form's token. ?>
                     <input type="hidden" name="action" value="check">
                     <div class="mb-3">
-                        <label for="updates-password-check" class="form-label"><?php echo $say('updates.label_password', 'Your password'); // The label. ?></label>
+                        <label for="updates-password-check" class="form-label"><?php echo $say('updates.label_password_check', 'Your password, to check for a newer release'); // The label names the action. ?></label>
                         <input type="password" class="form-control" id="updates-password-check" name="current_password" autocomplete="current-password" required="required">
                     </div>
                     <button type="submit" class="btn btn-primary"><?php echo $say('updates.button_check', 'Check now'); // Do it. ?></button>
@@ -510,7 +532,7 @@ if ($updatesChromeUsed) // The header and menu were made early.
                     <?php echo g2ml_csrfField('updates_prepare'); // This form's token. ?>
                     <input type="hidden" name="action" value="prepare">
                     <div class="mb-3">
-                        <label for="updates-password-prepare" class="form-label"><?php echo $say('updates.label_password', 'Your password'); // The label. ?></label>
+                        <label for="updates-password-prepare" class="form-label"><?php echo $say('updates.label_password_prepare', 'Your password, to prepare the release'); // The label names the action. ?></label>
                         <input type="password" class="form-control" id="updates-password-prepare" name="current_password" autocomplete="current-password" required="required">
                     </div>
                     <button type="submit" class="btn btn-primary"><?php echo $say('updates.button_prepare', 'Prepare'); // Do it. ?></button>
@@ -524,14 +546,15 @@ if ($updatesChromeUsed) // The header and menu were made early.
             <div class="card-body">
                 <h2 id="updates-install-heading" class="h5"><?php echo $say('updates.install_heading', 'Install the prepared release'); // The card's heading. ?></h2>
                 <p class="small"><?php echo $say('updates.install_help', 'The main site and the dashboard are closed for a moment while the files are swapped, then the site checks itself. If anything is wrong the old files are put back. You will be shown an escape hatch address and a one-time code once: write them down. The database is not changed.'); // Words. ?></p>
+                <p id="updates-install-confirm" class="fw-semibold"><?php echo $say('updates.install_confirm', 'Pressing Install will replace the site\'s files with version {version}, build {build}, and the site will be closed for a moment while this happens.', ['version' => g2ml_updateAdminCleanText((string) $updatesStatus['staged']['version'], 80), 'build' => (int) $updatesStatus['staged']['build']]); // What will happen. ?></p>
                 <form action="/staff/updates" method="POST" novalidate="novalidate">
                     <?php echo g2ml_csrfField('updates_install'); // This form's token. ?>
                     <input type="hidden" name="action" value="install">
                     <div class="mb-3">
-                        <label for="updates-password-install" class="form-label"><?php echo $say('updates.label_password', 'Your password'); // The label. ?></label>
-                        <input type="password" class="form-control" id="updates-password-install" name="current_password" autocomplete="current-password" required="required">
+                        <label for="updates-password-install" class="form-label"><?php echo $say('updates.label_password_install', 'Your password, to install the release'); // The label names the action. ?></label>
+                        <input type="password" class="form-control" id="updates-password-install" name="current_password" autocomplete="current-password" required="required" aria-describedby="updates-install-confirm">
                     </div>
-                    <button type="submit" class="btn btn-danger"><?php echo $say('updates.button_install', 'Install'); // Do it. ?></button>
+                    <button type="submit" class="btn btn-danger" aria-describedby="updates-install-confirm"><?php echo $say('updates.button_install', 'Install'); // Do it. ?></button>
                 </form>
             </div>
         </section>
@@ -544,14 +567,15 @@ if ($updatesChromeUsed) // The header and menu were made early.
             <div class="card-body">
                 <h2 id="updates-rollback-heading" class="h5"><?php echo $say('updates.rollback_heading', 'Roll back to the earlier version'); // The card's heading. ?></h2>
                 <p class="small"><?php echo $say('updates.rollback_help', 'Puts the kept earlier version of the site\'s files back. The database is never rolled back; its changes only add things, so the earlier files still work.'); // Words. ?></p>
+                <p id="updates-rollback-confirm" class="fw-semibold"><?php echo $say('updates.rollback_confirm', 'Pressing Roll back will replace the site\'s files with the earlier version that was kept, and the site will be closed for a moment while this happens.'); // What will happen. ?></p>
                 <form action="/staff/updates" method="POST" novalidate="novalidate">
                     <?php echo g2ml_csrfField('updates_rollback'); // This form's token. ?>
                     <input type="hidden" name="action" value="rollback">
                     <div class="mb-3">
-                        <label for="updates-password-rollback" class="form-label"><?php echo $say('updates.label_password', 'Your password'); // The label. ?></label>
-                        <input type="password" class="form-control" id="updates-password-rollback" name="current_password" autocomplete="current-password" required="required">
+                        <label for="updates-password-rollback" class="form-label"><?php echo $say('updates.label_password_rollback', 'Your password, to roll back to the earlier version'); // The label names the action. ?></label>
+                        <input type="password" class="form-control" id="updates-password-rollback" name="current_password" autocomplete="current-password" required="required" aria-describedby="updates-rollback-confirm">
                     </div>
-                    <button type="submit" class="btn btn-warning"><?php echo $say('updates.button_rollback', 'Roll back'); // Do it. ?></button>
+                    <button type="submit" class="btn btn-warning" aria-describedby="updates-rollback-confirm"><?php echo $say('updates.button_rollback', 'Roll back'); // Do it. ?></button>
                 </form>
             </div>
         </section>
@@ -578,7 +602,7 @@ if ($updatesChromeUsed) // The header and menu were made early.
                         <label class="form-check-label" for="updates-journal-checked"><?php echo $say('updates.label_journal_checked', 'I have checked the site\'s folders by hand'); // The label. ?></label>
                     </div>
                     <div class="mb-3">
-                        <label for="updates-password-journal" class="form-label"><?php echo $say('updates.label_password', 'Your password'); // The label. ?></label>
+                        <label for="updates-password-journal" class="form-label"><?php echo $say('updates.label_password_journal', 'Your password, to delete the set-aside file'); // The label names the action. ?></label>
                         <input type="password" class="form-control" id="updates-password-journal" name="current_password" autocomplete="current-password" required="required">
                     </div>
                     <button type="submit" class="btn btn-warning"><?php echo $say('updates.button_journal', 'Delete the file'); // Do it. ?></button>
@@ -593,7 +617,7 @@ if ($updatesChromeUsed) // The header and menu were made early.
                 <?php if ($updatesInstall['route'] === 'install-button') { // This copy uses the button. ?>
                 <p class="small"><?php echo $say('updates.route_help_on', 'This copy is marked as updated by the install button, so the GitHub upload refuses to overwrite it. Switch back if you want the GitHub upload to update it again.'); // Words. ?></p>
                 <?php } else { // This copy takes the upload. ?>
-                <p class="small"><?php echo $say('updates.route_help_off', 'This copy is updated by the GitHub upload, the normal way. Switching the install button on marks the copy so that the upload refuses to overwrite it, and allows the Install button above. It also switches the shared install setting on; test copies share the live database, so each copy still has to be switched on separately.'); // Words. ?></p>
+                <p class="small"><?php echo $say('updates.route_help_off', 'This copy is updated by the GitHub upload, the normal way. Switching the install button on marks the copy so that the upload refuses to overwrite it, and allows the Install button above. It also saves the install setting as on. On the live copy that is the live setting; a test copy keeps its own value unless it follows the live one, so each copy is switched on by its own button.'); // Words. ?></p>
                 <?php } // End of the help. ?>
                 <form action="/staff/updates" method="POST" novalidate="novalidate">
                     <?php if ($updatesInstall['route'] === 'install-button') { // Offer switching back. ?>
@@ -604,7 +628,7 @@ if ($updatesChromeUsed) // The header and menu were made early.
                     <input type="hidden" name="action" value="route_on">
                     <?php } // End of the choice. ?>
                     <div class="mb-3">
-                        <label for="updates-password-route" class="form-label"><?php echo $say('updates.label_password', 'Your password'); // The label. ?></label>
+                        <label for="updates-password-route" class="form-label"><?php if ($updatesInstall['route'] === 'install-button') { // Switching back. ?><?php echo $say('updates.label_password_route_off', 'Your password, to go back to the GitHub upload'); // The label names the action. ?><?php } else { // Switching on. ?><?php echo $say('updates.label_password_route_on', 'Your password, to switch the install button on for this copy'); // The label names the action. ?><?php } // End of the label. ?></label>
                         <input type="password" class="form-control" id="updates-password-route" name="current_password" autocomplete="current-password" required="required">
                     </div>
                     <?php if ($updatesInstall['route'] === 'install-button') { // Switch back. ?>
