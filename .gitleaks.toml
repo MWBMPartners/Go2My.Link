@@ -63,14 +63,15 @@ regexTarget = "secret"
 paths = ['''^tests/unit/browser_storage_test\.php$''']
 regexes = ['''^legal\.privacy_s11_$''']
 
-# A generated list of database upgrade steps. These two entries are the names of
+# A generated list of database upgrade steps. These three entries are the names of
 # wording entries on the privacy page, which the scanner mistakes for keys.
 [[allowlists]]
-description = "Not secrets: names of two wording entries"
+description = "Not secrets: names of three wording entries"
 condition = "AND"
 regexTarget = "secret"
 paths = ['''^web/_sql/steps\.json$''']
 regexes = [
   '''^legal\.privacy_s7_urls_erasure$''',
   '''^legal\.privacy_s12_gpc_daily_total$''',
+  '''^legal\.privacy_s5_direct_v2$''',
 ]
