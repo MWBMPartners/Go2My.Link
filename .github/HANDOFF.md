@@ -66,7 +66,7 @@ Old-data import: [docs/plans/2026-12-08-installer-live-import-from-old-database.
 0. W9 (upgrade-step banner, daily error-log row, `.g2ml-build`, seed 130) is reviewed and pushed (#383).
    U4 (release workflow, #384) is built and fixed after one review: worktree `agent-a92ea3dc9b484abd7`, branch
    `wt/384-u4`, commit 21ae6e7; it needs a second review, then merging into the working branch.
-1. U1 to U8 are merged on the working branch (#384). Left in the updater: docs (D1, L9), the browser check of the Updates screen, and the tracker points in the #384 comments. The local test images g2ml-php:*-test were built without the zip extension, so the update tests (U6, U7, U8) SKIP in them; the Dockerfile now adds zip, but the old images must be deleted and rebuilt to run those tests (needs the owner's approval). Then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
+1. U1 to U8 are merged on the working branch (#384). The updater documents (docs/UPDATES.md and others, D1/L9) are merged. Left in the updater: the browser check of the Updates screen, and the tracker points in the #384 comments. The local test images g2ml-php:*-test were built without the zip extension, so the update tests (U6, U7, U8) SKIP in them; the Dockerfile now adds zip, but the old images must be deleted and rebuilt to run those tests (needs the owner's approval). Then the pre-release list in [docs/PLAN.md](../docs/PLAN.md).
 2. Codex review only when a new version is ready to upload (D-136), covering everything from `cff6d78`.
 3. The older unfinished worktrees in `.claude/worktrees/` (`w351b` leaked passwords #351; `w384u` update
    checks #384) are still there, unmerged, unreviewed. Do not remove or reset them.
