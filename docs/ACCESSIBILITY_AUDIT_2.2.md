@@ -245,7 +245,7 @@ active. Fix: include the visible name in the label, or drop `aria-label` and use
 | 2.5.4 Motion actuation | Not applicable | No device motion |
 | 2.5.7 Dragging movements (new) | Pass | C: no dragging; LinksPage order uses up and down buttons |
 | 2.5.8 Target size (new) | **Fail** | Above |
-| 3.1.1 Language of page | Pass | M. Lnks.page error and age-gate pages fix English; many dashboard strings are English only, so recheck before adding a language |
+| 3.1.1 Language of page | Pass | M. Lnks.Page error and age-gate pages fix English; many dashboard strings are English only, so recheck before adding a language |
 | 3.1.2 Language of parts | Not tested | Only English is active |
 | 3.2.1 On focus | Pass | C, M |
 | 3.2.2 On input | Pass | C: no field submits or moves the page when changed |

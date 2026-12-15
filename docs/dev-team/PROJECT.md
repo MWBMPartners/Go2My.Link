@@ -939,7 +939,7 @@ Ordered High → Medium → Low; within a tier, correctness/security first.
 ### 🔵 Low impact
 
 - **id:** B-031
-  **title:** Lnks.page landing `<picture>` uses the SVG URL for both source and img fallback
+  **title:** Lnks.Page landing `<picture>` uses the SVG URL for both source and img fallback
   **category:** a11y/correctness · **impact:** Low · **component:** C
   **source:** #109, audit §4 · **status:** OPEN. Point `<img src>` at `logo.png`.
 

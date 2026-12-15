@@ -123,8 +123,8 @@ INSERT INTO `tblFeatures` (
     `defaultValueBoolean`, `defaultValueInt`, `defaultIsUnlimited`,
     `category`, `isMeterable`, `legacyColumn`, `sortOrder`, `isActive`
 ) VALUES
-('linkspage.hide_branding', 'Hide Lnks.page branding',
- 'Leaves the "Powered by Lnks.page" line off the public LinksPage (LP-03).',
+('linkspage.hide_branding', 'Hide Lnks.Page branding',
+ 'Leaves the "Powered by Lnks.Page" line off the public LinksPage (LP-03).',
  'boolean', NULL, NULL, 0, NULL, 0, 'linkspage', 0, NULL, 60, 1),
 ('linkspage.seo', 'LinksPage search and sharing controls',
  'Custom page title, description and share image for search engines and social previews, and the option to ask search engines not to list the page (LP-04).',

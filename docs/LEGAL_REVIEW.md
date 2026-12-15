@@ -1091,7 +1091,7 @@ described as being in the United Kingdom, with hosting in the United States (Dre
 ### 35. Ownership, trade marks and other people's software
 
 - **Question:** Are the marks and credits correct and complete?
-- **Wording:** Marks listed: "GoToMyLink", "Go2My.Link", "G2My.Link", "Lnks.page". The page calls the
+- **Wording:** Marks listed: "GoToMyLink", "Go2My.Link", "G2My.Link", "Lnks.Page". The page calls the
   service "GoToMyLink" throughout. Credits list only Bootstrap and Font Awesome.
 - **Today:** The project also contains other third-party libraries (for example a charting library
   and a location-lookup reader); their notices were not checked.

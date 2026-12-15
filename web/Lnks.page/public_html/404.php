@@ -44,11 +44,11 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTOR
 
 if (function_exists('getSetting'))
 {
-    $siteName = getSetting('site.name', 'Lnks.page');
+    $siteName = getSetting('site.name', 'Lnks.Page');
 }
 else
 {
-    $siteName = 'Lnks.page';
+    $siteName = 'Lnks.Page';
 }
 
 if (function_exists('__'))

@@ -20,19 +20,19 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
 // On the live copy this static "coming soon" page has no app bootstrap (no
 // page_init.php, no i18n) — $siteName is the logo's accessible alt text, matching the
 // brand name used elsewhere on this page (<title>, og:title, tagline).
-$siteName = 'Go2My.link';
+$siteName = 'Go2My.Link';
 ?>
 <!DOCTYPE html>
 <html lang="en-GB" dir="ltr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Go2My.link — Coming Soon</title>
-    <meta name="description" content="Go2My.link — A powerful URL shortening service by MWservices. Coming soon.">
+    <title>Go2My.Link — Coming Soon</title>
+    <meta name="description" content="Go2My.Link — A powerful URL shortening service by MWservices. Coming soon.">
     <meta name="robots" content="index, follow">
 
     <?php // Open Graph ?>
-    <meta property="og:title" content="Go2My.link — Coming Soon">
+    <meta property="og:title" content="Go2My.Link — Coming Soon">
     <meta property="og:description" content="A powerful URL shortening service. Shorten, track, and manage your links.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://go2my.link">
@@ -305,7 +305,7 @@ $siteName = 'Go2My.link';
 
     <main id="main" class="container" role="main">
         <?php // Logo ?>
-        <div class="logo" aria-label="Go2My.link logo">
+        <div class="logo" aria-label="Go2My.Link logo">
             <img src="https://go2my.link/img/logo-320.png"
                  srcset="https://go2my.link/img/logo-320.png 1x, https://go2my.link/img/logo-640.png 2x"
                  alt="<?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>"

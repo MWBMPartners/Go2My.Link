@@ -1,10 +1,10 @@
 <!--
 File: /BrandKit/README.md
-Purpose: Go2My.link BrandKit (TRUE ORIGINALS from approved Logo3)
+Purpose: Go2My.Link BrandKit (TRUE ORIGINALS from approved Logo3)
 (C) 2025–present MWBM Partners Ltd (d/b/a MW Services)
 Version: 1.0
 -->
-# Go2My.link BrandKit 🔗✨ (True Originals)
+# Go2My.Link BrandKit 🔗✨ (True Originals)
 
 This pack is built from the **approved original** `Logo3.png` artwork for perfect brand fidelity.
 

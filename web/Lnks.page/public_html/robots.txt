@@ -1,4 +1,4 @@
-# Lnks.page (Go2My.Link LinksPage)
+# Lnks.Page (Go2My.Link LinksPage)
 User-agent: *
 Allow: /
 

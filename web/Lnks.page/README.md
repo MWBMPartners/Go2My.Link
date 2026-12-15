@@ -1,4 +1,4 @@
-# Lnks.page — Links Page (Component C)
+# Lnks.Page — Links Page (Component C)
 
 A LinkTree-like service for displaying curated lists of links on a single page.
 

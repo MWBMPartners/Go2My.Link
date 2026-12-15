@@ -8,7 +8,7 @@
 
 /**
  * ============================================================================
- * 📱 Lnks.page — Service Worker (Component C — LinksPage)
+ * 📱 Lnks.Page — Service Worker (Component C — LinksPage)
  * ============================================================================
  *
  * Caches static files only. Pages are never stored: the previous worker saved

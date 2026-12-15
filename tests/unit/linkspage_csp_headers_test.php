@@ -12,7 +12,7 @@
  * 🧪 Unit tests — LinksPage CSP header policy (LP-10)
  * ============================================================================
  *
- * Tests that the Lnks.page (.htaccess) Content Security Policy header
+ * Tests that the Lnks.Page (.htaccess) Content Security Policy header
  * includes the required directives for avatar and link icon images, and does
  * not contain unsafe-inline in script-src.
  *

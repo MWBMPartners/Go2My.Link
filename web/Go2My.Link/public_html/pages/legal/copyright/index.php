@@ -164,7 +164,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                         <li><strong>GoToMyLink</strong></li>
                         <li><strong>Go2My.Link</strong></li>
                         <li><strong>G2My.Link</strong></li>
-                        <li><strong>Lnks.page</strong></li>
+                        <li><strong>Lnks.Page</strong></li>
                     </ul>
 
                     <p>
@@ -340,7 +340,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('legal.copyright_s5_p2'); } else { echo 'The presence of a short link on Go2My.Link, G2My.Link, or Lnks.page does not imply any affiliation with, endorsement of, or responsibility for the linked content or the practices of the third-party website operators.'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.copyright_s5_p2'); } else { echo 'The presence of a short link on Go2My.Link, G2My.Link, or Lnks.Page does not imply any affiliation with, endorsement of, or responsibility for the linked content or the practices of the third-party website operators.'; } ?>
                     </p>
 
                     <p>

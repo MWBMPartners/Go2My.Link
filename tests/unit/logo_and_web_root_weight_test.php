@@ -32,7 +32,7 @@
  *   - any image in a web root is over 200 KB (the old logo files were 262 KB
  *     and 350 KB);
  *   - a design source file (a file named "...-source...", or a .psd, .ai,
- *     .sketch, .fig or .xcf file) sits in a web root; the Lnks.page favicon
+ *     .sketch, .fig or .xcf file) sits in a web root; the Lnks.Page favicon
  *     source was one, and is now in the brand kit.
  *
  * WHAT THIS CHECK CANNOT DO
@@ -273,7 +273,7 @@ test('web roots: no image is over 200 KB (#285)', function (): void
     assert_same(array(), $heavy, 'These images are over 200 KB. Make a smaller one for the web root and keep the master in web/assets/BrandKit/:' . PHP_EOL . implode(PHP_EOL, $heavy));
 });
 
-test('web roots: no design source file sits in a web root, and the Lnks.page favicon source is in the brand kit (#285)', function (): void
+test('web roots: no design source file sits in a web root, and the Lnks.Page favicon source is in the brand kit (#285)', function (): void
 {
     $sources = array();
 

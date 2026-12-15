@@ -1,0 +1,5 @@
+# Lines where a wrong-looking spelling is really an address or a folder (D-013, #321).
+# Format: file path, a "|", and a piece of the line.
+web/_auth_keys/auth_creds.example.php|(Go2My.Link, G2My.Link, Lnks.page). Each component's own thin
+web/_functions/update_stage.php|(Go2My.Link, G2My.Link, Lnks.page, _functions, _includes, _libraries,
+web/_functions/update_switch_core.php|G2My.Link, Lnks.page, _functions, _includes, _libraries, _schemas, _sql,

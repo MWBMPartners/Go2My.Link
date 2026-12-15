@@ -895,7 +895,7 @@ function g2ml_linkspageBaseCSS(): string
  */
 function g2ml_linkspageBuildDocument(string $escapedTitle, string $escapedDescription, string $templateCSS, string $customFontCSS, string $bodyHTML): string
 {
-    $siteName = 'Lnks.page';
+    $siteName = 'Lnks.Page';
 
     if (function_exists('getSetting'))
     {
@@ -1095,7 +1095,7 @@ function g2ml_linkspageBuildCustomDocument(array $page): string
     $escapedTitle       = g2ml_linkspageEscape($pageTitleRaw);
     $escapedDescription = g2ml_linkspageEscape($pageDescriptionRaw);
 
-    $siteName = 'Lnks.page';
+    $siteName = 'Lnks.Page';
 
     if (function_exists('getSetting'))
     {

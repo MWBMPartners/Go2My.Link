@@ -734,7 +734,7 @@ function g2ml_checkLimit(string $orgHandle, string $limit, int $currentCount): a
 // ============================================================================
 //
 // WHAT THIS IS FOR. Every feature the LinksPage programme adds (hiding the
-// "Powered by Lnks.page" line, SEO controls, scheduled links, statistics
+// "Powered by Lnks.Page" line, SEO controls, scheduled links, statistics
 // history and so on) is a row in the feature registry, tblFeatures, with one
 // row per plan in tblTierFeatures. Callers ask g2ml_featureAllowed() or
 // g2ml_featureLimit() using the feature's registry name. There is no new

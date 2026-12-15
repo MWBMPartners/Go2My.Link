@@ -23,7 +23,7 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>G2My.link — Coming Soon</title>
-    <meta name="description" content="G2My.link — The shortlink redirect domain for Go2My.link. Coming soon.">
+    <meta name="description" content="G2My.link — The shortlink redirect domain for Go2My.Link. Coming soon.">
     <meta name="robots" content="noindex, nofollow">
 
     <?php // Favicon ?>
@@ -262,7 +262,7 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
         <p class="tagline">Shortlink Redirect Domain</p>
 
         <div class="info">
-            <p>This domain serves as the redirect engine for <a href="https://go2my.link">Go2My.link</a> shortened URLs.</p>
+            <p>This domain serves as the redirect engine for <a href="https://go2my.link">Go2My.Link</a> shortened URLs.</p>
             <p style="margin-top: 0.75rem;">The full service is coming soon. Visit <a href="https://go2my.link">go2my.link</a> for more information.</p>
         </div>
     </main>

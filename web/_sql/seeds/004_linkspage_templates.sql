@@ -68,7 +68,7 @@ INSERT INTO `tblLinksPageTemplates` (
   <div class="lp-links">{{links}}</div>
   <div class="lp-social">{{social}}</div>
   <footer class="lp-footer">
-    <a href="https://lnks.page" class="lp-branding">Powered by Lnks.page</a>
+    <a href="https://lnks.page" class="lp-branding">Powered by Lnks.Page</a>
   </footer>
 </main>',
     '.lp-default { max-width: 680px; margin: 0 auto; padding: 2rem 1rem; text-align: center; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -105,7 +105,7 @@ INSERT INTO `tblLinksPageTemplates` (
   <div class="lp-links">{{links}}</div>
   <div class="lp-social">{{social}}</div>
   <footer class="lp-footer">
-    <a href="https://lnks.page" class="lp-branding">Powered by Lnks.page</a>
+    <a href="https://lnks.page" class="lp-branding">Powered by Lnks.Page</a>
   </footer>
 </main>',
     'body { margin: 0; }
@@ -138,7 +138,7 @@ INSERT INTO `tblLinksPageTemplates` (
   <div class="lp-links">{{links}}</div>
   <div class="lp-social">{{social}}</div>
   <footer class="lp-footer">
-    <a href="https://lnks.page" class="lp-branding">Powered by Lnks.page</a>
+    <a href="https://lnks.page" class="lp-branding">Powered by Lnks.Page</a>
   </footer>
 </main>',
     '.lp-minimal { max-width: 500px; margin: 0 auto; padding: 3rem 1rem; font-family: Georgia, "Times New Roman", serif; }
@@ -174,7 +174,7 @@ INSERT INTO `tblLinksPageTemplates` (
   <div class="lp-links">{{links}}</div>
   <div class="lp-social">{{social}}</div>
   <footer class="lp-footer">
-    <a href="https://lnks.page" class="lp-branding">Powered by Lnks.page</a>
+    <a href="https://lnks.page" class="lp-branding">Powered by Lnks.Page</a>
   </footer>
 </main>',
     '.lp-bold { max-width: 600px; margin: 0 auto; padding: 2rem 1rem; text-align: center; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -209,7 +209,7 @@ INSERT INTO `tblLinksPageTemplates` (
     <div class="lp-links">{{links}}</div>
   </main>
   <footer class="lp-footer">
-    <a href="https://lnks.page" class="lp-branding">Powered by Lnks.page</a>
+    <a href="https://lnks.page" class="lp-branding">Powered by Lnks.Page</a>
   </footer>
 </div>',
     '.lp-professional { display: flex; flex-wrap: wrap; max-width: 900px; margin: 0 auto; padding: 2rem; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; gap: 2rem; }

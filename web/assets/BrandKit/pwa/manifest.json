@@ -1,7 +1,7 @@
 {
-  "name": "Go2My.link",
-  "short_name": "Go2My.link",
-  "description": "Go2My.link \u2014 premium branded short links with analytics.",
+  "name": "Go2My.Link",
+  "short_name": "Go2My.Link",
+  "description": "Go2My.Link \u2014 premium branded short links with analytics.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",

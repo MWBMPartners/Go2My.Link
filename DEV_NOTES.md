@@ -450,7 +450,7 @@ Two comprehensive security audits have been performed:
      alt="Go2My.Link" height="36" width="160" loading="eager">
 ```
 
-**Logo file locations:** the sized files `logo-160.png`, `logo-320.png` and `logo-640.png` live only in `web/Go2My.Link/public_html/img/`. Every page names them by the absolute address `https://go2my.link/img/...`, so the dashboard and g2my.link keep no copies. Lnks.page keeps its own small `logo.svg` and `logo.png`. To make the sized files again from the master: `convert web/assets/BrandKit/logos/png/Go2My.link-Logo-ORIGINAL.png -filter Lanczos -resize 160x -define png:compression-level=9 -strip logo-160.png` (and `320x`, `640x`). `tests/unit/logo_and_web_root_weight_test.php` checks the files and sizes.
+**Logo file locations:** the sized files `logo-160.png`, `logo-320.png` and `logo-640.png` live only in `web/Go2My.Link/public_html/img/`. Every page names them by the absolute address `https://go2my.link/img/...`, so the dashboard and g2my.link keep no copies. Lnks.Page keeps its own small `logo.svg` and `logo.png`. To make the sized files again from the master: `convert web/assets/BrandKit/logos/png/Go2My.link-Logo-ORIGINAL.png -filter Lanczos -resize 160x -define png:compression-level=9 -strip logo-160.png` (and `320x`, `640x`). `tests/unit/logo_and_web_root_weight_test.php` checks the files and sizes.
 
 **Source assets:** `web/assets/BrandKit/` contains the full brand kit, including the full-size logo and design source files (not in any web root). Only small files made from them go in a `public_html/img/` folder.
 

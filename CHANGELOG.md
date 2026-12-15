@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ✨ A new unit test keeps html-validate out, keeps the versions pinned and the job warning only.
 - ⚠️ Not run: Java is not installed on the build Mac, so the checker has not been tried and its real problem counts are
   not known. Still warning only (D-117).
+### 🔧 The product names are now spelled Go2My.Link and Lnks.Page everywhere people read them (#321)
+
+- ✨ Decision D-013 is now implemented. Text people read (page titles, descriptions, "Powered by Lnks.Page", the
+  copyright page, the holding pages, the app manifests, the brand kit notes, the guides and the seed texts) says
+  `Go2My.Link` and `Lnks.Page`. Web addresses, folder names, file names and the database name are unchanged.
+- ✨ A new unit test (`tests/unit/names_spelling_test.php`) fails if the old spellings come back in readable text. A short
+  list of known folder-name lines is in `tests/unit/names_spelling_allow.txt`.
+- Not yet reviewed.
 
 ### 🔧 The automatic checks now run on the working branch too (#341, piece A)
 
@@ -1305,7 +1313,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🔒 A destination address containing a closing script tag could end that page's script early and
   run its own. The address is now encoded.
 - 🐛 The three landing pages no longer reload every 15 minutes and have no countdown ring. The
-  Go2My.link and G2My.link ones have darker (light mode) and lighter (dark mode) link, heading and
+  Go2My.Link and G2My.link ones have darker (light mode) and lighter (dark mode) link, heading and
   skip-link colours, and underlined links.
 - 🗄️ **On deploy:** apply seed `104_checking_page_countdown.sql` (checklist row A61). No migration.
 

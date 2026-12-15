@@ -76,7 +76,7 @@ requireAuth('User');
 // ============================================================================
 // 🎨 Load the Component C LinksPage resolver + renderer (#45) so this page
 // can build/render the SAME model the public site uses — REUSED, never
-// reimplemented. Component A Admin and Component C (Lnks.page) are
+// reimplemented. Component A Admin and Component C (Lnks.Page) are
 // channel-split only for their public_html/ web roots; everything else
 // (including Lnks.page/_functions) deploys to the SAME remote root (see
 // .github/workflows/sftp-deploy.yml), so this relative require is

@@ -5,7 +5,7 @@
 # Unauthorised copying, modification, or distribution is strictly prohibited.
 
 # =============================================================================
-# Go2My.Link — .htaccess for Lnks.page (Component C — LinksPage)
+# Go2My.Link — .htaccess for Lnks.Page (Component C — LinksPage)
 # =============================================================================
 #
 # Handles: HTTPS enforcement, security headers, slug routing.

@@ -43,7 +43,7 @@
 // ============================================================================
 // 🎨 Load the Component C LinksPage renderer (#45) for the template picker's
 // live-render thumbnails (#47) — REUSED, never reimplemented. Component A
-// Admin and Component C (Lnks.page) are channel-split only for their
+// Admin and Component C (Lnks.Page) are channel-split only for their
 // public_html/ web roots; everything else (including Lnks.page/_functions)
 // deploys to the SAME remote root (see .github/workflows/sftp-deploy.yml),
 // so this relative require is deploy-safe. Guarded so a missing file (e.g. a

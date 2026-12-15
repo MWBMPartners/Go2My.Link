@@ -789,7 +789,7 @@ VALUES
 ('en-GB', 'legal.copyright_s5_bootstrap', 'Licensed under the MIT Licence. Copyright &copy; Bootstrap Authors.', 'Legal — Copyright', 1),
 ('en-GB', 'legal.copyright_s5_fontawesome', 'Icons licensed under CC BY 4.0, fonts under SIL OFL 1.1, and code under the MIT Licence. Copyright &copy; Fonticons, Inc.', 'Legal — Copyright', 1),
 ('en-GB', 'legal.copyright_s5_p1', 'Links shortened through the GoToMyLink service redirect users to third-party websites and content. MWBM Partners Ltd does not own, control, or endorse any third-party content accessible through short links created on the service.', 'Legal — Copyright', 1),
-('en-GB', 'legal.copyright_s5_p2', 'The presence of a short link on Go2My.Link, G2My.Link, or Lnks.page does not imply any affiliation with, endorsement of, or responsibility for the linked content or the practices of the third-party website operators.', 'Legal — Copyright', 1),
+('en-GB', 'legal.copyright_s5_p2', 'The presence of a short link on Go2My.Link, G2My.Link, or Lnks.Page does not imply any affiliation with, endorsement of, or responsibility for the linked content or the practices of the third-party website operators.', 'Legal — Copyright', 1),
 ('en-GB', 'legal.copyright_s5_p3', 'The GoToMyLink service makes use of the following third-party software and assets, each used under their respective licences:', 'Legal — Copyright', 1),
 ('en-GB', 'legal.copyright_s5_p4', 'All third-party trademarks, logos, and brand names referenced on this site are the property of their respective owners and are used for identification purposes only.', 'Legal — Copyright', 1),
 ('en-GB', 'legal.copyright_s5_title', 'Third-Party Content', 'Legal — Copyright', 1),
