@@ -126,13 +126,6 @@ test('cache headers (#213): no file under web/ sends a Cache-Control that lets a
             {
                 assert_same('public, max-age=86400', $value, $relative);
             }
-            elseif ($relative === '_includes/page_init.php')
-            {
-                // The start-up sends the same header session_start() would, when the main
-                // site puts its session start off (#369). g2ml_sendPrivatePageCacheHeaders()
-                // runs straight after and replaces it wherever a page must be private.
-                assert_true($value === 'no-store, private' || $value === 'no-store, no-cache, must-revalidate', $relative);
-            }
             else
             {
                 assert_same('no-store, private', $value, $relative);

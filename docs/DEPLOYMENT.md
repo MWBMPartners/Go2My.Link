@@ -142,10 +142,24 @@ So on go2my.link and admin.go2my.link only, the code itself, before each session
 - sets `session.gc_probability` to 1 and `session.gc_divisor` to 100, so PHP itself removes old files
   from that folder on about one request in a hundred. Nothing else cleans it.
 
-g2my.link and lnks.page are left on the host's own settings on purpose: only the test-site hand-over signs
+g2my.link and lnks.page are left on the host's own settings on purpose (and, with the dashboard, still start a
+session on every request): only the test-site hand-over signs
 anybody in there and almost every visit lands there, so a 25-hour file for each visitor would fill the disk. Their
 sessions hold only short-lived things (the LinksPage age step's one-button form, a display choice,
 the redirect checker's 5-minute cache).
+
+On go2my.link a session is started only when something needs one (#369, D-159, D-161): when the browser
+already sent a session cookie whose file exists, when it sent the "keep me signed in" cookie, and otherwise at the
+first thing that has to be remembered (a form's security token, a message kept for the next page, a sign-in, or a
+language or display choice held without optional cookies). A plain page such as About, Features, Pricing, Help or
+a legal page leaves no file in `_sessions/` and sends no session cookie. The home page, the contact page and the
+sign-in and registration pages have forms, so they still make one. The dashboard, g2my.link and lnks.page start a
+session on every request, as before, and the programming interface never does. To check it: ask for
+`/about` with `curl -s -D - -o /dev/null https://go2my.link/about` and look for no `Set-Cookie: G2ML_SESSION`. The
+cookie banner on such a visit has no form token; its answer is accepted because the browser says it came from our
+own page (`g2ml_requestFromOurOwnPage()` in `web/_functions/security.php`). Run seed
+`139_session_cookie_wording.sql` before uploading the code: it holds the Cookie Policy's new sentence about when
+the cookie is set.
 
 The upload never touches `_sessions/`. The first upload with this change signs everybody out once,
 because their sessions are in the old folder.

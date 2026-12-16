@@ -27,7 +27,12 @@
 
 declare(strict_types=1);
 
-// The text of one shared include.
+/**
+ * The text of one shared include.
+ *
+ * @param  string $name  The file name inside web/_includes.
+ * @return string
+ */
 function g2mlLateWritersTest_read(string $name): string
 {
     return (string) file_get_contents(dirname(__DIR__, 2) . '/web/_includes/' . $name);
@@ -38,6 +43,7 @@ test('late writers #369: the header has no security-token meta tag', function ()
 {
     $header = g2mlLateWritersTest_read('header.php');
 
+    // The checks.
     assert_false(str_contains($header, 'name="csrf-token"'), 'The meta tag made a session on every page and nothing read it');
     assert_false(str_contains($header, "g2ml_generateCSRFToken('ajax')"), 'No "ajax" token either');
 });
@@ -47,6 +53,7 @@ test('late writers #369: the cookie banner makes a token only inside an active s
 {
     $banner = g2mlLateWritersTest_read('cookie_banner.php');
 
+    // The checks.
     assert_same(1, preg_match("~if \\(function_exists\\('g2ml_generateCSRFToken'\\) && session_status\\(\\) === PHP_SESSION_ACTIVE\\)~", $banner), 'The token call must sit behind the session check');
     assert_same(1, substr_count($banner, 'g2ml_generateCSRFToken('), 'One token call only');
 });
@@ -56,6 +63,7 @@ test('late writers #369: the menu makes a token only for the sign-out form of a 
 {
     $nav = g2mlLateWritersTest_read('nav.php');
 
+    // The checks.
     assert_same(1, substr_count($nav, 'g2ml_csrfField('), 'One token call only');
     assert_same(1, substr_count($nav, "g2ml_csrfField('sign_out')"), 'It is the sign-out form');
 
@@ -63,6 +71,7 @@ test('late writers #369: the menu makes a token only for the sign-out form of a 
     $signedIn = strpos($nav, '<?php if ($isLoggedIn) { ?>');
     $call     = strpos($nav, "g2ml_csrfField('sign_out')");
 
+    // The checks.
     assert_true($signedIn !== false && $call !== false && $signedIn < $call, 'The sign-out token is inside the signed-in branch');
 });
 
@@ -71,6 +80,7 @@ test('late writers #369: the footer makes no form token', function (): void
 {
     $footer = g2mlLateWritersTest_read('footer.php');
 
+    // The checks.
     assert_false(str_contains($footer, 'g2ml_generateCSRFToken('), 'No token call');
     assert_false(str_contains($footer, 'g2ml_csrfField('), 'No token field');
 });

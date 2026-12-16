@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🕓 go2my.link starts a session only when something needs one (#369, D-159, D-161)
+
+- 🔒 A page with no form, no sign-in and no held choice (About, Features, Pricing, Help, Info, legal pages, error pages)
+  no longer makes a session file or sends the session cookie, so robots and monitors leave nothing behind. The session
+  starts at the first thing that has to be remembered: a form's security token, a message for the next page, a sign-in,
+  or a language or display choice held without optional cookies. A browser that already sent a session cookie, or the
+  "keep me signed in" cookie, gets its session at once, as before. The home page keeps its session (its link form keeps
+  its security token, D-161). The dashboard, g2my.link and lnks.page are unchanged. The rule is
+  `g2ml_sessionStartDecision()` and the late start is `g2ml_sessionStartNow()` in `web/_functions/session.php`.
+- 🍪 The cookie banner no longer carries a form token for a visitor with no session. Its answer is accepted when the
+  browser's own headers (Sec-Fetch-Site, Origin, Referer) show it came from our own page
+  (`g2ml_requestFromOurOwnPage()` in `web/_functions/security.php`); a visitor who has a session still needs the token.
+  The consent record's session number is empty when there is no session. The unused `csrf-token` meta tag is gone.
+- 📋 The Cookie Policy's list says when the session cookie is set (new seed `139_session_cookie_wording.sql`, new keys
+  `legal.storage_session_purpose_v2` and `_condition_v2`; new legal wording, needs review). `docs/DEPLOYMENT.md`,
+  `docs/LEGAL_REVIEW.md` and `docs/privacy/data-inventory.md` say the same.
+- 🧪 New unit tests for the rule, the own-page check, the cache headers and the pages printed after output has begun, and
+  a database test over a real web server; four existing database tests were changed because a first visit no longer has
+  a session or a banner token. NOT yet reviewed.
+
 ### 🔒 A "keep" answer sent without its organisation is now saved (#379, D-160)
 
 - 🐛 If the Delete Account form arrived with the answer "keep the organisation's details" but without naming the

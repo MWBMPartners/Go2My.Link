@@ -451,6 +451,7 @@ function g2ml_recordConsent(string $type, bool $given, string $method = 'banner'
         return false;
     }
 
+    // The signed-in account, when there is one.
     if (isset($_SESSION['user_uid']) && (int) $_SESSION['user_uid'] > 0) {
         $userUID = (int) $_SESSION['user_uid'];
     } else {

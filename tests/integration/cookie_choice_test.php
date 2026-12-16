@@ -51,10 +51,9 @@ test('cookie choice #345: no optional cookie before a choice; reject, accept and
     assert_contains('id="g2ml-cookie-banner"', $first['body']); // The banner is shown.
     assert_same(array(), g2mlCookieHttpTest_sent($first, 'g2ml_theme'), 'A display cookie was set before any choice'); // Nor the display one.
 
-    // The session cookie and the banner's security token from that visit.
-    assert_true(preg_match('~^Set-Cookie: (G2ML_SESSION[A-Z_]*)=([^;]+)~mi', $first['headers'], $session) === 1);
-    assert_true(preg_match('~name="csrf_token" value="([^"]+)"~', $first['body'], $token) === 1); // Find the banner's token.
-    $sessionCookie = $session[1] . '=' . $session[2]; // The Cookie header for later requests.
+    // This visit has no session (#369), so the banner's token is empty.
+    assert_same(0, preg_match('~^Set-Cookie: G2ML_SESSION~mi', $first['headers']), 'A session was made for a page with no form');
+    assert_true(preg_match('~name="csrf_token" value=""~', $first['body']) === 1, 'The banner token is not empty'); // Find the banner's empty token.
     $name          = g2ml_consentCookieName(g2ml_environmentForHost('go2my.link')); // The consent cookie's name on the live host.
 
     // Press "Accept All" as a plain form.
@@ -62,8 +61,8 @@ test('cookie choice #345: no optional cookie before a choice; reject, accept and
         'main', // The main site.
         'go2my.link', // Its live address.
         '/api/consent/index.php', // The consent endpoint.
-        array('Cookie: ' . $sessionCookie, 'Content-Type: application/x-www-form-urlencoded', 'Referer: https://go2my.link/legal/cookies?cookie_preferences=1'), // The session, a form body, and the page we came from.
-        http_build_query(array('csrf_token' => $token[1], 'consent_choice' => 'all')) // The form's two fields.
+        array('Content-Type: application/x-www-form-urlencoded', 'Referer: https://go2my.link/legal/cookies?cookie_preferences=1'), // A form body, and the page we came from (accepted with no session).
+        http_build_query(array('csrf_token' => '', 'consent_choice' => 'all')) // The form's two fields.
     );
     assert_same(303, $accept['status']); // Sent back to the page.
     assert_true(preg_match('~^Location: /legal/cookies$~mi', $accept['headers']) === 1, $accept['headers']); // The reopen request has gone from the address.
@@ -85,16 +84,16 @@ test('cookie choice #345: no optional cookie before a choice; reject, accept and
     assert_contains('id="cookie-banner-status"', $reopened['body']); // The sentence it points at.
     assert_true(preg_match('~src="/js/theme\.js\?v=[0-9a-f]{12}"~', $reopened['body']) === 1, 'The theme script has no version'); // New address per release.
     assert_true(preg_match('~src="/js/cookie-consent\.js\?v=[0-9a-f]{12}"~', $reopened['body']) === 1, 'The banner script has no version'); // The same for the banner.
-    assert_true(preg_match('~name="csrf_token" value="([^"]+)"~', $reopened['body'], $token) === 1); // A fresh token.
-    assert_true(preg_match('~^Set-Cookie: G2ML_SESSION[A-Z_]*=([^;]+)~mi', $reopened['headers'], $newSession) === 1); // And the new session.
+    assert_true(preg_match('~name="csrf_token" value=""~', $reopened['body']) === 1); // Still no session, so an empty token (#369).
+    assert_same(0, preg_match('~^Set-Cookie: G2ML_SESSION~mi', $reopened['headers']), 'A session was made for reopening the banner'); // None made.
 
     // "Essential Only" removes the optional cookies.
     $reject = g2mlFailTest_request(
         'main', // The main site.
         'go2my.link', // Its live address.
         '/api/consent/index.php', // The consent endpoint.
-        array('Cookie: ' . $session[1] . '=' . $newSession[1] . '; ' . $name . '=1.0%3Af1%3Aa1%3Am1; g2ml_theme=dark; g2ml_locale=en-GB', 'Content-Type: application/x-www-form-urlencoded'), // The new session with the earlier cookies.
-        http_build_query(array('csrf_token' => $token[1], 'consent_choice' => 'essential')) // The form's two fields.
+        array('Cookie: ' . $name . '=1.0%3Af1%3Aa1%3Am1; g2ml_theme=dark; g2ml_locale=en-GB', 'Content-Type: application/x-www-form-urlencoded', 'Sec-Fetch-Site: same-origin'), // The earlier cookies, from our own page.
+        http_build_query(array('csrf_token' => '', 'consent_choice' => 'essential')) // The form's two fields.
     );
     assert_same(303, $reject['status']); // Sent back again.
     assert_contains('1.0%3Af0%3Aa0%3Am0', implode("\n", g2mlCookieHttpTest_sent($reject, $name))); // The refusal is in the cookie.
@@ -128,10 +127,9 @@ test('cookie choice #345: Global Privacy Control keeps optional cookies off, and
 
 test('cookie choice #345: a record that cannot be saved is reported, and the choice still applies', function () use ($db): void // The audit record fails; the answer must say so.
 {
-    // A visit that gives a session and a security token.
+    // A visit with no session, so the banner's token is empty (#369).
     $first = g2mlFailTest_request('main', 'go2my.link', '/index.php?route=legal/cookies');
-    assert_true(preg_match('~^Set-Cookie: (G2ML_SESSION[A-Z_]*)=([^;]+)~mi', $first['headers'], $session) === 1); // The session cookie.
-    assert_true(preg_match('~name="csrf_token" value="([^"]+)"~', $first['body'], $token) === 1); // The token.
+    assert_true(preg_match('~name="csrf_token" value=""~', $first['body']) === 1); // The empty token.
 
     // Move the history table aside so that saving fails.
     $db->query('RENAME TABLE `tblConsentRecords` TO `tblConsentRecords_aside`');
@@ -143,8 +141,8 @@ test('cookie choice #345: a record that cannot be saved is reported, and the cho
             'main', // The main site.
             'go2my.link', // Its live address.
             '/api/consent/index.php', // The consent endpoint.
-            array('Cookie: ' . $session[1] . '=' . $session[2], 'Content-Type: application/json'), // The session, sending JSON.
-            (string) json_encode(array('csrf_token' => $token[1], 'functional' => true)) // The token and one accepted category.
+            array('Content-Type: application/json', 'Sec-Fetch-Site: same-origin'), // From our own page, sending JSON.
+            (string) json_encode(array('csrf_token' => '', 'functional' => true)) // No token, and one accepted category.
         );
     }
     finally // Runs whether or not the request worked.

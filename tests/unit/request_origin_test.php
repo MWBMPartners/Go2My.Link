@@ -41,6 +41,7 @@ test('own page: the Origin header must match this site exactly', function (): vo
 {
     $secure = ['HTTPS' => 'on'];
 
+    // Each case below is one Origin value.
     assert_true(g2ml_requestFromOurOwnPage($secure + ['HTTP_ORIGIN' => 'https://go2my.link'], 'go2my.link'), 'Same origin');
     assert_true(g2ml_requestFromOurOwnPage($secure + ['HTTP_ORIGIN' => 'https://GO2MY.link'], 'go2my.link'), 'Capitals do not matter');
     assert_false(g2ml_requestFromOurOwnPage($secure + ['HTTP_ORIGIN' => 'https://evil.example'], 'go2my.link'), 'Another host');

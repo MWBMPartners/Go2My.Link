@@ -279,6 +279,7 @@ function g2ml_localeChoiceNeedsSession(string $locale): bool
     // The choice must be what was settled on.
     $resolved = _g2ml_resolveLocale(g2ml_sanitiseInput($_GET['lang']));
 
+    // Nothing matched, or it is not the language chosen.
     if ($resolved === null || $resolved !== $locale)
     {
         return false;

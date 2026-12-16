@@ -715,6 +715,7 @@ function g2ml_displayAccountRemember(array $row): void
         g2ml_sessionStartNow(); // Started now, if it was put off.
     }
 
+    // The account's choice is kept in the session.
     $_SESSION['user_display_prefs'] = g2ml_displayEncode($settings);
 }
 

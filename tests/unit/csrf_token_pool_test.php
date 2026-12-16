@@ -746,6 +746,7 @@ function g2mlCsrfPoolTest_bannerHtml(bool $withSession = true): string
         $script .= 'session_start();' . "\n";
     }
 
+    // Print the banner into a buffer.
     $script .= 'ob_start();' . "\n";
     $script .= 'require G2ML_INCLUDES . \'/cookie_banner.php\';' . "\n";
     $script .= 'echo json_encode(array(\'html\' => ob_get_clean()));' . "\n";

@@ -520,6 +520,7 @@ function g2ml_csrfStoreTokens(string $formName, array $tokens): void
         g2ml_sessionStartNow();
     }
 
+    // The store is missing or damaged: start it empty.
     if (!isset($_SESSION['_csrf_tokens']) || !is_array($_SESSION['_csrf_tokens']))
     {
         $_SESSION['_csrf_tokens'] = [];
@@ -1004,6 +1005,7 @@ function g2ml_csrfStoreResults(string $formName, array $results): void
         g2ml_sessionStartNow();
     }
 
+    // The store is missing or damaged: start it empty.
     if (!isset($_SESSION['_csrf_results']) || !is_array($_SESSION['_csrf_results']))
     {
         $_SESSION['_csrf_results'] = [];
@@ -1221,6 +1223,7 @@ function g2ml_requestFromOurOwnPage(array $server, string $host): bool
         // Only http and https pages count.
         $refererScheme = strtolower($parts['scheme']);
 
+        // Only http and https pages count.
         if ($refererScheme !== 'http' && $refererScheme !== 'https')
         {
             return false;
@@ -1229,6 +1232,7 @@ function g2ml_requestFromOurOwnPage(array $server, string $host): bool
         // The page's host, with its port when it has one.
         $refererAuthority = strtolower($parts['host']);
 
+        // Add the port when the address has one.
         if (isset($parts['port']))
         {
             $refererAuthority .= ':' . $parts['port'];

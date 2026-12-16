@@ -180,18 +180,12 @@ function g2ml_sessionCookieDomain(string $environment, string $componentDomain):
 // Not starting a session there at all was looked at and left: those three
 // uses would each need changing, and the age step would then fail closed.
 //
-// The main site still starts a session, and so keeps a file for 25 hours, for
-// every visit, including one from a browser or program that sends no cookie
-// (#369). Starting one only when something needs it was looked at and left,
-// because it is neither simple nor safe today: every main-site page writes to
-// the session before anything is sent (header.php puts a form token for the
-// page's scripts in every page, and the cookie banner and the home page's link
-// form each make one too), so a lazily started session would be started on
-// every page anyway. Doing better means taking those tokens out of pages that
-// do not need them and starting the session at the first write, which has to
-// happen before the first byte of the page is sent; a token made after that
-// would be lost and its form refused. That is a larger change for its own
-// issue.
+// The main site (go2my.link) starts a session only when something needs one
+// (#369, D-159, D-161), see "Start a session only when something needs one"
+// further down. A page with no form, no sign-in and no held choice leaves no
+// file and sends no cookie. The home page still starts one, because its link
+// form keeps its form token (D-161). The dashboard, g2my.link and lnks.page
+// still start one on every request, as before.
 //
 // If the folder cannot be made or written, or the host does not allow the
 // code to change these settings, the host's own settings are used, every
@@ -569,6 +563,75 @@ function g2ml_sessionDeferred(?bool $set = null): bool
 }
 
 /**
+ * The cache headers PHP's session_start() would send for a given "cache
+ * limiter" setting, so a request whose session start is put off (#369) is
+ * answered with the same headers as before, whatever the host has set. Pure, so
+ * it is tested without a server. The default setting is "nocache".
+ *
+ * @param  string   $limiter        The limiter: nocache, private, private_no_expire, public, or '' for none.
+ * @param  int      $expireMinutes  PHP's session.cache_expire (minutes).
+ * @param  int      $now            The time now (Unix seconds).
+ * @param  int|null $modified       When the running script was last changed (Unix seconds), or null.
+ * @return array<string, string>    Header name => value.
+ *
+ * 📖 Reference: https://www.php.net/manual/en/function.session-cache-limiter.php
+ */
+function g2ml_sessionCacheHeaders(string $limiter, int $expireMinutes, int $now, ?int $modified): array
+{
+    // The headers to send, filled in below.
+    $headers = [];
+
+    // The age in seconds, from the expiry in minutes.
+    $seconds = $expireMinutes * 60;
+
+    // The date that means "already out of date".
+    $past = 'Thu, 19 Nov 1981 08:52:00 GMT';
+
+    // When the page last changed, if known.
+    $lastModified = '';
+
+    if ($modified !== null)
+    {
+        $lastModified = gmdate('D, d M Y H:i:s', $modified) . ' GMT'; // In the form HTTP uses.
+    }
+
+    switch ($limiter)
+    {
+        case 'public':
+            $headers['Expires']       = gmdate('D, d M Y H:i:s', $now + $seconds) . ' GMT'; // When it runs out.
+            $headers['Cache-Control'] = 'public, max-age=' . $seconds; // Anyone may keep it.
+            break;
+
+        case 'private':
+            $headers['Expires']       = $past; // Out of date at once.
+            $headers['Cache-Control'] = 'private, max-age=' . $seconds; // Only the visitor's own browser.
+            break;
+
+        case 'private_no_expire':
+            $headers['Cache-Control'] = 'private, max-age=' . $seconds; // Only the visitor's own browser.
+            break;
+
+        case 'nocache':
+            $headers['Expires']       = $past; // Out of date at once.
+            $headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'; // Not kept.
+            $headers['Pragma']        = 'no-cache'; // The same, for old caches.
+            break;
+
+        default:
+            // No limiter: no headers.
+            return $headers;
+    }
+
+    // The three limiters that allow keeping also say when the page changed.
+    if ($limiter !== 'nocache' && $lastModified !== '')
+    {
+        $headers['Last-Modified'] = $lastModified; // As PHP does.
+    }
+
+    return $headers;
+}
+
+/**
  * Whether this request has no session and is waiting for something to need
  * one. Code that would only REMOVE something from the session uses this to
  * do nothing, so a visitor with no session never gets one just to have an
@@ -634,17 +697,12 @@ function g2ml_sessionStartNow(): bool
     {
         g2ml_sessionStorageLogOnce('late-start', '[Go2My.Link] WARNING: a session was needed after the page had started to send output, so none was started (#369).');
 
+        // The page already sent output, so no session was started.
         return false;
     }
 
-    // Values put in $_SESSION so far, before the start replaces the list.
-    $kept = [];
-
-    // The list is normally an array.
-    if (is_array($_SESSION))
-    {
-        $kept = $_SESSION; // Held while the session starts.
-    }
+    // Values put in $_SESSION so far, held while the session starts and replaces the list.
+    $kept = $_SESSION;
 
     // The cache headers were sent at once when the start was put off; none now.
     session_start(['cache_limiter' => '']);
@@ -683,7 +741,7 @@ function g2ml_sessionLostWritesCheck(): void
     }
 
     // Nothing was written.
-    if (!is_array($_SESSION) || count($_SESSION) === 0)
+    if (count($_SESSION) === 0)
     {
         return;
     }
@@ -819,6 +877,7 @@ function createUserSession(int $userUID, bool $staysSignedIn = false, ?string $r
     // A sign-in must be kept: start the session if it was put off (#369).
     g2ml_sessionStartNow();
 
+    // The sign-in token is kept in the session.
     $_SESSION['session_token'] = $plainToken;
 
     // The once-a-request upkeep is not needed for a sign-in made just now.
@@ -1595,6 +1654,7 @@ function g2ml_flashSet(string $key, string $value): void
     // A message kept for the next page needs a session: start it if put off (#369).
     g2ml_sessionStartNow();
 
+    // No messages kept yet: start the list.
     if (!isset($_SESSION['_g2ml_flash']) || !is_array($_SESSION['_g2ml_flash']))
     {
         $_SESSION['_g2ml_flash'] = array();

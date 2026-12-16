@@ -691,12 +691,24 @@ elseif (session_status() === PHP_SESSION_NONE)
         // Log, once an hour, any value that is put in the session and lost.
         register_shutdown_function('g2ml_sessionLostWritesCheck');
 
-        // The same three headers session_start() sends, so caching is unchanged.
+        // The cache headers session_start() would send for the host's own setting,
+        // so caching is unchanged (the usual setting is "nocache").
         if (!headers_sent())
         {
-            header('Expires: Thu, 19 Nov 1981 08:52:00 GMT'); // Already out of date.
-            header('Cache-Control: no-store, no-cache, must-revalidate'); // Not kept by a cache.
-            header('Pragma: no-cache'); // The same, for old caches.
+            // The time the running script last changed, as PHP uses for Last-Modified.
+            $g2mlScriptModified = getlastmod();
+
+            // Not known: leave it out.
+            if ($g2mlScriptModified === false)
+            {
+                $g2mlScriptModified = null;
+            }
+
+            // Send each header the setting calls for.
+            foreach (g2ml_sessionCacheHeaders(session_cache_limiter(), (int) session_cache_expire(), time(), $g2mlScriptModified) as $g2mlCacheName => $g2mlCacheValue)
+            {
+                header($g2mlCacheName . ': ' . $g2mlCacheValue); // One header.
+            }
         }
     }
     else

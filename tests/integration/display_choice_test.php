@@ -126,9 +126,11 @@ test('display #354: a visitor who refused keeps the choice for the visit; accept
 
     // Refuse again: the cookie's value moves into the session and the cookie goes.
     $fresh = g2mlFailTest_request('main', 'go2my.link', '/index.php?route=legal/cookies&cookie_preferences=1', array($with));
-    assert_true(preg_match('~name="csrf_token" value="([^"]+)"~', $fresh['body'], $token) === 1); // A token.
-    assert_true(preg_match('~^Set-Cookie: (G2ML_SESSION[A-Z_]*)=([^;]+)~mi', $fresh['headers'], $session) === 1); // Its session.
-    $reject = g2mlFailTest_request('main', 'go2my.link', '/api/consent/index.php', array('Cookie: ' . $session[1] . '=' . $session[2] . '; ' . $consent . '=1.0%3Af1%3Aa1%3Am1; g2ml_theme=dark.auto.standard.reduce', 'Content-Type: application/x-www-form-urlencoded'), http_build_query(array('csrf_token' => $token[1], 'consent_choice' => 'essential')));
+    // This visit has no session (#369): the banner's token is empty, and the answer is accepted because it comes from our own page.
+    assert_true(preg_match('~name="csrf_token" value=""~', $fresh['body']) === 1, 'The banner token is not empty'); // No token without a session.
+    assert_true(preg_match('~^Set-Cookie: G2ML_SESSION~mi', $fresh['headers']) === 0, 'A session was made for a page with no form'); // None made.
+    $reject = g2mlFailTest_request('main', 'go2my.link', '/api/consent/index.php', array('Cookie: ' . $consent . '=1.0%3Af1%3Aa1%3Am1; g2ml_theme=dark.auto.standard.reduce', 'Content-Type: application/x-www-form-urlencoded', 'Sec-Fetch-Site: same-origin'), http_build_query(array('csrf_token' => '', 'consent_choice' => 'essential')));
+    assert_true(preg_match('~^Set-Cookie: (G2ML_SESSION[A-Z_]*)=([^;]+)~mi', $reject['headers'], $session) === 1, 'Holding the choice for the visit made no session'); // The choice moved into a session.
     $lines = g2mlDisplayHttpTest_sent($reject, 'g2ml_theme'); // What was sent for the cookie.
     assert_true(count($lines) > 0); // Something was.
     assert_contains('Max-Age=0', $lines[count($lines) - 1]); // It deletes it.

@@ -30,7 +30,9 @@ needs [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md); order [docs/PLAN.md](../d
   `php scripts/ci-house-style.php` stays as a zero-allowance gate (decision to keep it rather than delete it:
   safe default, recorded as applied from the owner's principles; D-053 itself is unchanged).
 - Opus reviewed every piece; PHPStan fixes were reviewed. Documentation sweep (#315) done (CI green on `e9b9f07`); #351 points 2 to 5 were already fixed.
-- **Whole-site browser check run locally (Edge, throwaway copy):** public pages and 34 signed-in dashboard pages, seven widths, no sideways scroll, no console errors, no debug text. Only finding: the API manual page's accessibility (new issue). NOT RUN: dark mode on the dashboard, keyboard-only and screen-reader passes (#337), real hosting. Next free seed is 139.
+- **Whole-site browser check run locally (Edge, throwaway copy):** public pages and 34 signed-in dashboard pages, seven widths, no sideways scroll, no console errors, no debug text. Only finding: the API manual page's accessibility (new issue). NOT RUN: dark mode on the dashboard, keyboard-only and screen-reader passes (#337), real hosting. Next free seed is 140 (139 is the session cookie wording, #369).
+
+- **#369 (sessions only when needed, D-159, D-161) built on branch `feat/369-sessions`, NOT yet reviewed or merged:** code, unit tests, a database test over a web server and seed 139 are in; sign-in and the keep-me-signed-in cookie are covered by unit tests only (no browser run yet). The decision files say "in progress"; where D-159 is implemented is `web/_functions/session.php`, `web/_includes/page_init.php` and `web/Go2My.Link/public_html/api/consent/index.php`.
 
 ## Next, in order
 
