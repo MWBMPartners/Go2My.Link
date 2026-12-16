@@ -115,6 +115,7 @@ if (count($activeLanguages) > 1) {
             <li>
                 <a class="dropdown-item<?php if ($isCurrent) { echo ' active'; } ?>"
                    href="<?php echo htmlspecialchars($switchURL, ENT_QUOTES, 'UTF-8'); ?>"
+                   rel="nofollow"
                    <?php if ($isCurrent) { echo 'aria-current="true"'; } ?>
                    lang="<?php echo htmlspecialchars($localeCode, ENT_QUOTES, 'UTF-8'); ?>"
                    dir="<?php echo htmlspecialchars($langInfo['direction'], ENT_QUOTES, 'UTF-8'); ?>">

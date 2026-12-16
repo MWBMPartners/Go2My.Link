@@ -15,7 +15,7 @@
  * POST /api/consent/
  *
  * Records cookie consent preferences. Accepts both JSON (AJAX) and form-encoded
- * (no-JS fallback) POST requests. CSRF-protected, no auth required.
+ * (no-JS fallback) POST requests. CSRF-protected (a visitor with no session is checked by where the request came from, #369), no auth required.
  *
  * Request body:
  *   {

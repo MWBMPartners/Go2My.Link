@@ -206,6 +206,9 @@ test('session only when needed #369: a visitor with a session still needs the ba
     $without = g2mlFailTest_request('main', 'go2my.link', '/api/consent/', $json, (string) json_encode(array('csrf_token' => '', 'analytics' => false, 'functional' => false, 'marketing' => false)));
     assert_same(403, $without['status'], 'a session and no token');
 
+    // The banner gave this visitor a token.
+    assert_true($token !== null && $token !== '', 'the banner carries a token for a visitor with a session');
+
     // With the banner's token it is recorded.
     if ($token !== null && $token !== '')
     {

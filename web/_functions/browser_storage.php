@@ -98,7 +98,7 @@ function g2ml_browserStorageList(string $environment, int $consentDays, int $sig
             'category' => 'essential', // Needed for features to work (needs legal review).
             'public'   => true, // Listed on the public pages.
             'set_by'   => [
-                '_includes/page_init.php|session_start' => 1, // Every page and request.
+                '_includes/page_init.php|session_start' => 1, // A page or request that needs a session (#369).
                 '_functions/session.php|session_start' => 1, // The late start, when the first thing needs it (#369).
                 '_functions/auth.php|session_start' => 1, // After signing out, to hold the display choice.
                 '_functions/session.php|setcookie(session_name())' => 1, // Deletes it at sign-out.

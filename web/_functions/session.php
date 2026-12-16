@@ -705,7 +705,11 @@ function g2ml_sessionStartNow(): bool
     $kept = $_SESSION;
 
     // The cache headers were sent at once when the start was put off; none now.
-    session_start(['cache_limiter' => '']);
+    if (session_start(['cache_limiter' => '']) === false)
+    {
+        // The start failed, so no session is active and nothing is promised.
+        return false;
+    }
 
     // Put the held values back on top of the stored session.
     foreach ($kept as $name => $value)
@@ -873,7 +877,6 @@ function createUserSession(int $userUID, bool $staysSignedIn = false, ?string $r
         return false;
     }
 
-    // Store the plaintext token in the PHP session
     // A sign-in must be kept: start the session if it was put off (#369).
     g2ml_sessionStartNow();
 

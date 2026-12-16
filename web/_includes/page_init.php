@@ -654,13 +654,13 @@ elseif (session_status() === PHP_SESSION_NONE)
         $g2mlSessionFacts['component'] = (string) G2ML_COMPONENT; // As the entry point said.
     }
 
-    // A dashboard page run from a main-site file (for example /api/consent).
+    // A dashboard page run from a main-site file (for example the dashboard's /api/consent).
     if (isset($GLOBALS['g2mlAdminArea']) && $GLOBALS['g2mlAdminArea'] === true)
     {
         $g2mlSessionFacts['adminArea'] = true; // Treated as the dashboard.
     }
 
-    // The session cookie this copy would have been sent.
+    // The NAME of the session cookie this copy would have been sent.
     $g2mlSessionCookieSent = session_name();
 
     // A well-formed number whose stored file may exist, found after the storage

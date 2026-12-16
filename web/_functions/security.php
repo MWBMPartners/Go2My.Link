@@ -1220,7 +1220,7 @@ function g2ml_requestFromOurOwnPage(array $server, string $host): bool
             return false;
         }
 
-        // Only http and https pages count.
+        // The scheme of the page that sent the request.
         $refererScheme = strtolower($parts['scheme']);
 
         // Only http and https pages count.
