@@ -1139,6 +1139,109 @@ function g2ml_csrfForgetResults(): void
     unset($_SESSION['_csrf_results']);
 }
 
+/**
+ * Whether a request provably came from one of this site's own pages, judged
+ * only by headers a browser sets itself and a web page cannot change (#369).
+ *
+ * This is used for the cookie banner's answer when the visitor has no session,
+ * so there is no form token to check (OWASP: "verify the origin with standard
+ * headers"). A page on another site cannot forge these headers, so a form posted
+ * from there is refused. The order is:
+ *   1. Sec-Fetch-Site: "same-origin" is accepted; any other value is refused.
+ *   2. Otherwise Origin must be exactly this site's own scheme, host and port
+ *      ("null" or another site is refused).
+ *   3. Otherwise Referer must be a page on this host.
+ *   4. None of the three sent: refused.
+ *
+ * @param  array<string, mixed> $server  The $_SERVER array.
+ * @param  string               $host    The host this request was sent to (HTTP_HOST).
+ * @return bool
+ *
+ * 📖 Reference: https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#verifying-origin-with-standard-headers
+ */
+function g2ml_requestFromOurOwnPage(array $server, string $host): bool
+{
+    // Without a host there is nothing to compare with.
+    if ($host === '')
+    {
+        return false;
+    }
+
+    // 1. The browser's own statement of where the request came from.
+    if (isset($server['HTTP_SEC_FETCH_SITE']) && is_string($server['HTTP_SEC_FETCH_SITE']))
+    {
+        // Only a request from this exact origin counts; "same-site", "cross-site" and "none" do not.
+        return strtolower($server['HTTP_SEC_FETCH_SITE']) === 'same-origin';
+    }
+
+    // Whether this request came over HTTPS, so the scheme to expect is known.
+    $scheme = 'http';
+
+    // The server says so.
+    if (isset($server['HTTPS']) && is_string($server['HTTPS']) && $server['HTTPS'] !== '' && strtolower($server['HTTPS']) !== 'off')
+    {
+        $scheme = 'https';
+    }
+    elseif (isset($server['SERVER_PORT']) && (string) $server['SERVER_PORT'] === '443') // Or the secure port was used.
+    {
+        $scheme = 'https';
+    }
+    elseif (isset($server['HTTP_X_FORWARDED_PROTO']) && is_string($server['HTTP_X_FORWARDED_PROTO']) && strtolower($server['HTTP_X_FORWARDED_PROTO']) === 'https') // Or a proxy in front used it.
+    {
+        $scheme = 'https';
+    }
+
+    // 2. The Origin header.
+    if (isset($server['HTTP_ORIGIN']) && is_string($server['HTTP_ORIGIN']))
+    {
+        // Exactly this site's own address, compared without regard to capitals.
+        return hash_equals(strtolower($scheme . '://' . $host), strtolower($server['HTTP_ORIGIN']));
+    }
+
+    // 3. The Referer header.
+    if (isset($server['HTTP_REFERER']) && is_string($server['HTTP_REFERER']))
+    {
+        $referer = $server['HTTP_REFERER'];
+
+        // A backslash, space or control character: refuse (some browsers read "/\evil.com" as another site).
+        if (preg_match('/[\\\\\s\x00-\x1F\x7F]/', $referer) === 1 || preg_match('/[\\\\\s\x00-\x1F\x7F]/', $host) === 1)
+        {
+            return false;
+        }
+
+        // Split the address into its parts.
+        $parts = parse_url($referer);
+
+        // Not a usable address, no scheme or host, or a user name or password.
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host']) || isset($parts['user']) || isset($parts['pass']))
+        {
+            return false;
+        }
+
+        // Only http and https pages count.
+        $refererScheme = strtolower($parts['scheme']);
+
+        if ($refererScheme !== 'http' && $refererScheme !== 'https')
+        {
+            return false;
+        }
+
+        // The page's host, with its port when it has one.
+        $refererAuthority = strtolower($parts['host']);
+
+        if (isset($parts['port']))
+        {
+            $refererAuthority .= ':' . $parts['port'];
+        }
+
+        // It must be this host.
+        return hash_equals(strtolower($host), $refererAuthority);
+    }
+
+    // 4. Nothing was sent that shows where it came from.
+    return false;
+}
+
 // ============================================================================
 // ↩️ Sending a browser back to the page it came from (#291)
 // ============================================================================

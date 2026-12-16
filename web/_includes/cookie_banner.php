@@ -101,8 +101,13 @@ if (!$showBanner)
     return; // Don't render anything
 }
 
-// Get a one-time token for the consent form, or none when the token helper is not loaded.
-if (function_exists('g2ml_generateCSRFToken')) {
+// Get a one-time token for the consent form, or none when the token helper is not
+// loaded. A visitor with no session gets no token and no session (#369): the banner
+// sends an empty one, and the consent endpoint then accepts the answer only when it
+// provably came from our own page (security.php -> g2ml_requestFromOurOwnPage()).
+// The banner runs after the page has started to send output, so it must never make a
+// token that would start a session too late to be saved.
+if (function_exists('g2ml_generateCSRFToken') && session_status() === PHP_SESSION_ACTIVE) {
     $csrfToken = g2ml_generateCSRFToken('cookie_consent');
 } else {
     $csrfToken = '';

@@ -203,7 +203,30 @@ if (!is_string($csrfToken))
     $csrfToken = '';
 }
 
-if (!function_exists('g2ml_validateCSRFToken') || !g2ml_validateCSRFToken($csrfToken, 'cookie_consent'))
+// A visitor who has a session must send the token, exactly as before. A visitor
+// with no session has none to send (#369, D-159): the answer is accepted only when
+// it provably came from our own page, judged by headers a browser sets itself and
+// another site's page cannot change (the Origin, Referer and Sec-Fetch-Site headers).
+$consentAllowed = false;
+
+if (session_status() === PHP_SESSION_ACTIVE)
+{
+    // Has a session: the form token decides, as always.
+    if (function_exists('g2ml_validateCSRFToken') && g2ml_validateCSRFToken($csrfToken, 'cookie_consent'))
+    {
+        $consentAllowed = true; // The token matched.
+    }
+}
+else
+{
+    // No session: the request must have come from one of our own pages.
+    if (function_exists('g2ml_requestFromOurOwnPage') && g2ml_requestFromOurOwnPage($_SERVER, $requestHost))
+    {
+        $consentAllowed = true; // It did.
+    }
+}
+
+if (!$consentAllowed)
 {
     // A form sent by a browser (no JavaScript, or the script's fallback) is
     // sent back to its page rather than shown a page of raw JSON (#291).

@@ -456,7 +456,17 @@ function g2ml_recordConsent(string $type, bool $given, string $method = 'banner'
     } else {
         $userUID = null;
     }
-    $sessionID      = g2ml_fitCharacters((string) session_id(), 255);
+
+    // The session number, or none when the visitor has no session (#369): the
+    // column allows a missing value, and nothing ever looks a record up by it.
+    $sessionID = null;
+
+    // A session is active, so it has a number.
+    if (session_status() === PHP_SESSION_ACTIVE)
+    {
+        $sessionID = g2ml_fitCharacters((string) session_id(), 255);
+    }
+
     if ($given) {
         $consentGiven = 1;
     } else {

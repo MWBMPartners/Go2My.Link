@@ -730,7 +730,7 @@ test('API keys #291: a double-clicked "Create key" shows the new key on the seco
  * Print the cookie banner in a separate process, with a known token, and
  * return its HTML.
  */
-function g2mlCsrfPoolTest_bannerHtml(): string
+function g2mlCsrfPoolTest_bannerHtml(bool $withSession = true): string
 {
     $includes = g2mlCsrfPoolTest_path('web/_includes');
 
@@ -740,6 +740,12 @@ function g2mlCsrfPoolTest_bannerHtml(): string
     $script .= 'function g2ml_hasValidConsent() { return false; }' . "\n";
     $script .= 'function g2ml_generateCSRFToken($name) { return \'banner-token-\' . $name; }' . "\n";
     $script .= 'function g2ml_mainSiteURL($path) { return $path; }' . "\n";
+    if ($withSession) // The banner makes a token only for a visitor who has a session (#369).
+    {
+        $script .= 'session_save_path(sys_get_temp_dir());' . "\n";
+        $script .= 'session_start();' . "\n";
+    }
+
     $script .= 'ob_start();' . "\n";
     $script .= 'require G2ML_INCLUDES . \'/cookie_banner.php\';' . "\n";
     $script .= 'echo json_encode(array(\'html\' => ob_get_clean()));' . "\n";
@@ -755,6 +761,23 @@ function g2mlCsrfPoolTest_bannerHtml(): string
 
     return (string) $decoded['html'];
 }
+
+// Test: cookie banner #369: a visitor with no session gets an empty token and no session
+test('cookie banner #369: with no session the form carries an empty token', function (): void
+{
+    if (!function_exists('exec'))
+    {
+        echo 'SKIPPED: exec disabled' . PHP_EOL;
+        return;
+    }
+
+    // The banner printed for a visitor with no session.
+    $html = g2mlCsrfPoolTest_bannerHtml(false);
+
+    // The hidden field is there, and empty.
+    assert_true(preg_match('~<input type="hidden" id="g2ml-consent-csrf" name="csrf_token" value="">~', $html) === 1, 'The token field must be there and empty');
+    assert_false(str_contains($html, 'banner-token-'), 'No token may be made for a visitor with no session');
+});
 
 // Test: cookie banner #291: without JavaScript, its buttons send a real form with the token
 test('cookie banner #291: without JavaScript, its buttons send a real form with the token', function (): void

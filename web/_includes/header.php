@@ -194,9 +194,7 @@ if (function_exists('g2ml_displayChoice'))
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="<?php echo htmlspecialchars($pageDesc, ENT_QUOTES, 'UTF-8'); ?>">
     <meta name="robots" content="<?php echo htmlspecialchars($pageRobots, ENT_QUOTES, 'UTF-8'); ?>">
-    <?php if (function_exists('g2ml_generateCSRFToken')) { ?>
-    <meta name="csrf-token" content="<?php echo htmlspecialchars(g2ml_generateCSRFToken('ajax'), ENT_QUOTES, 'UTF-8'); ?>">
-    <?php } ?>
+    <?php // No security-token meta tag: nothing read it, and making one started a session on every page (#369). ?>
 
     <meta property="og:type" content="website">
     <meta property="og:title" content="<?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8'); // Show $pageTitle, made safe for HTML. ?>">
