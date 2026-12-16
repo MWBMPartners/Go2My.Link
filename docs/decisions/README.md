@@ -177,3 +177,5 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-154](D-154-public-for-now-owner-makes-it-private-later.md) | 2026-12-15 | Public for now; the owner will make it private later | In force |
 | [D-155](D-155-font-awesome-and-geolite2-licences-accepted.md) | 2026-12-15 | Font Awesome Free and MaxMind GeoLite2 are accepted, with credits | In force |
 | [D-156](D-156-old-code-comments-per-group-of-lines.md) | 2026-12-15 | Old code gets a comment on every group of lines, not every line (replaces that part of D-053) | In force |
+| [D-157](D-157-keep-the-writing-style-check.md) | 2026-12-16 | The writing-style check stays on as a zero-problems gate | In force |
+| [D-158](D-158-after-the-security-trial-keep-what-stays-free.md) | 2026-12-16 | After the 30-day security trial, keep only what stays free | In force |
