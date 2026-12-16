@@ -29,7 +29,8 @@ needs [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md); order [docs/PLAN.md](../d
   and `tests/` is at zero problems; `.github/lint/house-style-baseline.json` is empty (total 0). The check
   `php scripts/ci-house-style.php` stays as a zero-allowance gate (decision to keep it rather than delete it:
   safe default, recorded as applied from the owner's principles; D-053 itself is unchanged).
-- Opus reviewed every piece up to T3; T4 and T5 (tests) are being reviewed; PHPStan fixes were reviewed.
+- Opus reviewed every piece; PHPStan fixes were reviewed. Documentation sweep (#315) done (CI green on `e9b9f07`); #351 points 2 to 5 were already fixed.
+- **Whole-site browser check run locally (Edge, throwaway copy):** public pages and 34 signed-in dashboard pages, seven widths, no sideways scroll, no console errors, no debug text. Only finding: the API manual page's accessibility (new issue). NOT RUN: dark mode on the dashboard, keyboard-only and screen-reader passes (#337), real hosting. Next free seed is 139.
 
 ## Next, in order
 
