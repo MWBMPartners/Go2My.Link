@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔒 A "keep" answer sent without its organisation is now saved (#379, D-160)
+
+- 🐛 If the Delete Account form arrived with the answer "keep the organisation's details" but without naming the
+  organisation (a page opened before the name was sent, or a hand-made request), the answer used to be dropped, so
+  later silence could remove the details. It is now saved against the organisation the person is the only member of
+  at that moment. A "remove" answer without its organisation is still not saved (the person is asked by e-mail at
+  erasure), and a "keep" that names a different organisation is still not saved. The rule is in
+  `g2ml_orgChoiceFromForm()` in `web/_functions/data_rights.php`. The e-mailed question page needed no change: it
+  already takes the organisation from the link it found, not from the answer.
+- 🧪 Unit tests for each case and a database test (not run on this machine: no test database).
+
 ### 📝 Documentation sweep (#315)
 
 - 📝 Documentation sweep (#315): the API description and `docs/API.md` now match the code (analytics scope, country breakdown, the Terms pause, `meta.timestamp`, `field` being `null`); the Short Links help no longer says the /info lookup misses links made while signed in (new seed `138_help_lookup_wording.sql`, listed in `web/_sql/steps.json` and `docs/DEPLOYMENT.md`; it matches only the exact old sentences); stale counts, the workflow table, the test-runner setting name, the security contact address, the notes about the old installer and the migration plan's schema and seed lists were corrected, and the instruction files now name D-156 (old code needs one comment per group of lines).

@@ -811,6 +811,42 @@ test('org choice #379: an answer from a form that does not say which organisatio
     }
 });
 
+test('org choice #379 (D-160): a keep answer from a form that does not name the organisation is stored against the current one, so silence cannot remove the details', function () use ($db): void
+{
+    // Fresh names.
+    $world = g2ml_oc379_world();
+
+    // Always cleaned up.
+    try
+    {
+        // The only member of First Org.
+        $set = g2ml_oc379_setup($db, $world);
+        // A form that sent "keep" but not the organisation it showed.
+        $request = g2ml_requestDataDeletion($set['person'], null, 'off', 'keep', null);
+        // The request goes in.
+        assert_true($request['success'], 'The request is accepted');
+        // The answer was stored, so the page has nothing to apologise for.
+        assert_false($request['orgChoiceNotStored'], 'The answer was stored');
+        // It is tied to the organisation they belong to now.
+        $row = g2ml_oc379_request($db, (int) $request['requestUID']);
+        assert_same('keep', $row['orgChoice'], 'Keep is stored');
+        assert_same('First Org', g2ml_oc379_name($db, $set['first']), 'The organisation is untouched');
+        assert_true($row['orgChoiceOrgHandle'] !== null, 'Tied to an organisation');
+        assert_true($row['orgChoiceAnsweredAt'] !== null, 'With an answer time');
+
+        // Erasure asks nothing by e-mail and removes nothing.
+        g2ml_oc379_mailer(true);
+        assert_true(g2ml_processDataDeletion((int) $request['requestUID'], $set['actor']), 'Erased');
+        assert_same(0, count($GLOBALS['g2ml_oc379_mail']), 'No question is e-mailed');
+        assert_same('First Org', g2ml_oc379_name($db, $set['first']), 'The details are kept');
+    }
+    finally
+    {
+        // Remove the rows.
+        g2ml_oc379_cleanup($db, $world);
+    }
+});
+
 // ============================================================================
 // (2) The e-mailed question and its link
 // ============================================================================

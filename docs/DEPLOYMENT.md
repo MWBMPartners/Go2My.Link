@@ -2469,8 +2469,9 @@ columns from schemas `034_legal_compliance.sql` and `012_core_organisations.sql`
 **Run it, and seeds `122_org_choice_organisation_words.sql` and
 `132_org_choice_unnamed_words.sql`, with the upload.** An answer that arrives
 without the organisation the page asked about (a page opened before the
-organisation was sent with it) is not saved, and the person is asked by e-mail
-at erasure instead.
+organisation was sent with it) and says "remove" is not saved, and the person is
+asked by e-mail at erasure instead. One that says "keep" is saved against the
+organisation the person belongs to at that moment (D-160).
 The code works without the columns, but then no organisation answer can be tied
 to its organisation, so no "remove" answer is carried out (the details stay,
 and the server's error log says once per run that the migration is missing).

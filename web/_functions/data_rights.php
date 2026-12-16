@@ -1250,8 +1250,10 @@ function g2ml_applyLinkChoiceOnErasure(mysqli $db, int $userUID, string $linkCho
  * stored only when the page says which organisation it asked about
  * ($shownOrgHandle) and that is the one the person is the only member of now
  * (g2ml_orgChoiceFromForm()). When the page named a different one, or did not
- * name one at all, the answer is not stored: it may not be about this
- * organisation, so they are asked by e-mail at erasure instead. Before
+ * name one at all, a "remove" is not stored: it may not be about this
+ * organisation, so they are asked by e-mail at erasure instead. A "keep" with
+ * no organisation named is stored against the organisation they are the only
+ * member of now (D-160). Before
  * migration 059 the organisation cannot be stored, and the answer is saved
  * without it (see g2ml_orgChoiceAppliesTo()).
  *
@@ -1579,8 +1581,11 @@ function g2ml_orgHandlesMatch(?string $first, ?string $second): bool
  *   - the form showed another organisation (the person has moved since the
  *     page was opened);
  *   - the form did not say which organisation it showed (a page opened before
- *     the organisation was sent with it, or a hand-made request). It may have
- *     been another one, so the answer cannot be tied to this one safely.
+ *     the organisation was sent with it, or a hand-made request) and the answer
+ *     is "remove". It may have been another one, so a removal cannot be tied to
+ *     this one safely. A "keep" in that case IS stored, against the
+ *     organisation the person is the only member of now (D-160): keeping
+ *     removes nothing, and storing it stops later silence removing the details.
  *
  * The answer's own validity is checked by the caller first
  * (g2ml_isValidOrgChoice()).
@@ -1615,7 +1620,21 @@ function g2ml_orgChoiceFromForm(?string $orgChoice, ?string $shownOrgHandle, ?st
         return $result;
     }
 
-    // Another organisation, or not named: not stored, and the page says so.
+    // The form did not name an organisation at all (null, or blank): a page opened before the name was sent, or a hand-made request.
+    $notNamed = ($shownOrgHandle === null || trim($shownOrgHandle) === '');
+
+    // A "keep" answer with no organisation named is saved against the organisation they belong to now (D-160, #379), so later silence cannot remove the details.
+    if ($notNamed && $orgChoice === 'keep')
+    {
+        // The answer.
+        $result['orgChoice'] = $orgChoice;
+        // With the organisation they are the only member of now, as the database holds it.
+        $result['orgHandle'] = $soleOrgHandle;
+        // Stored.
+        return $result;
+    }
+
+    // Another organisation, or a "remove" with no organisation named: not stored, and the page says so.
     $result['notStored'] = true;
 
     // Hand it back.

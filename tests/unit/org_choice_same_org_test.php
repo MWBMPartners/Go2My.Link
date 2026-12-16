@@ -254,10 +254,29 @@ test('org choice #379: an answer on the Delete Account form is stored only with 
         g2ml_orgChoiceFromForm('remove', null, 'acme'),
         'Remove without the organisation is not stored'
     );
+    // D-160: a "keep" with no organisation named is stored against the organisation they belong to now.
+    assert_same(
+        ['orgChoice' => 'keep', 'orgHandle' => 'acme', 'notStored' => false],
+        g2ml_orgChoiceFromForm('keep', null, 'acme'),
+        'Keep without the organisation is stored against the current one (D-160)'
+    );
+    // A blank name counts as not named.
+    assert_same(
+        ['orgChoice' => 'keep', 'orgHandle' => 'acme', 'notStored' => false],
+        g2ml_orgChoiceFromForm('keep', '  ', 'acme'),
+        'Keep with a blank organisation is stored against the current one (D-160)'
+    );
+    // A blank "remove" is still not stored.
     assert_same(
         ['orgChoice' => null, 'orgHandle' => null, 'notStored' => true],
-        g2ml_orgChoiceFromForm('keep', null, 'acme'),
-        'Keep without the organisation is not stored either'
+        g2ml_orgChoiceFromForm('remove', '', 'acme'),
+        'Remove with a blank organisation is still not stored'
+    );
+    // A keep that names ANOTHER organisation is still not stored (it was about that one).
+    assert_same(
+        ['orgChoice' => null, 'orgHandle' => null, 'notStored' => true],
+        g2ml_orgChoiceFromForm('keep', 'other', 'acme'),
+        'Keep about another organisation is not stored'
     );
     // No answer given: nothing stored, and nothing to tell the page.
     assert_same(
