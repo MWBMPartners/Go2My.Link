@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   later silence could remove the details. It is now saved against the organisation the person is the only member of
   at that moment. A "remove" answer without its organisation is still not saved (the person is asked by e-mail at
   erasure), and a "keep" that names a different organisation is still not saved. The rule is in
-  `g2ml_orgChoiceFromForm()` in `web/_functions/data_rights.php`. The e-mailed question page needed no change: it
-  already takes the organisation from the link it found, not from the answer.
+  `g2ml_orgChoiceFromForm()` in `web/_functions/data_rights.php`. The e-mailed question page needed no change: once
+  migration 059 has run, it takes the organisation from the link it found, not from the answer.
 - 🧪 Unit tests for each case and a database test (not run on this machine: no test database).
 
 ### 📝 Documentation sweep (#315)
@@ -233,12 +233,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It must be applied before the new code is uploaded (marked so in `web/_sql/steps.json`, listed in `docs/DEPLOYMENT.md`).
   Every old and new sentence is in `docs/LEGAL_REVIEW.md` boxes 8, 13 and 17 for the owner's legal review (D-014).
   The erasure code is unchanged.
-### 🔒 An organisation answer sent without its organisation is not saved (#379)
+### 🔒 A "remove" answer sent without its organisation is not saved (#379)
 
 - 🐛 The Delete Account page sends the organisation it asked about with the answer "remove these details" or
   "keep them". If a form arrived with the answer but WITHOUT the organisation (a page opened before that was
   sent, or a hand-made request), the answer used to be saved as being about whatever organisation the person
-  was the only member of when the form arrived, which might not be the one they were shown. Such an answer is
+  was the only member of when the form arrived, which might not be the one they were shown. Such a "remove" answer is
   now not saved, the same as one about a different organisation: nothing is removed on it, the person is asked
   by e-mail at erasure (D-040), and the page tells them the answer was not saved. The rule is in one place,
   `g2ml_orgChoiceFromForm()` in `web/_functions/data_rights.php`.

@@ -294,7 +294,7 @@ test('org choice #379: an answer on the Delete Account form is stored only with 
     // The request uses this rule, rather than storing an answer whenever no organisation was sent.
     $functions = g2ml_oc379UnitTest_read('web/_functions/data_rights.php');
     assert_contains('g2ml_orgChoiceFromForm($orgChoice, $shownOrgHandle,', $functions, 'g2ml_requestDataDeletion() decides with the rule');
-    assert_false(str_contains($functions, '$shownOrgHandle !== null && !g2ml_orgHandlesMatch('), 'The old rule, which stored an answer sent without its organisation, is gone');
+    assert_false(str_contains($functions, '$shownOrgHandle !== null && !g2ml_orgHandlesMatch('), 'The old rule, which stored any answer sent without its organisation, "remove" included, is gone');
 
     // Seed 132: the page's sentence for an answer sent without its organisation, the same English as the page.
     $seed = g2ml_oc379UnitTest_read('web/_sql/seeds/132_org_choice_unnamed_words.sql');

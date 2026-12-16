@@ -774,7 +774,7 @@ test('org choice #379: an answer from a form that showed a different organisatio
     }
 });
 
-test('org choice #379: an answer from a form that does not say which organisation it asked about is not stored, so it can never be tied to the wrong one', function () use ($db): void
+test('org choice #379: a remove answer from a form that does not say which organisation it asked about is not stored, so it can never be tied to the wrong one', function () use ($db): void
 {
     // Fresh names.
     $world = g2ml_oc379_world();
@@ -831,7 +831,7 @@ test('org choice #379 (D-160): a keep answer from a form that does not name the 
         $row = g2ml_oc379_request($db, (int) $request['requestUID']);
         assert_same('keep', $row['orgChoice'], 'Keep is stored');
         assert_same('First Org', g2ml_oc379_name($db, $set['first']), 'The organisation is untouched');
-        assert_true($row['orgChoiceOrgHandle'] !== null, 'Tied to an organisation');
+        assert_same($set['first'], $row['orgChoiceOrgHandle'], 'Tied to First Org');
         assert_true($row['orgChoiceAnsweredAt'] !== null, 'With an answer time');
 
         // Erasure asks nothing by e-mail and removes nothing.
