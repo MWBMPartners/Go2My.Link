@@ -50,6 +50,14 @@ const G2ML_REDACT_TEST_SECRET = 'hunter2-pw';
 
 class G2mlRedactTestThrower
 {
+    /**
+     * Throw a chained exception from inside a closure that array_map() calls,
+     * so the trace has a method frame, an internal-function frame and a
+     * closure frame, each one carrying the password as an argument.
+     *
+     * @param  string $password The made-up secret
+     * @return void
+     */
     public function run(string $password): void
     {
         $closure = function (string $value): void
@@ -57,6 +65,7 @@ class G2mlRedactTestThrower
             throw new RuntimeException('inner failed', 1, new LogicException('first cause'));
         };
 
+        // Call the closure through array_map, which throws.
         array_map($closure, array($password));
     }
 }
@@ -76,6 +85,7 @@ function g2mlRedactTest_withArguments(callable $callback): mixed
     // Allow a whole text argument to be printed.
     ini_set('zend.exception_string_param_max_len', '15');
 
+    // Turn the exception into text, trace included.
     try
     {
         // Run the code that throws.
@@ -89,6 +99,7 @@ function g2mlRedactTest_withArguments(callable $callback): mixed
     }
 }
 
+// Test: trace cleaning: a real chained exception loses every argument value (#312)
 test('trace cleaning: a real chained exception loses every argument value (#312)', function (): void
 {
     $text = g2mlRedactTest_withArguments(function (): string
@@ -105,10 +116,13 @@ test('trace cleaning: a real chained exception loses every argument value (#312)
         return '';
     });
 
+    // Before cleaning, the text must hold the made-up secret, so the test proves something.
     assert_contains(G2ML_REDACT_TEST_SECRET, $text, 'The probe itself must hold the value');
 
+    // Clean the trace.
     $clean = g2ml_stripTraceArguments($text);
 
+    // No part of the secret may survive, while the messages and function names must stay.
     assert_true(strpos($clean, 'hunter2') === false, 'A value survived: ' . $clean);
     assert_contains('inner failed', $clean);
     assert_contains('first cause', $clean);
@@ -117,6 +131,7 @@ test('trace cleaning: a real chained exception loses every argument value (#312)
     assert_contains('{main}', $clean);
 });
 
+// Test: trace cleaning: anonymous classes, named arguments and awkward values (#312)
 test('trace cleaning: anonymous classes, named arguments and awkward values (#312)', function (): void
 {
     $values = array(
@@ -133,12 +148,20 @@ test('trace cleaning: anonymous classes, named arguments and awkward values (#31
         {
             $object = new class
             {
+                /**
+                 * Throw at once, so the trace holds this method's frame with
+                 * the values it was called with.
+                 *
+                 * @param  mixed ...$rest The values passed in, positional and named
+                 * @return void
+                 */
                 public function collect(mixed ...$rest): void
                 {
                     throw new RuntimeException('boom');
                 }
             };
 
+            // Call the method with the awkward value, positionally and by name, and take its trace.
             try
             {
                 $object->collect($value, named: $value);
@@ -151,15 +174,19 @@ test('trace cleaning: anonymous classes, named arguments and awkward values (#31
             return '';
         });
 
+        // Before cleaning, the text must hold the secret.
         assert_contains('hunter2', $text, 'The probe itself must hold the value');
 
+        // Clean the trace.
         $clean = g2ml_stripTraceArguments($text);
 
+        // The secret must be gone and the method name kept.
         assert_true(strpos($clean, 'hunter2') === false, 'A value survived: ' . $clean);
         assert_contains('->collect()', $clean);
     }
 });
 
+// Test: trace cleaning: PHP closure names and internal frames keep their names only (#312)
 test('trace cleaning: PHP closure names and internal frames keep their names only (#312)', function (): void
 {
     $input = "#0 [internal function]: A->{closure:A::m():2}('hunter2-pw')\n"
@@ -167,14 +194,17 @@ test('trace cleaning: PHP closure names and internal frames keep their names onl
         . "Query: #2 /srv/b.php(9): N\\{closure}('hunter2-pw', Array)\r\n"
         . '#3 {main}';
 
+    // The text as it should look after cleaning: function names kept and no argument values.
     $expected = "#0 [internal function]: A->{closure:A::m():2}()\n"
         . "#1 /srv/a (copy).php(3) : eval()'d code(1): B::{closure:{closure:B::go():4}:5}()\n"
         . "Query: #2 /srv/b.php(9): N\\{closure}()\n"
         . '#3 {main}';
 
+    // Cleaning the input must give exactly that text.
     assert_same($expected, g2ml_stripTraceArguments($input));
 });
 
+// Test: trace cleaning: ordinary text is left alone (#312)
 test('trace cleaning: ordinary text is left alone (#312)', function (): void
 {
     $texts = array(
@@ -184,16 +214,19 @@ test('trace cleaning: ordinary text is left alone (#312)', function (): void
         "#0 /srv/a.php(4): Thing->run()\n#1 [internal function](0): {closure}()\n#2 {main}\n",
     );
 
+    // Each text with nothing to clean must come back exactly as it went in.
     foreach ($texts as $text)
     {
         assert_same($text, g2ml_stripTraceArguments($text));
     }
 });
 
+// Test: error log columns: values are cut by characters or bytes without splitting a character (#312)
 test('error log columns: values are cut by characters or bytes without splitting a character (#312)', function (): void
 {
     $long = str_repeat('é', 600);
 
+    // Long values must be cut to the limit, nothing stays null and broken characters must be made valid.
     assert_same(str_repeat('é', 500), g2ml_fitCharacters($long, 500));
     assert_same(str_repeat('é', 2), g2ml_fitBytes($long, 5));
     assert_same(null, g2ml_fitCharacters(null, 500));
@@ -219,13 +252,16 @@ function g2mlRedactTest_child(string $body, bool $dbWorks = true): ?array
     {
         echo 'SKIPPED: exec disabled' . PHP_EOL;
 
+        // Without exec() there is nothing to run, so give back null.
         return null;
     }
 
+    // Make a temporary script file and the names of the files it writes to.
     $scriptFile = (string) tempnam(sys_get_temp_dir(), 'g2ml_redact_');
     $rowFile    = $scriptFile . '.rows';
     $logFile    = $scriptFile . '.log';
 
+    // Build the child script: it loads the real handler with a stand-in database and records what is saved.
     $script  = '<?php' . "\n";
     $script .= '$root = ' . var_export(dirname(__DIR__, 2), true) . ';' . "\n";
     $script .= '$rowFile = ' . var_export($rowFile, true) . ';' . "\n";
@@ -288,11 +324,14 @@ function login(string $password)
 CHILD;
     $script .= "\n" . $body . "\n";
 
+    // Write the script to its file.
     file_put_contents($scriptFile, $script);
 
+    // Start with no output lines and an exit code that cannot be real.
     $output   = array();
     $exitCode = -1;
 
+    // Run the script in a separate PHP process, with argument values switched on and the log sent to a file.
     exec(
         escapeshellarg(PHP_BINARY)
         . ' -d zend.exception_ignore_args=0 -d display_errors=0 -d log_errors=1'
@@ -302,8 +341,10 @@ CHILD;
         $exitCode
     );
 
+    // Start with no saved rows.
     $rows = array();
 
+    // Read back each row the script saved.
     if (file_exists($rowFile))
     {
         foreach (file($rowFile, FILE_IGNORE_NEW_LINES) as $encoded)
@@ -312,13 +353,16 @@ CHILD;
         }
     }
 
+    // Start with an empty log.
     $log = '';
 
+    // Read the log file when it exists.
     if (file_exists($logFile))
     {
         $log = (string) file_get_contents($logFile);
     }
 
+    // Delete the temporary files.
     @unlink($scriptFile);
     @unlink($rowFile);
     @unlink($logFile);
@@ -337,24 +381,30 @@ function g2mlRedactTest_oneCleanRow(array $run): array
 {
     assert_same(1, count($run['rows']), 'Expected one saved row. Output: ' . $run['output'] . ' Log: ' . $run['log']);
 
+    // Put the saved rows, the log and the output together.
     $everything = serialize($run['rows']) . $run['log'] . $run['output'];
 
+    // The secret must be in none of them.
     assert_true(strpos($everything, 'hunter2') === false, 'The secret was saved, logged or printed: ' . $everything);
 
     return $run['rows'][0];
 }
 
+// Test: error log: an uncaught exception saves a backtrace with no argument values (#312)
 test('error log: an uncaught exception saves a backtrace with no argument values (#312)', function (): void
 {
     $run = g2mlRedactTest_child("set_exception_handler('g2ml_exceptionHandler');\nlogin('hunter2-pw');");
 
+    // Skip this test when no child process could be run.
     if ($run === null)
     {
         return;
     }
 
+    // Take the one saved row, which must hold no secret.
     $row = g2mlRedactTest_oneCleanRow($run);
 
+    // The row must keep the message and the function names.
     assert_contains('sign-in broke', (string) $row[2]);
     assert_contains('login()', (string) $row[6]);
     assert_contains('{main}', (string) $row[6]);
@@ -371,13 +421,16 @@ test('error log: the debug error page shows no argument values (#312)', function
         . "wrap('hunter2-pw');"
     );
 
+    // Skip this test when no child process could be run.
     if ($run === null)
     {
         return;
     }
 
+    // There must be one saved row with no secret in it.
     g2mlRedactTest_oneCleanRow($run);
 
+    // PHP's own printed trace must show the function name without the secret.
     assert_contains('Stack Trace:', $run['output']);
     assert_contains('login()', $run['output']);
 });
@@ -392,17 +445,21 @@ test('error log: a fatal "Uncaught" message is cleaned by the shutdown handler (
         . "login('hunter2-pw');"
     );
 
+    // Skip this test when no child process could be run.
     if ($run === null)
     {
         return;
     }
 
+    // Take the one saved row, which must hold no secret.
     $row = g2mlRedactTest_oneCleanRow($run);
 
+    // The row's title must name the fatal error and the function.
     assert_contains('[FATAL E_ERROR] Uncaught RuntimeException: sign-in broke', (string) $row[2]);
     assert_contains('login()', (string) $row[2]);
 });
 
+// Test: error log: a warning message holding a trace is cleaned (#312)
 test('error log: a warning message holding a trace is cleaned (#312)', function (): void
 {
     $run = g2mlRedactTest_child(
@@ -410,16 +467,20 @@ test('error log: a warning message holding a trace is cleaned (#312)', function 
         . "try { login('hunter2-pw'); } catch (Throwable \$e) { trigger_error((string) \$e, E_USER_WARNING); }"
     );
 
+    // Skip this test when no child process could be run.
     if ($run === null)
     {
         return;
     }
 
+    // Take the one saved row, which must hold no secret.
     $row = g2mlRedactTest_oneCleanRow($run);
 
+    // The title must keep the function name.
     assert_contains('login()', (string) $row[2]);
 });
 
+// Test: error log: the log file fallback has no argument values (#312)
 test('error log: the log file fallback has no argument values (#312)', function (): void
 {
     $run = g2mlRedactTest_child(
@@ -429,17 +490,20 @@ test('error log: the log file fallback has no argument values (#312)', function 
         false
     );
 
+    // Skip this test when no child process could be run.
     if ($run === null)
     {
         return;
     }
 
+    // With the database down nothing is saved, and the log file must hold the function names but not the secret.
     assert_same(0, count($run['rows']));
     assert_contains('outer', $run['log']);
     assert_contains('login()', $run['log']);
     assert_true(strpos($run['log'], 'hunter2') === false, 'The secret reached the log file: ' . $run['log']);
 });
 
+// Test: error log: long values are cut to fit and the full title goes to the log file (#312)
 test('error log: long values are cut to fit and the full title goes to the log file (#312)', function (): void
 {
     $run = g2mlRedactTest_child(
@@ -449,15 +513,19 @@ test('error log: long values are cut to fit and the full title goes to the log f
         . "g2ml_logError('error', 99999999999, str_repeat('é', 700) . 'END-OF-TITLE', str_repeat('é', 40000), str_repeat('f', 900), 3, str_repeat('é', 9000));"
     );
 
+    // Skip this test when no child process could be run.
     if ($run === null)
     {
         return;
     }
 
+    // Exactly one row must have been saved.
     assert_same(1, count($run['rows']), $run['output']);
 
+    // Take that row.
     $row = $run['rows'][0];
 
+    // Each value must have been cut to fit its column and kept as valid text.
     assert_same(null, $row[1]);
     assert_same(str_repeat('é', 500), $row[2]);
     assert_true(strlen((string) $row[3]) <= 65535 && preg_match('//u', (string) $row[3]) === 1);
@@ -469,23 +537,28 @@ test('error log: long values are cut to fit and the full title goes to the log f
     assert_contains('END-OF-TITLE', $run['log']);
 });
 
+// Test: error log: a title that fits is not also written to the log file (#312)
 test('error log: a title that fits is not also written to the log file (#312)', function (): void
 {
     $run = g2mlRedactTest_child("g2ml_logError('error', 1, str_repeat('é', 500));");
 
+    // Skip this test when no child process could be run.
     if ($run === null)
     {
         return;
     }
 
+    // One row must have been saved and nothing extra written to the log file.
     assert_same(1, count($run['rows']), $run['output']);
     assert_same('', $run['log']);
 });
 
+// Test: page_init.php switches argument values off, including in PHP's own log (#312)
 test('page_init.php switches argument values off, including in PHP\'s own log (#312)', function (): void
 {
     $root = var_export(dirname(__DIR__, 2) . '/web', true);
 
+    // Run only the settings block of page_init.php, then throw an uncaught exception holding the secret.
     $run = g2mlRedactTest_child(
         "// Only the settings block of page_init.php is run here, taken from the file.\n"
         . "\$source = file_get_contents(" . $root . " . '/_includes/page_init.php');\n"
@@ -495,28 +568,35 @@ test('page_init.php switches argument values off, including in PHP\'s own log (#
         . "later('hunter2-pw');"
     );
 
+    // Skip this test when no child process could be run.
     if ($run === null)
     {
         return;
     }
 
+    // PHP's own log must name the function but not hold the secret.
     assert_contains('later()', $run['log'], 'PHP should have logged the uncaught exception itself');
     assert_true(strpos($run['log'], 'hunter2') === false, 'PHP logged the secret: ' . $run['log']);
 });
 
+// Test: page_init.php and the setup wizard switch argument values off before other code (#312)
 test('page_init.php and the setup wizard switch argument values off before other code (#312)', function (): void
 {
     $web = dirname(__DIR__, 2) . '/web';
 
+    // Find where the setting is switched and where the first file is loaded.
     $pageInit = (string) file_get_contents($web . '/_includes/page_init.php');
     $setting  = strpos($pageInit, "ini_set('zend.exception_ignore_args', '1');");
     $firstLoad = strpos($pageInit, 'require_once G2ML_FUNCTIONS');
 
+    // The setting must be switched before anything is loaded.
     assert_true($setting !== false && $firstLoad !== false && $setting < $firstLoad, 'page_init.php must switch it off before loading anything');
 
+    // Do the same check for the setup wizard.
     $wizard  = (string) file_get_contents($web . '/Go2My.Link/_admin/public_html/setup/index.php');
     $setting = strpos($wizard, "ini_set('zend.exception_ignore_args', '1');");
     $load    = strpos($wizard, 'require_once $g2mlWebRoot');
 
+    // The wizard must switch it before anything is loaded.
     assert_true($setting !== false && $load !== false && $setting < $load, 'The setup wizard must switch it off before loading anything');
 });

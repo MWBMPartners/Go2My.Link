@@ -41,21 +41,25 @@ require_once dirname(__DIR__, 2) . '/web/Go2My.Link/_functions/info_display.php'
 // ✅ Allowed alphabet — letters, digits, '-' and '_' survive unchanged
 // ============================================================================
 
+// Test: info short code: a hyphenated code is kept unchanged
 test('info short code: a hyphenated code is kept unchanged', function (): void
 {
     assert_same('spring-sale', g2ml_infoNormaliseShortCode('spring-sale'), 'A hyphen is part of the allowed custom-code alphabet and must not be stripped');
 });
 
+// Test: info short code: an underscored code is kept unchanged
 test('info short code: an underscored code is kept unchanged', function (): void
 {
     assert_same('my_link', g2ml_infoNormaliseShortCode('my_link'), 'An underscore is part of the allowed custom-code alphabet and must not be stripped');
 });
 
+// Test: info short code: a plain alphanumeric code is kept unchanged
 test('info short code: a plain alphanumeric code is kept unchanged', function (): void
 {
     assert_same('abc123', g2ml_infoNormaliseShortCode('abc123'), 'A plain alphanumeric code was never affected by the bug and must keep working');
 });
 
+// Test: info short code: surrounding whitespace is trimmed
 test('info short code: surrounding whitespace is trimmed', function (): void
 {
     assert_same('abc', g2ml_infoNormaliseShortCode(' abc '), 'Leading/trailing whitespace is not part of a real short code');
@@ -66,32 +70,38 @@ test('info short code: surrounding whitespace is trimmed', function (): void
 // stripped-down guess at what the visitor meant
 // ============================================================================
 
+// Test: info short code: a slash is rejected, not stripped
 test('info short code: a slash is rejected, not stripped', function (): void
 {
     assert_same(null, g2ml_infoNormaliseShortCode('a/b'), 'Stripping the slash would silently look up a different code (a/b is not ab)');
 });
 
+// Test: info short code: a dot is rejected, not stripped
 test('info short code: a dot is rejected, not stripped', function (): void
 {
     assert_same(null, g2ml_infoNormaliseShortCode('a.b'), 'Stripping the dot would silently look up a different code (a.b is not ab)');
 });
 
+// Test: info short code: angle-bracket input is rejected, not stripped
 test('info short code: angle-bracket input is rejected, not stripped', function (): void
 {
     assert_same(null, g2ml_infoNormaliseShortCode('<x>'), 'Markup characters are outside the custom-code alphabet and must be rejected outright');
 });
 
+// Test: info short code: an empty string is rejected
 test('info short code: an empty string is rejected', function (): void
 {
     assert_same(null, g2ml_infoNormaliseShortCode(''), 'An empty code is not a valid lookup');
 });
 
+// Test: info short code: a 51-character code is rejected
 test('info short code: a 51-character code is rejected', function (): void
 {
     $tooLong = str_repeat('a', 51);
     assert_same(null, g2ml_infoNormaliseShortCode($tooLong), 'Custom codes cap out at 50 characters (G2ML_CUSTOM_CODE_PATTERN)');
 });
 
+// Test: info short code: a 50-character code is accepted
 test('info short code: a 50-character code is accepted', function (): void
 {
     $maxLength = str_repeat('a', 50);

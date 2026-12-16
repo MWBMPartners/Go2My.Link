@@ -55,14 +55,17 @@ function _g2mlCollationTestCurrentDatabase(mysqli $db): string
 {
     $result = mysqli_query($db, 'SELECT DATABASE() AS dbName');
 
+    // Stop with an error when the query for the database name failed.
     if ($result === false)
     {
         throw new RuntimeException('Could not read the current database name: ' . mysqli_error($db));
     }
 
+    // Take the one row and free the result.
     $row = mysqli_fetch_assoc($result);
     mysqli_free_result($result);
 
+    // Stop with an error when no database is selected.
     if ($row === null || $row['dbName'] === null)
     {
         throw new RuntimeException('SELECT DATABASE() returned no database — is the connection using one?');
@@ -79,6 +82,7 @@ test('the database\'s own default collation is utf8mb4_unicode_ci (#196)', funct
 {
     $databaseName = _g2mlCollationTestCurrentDatabase($db);
 
+    // Ask the database for the default collation of the named database.
     $statement = mysqli_prepare(
         $db,
         'SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?'
@@ -89,6 +93,7 @@ test('the database\'s own default collation is utf8mb4_unicode_ci (#196)', funct
     $row    = mysqli_fetch_assoc($result);
     mysqli_stmt_close($statement);
 
+    // The database must have the expected default collation.
     assert_true($row !== null, 'information_schema.SCHEMATA had no row for database "' . $databaseName . '"');
     assert_same(
         'utf8mb4_unicode_ci',
@@ -105,6 +110,7 @@ test('every table in the schema keeps the utf8mb4_unicode_ci collation (#196)', 
 {
     $databaseName = _g2mlCollationTestCurrentDatabase($db);
 
+    // Ask the database for the collation of every base table in it.
     $statement = mysqli_prepare(
         $db,
         "SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES "
@@ -114,19 +120,23 @@ test('every table in the schema keeps the utf8mb4_unicode_ci collation (#196)', 
     mysqli_stmt_execute($statement);
     $result = mysqli_stmt_get_result($statement);
 
+    // Count the tables and collect any table with the wrong collation.
     $tableCount  = 0;
     $wrongTables = array();
 
+    // Go through the tables one at a time.
     while (($row = mysqli_fetch_assoc($result)) !== null)
     {
         $tableCount = $tableCount + 1;
 
+        // Remember a table whose collation is not the expected one.
         if ($row['TABLE_COLLATION'] !== 'utf8mb4_unicode_ci')
         {
             $wrongTables[] = $row['TABLE_NAME'] . ' (' . $row['TABLE_COLLATION'] . ')';
         }
     }
 
+    // There must be at least one table, and none with the wrong collation.
     assert_true($tableCount > 0, 'No tables were found in database "' . $databaseName . '" — has the schema been imported?');
     assert_same(
         array(),
@@ -144,16 +154,19 @@ test('sp_generateShortCode returns a code for the [default] org (#196)', functio
 {
     $statement = mysqli_prepare($db, 'CALL sp_generateShortCode(?, ?, @sx196OutCode)');
 
+    // Stop with an error when the CALL could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare CALL failed: ' . mysqli_error($db));
     }
 
+    // Ask the procedure for a code of seven characters for the default organisation.
     $orgHandle = '[default]';
     $length    = 7;
     mysqli_stmt_bind_param($statement, 'si', $orgHandle, $length);
     $executed = mysqli_stmt_execute($statement);
 
+    // Stop with the database's message when the CALL failed.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -161,18 +174,23 @@ test('sp_generateShortCode returns a code for the [default] org (#196)', functio
         throw new RuntimeException('CALL sp_generateShortCode failed: ' . $error);
     }
 
+    // Close the statement.
     mysqli_stmt_close($statement);
 
+    // Read the code the procedure gave back.
     $result = mysqli_query($db, 'SELECT @sx196OutCode AS code');
 
+    // Stop with the database's message when that read failed.
     if ($result === false)
     {
         throw new RuntimeException('Reading the OUT parameter failed: ' . mysqli_error($db));
     }
 
+    // Take the one row and free the result.
     $row = mysqli_fetch_assoc($result);
     mysqli_free_result($result);
 
+    // The procedure must have returned a code.
     assert_true(
         $row !== null && $row['code'] !== null && $row['code'] !== '',
         'sp_generateShortCode returned no code (#196). Since #197, NULL means all 20 random attempts '

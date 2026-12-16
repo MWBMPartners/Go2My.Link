@@ -41,6 +41,7 @@ function _g2mlAnnouncementTestRead(string $relativePath): string
 {
     $contents = file_get_contents(dirname(__DIR__, 2) . '/' . $relativePath);
 
+    // The file must have been read.
     assert_true($contents !== false, 'Could not read ' . $relativePath);
 
     return (string) $contents;
@@ -57,8 +58,10 @@ function _g2mlAnnouncementTestSeedRows(): array
     $matches = array();
     $rows    = array();
 
+    // Pick every English row out of the seed file's SQL.
     preg_match_all("/^\('en-GB', '([^']+)', '((?:[^']|'')*)',/m", $seed, $matches, PREG_SET_ORDER);
 
+    // Keep each row's text under its key, turning doubled quotes back into single ones.
     foreach ($matches as $match)
     {
         $rows[$match[1]] = str_replace("''", "'", $match[2]);
@@ -67,6 +70,7 @@ function _g2mlAnnouncementTestSeedRows(): array
     return $rows;
 }
 
+// Test: lnks.page home page no longer says "coming soon" and links to sign-up and the dashboard (#320)
 test('lnks.page home page no longer says "coming soon" and links to sign-up and the dashboard (#320)', function (): void
 {
     $source = _g2mlAnnouncementTestRead('web/Lnks.page/public_html/index.php');
@@ -79,18 +83,22 @@ test('lnks.page home page no longer says "coming soon" and links to sign-up and 
     assert_contains('<link rel="canonical" href="https://lnks.page/">', $source);
 });
 
+// Test: lnks.page holding page announces the product and names no unbuilt feature (#320)
 test('lnks.page holding page announces the product and names no unbuilt feature (#320)', function (): void
 {
     $source = _g2mlAnnouncementTestRead('web/Lnks.page/public_html_landing/index.php');
 
+    // None of the out-of-date phrases may appear on the holding page.
     foreach (array('coming soon', 'upcoming', 'wysiwyg', 'click tracking', 'custom domain') as $phrase)
     {
         assert_true(stripos($source, $phrase) === false, 'The lnks.page holding page contains "' . $phrase . '"');
     }
 
+    // The holding page must link to the main site.
     assert_contains('href="https://go2my.link/"', $source);
 });
 
+// Test: go2my.link links to lnks.page from the home page, features, help and the footer (#320)
 test('go2my.link links to lnks.page from the home page, features, help and the footer (#320)', function (): void
 {
     $files = array(
@@ -100,12 +108,14 @@ test('go2my.link links to lnks.page from the home page, features, help and the f
         'web/_includes/footer.php',
     );
 
+    // Every file must link to the lnks.page site through the site-address helper.
     foreach ($files as $file)
     {
         assert_contains("g2ml_currentSiteURL('linkspage', '/')", _g2mlAnnouncementTestRead($file), $file . ' does not link to lnks.page');
     }
 });
 
+// Test: every seed 075 text is used, and matches the English fallback in the code (#320)
 test('every seed 075 text is used, and matches the English fallback in the code (#320)', function (): void
 {
     $files = array(
@@ -124,11 +134,14 @@ test('every seed 075 text is used, and matches the English fallback in the code 
         $source .= str_replace("\\'", "'", _g2mlAnnouncementTestRead($file));
     }
 
+    // Read the seed rows and start an empty list of problems.
     $rows     = _g2mlAnnouncementTestSeedRows();
     $problems = array();
 
+    // The seed must have given at least one row.
     assert_true(count($rows) > 0, 'No rows were read from seed 075');
 
+    // Each row's key and its English text must both appear in the page code.
     foreach ($rows as $key => $english)
     {
         if (strpos($source, "'" . $key . "'") === false)
@@ -136,6 +149,7 @@ test('every seed 075 text is used, and matches the English fallback in the code 
             $problems[] = $key . ' is not used by any page';
         }
 
+        // The English text in the code must match the seed row exactly.
         if (strpos($source, "'" . $english . "'") === false)
         {
             $problems[] = $key . ' has different English in the code';
@@ -146,6 +160,7 @@ test('every seed 075 text is used, and matches the English fallback in the code 
     $matches = array();
     preg_match_all("/'((?:linkspage\.home|home\.linkspage|features\.linkspage|pricing\.free_feature_linkspage|help\.home\.qa_linkspage|footer\.linkspage)[a-z_.]*)'/", $source, $matches);
 
+    // Every key the pages use for these features must have a row in the seed.
     foreach (array_unique($matches[1]) as $usedKey)
     {
         if (!array_key_exists($usedKey, $rows))
@@ -154,14 +169,17 @@ test('every seed 075 text is used, and matches the English fallback in the code 
         }
     }
 
+    // There must be no problems.
     assert_same(array(), $problems, implode(PHP_EOL, $problems));
 });
 
+// Test: "five ready-made designs" matches the system templates in seed 004 (#320)
 test('"five ready-made designs" matches the system templates in seed 004 (#320)', function (): void
 {
     $seed    = _g2mlAnnouncementTestRead('web/_sql/seeds/004_linkspage_templates.sql');
     $matches = array();
     $count   = preg_match_all('/^\s*1, 1, [0-9]+\s*$/m', $seed, $matches);
 
+    // The number of system templates must be the five that the wording promises.
     assert_same(5, $count, 'The number of system templates changed: update the "five ready-made designs" wording');
 });

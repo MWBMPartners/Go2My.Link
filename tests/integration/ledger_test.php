@@ -73,13 +73,16 @@ function g2ml_w3_connect(string $name): mysqli
 {
     global $socket, $host, $port, $user, $password;
 
+    // Connect to the throwaway database.
     $connection = g2ml_test_connect($socket, $host, $port, $name, $user, $password);
 
+    // Stop with an error when it cannot be reached.
     if ($connection === null)
     {
         throw new RuntimeException('Could not connect to the throwaway database ' . $name);
     }
 
+    // Use the four-byte Unicode character set.
     mysqli_set_charset($connection, 'utf8mb4');
 
     return $connection;
@@ -95,8 +98,10 @@ function g2ml_w3_create(string $name): void
 {
     global $g2mlW3;
 
+    // Drop the database if it exists.
     mysqli_query($g2mlW3['admin'], 'DROP DATABASE IF EXISTS `' . $name . '`');
 
+    // Make it again empty, with the standard collation, stopping with an error when that fails.
     if (mysqli_query($g2mlW3['admin'], 'CREATE DATABASE `' . $name . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci') === false)
     {
         throw new RuntimeException('Could not create the throwaway database ' . $name);
@@ -126,6 +131,7 @@ function g2ml_w3_file(mysqli $connection, string $relative): void
 {
     global $g2mlW3;
 
+    // Read the SQL file, run its statements and check they all finished.
     $read = g2ml_sqlReadFile($g2mlW3['sql'] . '/' . $relative);
     assert_true($read['ok'], $relative);
     $ran = g2ml_sqlRunStatements($connection, $read['statements']);
@@ -164,6 +170,7 @@ function g2ml_w3_shape(mysqli $connection): array
     );
     $shape = array();
 
+    // Run each query and keep its rows.
     foreach ($queries as $part => $sql)
     {
         $result        = mysqli_query($connection, $sql);
@@ -187,15 +194,18 @@ function g2ml_w3_age(mysqli $connection, int $runID, int $minutes): void
     mysqli_query($connection, 'UPDATE `tblUpgradeRuns` SET `heartbeatAt` = DATE_SUB(UTC_TIMESTAMP(), INTERVAL ' . $minutes . ' MINUTE) WHERE `runID` = ' . $runID);
 }
 
+// Test: ledger (W3) set-up: the library makes its own tables, and making them again changes nothing
 test('ledger (W3) set-up: the library makes its own tables, and making them again changes nothing', function () use (&$g2mlW3): void
 {
     g2ml_w3_create($g2mlW3['a']);
     $one = g2ml_w3_connect($g2mlW3['a']);
 
+    // The tables must not exist, then must exist after they are made.
     assert_false(g2ml_ledgerTablesExist($one));
     assert_true(g2ml_ledgerEnsureTables($one));
     assert_true(g2ml_ledgerTablesExist($one));
 
+    // Making the tables again must change nothing and leave the ledger empty.
     $before = g2ml_w3_shape($one);
     assert_true(g2ml_ledgerEnsureTables($one));
     assert_same($before, g2ml_w3_shape($one));
@@ -203,15 +213,18 @@ test('ledger (W3) set-up: the library makes its own tables, and making them agai
     assert_same('0', g2ml_w3_value($one, 'SELECT COUNT(*) FROM `tblUpgradeRuns`'));
 });
 
+// Test: ledger (W3): a step goes started, progress, done, and the row says who, when and the checksum
 test('ledger (W3): a step goes started, progress, done, and the row says who, when and the checksum', function () use (&$g2mlW3): void
 {
     $one = g2ml_w3_connect($g2mlW3['a']);
     $sum = g2ml_ledgerChecksumText('invented file text');
     $id  = g2ml_ledgerStepID('migration', '901_invented.sql');
 
+    // A step the ledger has never seen has no row; then record it as started.
     assert_same(null, g2ml_ledgerGet($one, $id));
     assert_true(g2ml_ledgerRecordStart($one, $id, 'migration', '901_invented.sql', $sum, array('userUID' => 7, 'via' => 'wizard', 'copyName' => 'alpha', 'codeVersion' => '1.2.3', 'codeCommit' => 'abc1234')));
 
+    // The row must say started, with its kind and file name.
     $row = g2ml_ledgerGet($one, $id);
     assert_same('started', $row['stepStatus']);
     assert_same('migration', $row['stepKind']);
@@ -226,9 +239,11 @@ test('ledger (W3): a step goes started, progress, done, and the row says who, wh
     assert_true($row['startedAt'] !== null);
     assert_same(null, $row['finishedAt']);
 
+    // Record progress; the count must be stored.
     assert_true(g2ml_ledgerRecordProgress($one, $id, 3));
     assert_same('3', (string) g2ml_ledgerGet($one, $id)['statementsDone']);
 
+    // Finish the step as done; the row must say done with its count.
     assert_true(g2ml_ledgerRecordFinish($one, $id, 'done', 5, 'Ran 5 statements.'));
     $row = g2ml_ledgerGet($one, $id);
     assert_same('done', $row['stepStatus']);
@@ -244,11 +259,13 @@ test('ledger (W3): a step goes started, progress, done, and the row says who, wh
     assert_same('5', (string) g2ml_ledgerGet($one, $id)['statementsDone']);
 });
 
+// Test: ledger (W3): a failed step keeps a cleaned sentence, and a retry starts it again
 test('ledger (W3): a failed step keeps a cleaned sentence, and a retry starts it again', function () use (&$g2mlW3): void
 {
     $one = g2ml_w3_connect($g2mlW3['a']);
     $id  = g2ml_ledgerStepID('seed', '902_invented.sql');
 
+    // Record a step as started, then failed with a message holding an address and a statement.
     assert_true(g2ml_ledgerRecordStart($one, $id, 'seed', '902_invented.sql', str_repeat('c', 64)));
     assert_true(g2ml_ledgerRecordFinish($one, $id, 'failed', 2, "Duplicate entry 'jo@example.com' on 10.0.0.9 in INSERT INTO `tblUsers` VALUES ('secret-value')"));
 
@@ -273,6 +290,7 @@ test('ledger (W3): a failed step keeps a cleaned sentence, and a retry starts it
     assert_same(null, g2ml_ledgerGet($one, $id)['outcomeMessage']);
 });
 
+// Test: ledger (W3): no column of either table holds statement text or a data value
 test('ledger (W3): no column of either table holds statement text or a data value', function () use (&$g2mlW3): void
 {
     $one    = g2ml_w3_connect($g2mlW3['a']);
@@ -284,6 +302,7 @@ test('ledger (W3): no column of either table holds statement text or a data valu
     assert_same('500', g2ml_w3_value($one, "SELECT MAX(`CHARACTER_MAXIMUM_LENGTH`) FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE() AND `COLUMN_NAME` = 'outcomeMessage'"));
 });
 
+// Test: ledger (W3): adopting an existing database records baseline once and never overwrites a real record
 test('ledger (W3): adopting an existing database records baseline once and never overwrites a real record', function () use (&$g2mlW3): void
 {
     $one = g2ml_w3_connect($g2mlW3['a']);
@@ -297,9 +316,11 @@ test('ledger (W3): adopting an existing database records baseline once and never
         array('kind' => 'migration', 'fileName' => 'no_id.sql'), // Not a step: ignored.
     );
 
+    // Adopting must record two steps once, and a second adoption must write nothing.
     assert_same(2, g2ml_ledgerAdopt($one, $steps, array('via' => 'installer')));
     assert_same(0, g2ml_ledgerAdopt($one, $steps, array('via' => 'installer')), 'a second adoption writes nothing');
 
+    // The recorded step stays done, and the adopted one is a baseline with its checksum.
     assert_same('done', g2ml_ledgerGet($one, 'migration:901_invented')['stepStatus']);
     $row = g2ml_ledgerGet($one, 'migration:903_invented');
     assert_same('baseline', $row['stepStatus']);
@@ -322,10 +343,12 @@ test('ledger (W3): adopting an existing database records baseline once and never
     assert_same('applied', g2ml_ledgerClassify($all['migration:904_invented'], str_repeat('f', 64), false), 'no stored checksum: nothing to compare');
 });
 
+// Test: ledger (W3): a step is interrupted only when nobody is working on it
 test('ledger (W3): a step is interrupted only when nobody is working on it', function () use (&$g2mlW3): void
 {
     $one = g2ml_w3_connect($g2mlW3['a']);
 
+    // Take the run lock.
     $lock = g2ml_runLockAcquire($one, array('userUID' => 3, 'via' => 'wizard'));
     assert_true($lock['acquired']);
 
@@ -336,6 +359,7 @@ test('ledger (W3): a step is interrupted only when nobody is working on it', fun
     $orphan = g2ml_ledgerStepID('migration', '911_orphan.sql');
     assert_true(g2ml_ledgerRecordStart($one, $orphan, 'migration', '911_orphan.sql', str_repeat('2', 64)));
 
+    // Only the step that belongs to no run must be found interrupted.
     $found = array_column(g2ml_ledgerFindInterrupted($one), 'stepID');
     assert_same(array($orphan), $found, 'only the step with no run');
 
@@ -374,12 +398,14 @@ test('ledger (W3): a step is interrupted only when nobody is working on it', fun
     mysqli_query($one, 'DELETE FROM `tblUpgradeRuns`');
 });
 
+// Test: lock (W3): two connections cannot both hold it; wrong secrets change nothing
 test('lock (W3): two connections cannot both hold it; wrong secrets change nothing', function () use (&$g2mlW3): void
 {
     $first  = g2ml_w3_connect($g2mlW3['a']);
     $second = g2ml_w3_connect($g2mlW3['a']);
     assert_true($first->thread_id !== $second->thread_id, 'two real connections');
 
+    // The first connection must get the lock, with a 64-character secret.
     $one = g2ml_runLockAcquire($first, array('userUID' => 1, 'via' => 'wizard', 'copyName' => 'alpha'), false, 600, '1.0.0', '1.1.0');
     assert_true($one['acquired']);
     assert_same('acquired', $one['reason']);
@@ -427,14 +453,17 @@ test('lock (W3): two connections cannot both hold it; wrong secrets change nothi
     assert_same('finished', g2ml_w3_value($first, 'SELECT `runStatus` FROM `tblUpgradeRuns` WHERE `runID` = ' . $two['runID']));
 });
 
+// Test: lock (W3): the heartbeat changes the row on every renewal, even twice in one second
 test('lock (W3): the heartbeat changes the row on every renewal, even twice in one second', function () use (&$g2mlW3): void
 {
     $first = g2ml_w3_connect($g2mlW3['a']);
     $lock  = g2ml_runLockAcquire($first);
     assert_true($lock['acquired']);
 
+    // The heartbeat count must start at zero.
     assert_same('0', g2ml_w3_value($first, 'SELECT `heartbeatCount` FROM `tblUpgradeRuns` WHERE `runID` = ' . $lock['runID']));
 
+    // Each renewal must succeed and raise the count by one.
     for ($renewal = 1; $renewal <= 3; $renewal = $renewal + 1)
     {
         assert_true(g2ml_runLockRenew($first, $lock['runID'], $lock['token']), 'renewal ' . $renewal);
@@ -448,14 +477,17 @@ test('lock (W3): the heartbeat changes the row on every renewal, even twice in o
     assert_false(g2ml_runLockHolder($first)['stale']);
     assert_true(g2ml_runLockHolder($first)['secondsSinceHeartbeat'] < 5);
 
+    // Release the lock.
     assert_true(g2ml_runLockRelease($first, $lock['runID'], $lock['token']));
 });
 
+// Test: lock (W3): a stale lock is reported, taken over only when asked, and the old holder is shut out
 test('lock (W3): a stale lock is reported, taken over only when asked, and the old holder is shut out', function () use (&$g2mlW3): void
 {
     $first  = g2ml_w3_connect($g2mlW3['a']);
     $second = g2ml_w3_connect($g2mlW3['a']);
 
+    // The first connection takes the lock.
     $old = g2ml_runLockAcquire($first, array('userUID' => 1));
     assert_true($old['acquired']);
 
@@ -464,6 +496,7 @@ test('lock (W3): a stale lock is reported, taken over only when asked, and the o
     assert_same('held', g2ml_runLockAcquire($second, array(), true)['reason']);
     g2ml_w3_age($first, $old['runID'], 11);
 
+    // After it goes stale, a second connection must be told it is stale, without the lock.
     $asked = g2ml_runLockAcquire($second, array('userUID' => 2));
     assert_false($asked['acquired']);
     assert_same('stale', $asked['reason']);
@@ -474,6 +507,7 @@ test('lock (W3): a stale lock is reported, taken over only when asked, and the o
     // The stated time can be changed by the caller.
     assert_same('held', g2ml_runLockAcquire($second, array(), true, 3600)['reason']);
 
+    // When asked to take over, the second connection must get it and name the run it took from.
     $new = g2ml_runLockAcquire($second, array('userUID' => 2, 'via' => 'token'), true);
     assert_true($new['acquired']);
     assert_same('taken-over', $new['reason']);
@@ -486,10 +520,12 @@ test('lock (W3): a stale lock is reported, taken over only when asked, and the o
     assert_false(g2ml_runLockRelease($first, $old['runID'], $old['token']));
     assert_same($new['runID'], g2ml_runLockHolder($first)['runID']);
 
+    // Release the lock and clear the runs.
     assert_true(g2ml_runLockRelease($second, $new['runID'], $new['token']));
     mysqli_query($first, 'DELETE FROM `tblUpgradeRuns`');
 });
 
+// Test: lock (W3): four separate PHP processes racing for one stale lock give exactly one winner
 test('lock (W3): four separate PHP processes racing for one stale lock give exactly one winner', function () use (&$g2mlW3, $socket, $host, $port, $user, $password): void
 {
     $first = g2ml_w3_connect($g2mlW3['a']);
@@ -506,14 +542,17 @@ test('lock (W3): four separate PHP processes racing for one stale lock give exac
     $procs = array();
     $pipes = array();
 
+    // Start four separate PHP processes.
     for ($n = 0; $n < 4; $n = $n + 1)
     {
         $procs[$n] = proc_open(array(PHP_BINARY, $child), array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes[$n], null, $env);
         assert_true(is_resource($procs[$n]), 'child ' . $n . ' started');
     }
 
+    // Start with no answers.
     $answers = array();
 
+    // Collect what each process printed and close its pipes.
     for ($n = 0; $n < 4; $n = $n + 1)
     {
         $answers[] = trim((string) stream_get_contents($pipes[$n][1])) . trim((string) stream_get_contents($pipes[$n][2]));
@@ -522,9 +561,11 @@ test('lock (W3): four separate PHP processes racing for one stale lock give exac
         proc_close($procs[$n]);
     }
 
+    // Exactly one process must have won.
     $winners = array_keys($answers, 'WON', true);
     assert_same(1, count($winners), 'answers: ' . implode(' | ', $answers));
 
+    // Every other process must have lost because the lock was held.
     foreach ($answers as $answer)
     {
         assert_true($answer === 'WON' || $answer === 'LOST:held', 'unexpected answer ' . $answer);
@@ -537,11 +578,13 @@ test('lock (W3): four separate PHP processes racing for one stale lock give exac
     mysqli_query($first, 'DELETE FROM `tblUpgradeRuns`');
 });
 
+// Test: lock (W3): a missing table is an error, not a crash
 test('lock (W3): a missing table is an error, not a crash', function () use (&$g2mlW3): void
 {
     g2ml_w3_create($g2mlW3['lib']);
     $empty = g2ml_w3_connect($g2mlW3['lib']);
 
+    // With no tables, asking for the lock must give an error and no holder.
     $answer = g2ml_runLockAcquire($empty);
     assert_false($answer['acquired']);
     assert_same('error', $answer['reason']);
@@ -556,6 +599,7 @@ test('lock (W3): a missing table is an error, not a crash', function () use (&$g
     assert_true(g2ml_runLockAcquire($empty)['acquired']);
 });
 
+// Test: ledger (W3): a run that lost the lock cannot write the ledger (start, progress, finish, interrupted)
 test('ledger (W3): a run that lost the lock cannot write the ledger (start, progress, finish, interrupted)', function () use (&$g2mlW3): void
 {
     $conA = g2ml_w3_connect($g2mlW3['a']);
@@ -602,11 +646,13 @@ test('ledger (W3): a run that lost the lock cannot write the ledger (start, prog
     assert_false(g2ml_ledgerMarkInterrupted($conB, $other, 'x', $runA['runID'], $runA['token']));
     assert_true(g2ml_ledgerMarkInterrupted($conB, $other, 'x', $runB['runID'], $runB['token']));
 
+    // Release the lock and clear the ledger and the runs.
     assert_true(g2ml_runLockRelease($conB, $runB['runID'], $runB['token']));
     mysqli_query($conA, 'DELETE FROM `tblUpgradeLedger`');
     mysqli_query($conA, 'DELETE FROM `tblUpgradeRuns`');
 });
 
+// Test: ledger (W3): a write inside an open transaction is refused, not silently lost
 test('ledger (W3): a write inside an open transaction is refused, not silently lost', function () use (&$g2mlW3): void
 {
     $con = g2ml_w3_connect($g2mlW3['a']);
@@ -615,6 +661,7 @@ test('ledger (W3): a write inside an open transaction is refused, not silently l
     $sum = str_repeat('6', 64);
     $id  = g2ml_ledgerStepID('migration', '922_trx.sql');
 
+    // A write must be accepted and leave no refusal.
     assert_true(g2ml_ledgerRecordStart($con, $id, 'migration', '922_trx.sql', $sum), 'trx1');
     assert_same('', g2ml_ledgerLastRefusal());
 
@@ -652,6 +699,7 @@ test('ledger (W3): a write inside an open transaction is refused, not silently l
     mysqli_query($con, 'DELETE FROM `tblUpgradeLedger`');
 });
 
+// Test: ledger (W3): a start refuses to reset a finished step that cannot run again, or one another live run is working on
 test('ledger (W3): a start refuses to reset a finished step that cannot run again, or one another live run is working on', function () use (&$g2mlW3): void
 {
     $con = g2ml_w3_connect($g2mlW3['a']);
@@ -665,6 +713,7 @@ test('ledger (W3): a start refuses to reset a finished step that cannot run agai
     {
         $id = 'migration:93' . $index . '_x';
 
+        // A step recorded as done must start and finish.
         if ($status === 'done')
         {
             assert_true(g2ml_ledgerRecordStart($con, $id, 'migration', '93' . $index . '_x.sql', $sum));
@@ -697,10 +746,12 @@ test('ledger (W3): a start refuses to reset a finished step that cannot run agai
     assert_true(g2ml_ledgerRecordStart($two, $id, 'migration', '940_live.sql', $sum, array('runID' => $live['runID'] + 100)));
     assert_same((string) ($live['runID'] + 100), (string) g2ml_ledgerGet($con, $id)['runID']);
 
+    // Clear the ledger and the runs.
     mysqli_query($con, 'DELETE FROM `tblUpgradeLedger`');
     mysqli_query($con, 'DELETE FROM `tblUpgradeRuns`');
 });
 
+// Test: migration 060 (W3): schema, migration and the library end in the same shape; running it twice changes nothing
 test('migration 060 (W3): schema, migration and the library end in the same shape; running it twice changes nothing', function () use (&$g2mlW3): void
 {
     g2ml_w3_create($g2mlW3['schema']);
@@ -709,9 +760,11 @@ test('migration 060 (W3): schema, migration and the library end in the same shap
     $mig    = g2ml_w3_connect($g2mlW3['mig']);
     $lib    = g2ml_w3_connect($g2mlW3['lib']);
 
+    // Make the two tables from the schema file and from the migration.
     g2ml_w3_file($schema, 'schema/060_upgrade_ledger.sql');
     g2ml_w3_file($mig, 'migrations/060_upgrade_ledger.sql');
 
+    // The schema file, the migration and the library must all give the same two tables.
     $shape = g2ml_w3_shape($schema);
     assert_same(2, count($shape['tables']));
     assert_same($shape, g2ml_w3_shape($mig), 'schema file and migration');
@@ -730,6 +783,7 @@ test('migration 060 (W3): schema, migration and the library end in the same shap
     assert_same('2', g2ml_w3_value($schema, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `ENGINE` = 'InnoDB' AND `TABLE_COLLATION` = 'utf8mb4_unicode_ci'"));
 });
 
+// Test: undo 060 (W3): removes only what the migration made, refuses while there are rows, and is safe twice
 test('undo 060 (W3): removes only what the migration made, refuses while there are rows, and is safe twice', function () use (&$g2mlW3): void
 {
     $conn = g2ml_w3_connect($g2mlW3['mig']);
@@ -740,6 +794,7 @@ test('undo 060 (W3): removes only what the migration made, refuses while there a
     mysqli_query($conn, "INSERT INTO `tblW3Bystander` VALUES (1, 'stays')");
     $bystander = g2ml_w3_value($conn, "SELECT CONCAT(`id`, `note`) FROM `tblW3Bystander`");
 
+    // Read the outcome the undo file leaves behind.
     $outcome = function () use ($conn): string
     {
         return g2ml_w3_value($conn, 'SELECT @g2ml_undo_outcome');
@@ -753,6 +808,7 @@ test('undo 060 (W3): removes only what the migration made, refuses while there a
     assert_same($before, g2ml_w3_shape($conn));
     assert_same('1', g2ml_w3_value($conn, 'SELECT COUNT(*) FROM `tblUpgradeRuns`'));
 
+    // Clear the runs and add a ledger row; the undo file must refuse while rows exist.
     mysqli_query($conn, 'DELETE FROM `tblUpgradeRuns`');
     mysqli_query($conn, "INSERT INTO `tblUpgradeLedger` (`stepID`, `stepKind`, `fileName`, `stepStatus`, `recordedAt`) VALUES ('migration:x', 'migration', 'x.sql', 'done', UTC_TIMESTAMP())");
     g2ml_w3_file($conn, 'migrations_undo/060_upgrade_ledger.sql');

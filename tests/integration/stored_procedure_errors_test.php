@@ -86,47 +86,58 @@ if (!defined('DB_HOST'))
 {
     $g2mlSpErrEnvHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the local machine when no database host is given.
     if ($g2mlSpErrEnvHost === false || $g2mlSpErrEnvHost === '')
     {
         $g2mlSpErrEnvHost = '127.0.0.1';
     }
 
+    // Tell the application the database host.
     define('DB_HOST', $g2mlSpErrEnvHost);
 }
 
+// Take the database port from the environment when the application has none yet.
 if (!defined('DB_PORT'))
 {
     $g2mlSpErrEnvPort = getenv('G2ML_TEST_DB_PORT');
 
+    // Use the standard MySQL port when none is given.
     if ($g2mlSpErrEnvPort === false || $g2mlSpErrEnvPort === '')
     {
         $g2mlSpErrEnvPort = '3306';
     }
 
+    // Tell the application the database port.
     define('DB_PORT', (int) $g2mlSpErrEnvPort);
 }
 
+// Take the database user from the environment when the application has none yet.
 if (!defined('DB_USER'))
 {
     $g2mlSpErrEnvUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use the administrator account when none is given.
     if ($g2mlSpErrEnvUser === false || $g2mlSpErrEnvUser === '')
     {
         $g2mlSpErrEnvUser = 'root';
     }
 
+    // Tell the application the database user.
     define('DB_USER', $g2mlSpErrEnvUser);
 }
 
+// Take the database password from the environment when the application has none yet.
 if (!defined('DB_PASS'))
 {
     $g2mlSpErrEnvPass = getenv('G2ML_TEST_DB_PASS');
 
+    // An unset password means an empty password.
     if ($g2mlSpErrEnvPass === false)
     {
         $g2mlSpErrEnvPass = '';
     }
 
+    // Tell the application the database password.
     define('DB_PASS', $g2mlSpErrEnvPass);
 }
 
@@ -160,21 +171,26 @@ function g2ml_spErr_runChildScript(string $scriptBody): array
     $script   = '<?php' . "\n" . 'declare(strict_types=1);' . "\n" . $scriptBody;
     $tempFile = tempnam(sys_get_temp_dir(), 'g2ml_sperr_');
 
+    // If no temporary file could be made, report a failed run.
     if ($tempFile === false)
     {
         return array('output' => '', 'exitCode' => -1);
     }
 
+    // Write the script out to the temporary file.
     try
     {
         file_put_contents($tempFile, $script);
 
+        // Build the command that runs the script and sends errors to the same output.
         $command     = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tempFile) . ' 2>&1';
         $outputLines = array();
         $exitCode    = -1;
 
+        // Run the script and capture its output and exit code.
         exec($command, $outputLines, $exitCode);
 
+        // Hand back what the script printed and how it exited.
         return array(
             'output'   => implode("\n", $outputLines),
             'exitCode' => $exitCode,
@@ -207,45 +223,55 @@ function g2ml_spErr_splitSql(string $sql): array
     $buffer     = '';
     $statements = array();
 
+    // Walk through the SQL file one line at a time.
     foreach ($lines as $line)
     {
         $trimmed = trim($line);
 
+        // Skip blank lines.
         if ($trimmed === '')
         {
             continue;
         }
 
+        // Skip comment lines.
         if (strpos($trimmed, '--') === 0 || strpos($trimmed, '#') === 0)
         {
             continue;
         }
 
+        // A DELIMITER line changes the end marker, so remember it instead of keeping the line.
         if (preg_match('/^DELIMITER\s+(\S+)\s*$/i', $trimmed, $matches) === 1)
         {
             $delimiter = $matches[1];
             continue;
         }
 
+        // Add the line to the statement being built.
         $buffer .= $line . "\n";
 
+        // Work out how long the end marker is.
         $delimiterLength = strlen($delimiter);
 
+        // When the line ends with the marker, the statement is complete.
         if (substr(rtrim($trimmed), -$delimiterLength) === $delimiter)
         {
             $statement = rtrim($buffer);
             $statement = substr($statement, 0, strlen($statement) - $delimiterLength);
             $statement = trim($statement);
 
+            // Keep the statement unless it creates or selects a database, which the test does itself.
             if ($statement !== '' && preg_match('/^(CREATE\s+DATABASE|USE)\b/i', $statement) !== 1)
             {
                 $statements[] = $statement;
             }
 
+            // Start the next statement from scratch.
             $buffer = '';
         }
     }
 
+    // Keep any final statement that had no closing marker.
     if (trim($buffer) !== '')
     {
         $statements[] = trim($buffer);
@@ -266,13 +292,16 @@ function g2ml_spErr_connectToDatabase(string $databaseName): ?mysqli
 {
     $connection = @mysqli_init();
 
+    // Give up with null when the connection object could not be made.
     if ($connection === false)
     {
         return null;
     }
 
+    // Connect to the named database, hiding the warning if it fails.
     $opened = @mysqli_real_connect($connection, DB_HOST, DB_USER, DB_PASS, $databaseName, DB_PORT);
 
+    // Give up with null when the connection failed.
     if ($opened === false)
     {
         return null;
@@ -305,6 +334,7 @@ function g2ml_spErr_execOrThrow(mysqli $connection, string $sql): void
         throw new RuntimeException('Setup query failed: ' . $exception->getMessage() . ' — SQL: ' . $sql);
     }
 
+    // Stop with the database's message when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($connection) . ' — SQL: ' . $sql);
@@ -368,6 +398,7 @@ function g2ml_spErr_dropDatabaseIfExists(mysqli $connection, string $databaseNam
 // The test
 // ============================================================================
 
+// Test: dbCallProcedure('sp_generateShortCode') returns false and logs the MySQL message when the procedure cannot see tblShortURLs (#197)
 test('dbCallProcedure(\'sp_generateShortCode\') returns false and logs the MySQL message when the procedure cannot see tblShortURLs (#197)', function () use ($db): void
 {
     if (!g2ml_spErr_execAvailable())
@@ -376,8 +407,10 @@ test('dbCallProcedure(\'sp_generateShortCode\') returns false and logs the MySQL
         return;
     }
 
+    // Pick a unique name so parallel runs never share a database.
     $tempDatabaseName = 'g2ml_test_sp_err_' . bin2hex(random_bytes(4));
 
+    // Skip the test when the database user may not create a database.
     if (!g2ml_spErr_tryCreateDatabase($db, $tempDatabaseName))
     {
         echo 'SKIPPED: the test database user cannot CREATE DATABASE — see #197\'s plan for this fallback' . PHP_EOL;
@@ -392,17 +425,22 @@ test('dbCallProcedure(\'sp_generateShortCode\') returns false and logs the MySQL
         $procedureFilePath = dirname(__DIR__, 2) . '/web/_sql/procedures/sp_generateShortCode.sql';
         $procedureSql       = file_get_contents($procedureFilePath);
 
+        // The procedure file must have been read.
         assert_true($procedureSql !== false, 'Could not read ' . $procedureFilePath);
 
+        // Connect to the temporary database.
         $tempConnection = g2ml_spErr_connectToDatabase($tempDatabaseName);
 
+        // The connection must have worked.
         assert_true($tempConnection !== null, 'Could not connect to the temporary database ' . $tempDatabaseName);
 
+        // Run each statement from the procedure file in the temporary database.
         foreach (g2ml_spErr_splitSql((string) $procedureSql) as $statement)
         {
             g2ml_spErr_execOrThrow($tempConnection, $statement);
         }
 
+        // Close this connection, because the child process opens its own.
         mysqli_close($tempConnection);
 
         // dbCallProcedure() uses getDB(), a per-process singleton — see this
@@ -420,8 +458,10 @@ test('dbCallProcedure(\'sp_generateShortCode\') returns false and logs the MySQL
         $childScript .= 'if ($result === false) { echo \'SPERR_RESULT_FALSE\' . PHP_EOL; } '
             . 'else { echo \'SPERR_RESULT_OTHER:\' . var_export($result, true) . PHP_EOL; }' . "\n";
 
+        // Run the script in a child process.
         $childResult = g2ml_spErr_runChildScript($childScript);
 
+        // The child must have seen the call fail, not succeed.
         assert_contains(
             'SPERR_RESULT_FALSE',
             $childResult['output'],

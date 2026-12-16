@@ -62,62 +62,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlEnvHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the local machine when no database host is given.
     if ($g2mlEnvHost === false || $g2mlEnvHost === '')
     {
         $g2mlEnvHost = '127.0.0.1';
     }
 
+    // Tell the application the database host.
     define('DB_HOST', $g2mlEnvHost);
 }
 
+// Take the database port from the environment when the application has none yet.
 if (!defined('DB_PORT'))
 {
     $g2mlEnvPort = getenv('G2ML_TEST_DB_PORT');
 
+    // Use the standard MySQL port when none is given.
     if ($g2mlEnvPort === false || $g2mlEnvPort === '')
     {
         $g2mlEnvPort = '3306';
     }
 
+    // Tell the application the database port.
     define('DB_PORT', (int) $g2mlEnvPort);
 }
 
+// Take the database user from the environment when the application has none yet.
 if (!defined('DB_USER'))
 {
     $g2mlEnvUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use the administrator account when none is given.
     if ($g2mlEnvUser === false || $g2mlEnvUser === '')
     {
         $g2mlEnvUser = 'root';
     }
 
+    // Tell the application the database user.
     define('DB_USER', $g2mlEnvUser);
 }
 
+// Take the database password from the environment when the application has none yet.
 if (!defined('DB_PASS'))
 {
     $g2mlEnvPass = getenv('G2ML_TEST_DB_PASS');
 
+    // An unset password means an empty password.
     if ($g2mlEnvPass === false)
     {
         $g2mlEnvPass = '';
     }
 
+    // Tell the application the database password.
     define('DB_PASS', $g2mlEnvPass);
 }
 
+// Take the database name from the environment when the application has none yet.
 if (!defined('DB_NAME'))
 {
     $g2mlEnvName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the project's usual development database name when none is given.
     if ($g2mlEnvName === false || $g2mlEnvName === '')
     {
         $g2mlEnvName = 'mwtools_Go2MyLink';
     }
 
+    // Tell the application the database name.
     define('DB_NAME', $g2mlEnvName);
 }
 
+// Use the four-byte Unicode character set when the application has none yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -149,6 +164,7 @@ function g2ml_linkeditdest_test_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop with the database's message when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -166,11 +182,13 @@ function g2ml_linkeditdest_test_delete_code(mysqli $db, string $shortCode): void
 {
     $statement = mysqli_prepare($db, 'DELETE FROM `tblShortURLs` WHERE `shortCode` = ?');
 
+    // Stop with the database's message when the statement could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare DELETE failed: ' . mysqli_error($db));
     }
 
+    // Bind the values, run the statement and close it.
     mysqli_stmt_bind_param($statement, 's', $shortCode);
     mysqli_stmt_execute($statement);
     mysqli_stmt_close($statement);
@@ -189,6 +207,7 @@ g2ml_linkeditdest_test_exec(
     . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
 );
 
+// Make sure the default organisation exists, with its fallback address.
 g2ml_linkeditdest_test_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -196,6 +215,7 @@ g2ml_linkeditdest_test_exec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
 
+// Make sure the default organisation has the short-link domain.
 g2ml_linkeditdest_test_exec(
     $db,
     "INSERT INTO `tblOrgShortDomains` (`orgHandle`, `shortDomain`, `isDefault`, `isActive`) "
@@ -225,18 +245,21 @@ test('SX-205: editing a link to http://127.0.0.1/ is refused by the same check t
 {
     g2ml_linkeditdest_test_delete_code($db, 'sx205edit1');
 
+    // Create the original link.
     $created = createShortURL('https://example.com/sx205-original', [
         'userUID'    => null,
         'orgHandle'  => '[default]',
         'customCode' => 'sx205edit1',
     ]);
 
+    // The link must have been created.
     assert_true($created['success'], 'Setup: creating the original link must succeed');
 
     // This is the exact call the edit page makes once it has read $_POST
     // (web/Go2My.Link/_admin/public_html/pages/links/edit/index.php).
     $check = g2ml_validateLinkDestination('http://127.0.0.1/');
 
+    // The loopback destination must be refused with the safety-guard error code.
     assert_false($check['ok'], 'A loopback destination must be refused on edit, exactly as on create');
     assert_same('blocked_destination', $check['errorCode'], 'errorCode identifies the SSRF-guard failure');
 
@@ -247,6 +270,7 @@ test('SX-205: editing a link to http://127.0.0.1/ is refused by the same check t
     $row = dbSelectOne('SELECT destinationURL FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?', 'ss', ['sx205edit1', '[default]']);
     assert_same('https://example.com/sx205-original', $row['destinationURL'], 'A refused edit must never change the stored destination');
 
+    // Remove the test's link.
     g2ml_linkeditdest_test_delete_code($db, 'sx205edit1');
 });
 
@@ -257,22 +281,28 @@ test('SX-205: editing a link to https://g2my.link/... is refused by the same che
 {
     g2ml_linkeditdest_test_delete_code($db, 'sx205edit2');
 
+    // Create the original link.
     $created = createShortURL('https://example.com/sx205-original-2', [
         'userUID'    => null,
         'orgHandle'  => '[default]',
         'customCode' => 'sx205edit2',
     ]);
 
+    // The link must have been created.
     assert_true($created['success'], 'Setup: creating the original link must succeed');
 
+    // Check the address the edit page would check.
     $check = g2ml_validateLinkDestination('https://g2my.link/loop-attempt');
 
+    // A link back to the short-link domain must be refused with the own-domain error code.
     assert_false($check['ok'], 'A link back to g2my.link must be refused on edit, exactly as on create');
     assert_same('own_domain', $check['errorCode'], 'errorCode identifies the own-domain failure');
 
+    // The stored destination must not have changed.
     $row = dbSelectOne('SELECT destinationURL FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?', 'ss', ['sx205edit2', '[default]']);
     assert_same('https://example.com/sx205-original-2', $row['destinationURL'], 'A refused edit must never change the stored destination');
 
+    // Remove the test's link.
     g2ml_linkeditdest_test_delete_code($db, 'sx205edit2');
 });
 
@@ -285,8 +315,10 @@ test('SX-205: a registered custom short domain read from the real database is ow
     // in g2ml_validateLinkDestination(), not the unit suite's test seam.
     unset($GLOBALS['g2ml_link_destination_custom_domains_override']);
 
+    // Check an address on a custom short domain.
     $check = g2ml_validateLinkDestination('https://sx205custom.example/whatever');
 
+    // It must be refused as an own-domain link.
     assert_false($check['ok'], 'A registered custom short domain read from the database must be refused');
     assert_same('own_domain', $check['errorCode'], 'errorCode identifies the own-domain failure');
 });

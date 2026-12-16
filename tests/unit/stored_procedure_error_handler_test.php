@@ -49,16 +49,20 @@ function _g2mlStoredProcedureErrorHandlerTestFiles(): array
     );
 }
 
+// One test for each stored-procedure file.
 foreach (_g2mlStoredProcedureErrorHandlerTestFiles() as $relativePath)
 {
     test('has no catch-all SQL error handler: ' . $relativePath . ' (#197)', function () use ($relativePath): void
     {
         $fullPath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . $relativePath;
 
+        // The file must exist.
         assert_true(is_file($fullPath), $relativePath . ' does not exist');
 
+        // Read the file's text.
         $contents = file_get_contents($fullPath);
 
+        // The text must have been read.
         assert_true($contents !== false, 'Could not read ' . $relativePath);
 
         // Either handler form catches every SQL error the same way — a

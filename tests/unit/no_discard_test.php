@@ -60,46 +60,56 @@ function _g2mlNoDiscardPhpFiles(string $root): array
 {
     $files = array();
 
+    // Search the web and tests folders, sub-folders included.
     foreach (array('web', 'tests') as $folder)
     {
         $iterator = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($root . '/' . $folder, FilesystemIterator::SKIP_DOTS)
         );
 
+        // Look at each file found, using forward slashes in its path relative to the root.
         foreach ($iterator as $fileInfo)
         {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', substr($fileInfo->getPathname(), strlen($root) + 1));
 
+            // Only PHP files count.
             if (strtolower(pathinfo($relative, PATHINFO_EXTENSION)) !== 'php')
             {
                 continue;
             }
 
+            // Copied libraries are left out.
             if (preg_match('#(^|/)_libraries/#', $relative) === 1)
             {
                 continue;
             }
 
+            // Keep the file.
             $files[] = $relative;
         }
     }
 
+    // Put the files in a steady order.
     sort($files);
 
     return $files;
 }
 
+// Test: no discard: each of the nine security checks has the attribute on the line above it
 test('no discard: each of the nine security checks has the attribute on the line above it', function (): void
 {
     $root = dirname(__DIR__, 2);
 
+    // Read each file that should hold a marked function.
     foreach (_g2mlNoDiscardFunctions() as $name => $file)
     {
         $lines = file($root . '/' . $file, FILE_IGNORE_NEW_LINES);
         assert_true(is_array($lines), 'Could not read ' . $file);
 
+        // Assume the function is not found until its line turns up.
         $found = false;
 
+        // Go through the lines looking for the function's declaration.
         foreach ($lines as $index => $line)
         {
             if (strpos($line, 'function ' . $name . '(') !== 0)
@@ -107,24 +117,29 @@ test('no discard: each of the nine security checks has the attribute on the line
                 continue;
             }
 
+            // Note that it was found, and start with no line above it.
             $found = true;
             $above = '';
 
+            // Take the line directly above the declaration.
             if ($index > 0)
             {
                 $above = $lines[$index - 1];
             }
 
+            // That line must be the NoDiscard attribute.
             assert_true(
                 strpos($above, "#[\\NoDiscard('") === 0,
                 $name . ' needs #[\\NoDiscard(...)] on the line directly above its declaration'
             );
         }
 
+        // The declaration must have been found.
         assert_true($found, 'The declaration of ' . $name . ' was not found in ' . $file);
     }
 });
 
+// Test: no discard: nothing calls a security check as a bare statement, and nothing uses a (void) cast
 test('no discard: nothing calls a security check as a bare statement, and nothing uses a (void) cast', function (): void
 {
     $root  = dirname(__DIR__, 2);
@@ -138,11 +153,14 @@ test('no discard: nothing calls a security check as a bare statement, and nothin
             continue;
         }
 
+        // Read the file.
         $lines = file($root . '/' . $relative, FILE_IGNORE_NEW_LINES);
         assert_true(is_array($lines), 'Could not read ' . $relative);
 
+        // Start with no earlier line.
         $previous = '';
 
+        // Look at each line, naming it by file and line number.
         foreach ($lines as $index => $line)
         {
             $position = $relative . ':' . ($index + 1);
@@ -154,6 +172,7 @@ test('no discard: nothing calls a security check as a bare statement, and nothin
                 continue;
             }
 
+            // No line may use a (void) cast.
             assert_true(
                 preg_match('/\(\s*void\s*\)\s*[$\\\\a-zA-Z_(]/', $line) !== 1,
                 $position . ' uses a (void) cast, which PHP 8.4 cannot read; keep the answer in a named variable instead'
@@ -167,12 +186,14 @@ test('no discard: nothing calls a security check as a bare statement, and nothin
             {
                 $last = substr($previous, -1);
 
+                // A call that starts a line must not follow a line that finished a statement, because the answer would be thrown away.
                 assert_false(
                     $previous === '' || $last === ';' || $last === '{' || $last === '}',
                     $position . ' calls a security check as a statement and throws the answer away'
                 );
             }
 
+            // Remember the last line that was not blank.
             if (trim($line) !== '')
             {
                 $previous = rtrim($line);
@@ -181,6 +202,7 @@ test('no discard: nothing calls a security check as a bare statement, and nothin
     }
 });
 
+// Test: no discard: a child PHP process shows what this PHP version does with an ignored answer
 test('no discard: a child PHP process shows what this PHP version does with an ignored answer', function (): void
 {
     if (!function_exists('exec'))
@@ -188,13 +210,16 @@ test('no discard: a child PHP process shows what this PHP version does with an i
         echo "      (skipped: exec() is not available, so no child process can be started)\n";
         assert_true(true);
 
+        // Stop this test here.
         return;
     }
 
+    // Make a temporary file for the child script.
     $root   = dirname(__DIR__, 2);
     $script = tempnam(sys_get_temp_dir(), 'g2ml_nodiscard_');
     assert_true(is_string($script), 'Could not create a temporary file');
 
+    // The child script loads the security file and calls the URL check without using the answer.
     $code = "<?php\nerror_reporting(E_ALL);\nini_set('display_errors', '1');\n"
         . "define('ENCRYPTION_SALT', str_repeat('a1b2c3d4', 8));\n"
         . "define('ENCRYPTION_KEY_SECONDARY', str_repeat('9f8e7d6c', 8));\n"
@@ -202,17 +227,22 @@ test('no discard: a child PHP process shows what this PHP version does with an i
         . "g2ml_sanitiseURL('https://example.com/');\n"
         . "echo \"child finished\\n\";\n";
 
+    // Write the script to the temporary file.
     file_put_contents($script, $code);
 
+    // Run it in a separate PHP process with its error output joined to its normal output.
     $output = array();
     $status = 0;
     exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1', $output, $status);
     unlink($script);
 
+    // Join the lines it printed.
     $text = implode("\n", $output);
 
+    // The child must have run to the end.
     assert_contains('child finished', $text, 'The child script did not run to the end: ' . $text);
 
+    // When this PHP has NoDiscard it must warn about the ignored answer; otherwise it must print no warning.
     if (class_exists('NoDiscard', false))
     {
         echo '      (PHP ' . PHP_VERSION . ": NoDiscard exists, so the ignored answer must warn)\n";

@@ -239,6 +239,7 @@ test('#158: saving each kind on a test copy writes only that copy\'s rows, leave
         $before     = g2mlTcm_checksums($db); // Live before.
         $logsBefore = g2mlTcm_logCount($db, 'test_copy_value_changed'); // Records so far.
 
+        // Run one save of each kind inside the alpha test copy, in a separate PHP process.
         $out = g2mlTcm_run('alpha', '
             $uid = ' . $staff['uid'] . ';
             $out["setting"] = g2ml_testCopyManageSave("setting", "System|g2ml.test.tcm.name", ["settingValue" => "alpha name"], $uid)["error"];
@@ -299,6 +300,7 @@ test('#158: a save that equals live follows live again, and keys or values that 
         g2mlTcm_plant($db, [['alpha', 'plan', 'tcmplan', '{"maxLinks":20}'], ['alpha', 'setting', 'System|g2ml.test.tcm.count', '{"settingValue":"9"}']]); // Alpha differs.
         $before = g2mlTcm_checksums($db); // Live before.
 
+        // Run, inside alpha, saves that match live (no change) and saves that must be refused.
         $out = g2mlTcm_run('alpha', '
             $save = function (string $kind, string $key, array $posted): string { return g2ml_testCopyManageSave($kind, $key, $posted, 0)["error"] . "/" . g2ml_testCopyManageSave($kind, $key, $posted, 0)["column"]; };
             $out["samePlan"]   = g2ml_testCopyManageSave("plan", "tcmplan", tcm_posted("plan", "tcmplan", ["maxLinks" => "10"]), 0)["followsLive"];
@@ -432,6 +434,7 @@ test('#158: resetting a row, a kind or the whole copy spares the other copies, a
         $before     = g2mlTcm_checksums($db); // Live before.
         $logsBefore = g2mlTcm_logCount($db, 'test_copy_value_reset'); // Records so far.
 
+        // Run resets inside alpha: one row, one whole kind, and all of its rows, plus wrong requests that must be refused.
         $out = g2mlTcm_run('alpha', '
             $uid = ' . $staff['uid'] . ';
             $out["row"]        = g2ml_testCopyManageReset("row", "setting", "System|g2ml.test.tcm.name", "", false, $uid);

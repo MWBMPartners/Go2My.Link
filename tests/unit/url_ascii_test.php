@@ -64,15 +64,19 @@ function g2mlUrlAsciiTest_oldSanitiseURL(?string $url): string|false
         return false;
     }
 
+    // Clean the address with the PHP filter that drops disallowed characters.
     $sanitised = filter_var(trim($url), FILTER_SANITIZE_URL);
 
+    // An address the PHP validator rejects is refused.
     if (filter_var($sanitised, FILTER_VALIDATE_URL) === false)
     {
         return false;
     }
 
+    // Find the address's scheme.
     $scheme = parse_url($sanitised, PHP_URL_SCHEME);
 
+    // Only http and https are allowed, so any other scheme is refused.
     if ($scheme !== null && !in_array(strtolower($scheme), ['http', 'https'], true))
     {
         return false;
@@ -90,10 +94,12 @@ function g2mlUrlAsciiTest_utf8(array $codePoints): string
 {
     $text = '';
 
+    // Turn each code point into a character.
     foreach ($codePoints as $codePoint)
     {
         $character = mb_chr($codePoint, 'UTF-8');
 
+        // Keep it when it could be made.
         if ($character !== false)
         {
             $text .= $character;
@@ -180,20 +186,25 @@ function g2mlUrlAsciiTest_runChild(string $scriptBody): array
 {
     $tempFile = tempnam(sys_get_temp_dir(), 'g2ml_ua_');
 
+    // With no temporary file, report no output and an exit code that cannot be real.
     if ($tempFile === false)
     {
         return ['output' => '', 'exitCode' => -1];
     }
 
+    // Write the script to the temporary file, then run it.
     try
     {
         file_put_contents($tempFile, '<?php' . "\n" . $scriptBody);
 
+        // Start with no output lines and an exit code that cannot be real.
         $lines    = [];
         $exitCode = -1;
 
+        // Run the script in a separate PHP process, joining its error output to its normal output.
         exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tempFile) . ' 2>&1', $lines, $exitCode);
 
+        // Give back what it printed and how it ended; the temporary file is always deleted.
         return ['output' => implode("\n", $lines), 'exitCode' => $exitCode];
     }
     finally
@@ -206,10 +217,12 @@ function g2mlUrlAsciiTest_runChild(string $scriptBody): array
 // 1. The input-to-output table
 // ----------------------------------------------------------------------------
 
+// Test: url_ascii: every row of the input-to-output table gives the expected result
 test('url_ascii: every row of the input-to-output table gives the expected result', function (): void
 {
     $fingerprint = '';
 
+    // Run each row of the table through the cleaner, building a fingerprint of the answers.
     foreach (g2mlUrlAsciiTest_table() as $row)
     {
         $number   = $row[0];
@@ -217,14 +230,18 @@ test('url_ascii: every row of the input-to-output table gives the expected resul
         $expected = $row[2];
         $actual   = g2ml_sanitiseURL($input);
 
+        // The answer must be the one the table expects.
         assert_same($expected, $actual, 'Table row ' . $number);
 
+        // Add this answer to the fingerprint.
         $fingerprint .= $number . '=' . var_export($actual, true) . "\n";
     }
 
+    // Print the fingerprint so runs on different PHP versions can be compared.
     echo 'url_ascii table fingerprint (same on every PHP version): ' . sha1($fingerprint) . PHP_EOL;
 });
 
+// Test: url_ascii: hosts with a bad hyphen, an empty label or a leading dot are refused
 test('url_ascii: hosts with a bad hyphen, an empty label or a leading dot are refused', function (): void
 {
     assert_same(false, g2ml_sanitiseURL('https://-bücher.de/'), 'A leading hyphen is refused');
@@ -234,6 +251,7 @@ test('url_ascii: hosts with a bad hyphen, an empty label or a leading dot are re
     assert_same(false, g2ml_sanitiseURL('https://.bücher.de/'), 'A leading dot is refused');
 });
 
+// Test: url_ascii: look-alike, right-to-left and combining-mark hosts are refused
 test('url_ascii: look-alike, right-to-left and combining-mark hosts are refused', function (): void
 {
     assert_same(false, g2ml_hostToAscii('раypal.com'), 'Cyrillic mixed with Latin is refused');
@@ -252,6 +270,7 @@ test('url_ascii: look-alike, right-to-left and combining-mark hosts are refused'
     assert_same('xn--3e0b707e', g2ml_hostToAscii('한국'), 'Korean is converted');
 });
 
+// Test: url_ascii: a host that is too long is refused
 test('url_ascii: a host that is too long is refused', function (): void
 {
     $longLabel = str_repeat('ü', 60);
@@ -279,6 +298,7 @@ test('url_ascii: the punycode encoder matches the published examples', function 
         '-> $1.00 <--'               => [0x2D, 0x3E, 0x20, 0x24, 0x31, 0x2E, 0x30, 0x30, 0x20, 0x3C, 0x2D],
     ];
 
+    // Each text must encode to the known punycode and decode back to the same code points.
     foreach ($cases as $expected => $codePoints)
     {
         assert_same((string) $expected, g2ml_punycodeEncode($codePoints), 'Encode ' . $expected);
@@ -286,19 +306,23 @@ test('url_ascii: the punycode encoder matches the published examples', function 
     }
 });
 
+// Test: url_ascii: punycode decode then encode gives the same text for 2000 generated labels
 test('url_ascii: punycode decode then encode gives the same text for 2000 generated labels', function (): void
 {
     mt_srand(309);
 
+    // Make 2000 random lists of code points.
     for ($count = 0; $count < 2000; $count++)
     {
         $length     = mt_rand(1, 12);
         $codePoints = [];
 
+        // Pick each code point from one of several alphabets, or a digit.
         for ($index = 0; $index < $length; $index++)
         {
             $kind = mt_rand(0, 4);
 
+            // Pick a code point from the alphabet chosen above.
             if ($kind === 0)
             {
                 $codePoints[] = mt_rand(0x61, 0x7A);
@@ -321,14 +345,17 @@ test('url_ascii: punycode decode then encode gives the same text for 2000 genera
             }
         }
 
+        // Encode the code points, then decode the result.
         $encoded = g2ml_punycodeEncode($codePoints);
         $decoded = g2ml_punycodeDecode($encoded);
 
+        // Decoding must give back the original, and encoding again must give the same text.
         assert_same($codePoints, $decoded, 'Round trip of ' . $encoded);
         assert_same($encoded, g2ml_punycodeEncode((array) $decoded), 'Decode then encode of ' . $encoded);
     }
 });
 
+// Test: url_ascii: made-up xn-- labels are refused, real ones are accepted
 test('url_ascii: made-up xn-- labels are refused, real ones are accepted', function (): void
 {
     foreach (['xn--', 'xn--xn--', 'xn--123', 'xn--a', 'xn--bcher-kva!'] as $label)
@@ -336,12 +363,14 @@ test('url_ascii: made-up xn-- labels are refused, real ones are accepted', funct
         assert_false(g2ml_punycodeLabelIsValid($label), 'Refused: ' . $label);
     }
 
+    // Each of these valid labels must be accepted.
     foreach (['xn--bcher-kva', 'XN--BCHER-KVA', 'xn--e1afmkfd', 'xn--p1ai', 'xn--r8jz45g', 'xn--zckzah', 'xn--i-7iq', 'xn--mgbh0fb', 'xn--80ak6aa92e', 'xn--3e0b707e', 'example', 'a-b'] as $label)
     {
         assert_true(g2ml_punycodeLabelIsValid($label), 'Accepted: ' . $label);
     }
 });
 
+// Test: url_ascii: the punycode decoder refuses bad input without error
 test('url_ascii: the punycode decoder refuses bad input without error', function (): void
 {
     assert_same(false, g2ml_punycodeDecode('ab!c'), 'A character that is not a letter or digit');
@@ -354,10 +383,12 @@ test('url_ascii: the punycode decoder refuses bad input without error', function
 // 3. Plain ASCII is unchanged
 // ----------------------------------------------------------------------------
 
+// Test: url_ascii: 30000 generated ASCII inputs (no inner space) match the frozen old cleaner byte for byte
 test('url_ascii: 30000 generated ASCII inputs (no inner space) match the frozen old cleaner byte for byte', function (): void
 {
     mt_srand(20261122);
 
+    // The pieces the random addresses are put together from: prefixes, then host, port, path and odd characters.
     $prefixes = ['http://', 'https://', 'HTTP://', 'HtTpS://', 'ftp://', 'javascript:', 'http:/', 'https:', '//', '', 'data:text/html,', 'mailto:'];
     $pieces   = [
         'example.com', 'EXAMPLE.com', 'a.b.c', 'g2my.link', 'localhost', '127.0.0.1', '[::1]', '[2001:db8::1]', 'xn--bcher-kva.de', 'a-b.co.uk',
@@ -365,13 +396,16 @@ test('url_ascii: 30000 generated ASCII inputs (no inner space) match the frozen 
         '|', '{', '}', '<', '>', '"', "'", '(', ')', '*', '!', '~', '^', '`', '$', ',', '+', '=', '-', '_', "\t", "\n", "\r", "\0", "\x0B", "\x0C",
     ];
 
+    // Count the addresses compared.
     $checked = 0;
 
+    // Build 30000 random addresses from the pieces.
     for ($count = 0; $count < 30000; $count++)
     {
         $input = $prefixes[mt_rand(0, count($prefixes) - 1)];
         $parts = mt_rand(0, 8);
 
+        // Add a random number of pieces to the address.
         for ($index = 0; $index < $parts; $index++)
         {
             $kind = mt_rand(0, 5);
@@ -381,11 +415,13 @@ test('url_ascii: 30000 generated ASCII inputs (no inner space) match the frozen 
                 // A random ASCII byte, never a space and never 128 or above.
                 $byte = mt_rand(0, 126);
 
+                // Swap a space for an exclamation mark, so no address has an inner space.
                 if ($byte === 0x20)
                 {
                     $byte = 0x21;
                 }
 
+                // Add the random byte.
                 $input .= chr($byte);
             }
             else
@@ -400,25 +436,31 @@ test('url_ascii: 30000 generated ASCII inputs (no inner space) match the frozen 
             $input = '  ' . $input;
         }
 
+        // Sometimes add a trailing space.
         if (mt_rand(0, 9) === 0)
         {
             $input .= ' ';
         }
 
+        // Ask the frozen old cleaner and the new one.
         $expected = g2mlUrlAsciiTest_oldSanitiseURL($input);
         $actual   = g2ml_sanitiseURL($input);
 
+        // On plain ASCII input they must agree.
         if ($expected !== $actual)
         {
             assert_same($expected, $actual, 'ASCII input changed: ' . json_encode($input, JSON_INVALID_UTF8_SUBSTITUTE));
         }
 
+        // Count this address as compared.
         $checked++;
     }
 
+    // Every address generated must have been compared.
     assert_same(30000, $checked, 'Every generated input was compared');
 });
 
+// Test: url_ascii: null and empty input are still refused
 test('url_ascii: null and empty input are still refused', function (): void
 {
     assert_same(false, g2ml_sanitiseURL(null), 'null');
@@ -430,40 +472,50 @@ test('url_ascii: null and empty input are still refused', function (): void
 // 4. Cleaning twice changes nothing
 // ----------------------------------------------------------------------------
 
+// Test: url_ascii: cleaning a cleaned address changes nothing, and results hold no non-ASCII byte
 test('url_ascii: cleaning a cleaned address changes nothing, and results hold no non-ASCII byte', function (): void
 {
     mt_srand(4242);
 
+    // The pieces the random hosts are put together from, with non-English letters and look-alikes.
     $pieces = [
         'a', 'b.com', 'evil.com', 'g2my.link', '@', ':', '/', '\\', '?', '#', ';', '%40', '%2F', '.', '[', ']', '80', '%', '&', '=', '..', '//', "\t", ' ',
         'É', 'ü', '．', 'Ｇ', '例', "\xC3", '😀', 'é@', 'ß', 'ж', 'ω', "\u{00A0}", "\u{3000}",
     ];
 
+    // Count the addresses that were accepted.
     $accepted = 0;
 
+    // Build 20000 random addresses starting with https://.
     for ($count = 0; $count < 20000; $count++)
     {
         $input = 'https://';
         $parts = mt_rand(1, 7);
 
+        // Add random pieces after the scheme.
         for ($index = 0; $index < $parts; $index++)
         {
             $input .= $pieces[mt_rand(0, count($pieces) - 1)];
         }
 
+        // Clean the address.
         $first = g2ml_sanitiseURL($input);
 
+        // Refused addresses need no further check.
         if ($first === false)
         {
             continue;
         }
 
+        // Count the accepted address.
         $accepted++;
 
+        // An accepted address must hold no non-ASCII byte or space, and cleaning it again must change nothing.
         assert_same(0, preg_match('/[\x80-\xFF ]/', $first), 'No non-ASCII byte or space in the result of ' . json_encode($input, JSON_INVALID_UTF8_SUBSTITUTE));
         assert_same($first, g2ml_sanitiseURL($first), 'Second pass changed the result of ' . json_encode($input, JSON_INVALID_UTF8_SUBSTITUTE));
     }
 
+    // A useful number of the random addresses must have been accepted.
     assert_true($accepted > 1000, 'The generated sample must contain a useful number of accepted addresses (got ' . $accepted . ')');
 });
 
@@ -471,28 +523,34 @@ test('url_ascii: cleaning a cleaned address changes nothing, and results hold no
 // 5. The lower-case rule
 // ----------------------------------------------------------------------------
 
+// Test: url_ascii: the lower-case rule only maps into allowed letters and agrees with mb_strtolower()
 test('url_ascii: the lower-case rule only maps into allowed letters and agrees with mb_strtolower()', function (): void
 {
     $mapped   = 0;
     $accepted = 0;
 
+    // The code points to check: the Latin, Greek, Cyrillic and related ranges plus one extra letter.
     $checkList = array_merge(range(0, 0x52F), range(0x1E00, 0x1EFF), [0x3005]);
 
+    // Look at each code point, finding its lower-case form.
     foreach ($checkList as $codePoint)
     {
         $lower = g2ml_urlAsciiLowerCodePoint($codePoint);
 
+        // When the letter changes case, the lower-case form must belong to an allowed alphabet.
         if ($lower !== $codePoint)
         {
             $mapped++;
             assert_true(g2ml_urlAsciiLetterGroup($lower) !== '', 'U+' . dechex($codePoint) . ' maps to U+' . dechex($lower) . ', which must be an allowed letter');
         }
 
+        // Skip any letter that is not allowed.
         if (g2ml_urlAsciiLetterGroup($lower) === '')
         {
             continue;
         }
 
+        // Count the allowed letter.
         $accepted++;
 
         // Where we accept the letter, PHP's own lower-casing must agree. If a
@@ -500,9 +558,11 @@ test('url_ascii: the lower-case rule only maps into allowed letters and agrees w
         $character = g2mlUrlAsciiTest_utf8([$codePoint]);
         $expected  = g2mlUrlAsciiTest_utf8([$lower]);
 
+        // PHP's own lower-casing must give the same letter.
         assert_same($expected, mb_strtolower($character, 'UTF-8'), 'mb_strtolower() disagrees for U+' . dechex($codePoint));
     }
 
+    // Enough letters must have been mapped and accepted.
     assert_true($mapped >= 320, 'The rule must map at least 320 letters (mapped ' . $mapped . ')');
     assert_true($accepted > 600, 'A sensible number of letters must be accepted (got ' . $accepted . ')');
 });
@@ -522,6 +582,7 @@ test('url_ascii: five Latin letters are refused; dotless i is allowed by decisio
     // although it looks like "i".
     assert_same('latin', g2ml_urlAsciiLetterGroup(0x131), 'Dotless i is allowed');
 
+    // Each of these compatibility characters must be treated as not a letter we accept.
     foreach ([0x3F4, 0x1E9E, 0x2126, 0x212A, 0x212B, 0x1E9A, 0x1E9B] as $codePoint)
     {
         assert_same('', g2ml_urlAsciiLetterGroup(g2ml_urlAsciiLowerCodePoint($codePoint)), 'Compatibility character U+' . dechex($codePoint) . ' must not be allowed');
@@ -535,6 +596,7 @@ test('url_ascii: five Latin letters are refused; dotless i is allowed by decisio
     }
 });
 
+// Test: url_ascii: the extra letters are allowed, and look-alike Japanese characters are refused beside Latin letters
 test('url_ascii: the extra letters are allowed, and look-alike Japanese characters are refused beside Latin letters', function (): void
 {
     assert_same('xn--vitnam-jk8b.vn', g2ml_hostToAscii('việtnam.vn'), 'Vietnamese');
@@ -547,15 +609,18 @@ test('url_ascii: the extra letters are allowed, and look-alike Japanese characte
     assert_same(false, g2ml_hostToAscii('ѡ.рф'), 'An old Cyrillic letter is refused');
     assert_same(g2ml_hostToAscii('ӏ'), g2ml_hostToAscii('Ӏ'), 'Palochka capital and small give the same host');
 
+    // Take each look-alike character in turn.
     foreach ([0x4E00, 0x30CE, 0x30FC, 0x3007, 0x4E36, 0x4E28, 0x30A8, 0x30ED, 0x30CB, 0x5DE5] as $codePoint)
     {
         $character = g2mlUrlAsciiTest_utf8([$codePoint]);
 
+        // Beside Latin letters or a digit the look-alike must be refused; in an all-Japanese name it is allowed.
         assert_same(false, g2ml_hostToAscii('a' . $character . 'b.com'), 'U+' . dechex($codePoint) . ' beside Latin letters is refused');
         assert_same(false, g2ml_hostToAscii('日本' . $character . '1.jp'), 'U+' . dechex($codePoint) . ' beside a digit is refused');
         assert_true(is_string(g2ml_hostToAscii('日本' . $character . '.jp')), 'U+' . dechex($codePoint) . ' in an all-Japanese name is allowed');
     }
 
+    // Look-alike characters between Latin words must be refused, and one in a purely Japanese label must be allowed.
     assert_same(false, g2ml_hostToAscii('google一com.evil.net'), 'The ideograph for one between Latin words');
     assert_same(false, g2ml_hostToAscii('googleノcom.net'), 'Katakana no between Latin words');
     assert_true(is_string(g2ml_hostToAscii('google.日本一.jp')), 'The look-alike is only a problem in the label that also has Latin letters');
@@ -598,9 +663,11 @@ test('url_ascii: a table of real domain names gives the expected result', functi
         'ſ.de'                 => false,
     ];
 
+    // Find out whether this PHP has the browser-style address parser.
     $parserClass = 'Uri\\WhatWg\\Url';
     $hasParser   = class_exists($parserClass, false);
 
+    // Check each host against the expected result.
     foreach ($table as $host => $expected)
     {
         assert_same($expected, g2ml_hostToAscii($host), 'Host ' . $host);
@@ -610,38 +677,47 @@ test('url_ascii: a table of real domain names gives the expected result', functi
             $expectedAddress = 'https://' . $expected . '/';
         }
 
+        // The full address must be the host in an https address, or false.
         assert_same($expectedAddress, g2ml_sanitiseURL('https://' . $host . '/'), 'Address with host ' . $host);
 
+        // When this PHP has the browser-style parser, it must give the same host.
         if ($hasParser && is_string($expected))
         {
             $parsed = $parserClass::parse('https://' . $host . '/');
 
+            // The parser must agree with our result.
             assert_true($parsed !== null && $parsed->getAsciiHost() === $expected, 'The browser-style parser agrees for ' . $host);
         }
     }
 
+    // Say so when the parser part could not run.
     if (!$hasParser)
     {
         echo 'SKIPPED (browser part): this PHP has no browser-style parser (Uri\\WhatWg\\Url)' . PHP_EOL;
     }
 });
 
+// Test: url_ascii: every allowed letter is kept (or lower-cased the same way) by the browser-style parser
 test('url_ascii: every allowed letter is kept (or lower-cased the same way) by the browser-style parser', function (): void
 {
     $parserClass = 'Uri\\WhatWg\\Url';
 
+    // Skip this test when this PHP has no browser-style parser.
     if (!class_exists($parserClass, false))
     {
         echo 'SKIPPED: this PHP has no browser-style parser (Uri\\WhatWg\\Url)' . PHP_EOL;
         return;
     }
 
+    // Count the letters checked.
     $checked = 0;
 
+    // Look at each letter we accept in these ranges.
     foreach (array_merge(range(0x80, 0x52F), range(0x1E00, 0x1EFF), [0x3005]) as $codePoint)
     {
         $lower = g2ml_urlAsciiLowerCodePoint($codePoint);
 
+        // Skip letters we do not accept.
         if (g2ml_urlAsciiLetterGroup($lower) === '')
         {
             continue;
@@ -652,11 +728,13 @@ test('url_ascii: every allowed letter is kept (or lower-cased the same way) by t
         $ours   = g2ml_hostToAscii($host);
         $parsed = $parserClass::parse('https://' . $host . '/');
 
+        // We must accept the host and the parser must give the same host.
         assert_true($ours !== false, 'We accept ' . $host);
         assert_true($parsed !== null && $parsed->getAsciiHost() === $ours, 'Parser agrees for U+' . dechex($codePoint));
         $checked++;
     }
 
+    // Print how many letters were checked and make sure it was a useful number.
     echo 'url_ascii allowed-letter oracle check: letters=' . $checked . PHP_EOL;
     assert_true($checked > 600, 'A useful number of letters was checked (got ' . $checked . ')');
 });
@@ -665,6 +743,7 @@ test('url_ascii: every allowed letter is kept (or lower-cased the same way) by t
 // 6. Cross-check with the browser-style parser (PHP 8.5 and later)
 // ----------------------------------------------------------------------------
 
+// Test: url_ascii: every converted host matches the browser-style parser (where PHP has one)
 test('url_ascii: every converted host matches the browser-style parser (where PHP has one)', function (): void
 {
     if (!class_exists('Uri\\WhatWg\\Url', false))
@@ -673,26 +752,32 @@ test('url_ascii: every converted host matches the browser-style parser (where PH
         return;
     }
 
+    // Set up the counters and the parser.
     $parserClass = 'Uri\\WhatWg\\Url';
     $compared    = 0;
     $differences = [];
     $refused     = 0;
 
+    // The ranges of code points whose hosts are tried.
     $ranges = [[0x80, 0x24F], [0x370, 0x52F], [0x1E00, 0x1EFF], [0x3000, 0x30FF], [0x4E00, 0x9FFF], [0xAC00, 0xD7A3], [0xFF00, 0xFF65]];
 
+    // Start with no hosts.
     $hosts = [];
 
+    // Build hosts from every code point in each range.
     foreach ($ranges as $range)
     {
         for ($codePoint = $range[0]; $codePoint <= $range[1]; $codePoint++)
         {
             $character = g2mlUrlAsciiTest_utf8([$codePoint]);
 
+            // Skip code points that cannot be made into a character.
             if ($character === '')
             {
                 continue;
             }
 
+            // Make three hosts holding the character.
             $hosts[] = 'x' . $character . 'y.de';
             $hosts[] = $character . '.de';
             $hosts[] = $character . $character . '1.com';
@@ -708,61 +793,75 @@ test('url_ascii: every converted host matches the browser-style parser (where PH
         array_merge(range(0x3041, 0x3096), range(0x30A1, 0x30FA), [0x3005], range(0x4E00, 0x4E80), range(0xAC00, 0xAC80)),
     ];
 
+    // Make 10000 random hosts.
     for ($count = 0; $count < 10000; $count++)
     {
         $pool   = $pools[mt_rand(0, count($pools) - 1)];
         $length = mt_rand(1, 12);
         $label  = '';
 
+        // Build a label from random code points of one alphabet.
         for ($index = 0; $index < $length; $index++)
         {
             $codePoint = $pool[mt_rand(0, count($pool) - 1)];
 
+            // Sometimes use a digit instead.
             if (mt_rand(0, 9) === 0)
             {
                 $codePoint = mt_rand(0x30, 0x39);
             }
 
+            // Add the character to the label.
             $label .= g2mlUrlAsciiTest_utf8([$codePoint]);
         }
 
+        // Sometimes make the label upper case.
         if (mt_rand(0, 3) === 0)
         {
             $label = mb_strtoupper($label, 'UTF-8');
         }
 
+        // Add a random ending, such as .com or .de.
         $hosts[] = $label . '.' . ['com', 'de', 'рф', '中国', 'ελ'][mt_rand(0, 4)];
     }
 
+    // Compare each host with the parser.
     foreach ($hosts as $host)
     {
         $ours = g2ml_hostToAscii($host);
 
+        // Count a host we refuse, and move on.
         if ($ours === false)
         {
             $refused++;
             continue;
         }
 
+        // Ask the parser about the same host.
         $parsed = $parserClass::parse('https://' . $host . '/');
 
+        // Note a host the parser refuses but we accept.
         if ($parsed === null)
         {
             $differences[] = $host . ' ours=' . $ours . ' parser=refused';
             continue;
         }
 
+        // Take the parser's host and count the comparison.
         $theirs = $parsed->getAsciiHost();
         $compared++;
 
+        // Note any difference.
         if ($theirs !== $ours)
         {
             $differences[] = $host . ' ours=' . $ours . ' parser=' . var_export($theirs, true);
         }
     }
 
+    // Print the counts.
     echo 'url_ascii browser cross-check: compared=' . $compared . ' refusedByUsOnly=' . $refused . ' differences=' . count($differences) . PHP_EOL;
 
+    // There must be no differences, and a useful number of hosts compared.
     assert_same([], array_slice($differences, 0, 10), 'Every host we accept must match the browser-style parser');
     assert_true($compared > 1000, 'The comparison must cover a useful number of hosts (got ' . $compared . ')');
 });
@@ -771,6 +870,7 @@ test('url_ascii: every converted host matches the browser-style parser (where PH
 // 7. Fail closed when url_ascii.php is missing
 // ----------------------------------------------------------------------------
 
+// Test: url_ascii: with url_ascii.php missing, non-English input and spaces are refused and plain ASCII still works
 test('url_ascii: with url_ascii.php missing, non-English input and spaces are refused and plain ASCII still works', function (): void
 {
     if (!function_exists('exec'))
@@ -783,12 +883,14 @@ test('url_ascii: with url_ascii.php missing, non-English input and spaces are re
     // url_ascii.php next to it.
     $folder = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'g2ml_ua_missing_' . bin2hex(random_bytes(6));
 
+    // Skip when no temporary folder can be made.
     if (!mkdir($folder, 0700))
     {
         echo 'SKIPPED: could not make a temporary folder' . PHP_EOL;
         return;
     }
 
+    // The copy of the security file.
     $copy = $folder . DIRECTORY_SEPARATOR . 'security.php';
 
     try
@@ -797,6 +899,7 @@ test('url_ascii: with url_ascii.php missing, non-English input and spaces are re
         // security.php needs the server-log writer beside it (#347).
         copy(dirname(__DIR__, 2) . '/web/_functions/log_redaction.php', $folder . DIRECTORY_SEPARATOR . 'log_redaction.php');
 
+        // Build the child script: it loads the copy and prints the cleaner's answers for some addresses.
         $script  = 'require ' . var_export($copy, true) . ';' . "\n";
         $script .= 'echo json_encode(array(' . "\n";
         $script .= '    g2ml_sanitiseURL(\'https://bücher.de/\'),' . "\n";
@@ -806,8 +909,10 @@ test('url_ascii: with url_ascii.php missing, non-English input and spaces are re
         $script .= '    function_exists(\'g2ml_urlToAscii\'),' . "\n";
         $script .= '));' . "\n";
 
+        // Run the child script.
         $result = g2mlUrlAsciiTest_runChild($script);
 
+        // It must finish cleanly and refuse non-English input and spaces, because the helper file is missing.
         assert_same(0, $result['exitCode'], 'Child process must finish cleanly: ' . $result['output']);
         assert_same('[false,false,false,"https:\/\/example.com\/a",false]', $result['output'], 'Missing file: refuse non-English input and spaces, keep plain ASCII');
     }
@@ -824,6 +929,7 @@ test('url_ascii: with url_ascii.php missing, non-English input and spaces are re
             unlink($folder . DIRECTORY_SEPARATOR . 'log_redaction.php');
         }
 
+        // Remove the temporary folder.
         rmdir($folder);
     }
 });
@@ -846,6 +952,7 @@ function g2mlUrlAsciiTest_oldStripLoop(string $url): string|null
         $url    = trim($url);
         $url    = preg_replace('/^[\x{FEFF}\x{200B}\x{00A0}\x{3000}]+|[\x{FEFF}\x{200B}\x{00A0}\x{3000}]+$/u', '', $url);
 
+        // A failed pattern replacement gives null, so give up with null.
         if ($url === null)
         {
             return null;
@@ -856,25 +963,31 @@ function g2mlUrlAsciiTest_oldStripLoop(string $url): string|null
     return $url;
 }
 
+// Test: url_ascii: the end-trimming gives the same result as the old loop on alternating input
 test('url_ascii: the end-trimming gives the same result as the old loop on alternating input', function (): void
 {
     $units = [' ', "\t", "\n", "\r", "\0", "\x0B", "\u{FEFF}", "\u{200B}", "\u{00A0}", "\u{3000}", 'a', 'é', '/'];
 
+    // Use a fixed seed so the random texts are the same every run.
     mt_srand(11);
 
+    // Make 3000 random texts.
     for ($count = 0; $count < 3000; $count++)
     {
         $text   = '';
         $pieces = mt_rand(0, 14);
 
+        // Build the text from random pieces.
         for ($index = 0; $index < $pieces; $index++)
         {
             $text .= $units[mt_rand(0, count($units) - 1)];
         }
 
+        // The new trimming must give the same text as the frozen old loop.
         assert_same(g2mlUrlAsciiTest_oldStripLoop($text), g2ml_urlAsciiStripEnds($text), 'Trim of ' . json_encode($text));
     }
 
+    // Texts that alternate ends at three sizes must give the same answer as the old loop.
     foreach ([4, 20, 200] as $repeat)
     {
         $text = str_repeat("\u{FEFF} ", $repeat) . 'https://bücher.de/' . str_repeat(" \u{00A0}", $repeat);
@@ -882,20 +995,24 @@ test('url_ascii: the end-trimming gives the same result as the old loop on alter
     }
 });
 
+// Test: url_ascii: about 100 KB of alternating spaces and invisible characters is handled quickly
 test('url_ascii: about 100 KB of alternating spaces and invisible characters is handled quickly', function (): void
 {
     $junk  = str_repeat("\u{FEFF} ", 17000);
     $other = str_repeat(" \u{00A0}", 17000);
     $core  = 'https://bücher.de/';
 
+    // Three inputs: junk at the start, at the end and in the middle.
     $inputs = [
         'start'  => $junk . $core,
         'end'    => $core . $other,
         'middle' => $core . $junk . 'x',
     ];
 
+    // Note the time.
     $started = hrtime(true);
 
+    // Clean each input.
     foreach ($inputs as $name => $input)
     {
         $result = g2ml_sanitiseURL($input);
@@ -911,21 +1028,25 @@ test('url_ascii: about 100 KB of alternating spaces and invisible characters is 
         }
     }
 
+    // Work out how many milliseconds it took.
     $milliseconds = (hrtime(true) - $started) / 1000000;
 
     // The slow version needed several seconds for the start and end cases.
     assert_true($milliseconds < 1000, 'Three 100 KB inputs must finish in under a second (took ' . round($milliseconds) . ' ms)');
 });
 
+// Test: url_ascii: percent-encoding runs gives the same bytes as encoding one byte at a time
 test('url_ascii: percent-encoding runs gives the same bytes as encoding one byte at a time', function (): void
 {
     mt_srand(77);
 
+    // Make 500 random texts.
     for ($count = 0; $count < 500; $count++)
     {
         $length = mt_rand(0, 40);
         $text   = '';
 
+        // Build each text from random pieces.
         for ($index = 0; $index < $length; $index++)
         {
             if (mt_rand(0, 2) === 0)
@@ -938,6 +1059,7 @@ test('url_ascii: percent-encoding runs gives the same bytes as encoding one byte
             }
         }
 
+        // The expected result: each run of high bytes written as percent codes.
         $expected = (string) preg_replace_callback(
             '/[\x80-\xFF]/',
             function (array $match): string
@@ -947,6 +1069,7 @@ test('url_ascii: percent-encoding runs gives the same bytes as encoding one byte
             $text
         );
 
+        // The run encoder must give that same result.
         assert_same($expected, (string) preg_replace_callback('/[\x80-\xFF]+/', 'g2ml_urlAsciiPercentEncodeRun', $text), 'Encoding of ' . bin2hex($text));
 
         // The earlier version of the run encoder, which used str_split().
@@ -959,49 +1082,61 @@ test('url_ascii: percent-encoding runs gives the same bytes as encoding one byte
             $text
         );
 
+        // The earlier version of the encoder must agree too.
         assert_same($earlier, (string) preg_replace_callback('/[\x80-\xFF]+/', 'g2ml_urlAsciiPercentEncodeRun', $text), 'Earlier version agrees for ' . bin2hex($text));
     }
 
+    // Encode a very long path, timing it.
     $started = hrtime(true);
     $big     = g2ml_urlToAscii('https://example.com/' . str_repeat('é', 500000));
     $elapsed = (hrtime(true) - $started) / 1000000;
 
+    // The whole path must be encoded and the time must be short.
     assert_true(is_string($big) && strlen($big) === 20 + 6 * 500000, 'A 1 MB path is encoded completely');
     assert_true($elapsed < 2000, 'A 1 MB path must be encoded quickly (took ' . round($elapsed) . ' ms)');
 });
 
+// Test: url_ascii: the punycode decoder and label check refuse over-long payloads quickly
 test('url_ascii: the punycode decoder and label check refuse over-long payloads quickly', function (): void
 {
     $started = hrtime(true);
 
+    // Very long payloads and labels must be refused, and a label over 63 bytes too.
     assert_same(false, g2ml_punycodeDecode(str_repeat('a', 100000)), 'A 100,000-byte payload is refused');
     assert_false(g2ml_punycodeLabelIsValid('xn--' . str_repeat('a', 100000)), 'A 100,000-byte label is refused');
     assert_false(g2ml_punycodeLabelIsValid('xn--' . str_repeat('a', 60)), 'A label over 63 bytes is refused');
 
+    // Work out the time taken.
     $elapsed = (hrtime(true) - $started) / 1000000;
 
+    // Refusal must be fast, and a normal payload must still decode.
     assert_true($elapsed < 500, 'Refusal must be fast (took ' . round($elapsed) . ' ms)');
     assert_true(is_array(g2ml_punycodeDecode('bcher-kva')), 'A normal payload still decodes');
 });
 
+// Test: url_ascii: a leading hyphen is not skipped by the punycode decoder
 test('url_ascii: a leading hyphen is not skipped by the punycode decoder', function (): void
 {
     assert_same(false, g2ml_punycodeDecode('-a'), 'A hyphen with nothing before it is refused');
     assert_same([0x62, 0xFC, 0x63, 0x68, 0x65, 0x72], g2ml_punycodeDecode('bcher-kva'), 'Normal text still decodes');
 });
 
+// Test: url_ascii: the label check refuses noncharacters, the byte-order mark and control codes
 test('url_ascii: the label check refuses noncharacters, the byte-order mark and control codes', function (): void
 {
     $bad = [
         [0xFDD0], [0xFDEF], [0xFFFE], [0xFFFF], [0x1FFFE], [0x10FFFF], [0xFEFF], [0x80], [0x9F],
     ];
 
+    // Build a label from each bad code point.
     foreach ($bad as $codePoints)
     {
         $label = 'xn--' . g2ml_punycodeEncode(array_merge([0x61], $codePoints));
 
+        // Each such label must be refused.
         assert_false(g2ml_punycodeLabelIsValid($label), 'Refused: U+' . dechex($codePoints[0]));
     }
 
+    // An ordinary letter must still be accepted.
     assert_true(g2ml_punycodeLabelIsValid('xn--' . g2ml_punycodeEncode([0x61, 0xFC])), 'An ordinary letter is still accepted');
 });

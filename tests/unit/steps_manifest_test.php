@@ -178,6 +178,7 @@ function g2mlStepsTest_entry(string $file, string $kind, array $override = array
         $when = 'upgrade';
     }
 
+    // Build the entry with a safe default for every field.
     $entry = array(
         'file'                    => $file,
         'kind'                    => $kind,
@@ -228,6 +229,7 @@ test('steps manifest: every SQL file in a step folder is listed exactly once, an
             $listed[$entry['file']] = 0;
         }
 
+        // Count one more listing of this file.
         $listed[$entry['file']] = $listed[$entry['file']] + 1;
     }
 
@@ -250,13 +252,16 @@ test('steps manifest: every SQL file in a step folder is listed exactly once, an
             continue;
         }
 
+        // Remember the file.
         $found[] = $relative;
     }
 
+    // Sort both lists so they can be compared.
     sort($found);
     $names = array_keys($listed);
     sort($names);
 
+    // The files listed must be exactly the SQL files on disk, undo files excepted.
     assert_same($found, $names, 'The listed files must be exactly the SQL files on disk (undo files left out).');
 
     foreach ($listed as $file => $count) // Each listed once.
@@ -265,6 +270,7 @@ test('steps manifest: every SQL file in a step folder is listed exactly once, an
     }
 });
 
+// Test: steps manifest: no undo file is ever a step
 test('steps manifest: no undo file is ever a step', function ()
 {
     foreach (g2mlStepsTest_manifest()['steps'] as $entry)
@@ -279,14 +285,17 @@ test('steps manifest: the data move runs in the same order as move_old_data.php'
     $answer   = g2ml_stepsForMode(g2mlStepsTest_manifest(), 'data-move'); // The list's order.
     $actual   = array();
 
+    // Collect the file names in the order the list gives.
     foreach ($answer['steps'] as $step)
     {
         $actual[] = $step['file'];
     }
 
+    // The list's order must match the program's own order.
     assert_same($expected, $actual);
 });
 
+// Test: steps manifest: each mode keeps its kinds in order and respects every "after"
 test('steps manifest: each mode keeps its kinds in order and respects every "after"', function ()
 {
     $manifest = g2mlStepsTest_manifest();
@@ -330,6 +339,7 @@ test('steps manifest: each mode keeps its kinds in order and respects every "aft
                 assert_same(g2ml_stepsSecondRunStepID($step['kind'], $step['file']), $step['stepID']);
             }
 
+            // The step's file must exist on disk.
             assert_true(is_file($step['path']), $step['path'] . ' must exist.');
         }
 
@@ -346,6 +356,7 @@ test('steps manifest: each mode keeps its kinds in order and respects every "aft
     }
 });
 
+// Test: steps manifest: a test copy gets only sharedSafe steps, and never an action or the data move
 test('steps manifest: a test copy gets only sharedSafe steps, and never an action or the data move', function ()
 {
     $manifest = g2mlStepsTest_manifest();
@@ -353,6 +364,7 @@ test('steps manifest: a test copy gets only sharedSafe steps, and never an actio
     $upgrade  = g2ml_stepsForMode($manifest, 'upgrade');
     $shared   = 0;
 
+    // In test-copy mode every step must leave existing data alone, be safe on a shared database and be neither an action, a data move, a procedure nor a schema file.
     foreach ($testCopy['steps'] as $step)
     {
         assert_true($step['sharedSafe'], $step['file'] . ' is not sharedSafe.');
@@ -368,13 +380,16 @@ test('steps manifest: a test copy gets only sharedSafe steps, and never an actio
         }
     }
 
+    // The number of safe steps counted from the upgrade list must equal the number in the test-copy list.
     assert_same($shared, count($testCopy['steps']));
 });
 
+// Test: steps manifest: an action is in no mode
 test('steps manifest: an action is in no mode', function ()
 {
     $manifest = g2mlStepsTest_manifest();
 
+    // No mode may ever contain an action step.
     foreach (g2ml_stepsModes() as $mode)
     {
         foreach (g2ml_stepsForMode($manifest, $mode)['steps'] as $step)
@@ -384,10 +399,12 @@ test('steps manifest: an action is in no mode', function ()
     }
 });
 
+// Test: steps manifest: every step identity is unique and has the ledger's shape
 test('steps manifest: every step identity is unique and has the ledger\'s shape', function ()
 {
     $seen = array();
 
+    // Every step must have a unique identity of the shape the ledger expects.
     foreach (g2mlStepsTest_manifest()['steps'] as $entry)
     {
         $stepID = g2ml_stepsStepID($entry['kind'], $entry['file']);
@@ -396,6 +413,7 @@ test('steps manifest: every step identity is unique and has the ledger\'s shape'
         $seen[$stepID] = true;
     }
 
+    // Check the identity of two sample steps by hand.
     assert_same('seed:003_default_settings', g2ml_stepsStepID('seed', 'seeds/003_default_settings.sql'));
     assert_same('data-move:dry_run', g2ml_stepsStepID('data-move', 'dry_run.sql'));
 });
@@ -404,6 +422,7 @@ test('steps manifest: every step identity is unique and has the ledger\'s shape'
 // 2. THE STATIC SAFETY SCAN ON THE REAL FILES
 // ============================================================================
 
+// Test: steps manifest: every file holds exactly the changing or dangerous statements its entry allows
 test('steps manifest: every file holds exactly the changing or dangerous statements its entry allows', function ()
 {
     $root     = g2ml_stepsSqlRoot();
@@ -413,19 +432,23 @@ test('steps manifest: every file holds exactly the changing or dangerous stateme
     {
         $scan = g2ml_stepsScanFile($root . '/' . $entry['file']);
 
+        // Collect every complaint the scanner has about each step's entry.
         foreach (g2ml_stepsCheckEntryAgainstScan($entry, $scan) as $sentence)
         {
             $problems[] = $sentence;
         }
     }
 
+    // There must be no complaints.
     assert_same(array(), $problems);
 });
 
+// Test: steps manifest: a sharedSafe file has no UPDATE, DELETE, REPLACE or value-changing ON DUPLICATE KEY UPDATE
 test('steps manifest: a sharedSafe file has no UPDATE, DELETE, REPLACE or value-changing ON DUPLICATE KEY UPDATE', function ()
 {
     $root = g2ml_stepsSqlRoot();
 
+    // Look at the steps marked as safe on a shared database, skipping the others.
     foreach (g2mlStepsTest_manifest()['steps'] as $entry)
     {
         if ($entry['sharedSafe'] !== true)
@@ -433,21 +456,26 @@ test('steps manifest: a sharedSafe file has no UPDATE, DELETE, REPLACE or value-
             continue;
         }
 
+        // Read what the file's SQL does.
         $scan = g2ml_stepsScanFile($root . '/' . $entry['file']);
 
+        // A safe step may not update, delete, replace, truncate or drop anything.
         foreach (array('update', 'update_without_where', 'delete', 'delete_without_where', 'replace', 'on_duplicate_update', 'truncate', 'drop_table') as $category)
         {
             assert_false(isset($scan['categories'][$category]), $entry['file'] . ' is sharedSafe but has ' . $category . '.');
         }
 
+        // Nothing in it may be one of the blocking kinds.
         assert_same(array(), g2ml_stepsBlockingCategories($scan), $entry['file']);
     }
 });
 
+// Test: steps manifest: a rerunnable file never has a statement that fails on a second run
 test('steps manifest: a rerunnable file never has a statement that fails on a second run', function ()
 {
     $root = g2ml_stepsSqlRoot();
 
+    // Look at the steps marked as rerunnable, skipping the others.
     foreach (g2mlStepsTest_manifest()['steps'] as $entry)
     {
         if ($entry['rerunnable'] !== true)
@@ -455,8 +483,10 @@ test('steps manifest: a rerunnable file never has a statement that fails on a se
             continue;
         }
 
+        // Read what the file's SQL does.
         $scan = g2ml_stepsScanFile($root . '/' . $entry['file']);
 
+        // A rerunnable file may hold no statement that fails on a second run.
         foreach (array_keys(g2ml_stepsNonRepeatableCategories()) as $category)
         {
             assert_false(isset($scan['categories'][$category]), $entry['file'] . ' is rerunnable but has ' . $category . '.');
@@ -468,10 +498,12 @@ test('steps manifest: a rerunnable file never has a statement that fails on a se
 // 3. FACTS FROM docs/DEPLOYMENT.md, PINNED
 // ============================================================================
 
+// Test: steps manifest: 009, 010 and 019 are not safe to run twice
 test('steps manifest: 009, 010 and 019 are not safe to run twice', function ()
 {
     $byFile = g2mlStepsTest_byFile();
 
+    // These three migrations must not be rerunnable, must be upgrade only and must not be shared-safe.
     foreach (array('migrations/009_cuercode_qr_integration.sql', 'migrations/010_org_invite_pending_key.sql', 'migrations/019_settings_scope_dedupe.sql') as $file)
     {
         assert_false($byFile[$file]['rerunnable'], $file);
@@ -480,6 +512,7 @@ test('steps manifest: 009, 010 and 019 are not safe to run twice', function ()
     }
 });
 
+// Test: steps manifest: 052 is an action, never run automatically (D-064)
 test('steps manifest: 052 is an action, never run automatically (D-064)', function ()
 {
     $entry = g2mlStepsTest_byFile()['migrations/052_retention_on_at_launch.sql'];
@@ -488,11 +521,13 @@ test('steps manifest: 052 is an action, never run automatically (D-064)', functi
     assert_false($entry['sharedSafe']);
 });
 
+// Test: steps manifest: 000 to 008 and the two checks are the data move, never sharedSafe
 test('steps manifest: 000 to 008 and the two checks are the data move, never sharedSafe', function ()
 {
     $byFile = g2mlStepsTest_byFile();
     $move   = array_merge(array('dry_run.sql', 'verify_old_data_move.sql'), g2ml_move_files());
 
+    // Each data-move file must be a data move and must not be safe on a shared database.
     foreach ($move as $file)
     {
         assert_same('data-move', $byFile[$file]['kind'], $file);
@@ -508,25 +543,30 @@ test('steps manifest: 000 to 008 and the two checks are the data move, never sha
     }
 });
 
+// Test: steps manifest: 018 part 2 can never be run, because the reader finds only part 1
 test('steps manifest: 018 part 2 can never be run, because the reader finds only part 1', function ()
 {
     $read = g2ml_sqlReadFile(g2ml_stepsSqlRoot() . '/migrations/018_deprecate_org_domains.sql');
     assert_true($read['ok']);
     $kinds = array();
 
+    // Read the migration and work out the kind of each statement.
     foreach ($read['statements'] as $sql)
     {
         $kinds[] = g2ml_sqlStatementKind($sql);
     }
 
+    // Only the USE and the single ALTER TABLE may be readable as SQL, and the second must still hold its comment text.
     assert_same(array('USE', 'ALTER TABLE'), $kinds, 'Only USE and the one ALTER TABLE of part 1 may be readable as SQL.');
     assert_true(strpos(g2ml_sqlMaskLiterals($read['statements'][1]), 'COMMENT') !== false);
 });
 
+// Test: steps manifest: 103, 107, 117 and 004 replace existing wording and are not rerunnable
 test('steps manifest: 103, 107, 117 and 004 replace existing wording and are not rerunnable', function ()
 {
     $byFile = g2mlStepsTest_byFile();
 
+    // Each of these seed files replaces wording that is already there, so it must not be rerunnable, must allow the update on duplicate key and must run after the code.
     foreach (array('seeds/103_masked_log_address_words.sql', 'seeds/107_security_record_words.sql', 'seeds/117_policy_storage_words.sql', 'seeds/004_linkspage_templates.sql') as $file)
     {
         assert_false($byFile[$file]['rerunnable'], $file);
@@ -536,6 +576,7 @@ test('steps manifest: 103, 107, 117 and 004 replace existing wording and are not
     }
 });
 
+// Test: steps manifest: 003 would reset setting values and is only for a new database
 test('steps manifest: 003 would reset setting values and is only for a new database', function ()
 {
     $entry = g2mlStepsTest_byFile()['seeds/003_default_settings.sql'];
@@ -545,6 +586,7 @@ test('steps manifest: 003 would reset setting values and is only for a new datab
     assert_false($entry['rerunnable']);
 });
 
+// Test: steps manifest: 056 runs before the code, and the procedures after 044 and 046
 test('steps manifest: 056 runs before the code, and the procedures after 044 and 046', function ()
 {
     $byFile = g2mlStepsTest_byFile();
@@ -554,15 +596,18 @@ test('steps manifest: 056 runs before the code, and the procedures after 044 and
     assert_true(in_array('migrations/020_pricing_engine.sql', $byFile['migrations/021_linkspage_feature_registry.sql']['after'], true));
 });
 
+// Test: steps manifest: a fresh install runs no migration and an upgrade runs no schema file
 test('steps manifest: a fresh install runs no migration and an upgrade runs no schema file', function ()
 {
     $manifest = g2mlStepsTest_manifest();
 
+    // A fresh install must hold no migration.
     foreach (g2ml_stepsForMode($manifest, 'fresh')['steps'] as $step)
     {
         assert_false(strpos($step['file'], 'migrations/') === 0, $step['file']);
     }
 
+    // An upgrade must hold no schema file.
     foreach (g2ml_stepsForMode($manifest, 'upgrade')['steps'] as $step)
     {
         assert_false(strpos($step['file'], 'schema/') === 0, $step['file']);
@@ -573,6 +618,7 @@ test('steps manifest: a fresh install runs no migration and an upgrade runs no s
 // 4. THE LOADER AND THE SCANNER ON INVENTED INPUTS
 // ============================================================================
 
+// Test: steps scan: INSERT IGNORE and a self-assigning ON DUPLICATE KEY UPDATE change nothing
 test('steps scan: INSERT IGNORE and a self-assigning ON DUPLICATE KEY UPDATE change nothing', function ()
 {
     $scan = g2mlStepsTest_scanText("INSERT IGNORE INTO `t` (`a`) VALUES ('x');\nINSERT INTO `t` (`a`, `b`) VALUES (1, 2) ON DUPLICATE KEY UPDATE `b` = `t`.`b`;\n");
@@ -581,6 +627,7 @@ test('steps scan: INSERT IGNORE and a self-assigning ON DUPLICATE KEY UPDATE cha
     assert_same('untouched', g2ml_stepsExistingDataFromScan($scan));
 });
 
+// Test: steps scan: ON DUPLICATE KEY UPDATE that sets a value is found, with its column
 test('steps scan: ON DUPLICATE KEY UPDATE that sets a value is found, with its column', function ()
 {
     $scan = g2mlStepsTest_scanText("INSERT INTO `tblSettings` (`settingID`, `settingDescription`) VALUES ('a', 'b, c = d') ON DUPLICATE KEY UPDATE `settingDescription` = VALUES(`settingDescription`), `x` = `x`;\n");
@@ -589,6 +636,7 @@ test('steps scan: ON DUPLICATE KEY UPDATE that sets a value is found, with its c
     assert_same('changes', g2ml_stepsExistingDataFromScan($scan));
 });
 
+// Test: steps scan: UPDATE, DELETE and a plain INSERT are found; words in strings and comments are not
 test('steps scan: UPDATE, DELETE and a plain INSERT are found; words in strings and comments are not', function ()
 {
     $scan = g2mlStepsTest_scanText("-- DELETE FROM t;\nINSERT INTO `t` (`a`) VALUES ('UPDATE t SET a = 1');\nUPDATE `t` SET `a` = 1 WHERE `b` = 2;\nDELETE FROM `t` WHERE `a` = 3;\n");
@@ -597,6 +645,7 @@ test('steps scan: UPDATE, DELETE and a plain INSERT are found; words in strings 
     assert_same('removes', g2ml_stepsExistingDataFromScan($scan));
 });
 
+// Test: steps scan: unguarded CREATE TABLE and ALTER TABLE ADD are found as not repeatable
 test('steps scan: unguarded CREATE TABLE and ALTER TABLE ADD are found as not repeatable', function ()
 {
     $scan = g2mlStepsTest_scanText("CREATE TABLE `t` (`a` INT);\nCREATE TABLE IF NOT EXISTS `u` (`a` INT);\nALTER TABLE `t` ADD COLUMN `b` VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL;\n");
@@ -605,6 +654,7 @@ test('steps scan: unguarded CREATE TABLE and ALTER TABLE ADD are found as not re
     assert_false(isset($scan['categories']['alter_change']), 'A collation inside a new column is part of the ADD, not a change.');
 });
 
+// Test: steps scan: ALTER TABLE DROP of a column removes data; of an index only removes the index
 test('steps scan: ALTER TABLE DROP of a column removes data; of an index only removes the index', function ()
 {
     $column = g2mlStepsTest_scanText("ALTER TABLE `t` DROP COLUMN `a`;\n");
@@ -615,6 +665,7 @@ test('steps scan: ALTER TABLE DROP of a column removes data; of an index only re
     assert_same('untouched', g2ml_stepsExistingDataFromScan($index));
 });
 
+// Test: steps scan: a guarded helper procedure that adds a column and drops itself changes nothing
 test('steps scan: a guarded helper procedure that adds a column and drops itself changes nothing', function ()
 {
     $sql = "DELIMITER //\nDROP PROCEDURE IF EXISTS `sp_helper`//\nCREATE PROCEDURE `sp_helper`()\nBEGIN\n    DECLARE v INT DEFAULT 0;\n    SELECT COUNT(*) INTO v FROM information_schema.COLUMNS WHERE TABLE_NAME = 't';\n    IF v = 0 THEN\n        ALTER TABLE `t` ADD COLUMN `c` INT DEFAULT NULL;\n    END IF;\nEND//\nDELIMITER ;\nCALL `sp_helper`();\nDROP PROCEDURE IF EXISTS `sp_helper`;\n";
@@ -625,6 +676,7 @@ test('steps scan: a guarded helper procedure that adds a column and drops itself
     assert_false(isset($scan['categories']['add_unguarded']));
 });
 
+// Test: steps scan: an UPDATE inside a helper procedure body is still found
 test('steps scan: an UPDATE inside a helper procedure body is still found', function ()
 {
     $sql = "DELIMITER //\nCREATE PROCEDURE `sp_helper`()\nBEGIN\n    UPDATE `t` SET `a` = 1 WHERE `b` = 2;\nEND//\nDELIMITER ;\nCALL `sp_helper`();\nDROP PROCEDURE `sp_helper`;\n";
@@ -632,6 +684,7 @@ test('steps scan: an UPDATE inside a helper procedure body is still found', func
     assert_true(in_array('update', g2ml_stepsFoundChangeCategories($scan), true));
 });
 
+// Test: steps scan: a procedure left in place is a replacement, or unguarded without a DROP first
 test('steps scan: a procedure left in place is a replacement, or unguarded without a DROP first', function ()
 {
     $replaced = g2mlStepsTest_scanText("DELIMITER //\nDROP PROCEDURE IF EXISTS `sp_kept`//\nCREATE PROCEDURE `sp_kept`()\nBEGIN\n    SELECT 1;\nEND//\nDELIMITER ;\n");
@@ -643,6 +696,7 @@ test('steps scan: a procedure left in place is a replacement, or unguarded witho
     assert_same(1, $foreign['categories']['drop_routine']);
 });
 
+// Test: steps scan: a statement written in quotes for PREPARE is read too
 test('steps scan: a statement written in quotes for PREPARE is read too', function ()
 {
     $scan = g2mlStepsTest_scanText("SET @s = IF(1 = 1, 'DELETE FROM `t` WHERE `a` = ''x''', 'DO 0');\nPREPARE st FROM @s;\nEXECUTE st;\nDEALLOCATE PREPARE st;\n");
@@ -650,12 +704,14 @@ test('steps scan: a statement written in quotes for PREPARE is read too', functi
     assert_true(in_array('delete', g2ml_stepsFoundChangeCategories($scan), true));
 });
 
+// Test: steps scan: an unknown statement is reported, not ignored
 test('steps scan: an unknown statement is reported, not ignored', function ()
 {
     $scan = g2mlStepsTest_scanText("LOCK TABLES `t` WRITE;\n");
     assert_true(in_array('unknown_statement', g2ml_stepsFoundChangeCategories($scan), true));
 });
 
+// Test: steps scan: an unreadable file is reported
 test('steps scan: an unreadable file is reported', function ()
 {
     $scan = g2mlStepsTest_scanText("SELECT 'never closed;\n");
@@ -664,6 +720,7 @@ test('steps scan: an unreadable file is reported', function ()
     assert_false(g2ml_stepsScanFile('/no/such/file.sql')['ok']);
 });
 
+// Test: steps check: a kind from W1 that this file does not know must still be allowed by name
 test('steps check: a kind from W1 that this file does not know must still be allowed by name', function ()
 {
     $scan  = array('ok' => true, 'error' => '', 'categories' => array('brand_new_kind' => 1), 'scanKinds' => array('brand_new_kind' => 'Something new.'), 'duplicateUpdateColumns' => array(), 'routines' => array('created' => array(), 'helpers' => array(), 'dropped' => array()));
@@ -673,23 +730,27 @@ test('steps check: a kind from W1 that this file does not know must still be all
     assert_contains('brand_new_kind', implode(' ', $none));
     assert_contains('Something new.', implode(' ', $none));
 
+    // Allow the new kind and give it a reason, and the entry must then pass.
     $entry['allows']            = array('brand_new_kind');
     $entry['allowsBecause']     = 'brand_new_kind: invented.';
     $entry['rerunnableBecause'] = 'Invented.';
     assert_same(array(), g2ml_stepsCheckEntryAgainstScan($entry, $scan));
 });
 
+// Test: steps check: W1's drop of a helper procedure does not block sharedSafe, but a drop of a kept one does
 test('steps check: W1\'s drop of a helper procedure does not block sharedSafe, but a drop of a kept one does', function ()
 {
     $helper = array('ok' => true, 'error' => '', 'categories' => array('drop_procedure' => 2), 'scanKinds' => array('drop_procedure' => 'Drops a procedure.'), 'duplicateUpdateColumns' => array(), 'routines' => array('created' => array(), 'helpers' => array('sp_h'), 'dropped' => array()));
     $kept   = $helper;
     $kept['routines']['created'] = array('sp_kept');
 
+    // Dropping a procedure that is only a helper must pass, but dropping one that is kept must fail.
     $entry = g2mlStepsTest_entry('migrations/011_a.sql', 'migration', array('sharedSafe' => true, 'allows' => array('drop_procedure'), 'allowsBecause' => 'drop_procedure: its own helper.'));
     assert_same(array(), g2ml_stepsCheckEntryAgainstScan($entry, $helper));
     assert_true(count(g2ml_stepsCheckEntryAgainstScan($entry, $kept)) > 0);
 });
 
+// Test: steps check: wrong claims are caught
 test('steps check: wrong claims are caught', function ()
 {
     $scan = g2mlStepsTest_scanText("UPDATE `t` SET `a` = 1 WHERE `b` = 2;\nALTER TABLE `t` ADD COLUMN `c` INT;\n");
@@ -712,11 +773,13 @@ test('steps check: wrong claims are caught', function ()
     assert_same(array(), g2ml_stepsCheckEntryAgainstScan($entry, $scan));
 });
 
+// Test: steps validate: an invented sound list passes, and the modes order it
 test('steps validate: an invented sound list passes, and the modes order it', function ()
 {
     $files = array('schema/010_a.sql', 'procedures/sp_a.sql', 'seeds/001_a.sql', 'seeds/002_b.sql', 'migrations/011_a.sql', 'migrations/052_x.sql', 'migrations/000_move.sql', 'dry_run.sql', 'migrations_undo/011_a.sql');
     $root  = g2mlStepsTest_tree($files);
 
+    // Build an invented list of steps and the files they stand for.
     $manifest = array('manifestVersion' => 1, 'steps' => array(
         g2mlStepsTest_entry('schema/010_a.sql', 'schema', array('sharedSafe' => true)),
         g2mlStepsTest_entry('procedures/sp_a.sql', 'procedure', array('after' => array('migrations/011_a.sql'))),
@@ -728,35 +791,43 @@ test('steps validate: an invented sound list passes, and the modes order it', fu
         g2mlStepsTest_entry('migrations/000_move.sql', 'data-move', array('after' => array('dry_run.sql'))),
     ));
 
+    // The invented list must pass every check.
     assert_same(array(), g2ml_stepsValidate($manifest, $root));
 
+    // Collect the file names each mode gives.
     $fresh = array();
     $up    = array();
     $test  = array();
 
+    // Collect the fresh install's files.
     foreach (g2ml_stepsForMode($manifest, 'fresh', $root)['steps'] as $step)
     {
         $fresh[] = $step['file'];
     }
 
+    // Collect the upgrade's files.
     foreach (g2ml_stepsForMode($manifest, 'upgrade', $root)['steps'] as $step)
     {
         $up[] = $step['file'];
     }
 
+    // Collect the test copy's files.
     foreach (g2ml_stepsForMode($manifest, 'test-copy', $root)['steps'] as $step)
     {
         $test[] = $step['file'];
     }
 
+    // Each mode must give exactly the expected files, and an unknown mode must be refused.
     assert_same(array('schema/010_a.sql', 'procedures/sp_a.sql', 'seeds/001_a.sql', 'seeds/002_b.sql'), $fresh);
     assert_same(array('migrations/011_a.sql', 'procedures/sp_a.sql', 'seeds/001_a.sql'), $up);
     assert_same(array('migrations/011_a.sql', 'seeds/001_a.sql'), $test);
     assert_false(g2ml_stepsForMode($manifest, 'sideways', $root)['ok']);
 
+    // Remove the invented files.
     g2mlStepsTest_removeTree($root);
 });
 
+// Test: steps validate: missing, repeated, absent and misplaced files are caught
 test('steps validate: missing, repeated, absent and misplaced files are caught', function ()
 {
     $root = g2mlStepsTest_tree(array('seeds/001_a.sql', 'seeds/002_b.sql', 'migrations/011_a.sql'));
@@ -788,9 +859,11 @@ test('steps validate: missing, repeated, absent and misplaced files are caught',
     ));
     assert_contains('which it needs first', implode(' | ', g2ml_stepsValidate($manifest, $root)));
 
+    // Remove the invented files.
     g2mlStepsTest_removeTree($root);
 });
 
+// Test: steps validate: bad field values are caught
 test('steps validate: bad field values are caught', function ()
 {
     $root  = g2mlStepsTest_tree(array('procedures/sp_a.sql', 'migrations/011_a.sql', 'schema/010_a.sql'));
@@ -811,6 +884,7 @@ test('steps validate: bad field values are caught', function ()
     {
         $steps = array();
 
+        // Build the list of three sound entries, swapping in the broken one for its own file.
         foreach (array('schema/010_a.sql' => 'schema', 'procedures/sp_a.sql' => 'procedure', 'migrations/011_a.sql' => 'migration') as $file => $kind)
         {
             if ($case[0]['file'] === $file)
@@ -823,10 +897,12 @@ test('steps validate: bad field values are caught', function ()
             }
         }
 
+        // Check the list, and the complaint must be the one expected for this broken entry.
         $joined = implode(' | ', g2ml_stepsValidate(array('manifestVersion' => 1, 'steps' => $steps), $root));
         assert_contains($case[1], $joined);
     }
 
+    // An entry that lacks a field and has an extra one must be reported for both, and a list with no version number must be reported too.
     $missing = g2mlStepsTest_entry('procedures/sp_a.sql', 'procedure');
     unset($missing['phase']);
     $missing['extra'] = 1;
@@ -835,15 +911,18 @@ test('steps validate: bad field values are caught', function ()
     assert_contains('unknown field "extra"', $joined);
     assert_contains('manifestVersion', implode(' | ', g2ml_stepsValidate(array('steps' => array()), $root)));
 
+    // Remove the invented files.
     g2mlStepsTest_removeTree($root);
 });
 
+// Test: steps load: a missing or broken list file gives a plain sentence, never an exception
 test('steps load: a missing or broken list file gives a plain sentence, never an exception', function ()
 {
     $missing = g2ml_stepsLoad('/no/such/steps.json');
     assert_false($missing['ok']);
     assert_contains('could not be read', $missing['errors'][0]);
 
+    // A file that is not valid JSON must be reported as such.
     $path = tempnam(sys_get_temp_dir(), 'g2ml_steps_');
     file_put_contents((string) $path, '{not json');
     $broken = g2ml_stepsLoad((string) $path);
@@ -900,6 +979,7 @@ function g2mlStepsTest_pinProblems(array $manifest): array
     $byFile   = array(); // File => entry.
     $problems = array(); // Reasons broken.
 
+    // Index the entries by file name.
     foreach ($manifest['steps'] as $entry)
     {
         $byFile[$entry['file']] = $entry;
@@ -920,6 +1000,7 @@ function g2mlStepsTest_pinProblems(array $manifest): array
                 $problems[] = $pin[3];
             }
 
+            // Move on to the next pin.
             continue;
         }
 
@@ -981,6 +1062,7 @@ function g2mlStepsTest_assertPins(array $files): void
 {
     $byFile = g2mlStepsTest_byFile();
 
+    // Look at each pinned fact for the files asked about.
     foreach (g2mlStepsTest_pins() as $pin)
     {
         if (!in_array($pin[0], $files, true))
@@ -988,8 +1070,10 @@ function g2mlStepsTest_assertPins(array $files): void
             continue;
         }
 
+        // The pinned file must be in the list.
         assert_true(isset($byFile[$pin[0]]), $pin[0] . ' is missing. ' . $pin[3]);
 
+        // Either the pinned file must come after the named file, or the pinned field must hold the pinned value.
         if ($pin[1] === 'afterHas')
         {
             assert_true(in_array($pin[2], $byFile[$pin[0]]['after'], true), $pin[3]);
@@ -1001,31 +1085,37 @@ function g2mlStepsTest_assertPins(array $files): void
     }
 }
 
+// Test: steps pins: 013 and 016 are never rerunnable
 test('steps pins: 013 and 016 are never rerunnable', function ()
 {
     g2mlStepsTest_assertPins(array('migrations/013_short_domain_verification.sql', 'migrations/016_linkspage_custom_html.sql'));
 });
 
+// Test: steps pins: 049, 098 and 099 are never sharedSafe and never apply themselves
 test('steps pins: 049, 098 and 099 are never sharedSafe and never apply themselves', function ()
 {
     g2mlStepsTest_assertPins(array('migrations/049_statistics_window_plan_rows.sql', 'seeds/098_old_record_periods.sql', 'seeds/099_contact_messages.sql'));
 });
 
+// Test: steps pins: 104 runs after the code, 044 first before it, then again after it with link-making paused
 test('steps pins: 104 runs after the code, 044 first before it, then again after it with link-making paused', function ()
 {
     g2mlStepsTest_assertPins(array('seeds/104_checking_page_countdown.sql', 'migrations/044_shared_g2my_codes.sql'));
 });
 
+// Test: steps pins: the data move comes after the migrations whose columns it uses
 test('steps pins: the data move comes after the migrations whose columns it uses', function ()
 {
     g2mlStepsTest_assertPins(array('migrations/001_migrate_organisations.sql', 'migrations/004_migrate_shorturls.sql', 'migrations/006_migrate_settings.sql'));
 });
 
+// Test: steps pins: every pinned fact holds, and only 044 runs again or needs a pause
 test('steps pins: every pinned fact holds, and only 044 runs again or needs a pause', function ()
 {
     assert_same(array(), g2mlStepsTest_pinProblems(g2mlStepsTest_manifest()));
 });
 
+// Test: steps mutation: flipping any pinned fact in a copy of the list is caught
 test('steps mutation: flipping any pinned fact in a copy of the list is caught', function ()
 {
     $real = g2mlStepsTest_manifest();
@@ -1034,6 +1124,7 @@ test('steps mutation: flipping any pinned fact in a copy of the list is caught',
     {
         $copy = $real; // Arrays are copied by value: the real list is untouched.
 
+        // Break each pin in turn on a copy of the list.
         foreach ($copy['steps'] as $index => $entry)
         {
             if ($entry['file'] !== $pin[0])
@@ -1059,10 +1150,12 @@ test('steps mutation: flipping any pinned fact in a copy of the list is caught',
             }
         }
 
+        // Breaking the pin must be noticed.
         assert_true(count(g2mlStepsTest_allProblems($copy, array($pin[0]))) > 0, 'Breaking this pin went unnoticed: ' . $pin[3]);
     }
 });
 
+// Test: steps mutation: dropping a needed probe, a table from "touches", or claiming a step applies itself is caught
 test('steps mutation: dropping a needed probe, a table from "touches", or claiming a step applies itself is caught', function ()
 {
     $real = g2mlStepsTest_manifest();
@@ -1077,10 +1170,12 @@ test('steps mutation: dropping a needed probe, a table from "touches", or claimi
         array('migrations/009_cuercode_qr_integration.sql', 'sharedSafe', true),
     );
 
+    // Change one field of one entry in a copy of the list for each case.
     foreach ($cases as $case)
     {
         $copy = $real;
 
+        // Make the change on the matching entry.
         foreach ($copy['steps'] as $index => $entry)
         {
             if ($entry['file'] === $case[0])
@@ -1100,10 +1195,12 @@ test('steps mutation: dropping a needed probe, a table from "touches", or claimi
             }
         }
 
+        // The change must be noticed.
         assert_true(count(g2mlStepsTest_allProblems($copy, array($case[0]))) > 0, $case[0] . ': changing "' . $case[1] . '" went unnoticed.');
     }
 });
 
+// Test: steps probes: every step that is not safe to repeat, or that changes or removes existing data, has a probe
 test('steps probes: every step that is not safe to repeat, or that changes or removes existing data, has a probe', function ()
 {
     foreach (g2mlStepsTest_manifest()['steps'] as $entry)
@@ -1113,6 +1210,7 @@ test('steps probes: every step that is not safe to repeat, or that changes or re
             assert_true($entry['probe'] !== null, $entry['file'] . ' is not safe to repeat or changes existing data, so the wizard must be able to tell whether it has run.');
         }
 
+        // A step that has no probe must say why.
         if ($entry['probe'] === null)
         {
             assert_true(trim($entry['probeBecause']) !== '', $entry['file'] . ' has no probe and must say why.');
@@ -1120,10 +1218,12 @@ test('steps probes: every step that is not safe to repeat, or that changes or re
     }
 });
 
+// Test: steps probes: every name and value a probe looks for is written in its own file
 test('steps probes: every name and value a probe looks for is written in its own file', function ()
 {
     $root = g2ml_stepsSqlRoot();
 
+    // Look at each step that has a probe.
     foreach (g2mlStepsTest_manifest()['steps'] as $entry)
     {
         if ($entry['probe'] === null)
@@ -1157,6 +1257,7 @@ test('steps probes: every name and value a probe looks for is written in its own
                 {
                     assert_true(stripos($text, (string) $column) !== false, $entry['file'] . ': the probe names the column ' . $column . ', which the file never mentions.');
 
+                    // Each column and each text value the probe names must be written in the file.
                     if (is_string($value))
                     {
                         assert_true(strpos($text, "'" . str_replace("'", "''", $value) . "'") !== false, $entry['file'] . ': the probe looks for a value the file never writes: ' . substr($value, 0, 60));
@@ -1167,14 +1268,17 @@ test('steps probes: every name and value a probe looks for is written in its own
     }
 });
 
+// Test: steps probes: every table in "touches" is written in its own file
 test('steps probes: every table in "touches" is written in its own file', function ()
 {
     $root = g2ml_stepsSqlRoot();
 
+    // Read each file as written.
     foreach (g2mlStepsTest_manifest()['steps'] as $entry)
     {
         $text = (string) file_get_contents($root . '/' . $entry['file']);
 
+        // Each table listed must be written in the file.
         foreach ($entry['touches'] as $table)
         {
             assert_true(stripos($text, $table) !== false, $entry['file'] . ' lists ' . $table . ' in "touches" but never mentions it.');
@@ -1182,6 +1286,7 @@ test('steps probes: every table in "touches" is written in its own file', functi
     }
 });
 
+// Test: steps validate: a probe may use only the fixed read-only checks, with plain names
 test('steps validate: a probe may use only the fixed read-only checks, with plain names', function ()
 {
     $good = array(
@@ -1198,6 +1303,7 @@ test('steps validate: a probe may use only the fixed read-only checks, with plai
     assert_same(array(), g2ml_stepsProbeProblems($good, 'X'));
     assert_same(array(), g2ml_stepsProbeProblems(null, 'X'));
 
+    // Probes that are wrong in the ways listed must each be reported with the expected words.
     $bad = array(
         array('SELECT 1 FROM tblA', 'list of one or more checks'),
         array(array(), 'list of one or more checks'),
@@ -1227,6 +1333,7 @@ test('steps validate: a probe may use only the fixed read-only checks, with plai
         array(array(array('check' => 'noRow', 'table' => 'tblA')), 'has no "where"'),
     );
 
+    // Each wrong probe must be reported with the words expected for it.
     foreach ($bad as $case)
     {
         assert_contains($case[1], implode(' | ', g2ml_stepsProbeProblems($case[0], 'X')));
@@ -1234,6 +1341,7 @@ test('steps validate: a probe may use only the fixed read-only checks, with plai
 });
 
 
+// Test: steps probes: migration 019 is applied only when the settings key covers the new column
 test('steps probes: migration 019 is applied only when the settings key covers the new column', function ()
 {
     $entry = g2mlStepsTest_byFile()['migrations/019_settings_scope_dedupe.sql'];
@@ -1244,12 +1352,14 @@ test('steps probes: migration 019 is applied only when the settings key covers t
         // The key keeps its name before and after the file, so a plain index check proves nothing.
         assert_false($check['check'] === 'index' && $check['index'] === 'UQ_setting_scope', 'a plain index check on UQ_setting_scope is true before the step ran');
 
+        // Look for a check that reads the inside of the key rather than only its name.
         if ($check['check'] === 'indexColumn' && $check['table'] === 'tblSettings' && $check['index'] === 'UQ_setting_scope' && $check['column'] === 'settingScopeRefKey')
         {
             $found = true;
         }
     }
 
+    // The probe must look inside the key for the scope column.
     assert_true($found, 'the probe must look inside the key for settingScopeRefKey');
 });
 
@@ -1263,29 +1373,35 @@ test('steps probes: migration 010 is applied only when the invitation key covers
         // The key keeps its name before and after the file, so a plain index check finds the OLD key on an older database.
         assert_false($check['check'] === 'index' && $check['index'] === 'UQ_org_email_pending', 'a plain index check on UQ_org_email_pending is true before the step ran');
 
+        // Look for a check that reads the inside of the key rather than only its name.
         if ($check['check'] === 'indexColumn' && $check['table'] === 'tblOrgInvitations' && $check['index'] === 'UQ_org_email_pending' && $check['column'] === 'pendingKey')
         {
             $found = true;
         }
     }
 
+    // The probe must look inside the key for the pending column.
     assert_true($found, 'the probe must look inside the key for pendingKey');
 });
 
+// Test: steps probes: seed 010 has no check, so an older database always gets every word it added later (found by W10)
 test('steps probes: seed 010 has no check, so an older database always gets every word it added later (found by W10)', function ()
 {
     $entry = g2mlStepsTest_byFile()['seeds/010_phase6_translations.sql'];
 
+    // This seed has no probe and says why; it must be safe to run again and must never change a word already there.
     assert_same(null, $entry['probe'], 'words were added to this file in place, so no single word proves the rest are there');
     assert_true($entry['rerunnable'], 'running it again must be safe');
     assert_same('untouched', $entry['existingData'], 'it must never change a word that is there');
     assert_contains('W10', $entry['probeBecause']);
 });
 
+// Test: steps probes: seed 095 has no check, so an older database always gets the words added to it later (W10 review)
 test('steps probes: seed 095 has no check, so an older database always gets the words added to it later (W10 review)', function ()
 {
     $entry = g2mlStepsTest_byFile()['seeds/095_breach_key_pause_translations.sql'];
 
+    // This seed also has no probe and says why; it must be safe to run again and must never change a word already there.
     assert_same(null, $entry['probe'], 'words were added to this file in place, so the first word proves nothing about the later ones');
     assert_true($entry['rerunnable'], 'running it again must be safe');
     assert_same('untouched', $entry['existingData'], 'it must never change a word that is there');
@@ -1310,6 +1426,7 @@ test('steps probes: seed 092 counts as run only when a word from its in-place ch
     assert_true(in_array('timed_jobs.webcron_step6', $keys, true), 'the first version\'s word is still checked');
 });
 
+// Test: steps probes: the question for an indexColumn check is read-only, uses plain names, and refuses anything else
 test('steps probes: the question for an indexColumn check is read-only, uses plain names, and refuses anything else', function ()
 {
     $query = g2ml_stepsIndexColumnQuery(array('check' => 'indexColumn', 'table' => 'tblSettings', 'index' => 'UQ_setting_scope', 'column' => 'settingScopeRefKey'));
@@ -1320,17 +1437,20 @@ test('steps probes: the question for an indexColumn check is read-only, uses pla
     assert_same(3, substr_count($query['sql'], '?'));
     assert_same(0, preg_match('/\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b/i', $query['sql']));
 
+    // A request with a missing, oddly spelled or wrong-typed name must give no query at all.
     assert_same(null, g2ml_stepsIndexColumnQuery(array('table' => 'tblSettings', 'index' => 'UQ')));
     assert_same(null, g2ml_stepsIndexColumnQuery(array('table' => 'tbl Settings', 'index' => 'UQ', 'column' => 'c')));
     assert_same(null, g2ml_stepsIndexColumnQuery(array('table' => 'tblSettings', 'index' => 'UQ', 'column' => 'c`')));
     assert_same(null, g2ml_stepsIndexColumnQuery(array('table' => 'tblSettings', 'index' => 5, 'column' => 'c')));
 });
 
+// Test: steps probes: migration 013 cannot look finished when its last statement has not run
 test('steps probes: migration 013 cannot look finished when its last statement has not run', function ()
 {
     $entry = g2mlStepsTest_byFile()['migrations/013_short_domain_verification.sql'];
     $seen  = array();
 
+    // Collect the status each check for an active short domain looks for.
     foreach ($entry['probe'] as $check)
     {
         if ($check['check'] === 'noRow' && $check['table'] === 'tblOrgShortDomains')
@@ -1340,16 +1460,19 @@ test('steps probes: migration 013 cannot look finished when its last statement h
         }
     }
 
+    // The checks must cover exactly the failed and pending statuses, and the step must not be rerunnable.
     sort($seen);
     assert_same(array('failed', 'pending'), $seen, 'a probe for "no active domain is pending or failed"');
     assert_false($entry['rerunnable'], 'Run again later, the same UPDATE would verify domains with no DNS proof');
     assert_contains('ledger', $entry['probeBecause']);
 });
 
+// Test: steps order: a file named in "after" means its first run, and no mode's order loops
 test('steps order: a file named in "after" means its first run, and no mode\'s order loops', function ()
 {
     $manifest = g2mlStepsTest_manifest();
 
+    // In every mode, no file's "after" list may loop back on itself.
     foreach (g2ml_stepsModes() as $mode)
     {
         $answer = g2ml_stepsForMode($manifest, $mode);
@@ -1361,6 +1484,7 @@ test('steps order: a file named in "after" means its first run, and no mode\'s o
     $first  = -1;
     $second = -1;
 
+    // Find where the first and second run of file 044 sit in the upgrade list.
     foreach ($steps as $index => $step)
     {
         if ($step['file'] === 'migrations/044_shared_g2my_codes.sql')
@@ -1374,6 +1498,7 @@ test('steps order: a file named in "after" means its first run, and no mode\'s o
                 $second = $index;
                 assert_true(in_array('migrations/044_shared_g2my_codes.sql', $step['after'], true), 'the second run comes after the first');
 
+                // Each file the second run names must come earlier in the list.
                 foreach ($step['after'] as $before)
                 {
                     foreach ($steps as $position => $other)
@@ -1388,6 +1513,7 @@ test('steps order: a file named in "after" means its first run, and no mode\'s o
         }
     }
 
+    // Both runs must be in the list, the first before the second.
     assert_true($first >= 0 && $second > $first, 'both runs of 044 are in the upgrade list, the first before the second');
 
     // No other step may name the second run: an "after" list holds file names, and a second run's identity is not one.
@@ -1399,11 +1525,13 @@ test('steps order: a file named in "after" means its first run, and no mode\'s o
         }
     }
 
+    // Check that a list naming the second run's step by its own name is rejected.
     $withSecondRunName = $manifest;
     $withSecondRunName['steps'][0]['after'] = array('migration:044_shared_g2my_codes:again-after-code');
     assert_contains('not in the list', implode(' | ', g2ml_stepsValidate($withSecondRunName, g2ml_stepsSqlRoot())));
 });
 
+// Test: steps order: a circle in the "after" lists is found, and a second run is not a circle
 test('steps order: a circle in the "after" lists is found, and a second run is not a circle', function ()
 {
     $make = function (string $id, string $file, array $after): array
@@ -1411,6 +1539,7 @@ test('steps order: a circle in the "after" lists is found, and a second run is n
         return array('stepID' => $id, 'file' => $file, 'after' => $after);
     };
 
+    // Build three files that each wait for another, round in a circle, and the loop must be found.
     $loop = array(
         $make('a', 'a.sql', array('c.sql')),
         $make('b', 'b.sql', array('a.sql')),
@@ -1418,6 +1547,7 @@ test('steps order: a circle in the "after" lists is found, and a second run is n
     );
     assert_contains('->', g2ml_stepsAfterCycle($loop));
 
+    // A file that waits for itself must be found too.
     $self = array($make('a', 'a.sql', array('a.sql')));
     assert_contains('a -> a', g2ml_stepsAfterCycle($self));
 
@@ -1431,6 +1561,7 @@ test('steps order: a circle in the "after" lists is found, and a second run is n
     assert_same('', g2ml_stepsAfterCycle(array()));
 });
 
+// Test: steps validate: probes are required where a step cannot simply run again, and "touches" must be plain names
 test('steps validate: probes are required where a step cannot simply run again, and "touches" must be plain names', function ()
 {
     $root  = g2mlStepsTest_tree(array('migrations/011_a.sql'));
@@ -1445,6 +1576,7 @@ test('steps validate: probes are required where a step cannot simply run again, 
         array(array('touches' => 'tblA'), 'list for "touches"'),
     );
 
+    // Check each entry on its own, beside a sound list.
     foreach ($cases as $case)
     {
         $entry  = g2mlStepsTest_entry('migrations/011_a.sql', 'migration', $case[0]);
@@ -1456,9 +1588,11 @@ test('steps validate: probes are required where a step cannot simply run again, 
     $entry = g2mlStepsTest_entry('migrations/011_a.sql', 'migration', array('rerunnable' => false, 'existingData' => 'changes', 'probe' => array(array('check' => 'column', 'table' => 'tblA', 'column' => 'b')), 'probeBecause' => ''));
     assert_same(array(), g2ml_stepsValidate(array('manifestVersion' => 1, 'steps' => array($entry)), $root));
 
+    // Remove the invented files.
     g2mlStepsTest_removeTree($root);
 });
 
+// Test: steps validate: a step may apply itself only when it only adds, is an upgrade step, and needs no pause or second run
 test('steps validate: a step may apply itself only when it only adds, is an upgrade step, and needs no pause or second run', function ()
 {
     $root = g2mlStepsTest_tree(array('migrations/011_a.sql', 'seeds/001_a.sql', 'schema/010_a.sql'));
@@ -1472,6 +1606,7 @@ test('steps validate: a step may apply itself only when it only adds, is an upgr
         array('migrations/011_a.sql', 'migration', array('automaticallyApplicable' => 'yes'), 'true or false for "automaticallyApplicable"'),
     );
 
+    // Build a sound list for each case, with the one entry changed.
     foreach ($cases as $case)
     {
         $steps = array(
@@ -1480,6 +1615,7 @@ test('steps validate: a step may apply itself only when it only adds, is an upgr
             g2mlStepsTest_entry('migrations/011_a.sql', 'migration'),
         );
 
+        // Replace the entry named by the case.
         foreach ($steps as $index => $entry)
         {
             if ($entry['file'] === $case[0])
@@ -1488,30 +1624,38 @@ test('steps validate: a step may apply itself only when it only adds, is an upgr
             }
         }
 
+        // The complaint must be the one expected for the case.
         assert_contains($case[3], implode(' | ', g2ml_stepsValidate(array('manifestVersion' => 1, 'steps' => $steps), $root)));
     }
 
+    // Remove the invented files.
     g2mlStepsTest_removeTree($root);
 });
 
+// Test: steps check: a step that applies itself may write only to new tables it creates and to new wording
 test('steps check: a step that applies itself may write only to new tables it creates and to new wording', function ()
 {
     $entry = g2mlStepsTest_entry('seeds/001_a.sql', 'seed', array('automaticallyApplicable' => true, 'sharedSafe' => true, 'touches' => array('tblSettings', 'tblTranslations', 'tblNew')));
 
+    // Writing to an existing table other than the wording table must be refused.
     $settings = g2mlStepsTest_scanText("INSERT IGNORE INTO `tblSettings` (`settingID`) VALUES ('a.b');\n");
     assert_contains('writes to tblSettings, an existing table other than the wording table', implode(' | ', g2ml_stepsCheckEntryAgainstScan($entry, $settings)));
 
+    // Writing to the wording table must be allowed.
     $words = g2mlStepsTest_scanText("INSERT IGNORE INTO `tblTranslations` (`localeCode`, `translationKey`) VALUES ('en-GB', 'a.b');\n");
     assert_same(array(), g2ml_stepsCheckEntryAgainstScan($entry, $words));
 
+    // Writing to a table the file creates itself must be allowed.
     $own = g2mlStepsTest_scanText("CREATE TABLE IF NOT EXISTS `tblNew` (`a` INT);\nINSERT IGNORE INTO `tblNew` (`a`) VALUES (1);\n");
     assert_same(array(), g2ml_stepsCheckEntryAgainstScan($entry, $own));
 });
 
+// Test: steps check: every step that applies itself in the real list writes only new wording or its own new tables
 test('steps check: every step that applies itself in the real list writes only new wording or its own new tables', function ()
 {
     $count = 0;
 
+    // Look at the steps that apply themselves.
     foreach (g2mlStepsTest_manifest()['steps'] as $entry)
     {
         if ($entry['automaticallyApplicable'] !== true)
@@ -1519,15 +1663,18 @@ test('steps check: every step that applies itself in the real list writes only n
             continue;
         }
 
+        // Count the step, and it must be safe on a shared database, leave existing data alone and write only to new wording or its own new tables.
         $count = $count + 1;
         assert_true($entry['sharedSafe'], $entry['file']);
         assert_same('untouched', $entry['existingData'], $entry['file']);
         assert_same(array(), g2ml_stepsCheckEntryAgainstScan($entry, g2ml_stepsScanFile(g2ml_stepsSqlRoot() . '/' . $entry['file'])), $entry['file']);
     }
 
+    // Some steps must apply themselves.
     assert_true($count > 0, 'Some wording seeds should be able to apply themselves.');
 });
 
+// Test: steps scan: the tables a file writes to are found, and the tables it only reads are not
 test('steps scan: the tables a file writes to are found, and the tables it only reads are not', function ()
 {
     $sql = "CREATE TABLE IF NOT EXISTS `db`.`tblNew` (`a` INT);\n"
@@ -1548,6 +1695,7 @@ test('steps scan: the tables a file writes to are found, and the tables it only 
     $scan = g2mlStepsTest_scanText($sql);
     assert_true($scan['ok']);
 
+    // Sort the changed tables, ignoring capitals, so they can be compared.
     $changed = $scan['tablesChanged'];
     sort($changed, SORT_STRING | SORT_FLAG_CASE);
 
@@ -1557,6 +1705,7 @@ test('steps scan: the tables a file writes to are found, and the tables it only 
     assert_same(array('tblNew'), $scan['tablesCreated']);
 });
 
+// Test: steps modes: an upgrade runs 044 a second time, after the code and the procedures, as its own step
 test('steps modes: an upgrade runs 044 a second time, after the code and the procedures, as its own step', function ()
 {
     $manifest = g2mlStepsTest_manifest();
@@ -1566,6 +1715,7 @@ test('steps modes: an upgrade runs 044 a second time, after the code and the pro
     $lastProc = -1;
     $firstSeed = -1;
 
+    // Find where the first and second run of file 044, the last procedure and the first seed sit.
     foreach ($steps as $index => $step)
     {
         if ($step['file'] === 'migrations/044_shared_g2my_codes.sql' && $step['run'] === 1)
@@ -1574,6 +1724,7 @@ test('steps modes: an upgrade runs 044 a second time, after the code and the pro
             assert_same('before-code', $step['phase']);
         }
 
+        // The second run must be file 044 again, after the code, listed after 044 and both procedures.
         if ($step['run'] === 2)
         {
             assert_same('migrations/044_shared_g2my_codes.sql', $step['file'], 'Only 044 runs a second time.');
@@ -1585,17 +1736,20 @@ test('steps modes: an upgrade runs 044 a second time, after the code and the pro
             assert_true(in_array('procedures/sp_generateShortCode.sql', $step['after'], true));
         }
 
+        // Remember the last procedure.
         if ($step['kind'] === 'procedure')
         {
             $lastProc = $index;
         }
 
+        // Remember the first seed.
         if ($step['kind'] === 'seed' && $firstSeed === -1)
         {
             $firstSeed = $index;
         }
     }
 
+    // The second run must come after the procedures and before the seeds.
     assert_true($first >= 0 && $second > $first, '044 must be in the upgrade list twice.');
     assert_true($second > $lastProc, 'The second run comes after the procedures are re-imported.');
     assert_true($second < $firstSeed, 'The second run comes before the seeds.');
@@ -1609,15 +1763,18 @@ test('steps modes: an upgrade runs 044 a second time, after the code and the pro
     }
 });
 
+// Test: steps modes: a second run needs a rerunnable migration, and a shared-safe one also runs again on a test copy
 test('steps modes: a second run needs a rerunnable migration, and a shared-safe one also runs again on a test copy', function ()
 {
     $root = g2mlStepsTest_tree(array('procedures/sp_a.sql', 'migrations/011_a.sql', 'seeds/001_a.sql'));
 
+    // A migration that is not rerunnable, and a seed, must be refused as a second run.
     $bad = g2mlStepsTest_entry('migrations/011_a.sql', 'migration', array('rerunAfterCode' => true, 'rerunnable' => false, 'probe' => array(array('check' => 'table', 'table' => 'tblA'))));
     assert_contains('must be a migration marked rerunnable', implode(' | ', g2ml_stepsValidateEntry($bad, 'X')));
     $seed = g2mlStepsTest_entry('seeds/001_a.sql', 'seed', array('rerunAfterCode' => true));
     assert_contains('must be a migration marked rerunnable', implode(' | ', g2ml_stepsValidateEntry($seed, 'X')));
 
+    // A list with a rerunnable migration as a second run must pass.
     $manifest = array('manifestVersion' => 1, 'steps' => array(
         g2mlStepsTest_entry('procedures/sp_a.sql', 'procedure', array('after' => array('migrations/011_a.sql'))),
         g2mlStepsTest_entry('seeds/001_a.sql', 'seed', array('sharedSafe' => true)),
@@ -1625,31 +1782,40 @@ test('steps modes: a second run needs a rerunnable migration, and a shared-safe 
     ));
     assert_same(array(), g2ml_stepsValidate($manifest, $root));
 
+    // Collect the order of the upgrade steps.
     $order = array();
 
+    // Collect each step's file and run number.
     foreach (g2ml_stepsForMode($manifest, 'upgrade', $root)['steps'] as $step)
     {
         $order[] = $step['file'] . '#' . $step['run'];
     }
 
+    // The second run of the migration must come after the procedure.
     assert_same(array('migrations/011_a.sql#1', 'procedures/sp_a.sql#1', 'migrations/011_a.sql#2', 'seeds/001_a.sql#1'), $order);
 
+    // Collect the order of the test copy steps.
     $order = array();
 
+    // Collect each step's file and run number.
     foreach (g2ml_stepsForMode($manifest, 'test-copy', $root)['steps'] as $step)
     {
         $order[] = $step['file'] . '#' . $step['run'];
     }
 
+    // On a test copy the migration still runs twice, but the procedure does not run.
     assert_same(array('migrations/011_a.sql#1', 'migrations/011_a.sql#2', 'seeds/001_a.sql#1'), $order);
 
+    // Remove the invented files.
     g2mlStepsTest_removeTree($root);
 });
 
+// Test: steps manifest: the ledger files of W3 are listed, and their notes say the engine makes the tables first
 test('steps manifest: the ledger files of W3 are listed, and their notes say the engine makes the tables first', function ()
 {
     $byFile = g2mlStepsTest_byFile();
 
+    // Check each ledger file.
     foreach (array('schema/060_upgrade_ledger.sql', 'migrations/060_upgrade_ledger.sql') as $file)
     {
         assert_true(isset($byFile[$file]), $file . ' must be listed.');
@@ -1659,6 +1825,7 @@ test('steps manifest: the ledger files of W3 are listed, and their notes say the
         assert_same(array('tblUpgradeLedger', 'tblUpgradeRuns'), $byFile[$file]['touches'], $file);
     }
 
+    // The undo file must not be listed as a step.
     assert_false(isset($byFile['migrations_undo/060_upgrade_ledger.sql']), 'The undo file is not a step.');
 });
 

@@ -69,62 +69,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlEnvHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the local machine when no database host is given.
     if ($g2mlEnvHost === false || $g2mlEnvHost === '')
     {
         $g2mlEnvHost = '127.0.0.1';
     }
 
+    // Tell the application the database host.
     define('DB_HOST', $g2mlEnvHost);
 }
 
+// Take the database port from the environment when the application has none yet.
 if (!defined('DB_PORT'))
 {
     $g2mlEnvPort = getenv('G2ML_TEST_DB_PORT');
 
+    // Use the standard MySQL port when none is given.
     if ($g2mlEnvPort === false || $g2mlEnvPort === '')
     {
         $g2mlEnvPort = '3306';
     }
 
+    // Tell the application the database port.
     define('DB_PORT', (int) $g2mlEnvPort);
 }
 
+// Take the database user from the environment when the application has none yet.
 if (!defined('DB_USER'))
 {
     $g2mlEnvUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use the administrator account when none is given.
     if ($g2mlEnvUser === false || $g2mlEnvUser === '')
     {
         $g2mlEnvUser = 'root';
     }
 
+    // Tell the application the database user.
     define('DB_USER', $g2mlEnvUser);
 }
 
+// Take the database password from the environment when the application has none yet.
 if (!defined('DB_PASS'))
 {
     $g2mlEnvPass = getenv('G2ML_TEST_DB_PASS');
 
+    // An unset password means an empty password.
     if ($g2mlEnvPass === false)
     {
         $g2mlEnvPass = '';
     }
 
+    // Tell the application the database password.
     define('DB_PASS', $g2mlEnvPass);
 }
 
+// Take the database name from the environment when the application has none yet.
 if (!defined('DB_NAME'))
 {
     $g2mlEnvName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the project's usual development database name when none is given.
     if ($g2mlEnvName === false || $g2mlEnvName === '')
     {
         $g2mlEnvName = 'mwtools_Go2MyLink';
     }
 
+    // Tell the application the database name.
     define('DB_NAME', $g2mlEnvName);
 }
 
+// Use the four-byte Unicode character set when the application has none yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -154,6 +169,7 @@ function g2ml_alias_test_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop with the database's message when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -171,11 +187,13 @@ function g2ml_alias_test_count(mysqli $db, string $shortCode): int
 {
     $statement = mysqli_prepare($db, 'SELECT COUNT(*) AS cnt FROM `tblShortURLs` WHERE `shortCode` = ?');
 
+    // Stop with the database's message when the statement could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare COUNT failed: ' . mysqli_error($db));
     }
 
+    // Bind the values, run the statement and close it.
     mysqli_stmt_bind_param($statement, 's', $shortCode);
     mysqli_stmt_execute($statement);
     $result = mysqli_stmt_get_result($statement);
@@ -197,11 +215,13 @@ function g2ml_alias_test_delete(mysqli $db, string $shortCode): void
 {
     $statement = mysqli_prepare($db, 'DELETE FROM `tblShortURLs` WHERE `shortCode` = ?');
 
+    // Stop with the database's message when the statement could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare DELETE failed: ' . mysqli_error($db));
     }
 
+    // Bind the values, run the statement and close it.
     mysqli_stmt_bind_param($statement, 's', $shortCode);
     mysqli_stmt_execute($statement);
     mysqli_stmt_close($statement);
@@ -219,6 +239,7 @@ g2ml_alias_test_exec(
     . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
 );
 
+// Make sure the default organisation exists, with its fallback address.
 g2ml_alias_test_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -226,6 +247,7 @@ g2ml_alias_test_exec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
 
+// Make sure the default organisation has the short-link domain.
 g2ml_alias_test_exec(
     $db,
     "INSERT INTO `tblOrgShortDomains` (`orgHandle`, `shortDomain`, `isDefault`, `isActive`) "
@@ -244,16 +266,19 @@ test('FG-001 create: a valid free custom alias produces that exact short code', 
 {
     g2ml_alias_test_delete($db, 'fg001free');
 
+    // Create a short link with a free, valid custom alias.
     $result = createShortURL('https://example.com/fg001-free', [
         'userUID'    => null,
         'orgHandle'  => '[default]',
         'customCode' => 'fg001free',
     ]);
 
+    // The link must be created with exactly the alias asked for, and one row must exist.
     assert_true($result['success'], 'A free, valid alias should create successfully');
     assert_same('fg001free', $result['shortCode'], 'The created short code must equal the requested alias verbatim');
     assert_same(1, g2ml_alias_test_count($db, 'fg001free'), 'Exactly one row should exist for the alias');
 
+    // Remove the test's row.
     g2ml_alias_test_delete($db, 'fg001free');
 });
 
@@ -271,9 +296,11 @@ test('FG-001 create: a duplicate custom alias is rejected with no second row and
         'customCode' => 'fg001dup',
     ]);
 
+    // The first create of the alias must succeed with one row.
     assert_true($first['success'], 'The first create of the alias should succeed');
     assert_same(1, g2ml_alias_test_count($db, 'fg001dup'), 'One row should exist after the first create');
 
+    // Count the rows before the duplicate.
     $rowsBefore = g2ml_alias_test_count($db, 'fg001dup');
 
     // Second create with the SAME alias must be rejected.
@@ -283,11 +310,13 @@ test('FG-001 create: a duplicate custom alias is rejected with no second row and
         'customCode' => 'fg001dup',
     ]);
 
+    // The duplicate must be refused with an error saying the alias is taken, and no row must be added.
     assert_false($second['success'], 'A duplicate alias must not create a second row');
     assert_same(null, $second['shortCode'], 'A rejected duplicate returns no short code (no random fallback)');
     assert_contains('already taken', $second['error'], 'The error must clearly state the alias is already taken');
     assert_same($rowsBefore, g2ml_alias_test_count($db, 'fg001dup'), 'The row count must be unchanged after the rejected duplicate');
 
+    // Remove the test's row.
     g2ml_alias_test_delete($db, 'fg001dup');
 });
 
@@ -298,12 +327,14 @@ test('FG-001 create: a reserved-word alias is rejected and writes no row', funct
 {
     $before = g2ml_alias_test_count($db, 'admin');
 
+    // Try to create a link with a reserved alias.
     $result = createShortURL('https://example.com/fg001-reserved', [
         'userUID'    => null,
         'orgHandle'  => '[default]',
         'customCode' => 'admin',
     ]);
 
+    // It must be refused, with no code returned and no row written.
     assert_false($result['success'], 'A reserved alias must be rejected');
     assert_same(null, $result['shortCode'], 'A rejected reserved alias returns no short code');
     assert_same($before, g2ml_alias_test_count($db, 'admin'), 'No row should be written for a reserved alias');
@@ -319,12 +350,14 @@ test('FG-001 create: a malformed alias is rejected and writes no row', function 
     $badAlias = 'a b';
     $before   = g2ml_alias_test_count($db, $badAlias);
 
+    // Try to create a link with a malformed alias.
     $result = createShortURL('https://example.com/fg001-bad', [
         'userUID'    => null,
         'orgHandle'  => '[default]',
         'customCode' => $badAlias,
     ]);
 
+    // It must be refused, with no code returned and no row written.
     assert_false($result['success'], 'A malformed alias must be rejected');
     assert_same(null, $result['shortCode'], 'A rejected malformed alias returns no short code');
     assert_same($before, g2ml_alias_test_count($db, $badAlias), 'No row should be written for a malformed alias');
@@ -340,10 +373,12 @@ test('FG-001 create: without a custom alias a random short code is generated', f
         'orgHandle' => '[default]',
     ]);
 
+    // A create without an alias must succeed with a random code and exactly one row.
     assert_true($result['success'], 'A create without an alias should succeed');
     assert_true(is_string($result['shortCode']) && $result['shortCode'] !== '', 'A random short code should be returned');
     assert_same(1, g2ml_alias_test_count($db, $result['shortCode']), 'The generated random code should have exactly one row');
 
+    // Remove the test's row.
     if (is_string($result['shortCode']))
     {
         g2ml_alias_test_delete($db, $result['shortCode']);
@@ -363,9 +398,11 @@ test('FG-001 create: an empty customCode behaves exactly like omitting it (rando
         'customCode' => '',
     ]);
 
+    // An empty alias must fall back to a random code.
     assert_true($result['success'], 'An empty customCode should fall through to random generation');
     assert_true(is_string($result['shortCode']) && $result['shortCode'] !== '', 'A random short code should be returned for an empty customCode');
 
+    // Remove the test's row.
     if (is_string($result['shortCode']))
     {
         g2ml_alias_test_delete($db, $result['shortCode']);

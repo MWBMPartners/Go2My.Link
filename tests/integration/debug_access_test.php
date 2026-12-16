@@ -35,6 +35,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/web/_functions/environment.php';
 
+// Do nothing when the test runner has not given a database connection.
 if (!isset($db) || !($db instanceof mysqli))
 {
     return;
@@ -56,8 +57,10 @@ function g2mlDebugTest_copy(string $from, string $to): void
             continue;
         }
 
+        // Work out the source and target of this entry.
         $source = $from . '/' . $name;
 
+        // Copy a folder with everything inside it.
         if (is_dir($source))
         {
             g2mlDebugTest_copy($source, $to . '/' . $name);
@@ -81,8 +84,10 @@ function g2mlDebugTest_remove(string $folder): void
             continue;
         }
 
+        // Work out the path of this entry.
         $path = $folder . '/' . $name;
 
+        // Remove a folder with everything inside it.
         if (is_dir($path))
         {
             g2mlDebugTest_remove($path);
@@ -93,6 +98,7 @@ function g2mlDebugTest_remove(string $folder): void
         }
     }
 
+    // Remove the folder itself.
     rmdir($folder);
 }
 
@@ -103,32 +109,40 @@ function g2mlDebugTest_credentials(string $web, string $databaseHost, string $ex
 {
     $database = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the project's usual development database when none is given.
     if ($database === false || $database === '')
     {
         $database = 'mwtools_Go2MyLink';
     }
 
+    // Read the database user.
     $user = getenv('G2ML_TEST_DB_USER');
 
+    // Use the administrator account when none is given.
     if ($user === false || $user === '')
     {
         $user = 'root';
     }
 
+    // Read the database password.
     $password = getenv('G2ML_TEST_DB_PASS');
 
+    // An unset password means an empty password.
     if ($password === false)
     {
         $password = '';
     }
 
+    // Read the database port.
     $port = getenv('G2ML_TEST_DB_PORT');
 
+    // Use the standard MySQL port when none is given.
     if ($port === false || $port === '')
     {
         $port = '3306';
     }
 
+    // The database settings for the copy of the site.
     $constants = array(
         'DB_HOST'                  => $databaseHost,
         'DB_PORT'                  => (int) $port,
@@ -140,15 +154,19 @@ function g2mlDebugTest_credentials(string $web, string $databaseHost, string $ex
         'ENCRYPTION_KEY_SECONDARY' => str_repeat('9f8e7d6c', 8),
     );
 
+    // Start the credentials file.
     $file = "<?php\n";
 
+    // Write each setting as a define.
     foreach ($constants as $name => $value)
     {
         $file .= 'define(' . var_export($name, true) . ', ' . var_export($value, true) . ");\n";
     }
 
+    // Add any extra lines the caller wants.
     $file .= $extra;
 
+    // Write the credentials into each component that has a folder for them.
     foreach (array('Go2My.Link', 'G2My.Link', 'Lnks.page') as $component)
     {
         if (!is_dir($web . '/' . $component . '/.auth'))
@@ -156,9 +174,11 @@ function g2mlDebugTest_credentials(string $web, string $databaseHost, string $ex
             mkdir($web . '/' . $component . '/.auth', 0700);
         }
 
+        // Write them into the component's own folder.
         file_put_contents($web . '/' . $component . '/.auth/auth_creds.php', $file);
     }
 
+    // Write them into the shared folder too.
     file_put_contents($web . '/_auth_keys/auth_creds.php', $file);
 }
 
@@ -172,6 +192,7 @@ function g2mlDebugTest_site(): array
 {
     static $site = null;
 
+    // Reuse the site already made for this run.
     if ($site !== null)
     {
         return $site;
@@ -183,16 +204,20 @@ function g2mlDebugTest_site(): array
     // (D-093, #337), so a session written here is the one a page reads.
     $sessions = $web . '/_sessions';
 
+    // Copy the site into the temporary folder and make its session folder.
     g2mlDebugTest_copy(dirname(__DIR__, 2) . '/web', $web);
     mkdir($sessions, 0700);
 
+    // Read the database host.
     $databaseHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the local machine when no database host is given.
     if ($databaseHost === false || $databaseHost === '')
     {
         $databaseHost = '127.0.0.1';
     }
 
+    // Write the database settings into the copy.
     g2mlDebugTest_credentials($web, $databaseHost);
 
     // Deliberately broken pages, only ever in this temporary copy.
@@ -202,12 +227,14 @@ function g2mlDebugTest_site(): array
         'zzwarn'  => "<?php\necho 'PAGE-BODY-319';\ntrigger_error('SECRET-DETAIL-319', E_USER_WARNING);\n",
     );
 
+    // Add each deliberately broken page.
     foreach ($broken as $name => $code)
     {
         mkdir($web . '/Go2My.Link/public_html/pages/' . $name);
         file_put_contents($web . '/Go2My.Link/public_html/pages/' . $name . '/index.php', $code);
     }
 
+    // The web roots to start a server for.
     $roots = array(
         'main'  => $web . '/Go2My.Link/public_html',
         'admin' => $web . '/Go2My.Link/_admin/public_html',
@@ -215,9 +242,11 @@ function g2mlDebugTest_site(): array
         'links' => $web . '/Lnks.page/public_html',
     );
 
+    // Start with no ports and no processes.
     $ports     = array();
     $processes = array();
 
+    // Start a PHP web server for each root, on a free port.
     foreach ($roots as $name => $root)
     {
         $probe = stream_socket_server('tcp://127.0.0.1:0');
@@ -245,26 +274,32 @@ function g2mlDebugTest_site(): array
             $pipes
         );
 
+        // Wait up to five seconds for the server to answer.
         $tries = 0;
 
+        // Keep trying until the server answers or the tries run out.
         while ($tries < 100)
         {
             $connection = @fsockopen('127.0.0.1', $port);
 
+            // When it answers, stop waiting.
             if ($connection !== false)
             {
                 fclose($connection);
                 break;
             }
 
+            // Wait a little before trying again.
             usleep(50000);
             $tries++;
         }
 
+        // Remember the port and the process.
         $ports[$name] = $port;
         $processes[]  = $process;
     }
 
+    // Stop the servers and remove the copy when the tests end.
     register_shutdown_function(function () use ($processes, $base): void
     {
         foreach ($processes as $process)
@@ -273,9 +308,11 @@ function g2mlDebugTest_site(): array
             proc_close($process);
         }
 
+        // Remove the copy.
         g2mlDebugTest_remove($base);
     });
 
+    // Give back the site details.
     $site = array('web' => $web, 'sessions' => $sessions, 'ports' => $ports);
 
     return $site;
@@ -297,6 +334,7 @@ function g2mlDebugTest_get(string $root, string $host, string $path, string $ses
         $headers .= 'Cookie: ' . g2ml_sessionCookieName(g2ml_environmentForHost($host)) . '=' . $sessionID . "\r\n";
     }
 
+    // Set up the request options.
     $context = stream_context_create(array('http' => array(
         'header'          => $headers,
         'ignore_errors'   => true,
@@ -304,13 +342,16 @@ function g2mlDebugTest_get(string $root, string $host, string $path, string $ses
         'timeout'         => 20,
     )));
 
+    // Make the request.
     $stream = fopen('http://127.0.0.1:' . $site['ports'][$root] . $path, 'r', false, $context);
 
+    // Stop with an error when there was no answer.
     if ($stream === false)
     {
         throw new RuntimeException('No answer for ' . $path);
     }
 
+    // Read the status line and the body, then close the stream.
     $meta = stream_get_meta_data($stream);
     $body = (string) stream_get_contents($stream);
     fclose($stream);
@@ -456,20 +497,24 @@ function g2mlDebugTest_signIn(mysqli $db, string $databaseRole, string $sessionR
     $marker = 'dbg319' . bin2hex(random_bytes(6));
     $email  = $marker . '@debug319.test';
 
+    // Add a test user with the role and state asked for.
     $statement = $db->prepare(
         "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `isSuspended`, `emailVerified`, `termsAcceptedAt`) "
         . "VALUES ('[default]', ?, ?, 'x', 'Debug', 'Tester', ?, ?, ?, 1, NOW())"
     );
     $statement->bind_param('sssii', $marker, $email, $databaseRole, $active, $suspended);
 
+    // Stop with the database's message when the user could not be made.
     if ($statement->execute() === false)
     {
         throw new RuntimeException('Could not create a user: ' . $statement->error);
     }
 
+    // Take the new user's number and close the statement.
     $userUID = (int) $statement->insert_id;
     $statement->close();
 
+    // Make a session token and store its hash for the user.
     $token     = bin2hex(random_bytes(32));
     $tokenHash = hash('sha256', $token);
     $statement = $db->prepare(
@@ -478,13 +523,16 @@ function g2mlDebugTest_signIn(mysqli $db, string $databaseRole, string $sessionR
     );
     $statement->bind_param('isi', $userUID, $tokenHash, $sessionActive);
 
+    // Stop with the database's message when the session could not be made.
     if ($statement->execute() === false)
     {
         throw new RuntimeException('Could not create a session: ' . $statement->error);
     }
 
+    // Close the statement.
     $statement->close();
 
+    // Remove the user when the tests end.
     register_shutdown_function(function () use ($userUID): void
     {
         $connection = g2ml_test_connect(
@@ -496,6 +544,7 @@ function g2mlDebugTest_signIn(mysqli $db, string $databaseRole, string $sessionR
             g2ml_test_env('G2ML_TEST_DB_PASS', '')
         );
 
+        // Remove the user when the connection could be made.
         if ($connection !== null)
         {
             $connection->query('DELETE FROM `tblUsers` WHERE `userUID` = ' . $userUID);
@@ -503,6 +552,7 @@ function g2mlDebugTest_signIn(mysqli $db, string $databaseRole, string $sessionR
         }
     });
 
+    // The session values the site reads.
     $values = array(
         'user_uid'              => $userUID,
         'session_token'         => $token,
@@ -513,13 +563,16 @@ function g2mlDebugTest_signIn(mysqli $db, string $databaseRole, string $sessionR
         '_g2ml_session_created' => time(),
     );
 
+    // Build the session file's text.
     $data = '';
 
+    // Add each value.
     foreach ($values as $key => $value)
     {
         $data .= $key . '|' . serialize($value);
     }
 
+    // Write the session file under the session's name.
     file_put_contents($site['sessions'] . '/sess_' . $marker, $data);
 
     // The marker is letters and digits only, so it is also a valid session ID.
@@ -533,17 +586,20 @@ function g2mlDebugTest_assertNothingLeaked(array $response, string $label, bool 
 {
     $everything = $response['body'];
 
+    // When headers are checked too, look at them as well as the page.
     if ($checkHeaders)
     {
         $everything = $response['headers'] . "\n" . $response['body'];
     }
 
+    // Nothing that only an administrator may see may appear.
     foreach (array('g2ml-debug-panel', 'SECRET-DETAIL-319', 'SECRET319', 'Stack Trace:', 'Fatal error', 'X-Powered-By', 'PHP ' . PHP_VERSION, 'FROM tblSettings', '/g2ml_debug319_') as $forbidden)
     {
         assert_true(strpos($everything, $forbidden) === false, $label . ' showed "' . $forbidden . '"');
     }
 }
 
+// Test: debug output (#319): a visitor who is not signed in sees no panel on any host
 test('debug output (#319): a visitor who is not signed in sees no panel on any host', function (): void
 {
     foreach (array('alpha.go2my.link', 'beta.go2my.link', 'localhost', 'go2my.local', 'go2my.link') as $host)
@@ -553,23 +609,27 @@ test('debug output (#319): a visitor who is not signed in sees no panel on any h
         // A test address shows the test-site gate to anyone not signed in (#357).
         $expected = '200';
 
+        // A test host answers 401 to a visitor not signed in, any other host 200.
         if (g2ml_isTestEnvironment(g2ml_environmentForHost($host)))
         {
             $expected = '401';
         }
 
+        // The answer must be a complete page with nothing leaked.
         assert_contains($expected, $response['status'], $host);
         assert_contains('</html>', $response['body'], $host);
         g2mlDebugTest_assertNothingLeaked($response, $host);
     }
 });
 
+// Test: debug output (#319): signed-in users and organisation admins see no panel
 test('debug output (#319): signed-in users and organisation admins see no panel', function () use ($db): void
 {
     foreach (array('User', 'Admin') as $role)
     {
         $sessionID = g2mlDebugTest_signIn($db, $role, $role);
 
+        // Check a test host and the live host.
         foreach (array('alpha.go2my.link', 'go2my.link') as $host)
         {
             $response = g2mlDebugTest_get('main', $host, '/index.php?route=about&debug=true', $sessionID);
@@ -577,24 +637,29 @@ test('debug output (#319): signed-in users and organisation admins see no panel'
             // On a test address someone not named for it is refused by the gate (#357).
             $expected = '200';
 
+            // The test host must refuse with 403.
             if ($host === 'alpha.go2my.link')
             {
                 $expected = '403';
             }
 
+            // The answer must be the expected one, with nothing leaked.
             assert_contains($expected, $response['status']);
             g2mlDebugTest_assertNothingLeaked($response, $role . ' on ' . $host);
         }
 
+        // The administration dashboard must leak nothing either.
         $response = g2mlDebugTest_get('admin', 'alpha.go2my.link', '/index.php?debug=true', $sessionID);
         g2mlDebugTest_assertNothingLeaked($response, $role . ' on the dashboard');
     }
 });
 
+// Test: debug output (#319): a signed-in global administrator sees the panel on test and local hosts
 test('debug output (#319): a signed-in global administrator sees the panel on test and local hosts', function () use ($db): void
 {
     $sessionID = g2mlDebugTest_signIn($db, 'GlobalAdmin', 'GlobalAdmin');
 
+    // Check each test host.
     foreach (array('alpha.go2my.link', 'beta.go2my.link', 'localhost') as $host)
     {
         $response = g2mlDebugTest_get('main', $host, '/index.php?route=about', $sessionID);
@@ -607,21 +672,26 @@ test('debug output (#319): a signed-in global administrator sees the panel on te
         assert_contains('tblTranslations', $response['body'], $host);
     }
 
+    // The dashboard must show the panel.
     $response = g2mlDebugTest_get('admin', 'alpha.go2my.link', '/index.php', $sessionID);
     assert_contains('g2ml-debug-panel', $response['body'], 'dashboard');
 });
 
+// Test: debug output (#319): on the live site a global administrator has to ask with ?debug=true
 test('debug output (#319): on the live site a global administrator has to ask with ?debug=true', function () use ($db): void
 {
     $sessionID = g2mlDebugTest_signIn($db, 'GlobalAdmin', 'GlobalAdmin');
 
+    // Without asking for it, no panel must show.
     $response = g2mlDebugTest_get('main', 'go2my.link', '/index.php?route=about', $sessionID);
     assert_true(strpos($response['body'], 'g2ml-debug-panel') === false, 'Not asked for, so not shown');
 
+    // Asking with debug=true must show it.
     $response = g2mlDebugTest_get('main', 'go2my.link', '/index.php?route=about&debug=true', $sessionID);
     assert_contains('g2ml-debug-panel', $response['body']);
 });
 
+// Test: debug output (#319): a demoted, switched-off, suspended or signed-out administrator sees nothing
 test('debug output (#319): a demoted, switched-off, suspended or signed-out administrator sees nothing', function () use ($db): void
 {
     $cases = array(
@@ -631,21 +701,25 @@ test('debug output (#319): a demoted, switched-off, suspended or signed-out admi
         'signed out' => g2mlDebugTest_signIn($db, 'GlobalAdmin', 'GlobalAdmin', 1, 0, 0),
     );
 
+    // Check each kind of session on a normal page.
     foreach ($cases as $label => $sessionID)
     {
         $response = g2mlDebugTest_get('main', 'alpha.go2my.link', '/index.php?route=about', $sessionID);
         g2mlDebugTest_assertNothingLeaked($response, $label);
 
+        // Cause an error and check that page too.
         $response = g2mlDebugTest_get('main', 'alpha.go2my.link', '/index.php?route=zzthrow', $sessionID);
         g2mlDebugTest_assertNothingLeaked($response, $label . ' (error page)');
     }
 });
 
+// Test: debug output (#319): errors show no details to others, and do to a global administrator
 test('debug output (#319): errors show no details to others, and do to a global administrator', function () use ($db): void
 {
     $userSession  = g2mlDebugTest_signIn($db, 'User', 'User');
     $adminSession = g2mlDebugTest_signIn($db, 'GlobalAdmin', 'GlobalAdmin');
 
+    // Check each host, signed out and as a plain user.
     foreach (array('alpha.go2my.link', 'localhost', 'go2my.link') as $host)
     {
         foreach (array('', $userSession) as $sessionID)
@@ -663,11 +737,13 @@ test('debug output (#319): errors show no details to others, and do to a global 
     assert_contains('500', $response['status']);
     assert_contains('Something went wrong', $response['body']);
 
+    // Cause an error as an administrator; the details must show.
     $response = g2mlDebugTest_get('main', 'alpha.go2my.link', '/index.php?route=zzthrow', $adminSession);
     assert_contains('Stack Trace:', $response['body']);
     assert_contains('SECRET-DETAIL-319', $response['body']);
 });
 
+// Test: debug output (#319): with the database down, even an administrator sees nothing
 test('debug output (#319): with the database down, even an administrator sees nothing', function () use ($db): void
 {
     $sessionID = g2mlDebugTest_signIn($db, 'GlobalAdmin', 'GlobalAdmin');
@@ -697,18 +773,21 @@ test('debug output (#319): with the database down, even an administrator sees no
     }
 });
 
+// Test: debug output (#319): an error before the application has started shows nothing
 test('debug output (#319): an error before the application has started shows nothing', function (): void
 {
     $site     = g2mlDebugTest_site();
     $path     = $site['web'] . '/Go2My.Link/.auth/auth_creds.php';
     $original = (string) file_get_contents($path);
 
+    // The deliberately broken pages: a warning, an exception and a file that breaks.
     $broken = array(
         'a warning'          => $original . "trigger_error('SECRET-DETAIL-319', E_USER_WARNING);\n",
         'an exception'       => $original . "throw new RuntimeException('SECRET-DETAIL-319');\n",
         'a file that breaks' => "<?php\nthis is not PHP SECRET319(;\n",
     );
 
+    // Load each broken page.
     try
     {
         foreach ($broken as $label => $code)

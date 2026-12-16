@@ -55,10 +55,13 @@ test('validScopesList: contains exactly the 7 documented scopes', function (): v
         'qr:link',
     ];
 
+    // Fetch the list of scopes the API accepts.
     $actualScopes = g2ml_apiValidScopesList();
 
+    // The list must have exactly the number of scopes the test expects.
     assert_same(count($expectedScopes), count($actualScopes), 'The whitelist must have exactly 7 entries');
 
+    // Every expected scope must be on the list.
     foreach ($expectedScopes as $expectedScope)
     {
         assert_true(in_array($expectedScope, $actualScopes, true), $expectedScope . ' must be in the whitelist');
@@ -69,16 +72,19 @@ test('validScopesList: contains exactly the 7 documented scopes', function (): v
 // ✅ g2ml_apiValidateScopesInput — valid input
 // ============================================================================
 
+// Test: validateScopes: a fully valid scope set passes through unchanged
 test('validateScopes: a fully valid scope set passes through unchanged', function (): void
 {
     $requested = ['urls:read', 'account:read'];
     $validated = g2ml_apiValidateScopesInput($requested);
 
+    // Both valid scopes must come through validation and be in the result.
     assert_same(2, count($validated), 'Both valid scopes must survive validation');
     assert_true(in_array('urls:read', $validated, true), 'urls:read must be present');
     assert_true(in_array('account:read', $validated, true), 'account:read must be present');
 });
 
+// Test: validateScopes: a single valid scope passes through
 test('validateScopes: a single valid scope passes through', function (): void
 {
     $validated = g2ml_apiValidateScopesInput(['qr:link']);
@@ -89,24 +95,28 @@ test('validateScopes: a single valid scope passes through', function (): void
 // 🚫 g2ml_apiValidateScopesInput — invalid / malformed input
 // ============================================================================
 
+// Test: validateScopes: an unrecognised scope string is dropped
 test('validateScopes: an unrecognised scope string is dropped', function (): void
 {
     $validated = g2ml_apiValidateScopesInput(['urls:read', 'sudo:everything']);
     assert_same(['urls:read'], $validated, 'A forged/unlisted scope must be silently dropped, not passed through');
 });
 
+// Test: validateScopes: an entirely bogus scope set yields an empty array
 test('validateScopes: an entirely bogus scope set yields an empty array', function (): void
 {
     $validated = g2ml_apiValidateScopesInput(['drop:table', 'admin:all']);
     assert_same([], $validated, 'No recognised scopes means an empty, not partial, result');
 });
 
+// Test: validateScopes: duplicate valid scopes are de-duplicated
 test('validateScopes: duplicate valid scopes are de-duplicated', function (): void
 {
     $validated = g2ml_apiValidateScopesInput(['urls:read', 'urls:read', 'urls:write']);
     assert_same(2, count($validated), 'Duplicates of the same scope must collapse to one entry');
 });
 
+// Test: validateScopes: non-string entries are ignored rather than erroring
 test('validateScopes: non-string entries are ignored rather than erroring', function (): void
 {
     $validated = g2ml_apiValidateScopesInput(['urls:read', 123, null, ['nested']]);
@@ -117,12 +127,14 @@ test('validateScopes: non-string entries are ignored rather than erroring', func
 // ⭕ g2ml_apiValidateScopesInput — empty input
 // ============================================================================
 
+// Test: validateScopes: an empty scope set yields an empty array
 test('validateScopes: an empty scope set yields an empty array', function (): void
 {
     $validated = g2ml_apiValidateScopesInput([]);
     assert_same([], $validated, 'No scopes requested (e.g. no checkboxes ticked) must yield an empty array, not an error');
 });
 
+// Test: validateScopes: the returned array is reindexed from 0
 test('validateScopes: the returned array is reindexed from 0', function (): void
 {
     $validated = g2ml_apiValidateScopesInput(['bogus', 'urls:read', 'also-bogus', 'urls:write']);

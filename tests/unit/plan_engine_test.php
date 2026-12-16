@@ -49,11 +49,13 @@ function g2ml_w4u_step(string $name, array $overrides = array()): array
 {
     $kind = 'migration'; // The usual kind.
 
+    // The kind the test asks for replaces the usual one.
     if (isset($overrides['kind']))
     {
         $kind = (string) $overrides['kind'];
     }
 
+    // Build the step with a safe default for every field, in the folder that fits its kind.
     $folders = array('migration' => 'migrations', 'seed' => 'seeds', 'procedure' => 'procedures', 'schema' => 'schema', 'data-move' => 'migrations', 'action' => 'migrations');
     $step    = array(
         'stepID'                  => $kind . ':' . $name,
@@ -78,6 +80,7 @@ function g2ml_w4u_step(string $name, array $overrides = array()): array
         'infoOnly'                => false,
     );
 
+    // Apply the changes the test asks for.
     foreach ($overrides as $key => $value)
     {
         $step[$key] = $value;
@@ -117,6 +120,7 @@ function g2ml_w4u_decide(array $steps, array $facts = array()): array
     $decided = g2ml_planDecideItems($steps, $facts);
     $byID    = array();
 
+    // Key each decided item by its step identity.
     foreach ($decided['items'] as $item)
     {
         $byID[$item['stepID']] = $item;
@@ -142,6 +146,7 @@ function g2ml_w4u_realSteps(string $mode): array
     return $listed['steps'];
 }
 
+// Test: plan engine (W4): a fresh install runs every step, in one phase called install
 test('plan engine (W4): a fresh install runs every step, in one phase called install', function (): void
 {
     $plan = g2ml_w4u_decide(array(
@@ -150,9 +155,11 @@ test('plan engine (W4): a fresh install runs every step, in one phase called ins
         g2ml_w4u_step('001_tiers', array('kind' => 'seed', 'rerunnable' => false, 'phase' => 'after-code')),
     ), array('mode' => 'fresh'));
 
+    // A fresh install must be in the install phase with no next phase.
     assert_same('install', $plan['currentPhase']);
     assert_same('', $plan['nextPhase']);
 
+    // Every step must run from the start, in the single install phase.
     foreach ($plan['items'] as $item)
     {
         assert_same('run', $item['action'], $item['stepID']);
@@ -167,6 +174,7 @@ test('plan engine (W4): each state the record can hold gives the right action', 
 {
     $changed = str_repeat('b', 64); // A different checksum: the file changed since.
 
+    // Build one step for each state a record can be in, with its record, and decide them.
     $plan = g2ml_w4u_decide(array(
         g2ml_w4u_step('101_done', array('ledgerRow' => g2ml_w4u_row('done'))),
         g2ml_w4u_step('102_baseline_changed', array('ledgerRow' => g2ml_w4u_row('baseline', $changed))),
@@ -180,8 +188,10 @@ test('plan engine (W4): each state the record can hold gives the right action', 
         g2ml_w4u_step('109_new'),
     ), array('mode' => 'upgrade'));
 
+    // Take the decided items.
     $items = $plan['items'];
 
+    // Recorded steps are skipped, and a migration whose file changed after it ran is reported as changed instead of being run again.
     assert_same('skip', $items['migration:101_done']['action']);
     assert_same('report-changed', $items['migration:102_baseline_changed']['action'], 'a migration is frozen once recorded, even as baseline');
     assert_same('skip', $items['migration:103_adopted']['action']);
@@ -197,6 +207,7 @@ test('plan engine (W4): each state the record can hold gives the right action', 
     assert_same('run', $items['migration:109_new']['action']);
 });
 
+// Test: plan engine (W4): adopting a database with no record follows the checks and never runs a step to find out
 test('plan engine (W4): adopting a database with no record follows the checks and never runs a step to find out', function (): void
 {
     $plan = g2ml_w4u_decide(array(
@@ -209,8 +220,10 @@ test('plan engine (W4): adopting a database with no record follows the checks an
         g2ml_w4u_step('207_no_probe', array('probeResult' => 'none')),
     ), array('mode' => 'upgrade'));
 
+    // Take the decided items.
     $items = $plan['items'];
 
+    // A step whose check holds is adopted, one with no trace is run, and a half-there step that is unsafe to repeat is left for a person and blocks.
     assert_same('adopt', $items['migration:201_found']['action']);
     assert_same('adopt', $items['migration:202_found_rerunnable']['action']);
     assert_same('run', $items['migration:203_missing']['action']);
@@ -226,6 +239,7 @@ test('plan engine (W4): a step that was cut off is decided by the server, then t
 {
     $dead = g2ml_w4u_row('started', '', 3, 4); // Started by run 3, which is not alive.
 
+    // Build cut-off steps whose server process is still running, cannot be told, or has stopped, each with its own check result.
     $plan = g2ml_w4u_decide(array(
         g2ml_w4u_step('301_still_running', array('ledgerRow' => $dead, 'stillRunning' => 'running')),
         g2ml_w4u_step('302_cannot_tell', array('ledgerRow' => $dead, 'stillRunning' => 'unknown')),
@@ -235,8 +249,10 @@ test('plan engine (W4): a step that was cut off is decided by the server, then t
         g2ml_w4u_step('306_marked', array('ledgerRow' => g2ml_w4u_row('interrupted', '', 3, 2), 'stillRunning' => 'not-running', 'probeResult' => 'none')),
     ), array('mode' => 'upgrade', 'ownRunID' => 9));
 
+    // Take the decided items.
     $items = $plan['items'];
 
+    // A step still running must wait, with no process list nobody guesses, and a finished one is recorded done.
     assert_same('wait', $items['migration:301_still_running']['action'], 'never started twice while the server works on it');
     assert_true($items['migration:301_still_running']['blocking']);
     assert_same('needs-person', $items['migration:302_cannot_tell']['action'], 'no process list: never guess');
@@ -253,12 +269,14 @@ test('plan engine (W4): a cut-off step that is safe to run twice runs again from
 {
     $dead = g2ml_w4u_row('started', '', 3, 4); // Started by run 3, which is not alive.
 
+    // Build cut-off steps that are safe or unsafe to repeat, with checks that hold.
     $plan = g2ml_w4u_decide(array(
         g2ml_w4u_step('307_safe_check_holds', array('ledgerRow' => $dead, 'stillRunning' => 'not-running', 'probeResult' => 'applied')),
         g2ml_w4u_step('308_safe_marked_check_holds', array('ledgerRow' => g2ml_w4u_row('interrupted', '', 3, 2), 'stillRunning' => 'not-running', 'probeResult' => 'applied')),
         g2ml_w4u_step('309_unsafe_check_holds', array('ledgerRow' => $dead, 'stillRunning' => 'not-running', 'rerunnable' => false, 'probeResult' => 'applied')),
     ), array('mode' => 'upgrade', 'ownRunID' => 9));
 
+    // Take the decided items.
     $items = $plan['items'];
 
     // A probe checks only some of a step's changes, so "the check holds" does not prove the step ran to its end.
@@ -298,19 +316,23 @@ test('plan engine (W4): a run is started only when it will write something, incl
     assert_true(g2ml_planHasWork(array('baselinePending' => true, 'items' => array())));
 });
 
+// Test: plan engine (W4): a started step is carried on only by its own run with a resume, and left alone while another live run works on it
 test('plan engine (W4): a started step is carried on only by its own run with a resume, and left alone while another live run works on it', function (): void
 {
     $mine  = g2ml_w4u_row('started', '', 7, 25);
     $other = g2ml_w4u_row('started', '', 8, 3);
 
+    // Build steps started by this run, by this run without a resume, and by another live run.
     $plan = g2ml_w4u_decide(array(
         g2ml_w4u_step('401_mine_resumed', array('ledgerRow' => $mine)),
         g2ml_w4u_step('402_mine_no_resume', array('ledgerRow' => $mine, 'stillRunning' => 'not-running', 'rerunnable' => false, 'probeResult' => 'not-applied')),
         g2ml_w4u_step('403_other_live', array('ledgerRow' => $other)),
     ), array('mode' => 'upgrade', 'ownRunID' => 7, 'liveRunID' => 8, 'resumeStepID' => 'migration:401_mine_resumed', 'resumeIndex' => 25));
 
+    // Take the decided items.
     $items = $plan['items'];
 
+    // Only its own step with a resume carries on; without a resume it needs a person; another live run's step is left alone.
     assert_same('run', $items['migration:401_mine_resumed']['action']);
     assert_same(25, $items['migration:401_mine_resumed']['startIndex']);
     assert_true($items['migration:401_mine_resumed']['resumeOwn']);
@@ -319,10 +341,12 @@ test('plan engine (W4): a started step is carried on only by its own run with a 
     assert_true($items['migration:403_other_live']['blocking']);
 });
 
+// Test: plan engine (W4): a failed step is retried from the right place, or left for a person
 test('plan engine (W4): a failed step is retried from the right place, or left for a person', function (): void
 {
     $changed = str_repeat('c', 64);
 
+    // Build failed steps that can be cut, can be run whole again, are done after all, and cannot be run whole again.
     $plan = g2ml_w4u_decide(array(
         g2ml_w4u_step('501_cuttable', array('rerunnable' => false, 'ledgerRow' => g2ml_w4u_row('failed', '', 2, 6), 'stateful' => false, 'statementCount' => 10)),
         g2ml_w4u_step('502_whole_rerunnable', array('ledgerRow' => g2ml_w4u_row('failed', '', 2, 0), 'stateful' => true)),
@@ -333,8 +357,10 @@ test('plan engine (W4): a failed step is retried from the right place, or left f
         g2ml_w4u_step('507_record_past_end', array('rerunnable' => false, 'ledgerRow' => g2ml_w4u_row('failed', '', 2, 99), 'stateful' => false, 'statementCount' => 10, 'probeResult' => 'not-applied')),
     ), array('mode' => 'upgrade'));
 
+    // Take the decided items.
     $items = $plan['items'];
 
+    // A cuttable file carries on from the failed statement, and a whole rerunnable one starts from the top; one done after all is recorded as done.
     assert_same('run', $items['migration:501_cuttable']['action']);
     assert_same(6, $items['migration:501_cuttable']['startIndex'], 'a file that can be cut carries on from the statement that failed');
     assert_same('run', $items['migration:502_whole_rerunnable']['action']);
@@ -347,6 +373,7 @@ test('plan engine (W4): a failed step is retried from the right place, or left f
     assert_same('needs-person', $items['migration:507_record_past_end']['action'], 'a record that does not fit the file is never trusted');
 });
 
+// Test: plan engine (W4): a person's decision counts only where the plan asks for one
 test('plan engine (W4): a person\'s decision counts only where the plan asks for one', function (): void
 {
     $dead  = g2ml_w4u_row('started', '', 3, 4);
@@ -357,6 +384,7 @@ test('plan engine (W4): a person\'s decision counts only where the plan asks for
         g2ml_w4u_step('604_still_running', array('ledgerRow' => $dead, 'stillRunning' => 'running')),
     );
 
+    // Build the decisions a person made for several steps.
     $plan = g2ml_w4u_decide($steps, array('mode' => 'upgrade', 'personDecisions' => array(
         'migration:601_partly_new'     => 'done',
         'migration:602_cut_off'        => 'run-again',
@@ -364,8 +392,10 @@ test('plan engine (W4): a person\'s decision counts only where the plan asks for
         'migration:604_still_running'  => 'run-again',
     )));
 
+    // Take the decided items.
     $items = $plan['items'];
 
+    // A person's decision counts only where the plan asked for one.
     assert_same('adopt', $items['migration:601_partly_new']['action'], 'a step with no record that a person checked is adopted');
     assert_true($items['migration:601_partly_new']['byPerson']);
     assert_same('run', $items['migration:602_cut_off']['action']);
@@ -375,10 +405,12 @@ test('plan engine (W4): a person\'s decision counts only where the plan asks for
     assert_false($items['migration:603_runs_anyway']['byPerson']);
     assert_same('wait', $items['migration:604_still_running']['action'], 'a person cannot start a step the server is still running');
 
+    // A person's answer of done on a cut-off step must record it as done.
     $done = g2ml_w4u_decide(array($steps[1]), array('mode' => 'upgrade', 'personDecisions' => array('migration:602_cut_off' => 'done')));
     assert_same('record-done', $done['items']['migration:602_cut_off']['action']);
 });
 
+// Test: plan engine (W4): a test copy runs only the steps that add, and never one that changes existing rows
 test('plan engine (W4): a test copy runs only the steps that add, and never one that changes existing rows', function (): void
 {
     $plan = g2ml_w4u_decide(array(
@@ -391,8 +423,10 @@ test('plan engine (W4): a test copy runs only the steps that add, and never one 
         g2ml_w4u_step('sp_lookup', array('kind' => 'procedure', 'sharedSafe' => false)),
     ), array('mode' => 'test-copy', 'testCopy' => true));
 
+    // Take the decided items.
     $items = $plan['items'];
 
+    // On a test copy a step that changes rows waits for the live copy, blocks nothing that only adds, and blocks the steps that need it.
     assert_same('waits-for-live', $items['migration:701_changes']['action']);
     assert_false($items['migration:701_changes']['blocking'], 'it does not stop the steps that only add');
     assert_same('blocked', $items['migration:702_needs_701']['action'], 'a step that needs it cannot run either');
@@ -402,12 +436,14 @@ test('plan engine (W4): a test copy runs only the steps that add, and never one 
     assert_same('waits-for-live', $items['migration:706_changes_failed']['action'], 'recovering a live step is for live');
     assert_same('waits-for-live', $items['procedure:sp_lookup']['action'], 'a test copy never replaces the procedure live short links use');
 
+    // Summarise the plan.
     $summary = g2ml_planSummarise($plan['list'], $plan['currentPhase']);
     assert_same(array('migration:704_adds'), $summary['toRun']);
     assert_same(3, count($summary['waitsForLive']));
     assert_contains('wait for the live copy', g2ml_planDoneSentence(array_merge($summary, array('pending' => 0)), ''));
 });
 
+// Test: plan engine (W4): an upgrade runs before-code steps first and moves dependent steps to after-code
 test('plan engine (W4): an upgrade runs before-code steps first and moves dependent steps to after-code', function (): void
 {
     $plan = g2ml_w4u_decide(array(
@@ -419,8 +455,10 @@ test('plan engine (W4): an upgrade runs before-code steps first and moves depend
         g2ml_w4u_step('806_needs_done_after', array('kind' => 'seed', 'after' => array('seeds/805_after_done.sql'))),
     ), array('mode' => 'upgrade'));
 
+    // Take the decided items.
     $items = $plan['items'];
 
+    // Before-code steps come first, dependent steps move to the after-code phase and "any" runs in the first phase.
     assert_same('before-code', $plan['currentPhase']);
     assert_same('after-code', $plan['nextPhase']);
     assert_same('before-code', $items['migration:801_before']['effectivePhase']);
@@ -436,28 +474,34 @@ test('plan engine (W4): an upgrade runs before-code steps first and moves depend
         g2ml_w4u_step('803_after', array('kind' => 'seed', 'phase' => 'after-code')),
     ), array('mode' => 'upgrade'));
 
+    // After the first phase, the later phase must be current with nothing after it.
     assert_same('after-code', $later['currentPhase']);
     assert_same('', $later['nextPhase']);
     assert_true($later['items']['seed:803_after']['inCurrentPhase']);
 });
 
+// Test: plan engine (W4): a step that needs link-making paused waits until the caller says it is paused
 test('plan engine (W4): a step that needs link-making paused waits until the caller says it is paused', function (): void
 {
     $step = g2ml_w4u_step('044_shared', array('needsMaintenance' => true, 'sharedSafe' => false, 'existingData' => 'changes', 'touches' => array('tblShortURLs')));
 
+    // Without confirmation the step that needs link-making paused must wait for a person and block.
     $without = g2ml_w4u_decide(array($step), array('mode' => 'upgrade'));
     assert_same('needs-person', $without['items']['migration:044_shared']['action']);
     assert_contains('maintenance', $without['items']['migration:044_shared']['reason']);
     assert_true($without['items']['migration:044_shared']['blocking']);
 
+    // With confirmation the step must run.
     $with = g2ml_w4u_decide(array($step), array('mode' => 'upgrade', 'maintenanceConfirmed' => true));
     assert_same('run', $with['items']['migration:044_shared']['action']);
 
+    // The summary must say maintenance is needed and name the tables to back up.
     $summary = g2ml_planSummarise($with['list'], $with['currentPhase']);
     assert_true($summary['needsMaintenance']);
     assert_same(array('tblShortURLs'), $summary['backupTables'], 'a step that changes rows names its tables for the backup');
 });
 
+// Test: plan engine (W4): steps that may apply by themselves are kept apart from those that wait for an administrator (D-129)
 test('plan engine (W4): steps that may apply by themselves are kept apart from those that wait for an administrator (D-129)', function (): void
 {
     $steps = array(
@@ -467,23 +511,28 @@ test('plan engine (W4): steps that may apply by themselves are kept apart from t
         g2ml_w4u_step('904_words_later', array('kind' => 'seed', 'automaticallyApplicable' => true)),
     );
 
+    // Decide the steps and summarise the plan.
     $plan    = g2ml_w4u_decide($steps, array('mode' => 'upgrade'));
     $summary = g2ml_planSummarise($plan['list'], $plan['currentPhase']);
 
+    // Steps that may apply themselves are kept apart from those that wait for an administrator, and a recovery always waits.
     assert_same(array('seed:901_words', 'seed:904_words_later'), $summary['automatic']);
     assert_same(array('seed:902_settings', 'seed:903_words_failed'), $summary['administrator'], 'a recovery always waits for an administrator');
     assert_same(4, $summary['pending']);
 
+    // When only automatic steps may run, the plan must stop at the first step it may not run.
     $automatic = g2ml_w4u_decide($steps, array('mode' => 'upgrade', 'onlyAutomatic' => true));
     assert_same('run', $automatic['items']['seed:901_words']['action']);
     assert_same('waits-for-administrator', $automatic['items']['seed:902_settings']['action']);
     assert_true($automatic['items']['seed:902_settings']['blocking'], 'the automatic path stops at the first step it may not run');
     assert_same('waits-for-administrator', $automatic['items']['seed:903_words_failed']['action']);
 
+    // The summary must say where the run stops.
     $autoSummary = g2ml_planSummarise($automatic['list'], $automatic['currentPhase']);
     assert_same('seed:902_settings', $autoSummary['stopsAt']);
 });
 
+// Test: plan engine (W4): the data move and the actions are listed for a person and never run
 test('plan engine (W4): the data move and the actions are listed for a person and never run', function (): void
 {
     $plan = g2ml_w4u_decide(array(
@@ -493,8 +542,10 @@ test('plan engine (W4): the data move and the actions are listed for a person an
         g2ml_w4u_step('002_migrate_done', array('kind' => 'data-move', 'infoOnly' => true, 'ledgerRow' => g2ml_w4u_row('done'))),
     ), array('mode' => 'upgrade'));
 
+    // Take the decided items.
     $items = $plan['items'];
 
+    // The data move and the actions are listed for a person but never block or run.
     assert_same('needs-person', $items['data-move:001_migrate_users']['action']);
     assert_false($items['data-move:001_migrate_users']['blocking'], 'it does not stop the upgrade');
     assert_contains('D-134', $items['data-move:001_migrate_users']['reason']);
@@ -503,12 +554,14 @@ test('plan engine (W4): the data move and the actions are listed for a person an
     assert_same('skip', $items['data-move:002_migrate_done']['action']);
     assert_false($items['action:052_retention']['inCurrentPhase'], 'never part of a phase');
 
+    // Only the real step may be pending, and nothing may stop the run.
     $summary = g2ml_planSummarise($plan['list'], $plan['currentPhase']);
     assert_same(1, $summary['pending'], 'only the real step waits');
     assert_same(2, count($summary['needsPerson']));
     assert_same('', $summary['stopsAt']);
 });
 
+// Test: plan engine (W4): the run stops at the first step it cannot get past, and a step whose file is missing needs a person
 test('plan engine (W4): the run stops at the first step it cannot get past, and a step whose file is missing needs a person', function (): void
 {
     $plan = g2ml_w4u_decide(array(
@@ -517,14 +570,17 @@ test('plan engine (W4): the run stops at the first step it cannot get past, and 
         g2ml_w4u_step('112_after'),
     ), array('mode' => 'upgrade'));
 
+    // A step whose file is missing needs a person, with a reason.
     assert_same('needs-person', $plan['items']['migration:111_missing_file']['action']);
     assert_contains('could not be read', $plan['items']['migration:111_missing_file']['reason']);
 
+    // The run stops at that step, and the steps before it are still to run.
     $summary = g2ml_planSummarise($plan['list'], $plan['currentPhase']);
     assert_same('migration:111_missing_file', $summary['stopsAt']);
     assert_same(2, count($summary['toRun']));
 });
 
+// Test: plan engine (W4): the time allowance: always some progress, never a new step after the time is used
 test('plan engine (W4): the time allowance: always some progress, never a new step after the time is used', function (): void
 {
     assert_true(g2ml_planShouldStartStep(0.0, 20.0, 0, 0));
@@ -537,6 +593,7 @@ test('plan engine (W4): the time allowance: always some progress, never a new st
     assert_false(g2ml_planShouldStartStep(0.0, 20.0, 0, 0) === false);
 });
 
+// Test: plan engine (W4): the options are checked and the time allowance is capped
 test('plan engine (W4): the options are checked and the time allowance is capped', function (): void
 {
     $defaults = g2ml_planOptions(array());
@@ -546,6 +603,7 @@ test('plan engine (W4): the options are checked and the time allowance is capped
     assert_same('', $defaults['copyChannel']);
     assert_false($defaults['maintenanceConfirmed']);
 
+    // The time allowance must be capped, kept above a floor and kept when sensible; the step limit and the maintenance flag must be checked.
     assert_same(300.0, g2ml_planOptions(array('budgetSeconds' => 9999))['budgetSeconds']);
     assert_same(20.0, g2ml_planOptions(array('budgetSeconds' => -5))['budgetSeconds']);
     assert_same(0.5, g2ml_planOptions(array('budgetSeconds' => 0.5))['budgetSeconds']);
@@ -563,25 +621,30 @@ test('plan engine (W4): the options are checked and the time allowance is capped
     );
 });
 
+// Test: plan engine (W4): the copy's folder is found from the copy or from the repository
 test('plan engine (W4): the copy\'s folder is found from the copy or from the repository', function (): void
 {
     $repository = dirname(__DIR__, 2);
 
+    // The copy's web folder must be found from the copy or the repository, and an unrelated folder gives nothing.
     assert_same($repository . DIRECTORY_SEPARATOR . 'web', g2ml_planCopyRoot($repository));
     assert_same($repository . '/web', g2ml_planCopyRoot($repository . '/web/'));
     assert_same('', g2ml_planCopyRoot($repository . '/tests'));
     assert_same('', g2ml_planCopyRoot(''));
 });
 
+// Test: plan engine (W4): the marker comment is found again, and changes nothing the runner decides about any real statement
 test('plan engine (W4): the marker comment is found again, and changes nothing the runner decides about any real statement', function (): void
 {
     $marked = g2ml_planMarkStatements(array('SELECT 1', '   ', 'CREATE TABLE `x` (`a` INT)'), 'migration:044_shared_g2my_codes:again-after-code', 12);
 
+    // The marker comment must be found again, an empty statement stays empty, and a broken marker is ignored.
     assert_same('   ', $marked[1], 'an empty statement stays empty');
     assert_same(0, strpos($marked[0], '/* g2ml-upgrade step=migration:044_shared_g2my_codes:again-after-code run=12 */'));
     assert_same(array('migration:044_shared_g2my_codes:again-after-code' => true), g2ml_planMarkedSteps(array($marked[0], 'SELECT 2', '')));
     assert_same(array(), g2ml_planMarkedSteps(array('/* g2ml-upgrade step= */ SELECT 1')));
 
+    // A step identity can never close the comment early.
     $hostile = g2ml_planMarkStatements(array('SELECT 1'), 'x */ DROP TABLE y; /*', 1);
     assert_same(1, substr_count($hostile[0], '*/'), 'a step identity can never close the comment early');
 
@@ -590,6 +653,7 @@ test('plan engine (W4): the marker comment is found again, and changes nothing t
     $root    = dirname(__DIR__, 2) . '/web/_sql';
     $checked = 0;
 
+    // Check every real SQL file in the step folders.
     foreach (array('schema', 'procedures', 'seeds', 'migrations', 'migrations_undo') as $folder)
     {
         foreach (glob($root . '/' . $folder . '/*.sql') as $path)
@@ -598,6 +662,7 @@ test('plan engine (W4): the marker comment is found again, and changes nothing t
             assert_true($read['ok'], basename($path));
             $with = g2ml_planMarkStatements($read['statements'], 'migration:' . basename($path, '.sql'), 99);
 
+            // Marking a statement must change neither its kind, its session setting nor its reason for being stateful.
             foreach ($read['statements'] as $index => $sql)
             {
                 assert_same(g2ml_sqlStatementKind($sql), g2ml_sqlStatementKind($with[$index]), $folder . '/' . basename($path) . ' statement ' . $index . ' kind');
@@ -606,11 +671,13 @@ test('plan engine (W4): the marker comment is found again, and changes nothing t
                 $checked = $checked + 1;
             }
 
+            // Marking the statements must also change neither the file's sorting nor its session replay.
             assert_same(g2ml_sqlClassify($read['statements']), g2ml_sqlClassify($with), basename($path) . ' sorting');
             assert_same(g2ml_sqlSessionReplay($read['statements'], count($read['statements'])), g2ml_sqlSessionReplay($with, count($with)), basename($path) . ' replay');
         }
     }
 
+    // A good number of statements must have been checked.
     assert_true($checked > 1000, 'too few statements were checked: ' . $checked);
 });
 
@@ -620,6 +687,7 @@ test('plan engine (W4): plans from the REAL list: a fresh install runs every ste
     $fresh   = g2ml_w4u_decide(g2ml_w4u_realSteps('fresh'), array('mode' => 'fresh'));
     $summary = g2ml_planSummarise($fresh['list'], $fresh['currentPhase']);
 
+    // A fresh install of the real list must run every step with nothing for a person.
     assert_same('install', $fresh['currentPhase']);
     assert_same(count($fresh['list']), count($summary['toRun']), 'every fresh step runs');
     assert_same(0, count($summary['needsPerson']));
@@ -628,6 +696,7 @@ test('plan engine (W4): plans from the REAL list: a fresh install runs every ste
     // An upgrade on a database where everything is recorded: nothing waits.
     $recorded = array();
 
+    // Record every real upgrade step as done.
     foreach (g2ml_w4u_realSteps('upgrade') as $step)
     {
         $step['ledgerRow']       = g2ml_w4u_row('done', hash('sha256', $step['stepID']));
@@ -635,17 +704,21 @@ test('plan engine (W4): plans from the REAL list: a fresh install runs every ste
         $recorded[]              = $step;
     }
 
+    // Decide the list and summarise it.
     $upgrade = g2ml_w4u_decide($recorded, array('mode' => 'upgrade'));
     $summary = g2ml_planSummarise($upgrade['list'], $upgrade['currentPhase']);
 
+    // Nothing may be pending and no phase may be current.
     assert_same(0, $summary['pending']);
     assert_same('', $upgrade['currentPhase']);
 });
 
+// Test: plan engine (W4): plans from the REAL list: an upgrade that needs migration 044 pauses link-making and runs it twice, in two phases
 test('plan engine (W4): plans from the REAL list: an upgrade that needs migration 044 pauses link-making and runs it twice, in two phases', function (): void
 {
     $steps = array();
 
+    // Build the real upgrade list with each file's check value.
     foreach (g2ml_w4u_realSteps('upgrade') as $step)
     {
         $step['currentChecksum'] = hash('sha256', $step['stepID']);
@@ -655,12 +728,15 @@ test('plan engine (W4): plans from the REAL list: an upgrade that needs migratio
             $step['ledgerRow'] = g2ml_w4u_row('done', $step['currentChecksum']);
         }
 
+        // Keep the step.
         $steps[] = $step;
     }
 
+    // Without confirmation migration 044 needs a person.
     $without = g2ml_w4u_decide($steps, array('mode' => 'upgrade'));
     assert_same('needs-person', $without['items']['migration:044_shared_g2my_codes']['action']);
 
+    // With confirmation 044 runs in the first phase and again in the after-code phase.
     $with = g2ml_w4u_decide($steps, array('mode' => 'upgrade', 'maintenanceConfirmed' => true));
     assert_same('run', $with['items']['migration:044_shared_g2my_codes']['action']);
     assert_same('before-code', $with['items']['migration:044_shared_g2my_codes']['effectivePhase']);
@@ -675,6 +751,7 @@ test('plan engine (W4): plans from the REAL list: an upgrade that needs migratio
     assert_same('waits-for-live', $copy['items']['migration:044_shared_g2my_codes:again-after-code']['action']);
 });
 
+// Test: plan engine (W4): the engine file follows the house rules and never touches request data, prints or writes files
 test('plan engine (W4): the engine file follows the house rules and never touches request data, prints or writes files', function (): void
 {
     $path   = dirname(__DIR__, 2) . '/web/_functions/setup/plan_engine.php';
@@ -682,27 +759,32 @@ test('plan engine (W4): the engine file follows the house rules and never touche
     $tokens = token_get_all($source);
     $prev   = '';
 
+    // Look at every token in the engine file.
     foreach ($tokens as $token)
     {
         if (is_array($token))
         {
             assert_false(in_array($token[0], array(T_COALESCE, T_COALESCE_EQUAL, T_MATCH, T_OPEN_TAG_WITH_ECHO, T_ECHO, T_PRINT, T_INLINE_HTML), true), 'banned or printing token ' . token_name($token[0]) . ' on line ' . $token[2]);
 
+            // Request data must never be read.
             if ($token[0] === T_VARIABLE)
             {
                 assert_false(in_array($token[1], array('$_POST', '$_GET', '$_REQUEST', '$_SESSION', '$_COOKIE', '$_FILES'), true), 'request data ' . $token[1] . ' on line ' . $token[2]);
             }
 
+            // Writing, printing and similar functions must never be called.
             if ($token[0] === T_STRING)
             {
                 assert_false(in_array(strtolower($token[1]), array('file_put_contents', 'fopen', 'fwrite', 'unlink', 'rename', 'mkdir', 'printf', 'var_dump', 'print_r', 'error_log', 'mysqli_multi_query'), true), 'forbidden call ' . $token[1] . ' on line ' . $token[2]);
             }
 
+            // Remember the last token that is not a space or comment.
             if ($token[0] !== T_WHITESPACE && $token[0] !== T_COMMENT && $token[0] !== T_DOC_COMMENT)
             {
                 $prev = $token[1];
             }
 
+            // Move on to the next token.
             continue;
         }
 
@@ -711,6 +793,7 @@ test('plan engine (W4): the engine file follows the house rules and never touche
             assert_true(in_array($prev, array('(', ',', ':'), true), 'a question mark that is not a nullable type (a ternary?) after ' . $prev);
         }
 
+        // Remember the last plain character.
         $prev = $token;
     }
 

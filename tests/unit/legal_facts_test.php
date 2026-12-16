@@ -589,8 +589,18 @@ test('retention wording (#346): each of the three rows is right with the clean-u
     // Row name => the fact holding its period.
     foreach (['faults' => 'errorDays', 'invitations' => 'invitationDays', 'consent' => 'consentYears', 'messages' => 'contactMonths'] as $row => $fact)
     {
+        // The messages row words its note cell as messages_notes_v2; the others use _notes.
+        if ($row === 'messages') // The messages row.
+        {
+            $noteCell = $row . '_notes_v2'; // Its note cell has the second wording.
+        }
+        else // Any other row.
+        {
+            $noteCell = $row . '_notes'; // Its note cell has the plain name.
+        }
+
         // Both cells of the row.
-        foreach ([$row . '_period', $row . '_notes' . (($row === 'messages') ? '_v2' : '')] as $base) // Seed 134 (#373) worded the messages note again, as messages_notes_v2.
+        foreach ([$row . '_period', $noteCell] as $base) // Seed 134 (#373) worded the messages note again, as messages_notes_v2.
         {
             // Deleted: by timer, by page visit, or both.
             assert_same($base, g2mlLegalUnit_key($base));
