@@ -6,4 +6,4 @@
 - **Answer:** (1) The home page keeps its session, so the form's protection stays as strong as today. (2) g2my.link and lnks.page stay as they are for now. (3) Yes, but as a later update: before the full public launch, not in the first release (issue #433).
 - **Rules out:** A weaker header-only check on the home form. Changing the other two sites before launch.
 - **Where it is implemented:** #369 (D-159) in progress; database sessions not yet built.
-- **Supersedes:** nothing; it narrows [D-159](D-159-start-sessions-only-where-needed.md).
+- **Supersedes:** [D-159](D-159-start-sessions-only-where-needed.md) in part: only that the home page and the other two sites are left out of it.

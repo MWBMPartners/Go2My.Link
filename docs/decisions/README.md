@@ -181,4 +181,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-158](D-158-after-the-security-trial-keep-what-stays-free.md) | 2026-12-16 | After the 30-day security trial, keep only what stays free | In force |
 | [D-159](D-159-start-sessions-only-where-needed.md) | 2026-12-16 | Pages on go2my.link start a session only when they need one | In force; narrowed by D-161 |
 | [D-160](D-160-save-a-keep-answer-sent-without-its-organisation.md) | 2026-12-16 | A "keep" answer sent without its organisation is saved against the current one (changes part of D-040) | In force |
-| [D-161](D-161-sessions-in-the-database-later-and-369-scope.md) | 2026-12-16 | Sessions move into the database later; #369 keeps the home page session and leaves the other two sites | In force |
+| [D-161](D-161-sessions-in-the-database-later-and-369-scope.md) | 2026-12-16 | Sessions move into the database later; #369 keeps the home page session and leaves the other two sites | In force; narrows D-159 |
