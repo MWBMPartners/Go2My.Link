@@ -453,8 +453,10 @@ test('redoc #354: no empty session file is made for a cookie that has no session
 
 test('redoc #354: the session check answers "maybe" whenever it cannot tell', function (): void // Safe side.
 {
+    require_once dirname(__DIR__, 2) . '/web/_functions/session.php'; // The shared rule (#369).
+
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_includes/api_docs_display.php'); // The include.
-    assert_same(1, preg_match('~^function g2ml_apiDocsSessionMayExist\(.*?\n\}~ms', $source, $function), 'The function was not found'); // Cut it out.
+    assert_same(1, preg_match('~^function g2ml_apiDocsSessionMayExist\(.*?\n\}~ms', $source, $function), 'The wrapper was not found'); // Cut it out.
 
     if (!function_exists('g2ml_apiDocsSessionMayExist')) // Not defined yet in this run.
     {

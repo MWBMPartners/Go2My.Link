@@ -396,6 +396,289 @@ function g2ml_sessionStorageSetUp(string $folder, int $idleSeconds): bool
 }
 
 // ============================================================================
+// 🕓 Start a session only when something needs one (#369, D-159)
+// ============================================================================
+// Until now the main site (go2my.link) started a session, and so made a file
+// on the server and sent a cookie, on every single page, even for a robot that
+// only read the About page. Nothing on those pages needed it. Now the start is
+// put off, and happens at the first moment something has to be remembered: a
+// form's security token, a one-time message, a sign-in, a chosen language or
+// display setting. The settings of the cookie and the storage are decided at
+// the usual place (page_init.php, step 7) exactly as before; only the start
+// moves.
+//
+// The dashboard, g2my.link and lnks.page are not changed: they start a session
+// at once, as before. The programming interface starts none, as before.
+// ============================================================================
+
+/**
+ * Whether PHP could have a stored session for this session number.
+ *
+ * False only when PHP keeps sessions as files, the folder can be seen, and the
+ * file is not there. Whenever that cannot be told (another way of storing
+ * sessions, or a folder this script may not look at), the answer is true and
+ * the session is opened as before. Opening a number that has no file would
+ * leave a new, empty file behind, so the answer matters.
+ *
+ * This is the function that api_docs_display.php first held (#354), moved here
+ * so the main site's start-up can use it too.
+ *
+ * @param  string $handler   PHP's session.save_handler setting.
+ * @param  string $savePath  PHP's session.save_path: "folder", "depth;folder",
+ *                           "depth;mode;folder", or empty for the system's
+ *                           temporary folder.
+ * @param  string $id        A session ID of letters, digits, commas and dashes.
+ * @return bool
+ *
+ * 📖 Reference: https://www.php.net/manual/en/session.configuration.php#ini.session.save-path
+ */
+function g2ml_sessionFileMayExist(string $handler, string $savePath, string $id): bool
+{
+    // Not stored as files: it cannot be told, so assume it may exist.
+    if ($handler !== 'files')
+    {
+        return true; // Cannot be told.
+    }
+
+    // Depth and mode come before the folder; the folder is last.
+    $parts  = explode(';', $savePath);
+    $folder = $parts[count($parts) - 1];
+
+    // Files directly in the folder, unless a depth was given.
+    $depth = 0;
+
+    // A depth was given.
+    if (count($parts) > 1)
+    {
+        $depth = (int) $parts[0]; // How many sub-folders deep.
+    }
+
+    // Not set: PHP then uses the temporary folder.
+    if ($folder === '')
+    {
+        $folder = sys_get_temp_dir(); // The temporary folder.
+    }
+
+    // "@": a folder outside the allowed paths gives a warning as well as false.
+    if (!@is_dir($folder))
+    {
+        return true; // The folder cannot be seen, so it cannot be told.
+    }
+
+    // Too short to name its sub-folders: PHP could not have stored it.
+    if (strlen($id) < $depth)
+    {
+        return false; // Not stored.
+    }
+
+    // One sub-folder for each of the first characters.
+    for ($level = 0; $level < $depth; $level++)
+    {
+        $folder .= DIRECTORY_SEPARATOR . $id[$level]; // Go down one.
+    }
+
+    // PHP's name for the file.
+    return @is_file($folder . DIRECTORY_SEPARATOR . 'sess_' . $id);
+}
+
+/**
+ * Decide, for one request, when its session is started: at once, later (only
+ * if something needs it), or never. Pure, so it is tested without a server.
+ *
+ * "now" when ANY of these is true:
+ *   - the site is not the main site (the dashboard, g2my.link and lnks.page
+ *     are unchanged);
+ *   - the page is a dashboard page run from a main-site file;
+ *   - the browser sent a session cookie that is well formed and whose file may
+ *     exist (the visitor already has a session);
+ *   - the browser sent the "keep me signed in" cookie (the sign-in is rebuilt
+ *     at once, and that needs a session).
+ * "never" for the programming interface. Otherwise "later".
+ *
+ * @param  array<string, mixed> $facts  Keys: apiOnly (bool), component (string),
+ *                                      adminArea (bool), sessionCookieUsable
+ *                                      (bool), signInCookie (bool). A missing
+ *                                      key counts as false, or an empty string.
+ * @return string                       'now', 'later' or 'never'.
+ */
+function g2ml_sessionStartDecision(array $facts): string
+{
+    // The programming interface starts no session.
+    if (isset($facts['apiOnly']) && $facts['apiOnly'] === true)
+    {
+        return 'never';
+    }
+
+    // Which site this is; empty when not given.
+    $component = '';
+
+    // It was given as text.
+    if (isset($facts['component']) && is_string($facts['component']))
+    {
+        $component = $facts['component']; // Used as given.
+    }
+
+    // Every site except the main site keeps its old behaviour.
+    if ($component !== 'A')
+    {
+        return 'now';
+    }
+
+    // A dashboard page run from a main-site file.
+    if (isset($facts['adminArea']) && $facts['adminArea'] === true)
+    {
+        return 'now';
+    }
+
+    // The visitor already has a session.
+    if (isset($facts['sessionCookieUsable']) && $facts['sessionCookieUsable'] === true)
+    {
+        return 'now';
+    }
+
+    // The sign-in cookie must be able to sign the person in again at once.
+    if (isset($facts['signInCookie']) && $facts['signInCookie'] === true)
+    {
+        return 'now';
+    }
+
+    // Nothing needs one yet.
+    return 'later';
+}
+
+/**
+ * Whether this request's session start has been put off. Set once, by
+ * page_init.php, when the decision was "later". Kept in one place so nothing
+ * else needs a global variable.
+ *
+ * @param  bool|null $set  True or false to set it; null only reads it.
+ * @return bool            The state after the call.
+ */
+function g2ml_sessionDeferred(?bool $set = null): bool
+{
+    // Lives for the whole request.
+    static $deferred = false;
+
+    // A new value was given.
+    if ($set !== null)
+    {
+        $deferred = $set; // Kept.
+    }
+
+    return $deferred;
+}
+
+/**
+ * Keep the session's number fresh: a number older than 30 minutes is replaced
+ * (against fixation), and a new session is stamped with its start time. Shared
+ * by the normal start and the late start, so the two cannot drift apart.
+ *
+ * @return void
+ *
+ * 📖 Reference: https://www.php.net/manual/en/function.session-regenerate-id.php
+ */
+function g2ml_sessionRegenerateIfOld(): void
+{
+    // A new session: stamp it.
+    if (!isset($_SESSION['_g2ml_session_created']))
+    {
+        $_SESSION['_g2ml_session_created'] = time(); // Started now.
+    }
+    elseif (time() - (int) $_SESSION['_g2ml_session_created'] > 1800) // Older than 30 minutes.
+    {
+        session_regenerate_id(true); // The old number stops working.
+        $_SESSION['_g2ml_session_created'] = time(); // A new start time.
+    }
+}
+
+/**
+ * Make sure this request has a working session, starting it now if it was put
+ * off. Every place that writes to the session calls this first.
+ *
+ * Values already put in $_SESSION before the start are kept. If the page has
+ * already sent output, the cookie can no longer be sent, so nothing is started;
+ * that is logged (at most once an hour, with no values) and false is returned.
+ *
+ * @return bool  True when a session is active and can be written to.
+ */
+function g2ml_sessionStartNow(): bool
+{
+    // Already started (normally, or by an earlier call).
+    if (session_status() === PHP_SESSION_ACTIVE)
+    {
+        return true;
+    }
+
+    // Only a request whose start was put off can start one here.
+    if (!g2ml_sessionDeferred())
+    {
+        return false;
+    }
+
+    // The cookie can no longer be sent.
+    if (headers_sent())
+    {
+        g2ml_sessionStorageLogOnce('late-start', '[Go2My.Link] WARNING: a session was needed after the page had started to send output, so none was started (#369).');
+
+        return false;
+    }
+
+    // Values put in $_SESSION so far, before the start replaces the list.
+    $kept = [];
+
+    // The list is normally an array.
+    if (is_array($_SESSION))
+    {
+        $kept = $_SESSION; // Held while the session starts.
+    }
+
+    // The cache headers were sent at once when the start was put off; none now.
+    session_start(['cache_limiter' => '']);
+
+    // Put the held values back on top of the stored session.
+    foreach ($kept as $name => $value)
+    {
+        $_SESSION[$name] = $value; // Restored.
+    }
+
+    // Stamp it, or renew an old number.
+    g2ml_sessionRegenerateIfOld();
+
+    return true;
+}
+
+/**
+ * At the end of a request whose session start was put off, log if something was
+ * put in $_SESSION but no session was ever started, because that value was
+ * lost. Names only, never values; at most once an hour.
+ *
+ * @return void
+ */
+function g2ml_sessionLostWritesCheck(): void
+{
+    // Only a put-off request can lose a write.
+    if (!g2ml_sessionDeferred())
+    {
+        return;
+    }
+
+    // A session was started, so what was written was saved.
+    if (session_status() === PHP_SESSION_ACTIVE)
+    {
+        return;
+    }
+
+    // Nothing was written.
+    if (!is_array($_SESSION) || count($_SESSION) === 0)
+    {
+        return;
+    }
+
+    // The names of the lost values, not the values.
+    g2ml_sessionStorageLogOnce('lost-writes', '[Go2My.Link] WARNING: values written to the session were not saved because no session was started: ' . implode(', ', array_keys($_SESSION)) . ' (#369).');
+}
+
+// ============================================================================
 // 🆕 Create User Session
 // ============================================================================
 

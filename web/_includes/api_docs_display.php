@@ -41,58 +41,24 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 unset($g2mlGuardScriptPath); // Tidy up.
 
 /**
- * Whether there may be a stored session for this ID.
- *
- * False only when PHP keeps sessions as files, the folder can be seen, and the
- * file is not there. Whenever that cannot be told (another way of storing
- * sessions, or a folder this script may not look at), the answer is true and
- * the session is opened as before.
+ * Whether there may be a stored session for this ID. The rule now lives in
+ * session.php (g2ml_sessionFileMayExist, #369), so the main site's start-up
+ * can use it too; this name is kept so nothing that calls it breaks.
  *
  * @param  string $handler   PHP's session.save_handler setting.
- * @param  string $savePath  PHP's session.save_path: "folder", "depth;folder",
- *                           "depth;mode;folder", or empty for the system's
- *                           temporary folder.
+ * @param  string $savePath  PHP's session.save_path.
  * @param  string $id        A session ID of letters, digits, commas and dashes.
  * @return bool
  */
 function g2ml_apiDocsSessionMayExist(string $handler, string $savePath, string $id): bool
 {
-    if ($handler !== 'files') // Not stored as files.
+    // The shared rule, loaded here when this page has not loaded it yet.
+    if (!function_exists('g2ml_sessionFileMayExist'))
     {
-        return true; // Cannot be told.
+        require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'session.php'; // Functions only.
     }
 
-    $parts  = explode(';', $savePath); // Depth and mode come before the folder.
-    $folder = $parts[count($parts) - 1]; // The folder is last.
-    $depth  = 0; // Files directly in the folder.
-
-    if (count($parts) > 1) // A depth was given.
-    {
-        $depth = (int) $parts[0]; // How many sub-folders deep.
-    }
-
-    if ($folder === '') // Not set.
-    {
-        $folder = sys_get_temp_dir(); // PHP then uses the temporary folder.
-    }
-
-    // "@": a folder outside the allowed paths gives a warning as well as false.
-    if (!@is_dir($folder)) // The folder cannot be seen.
-    {
-        return true; // Cannot be told.
-    }
-
-    if (strlen($id) < $depth) // Too short to name its sub-folders.
-    {
-        return false; // PHP could not have stored it.
-    }
-
-    for ($level = 0; $level < $depth; $level++) // One sub-folder for each of the first characters.
-    {
-        $folder .= DIRECTORY_SEPARATOR . $id[$level]; // Go down one.
-    }
-
-    return @is_file($folder . DIRECTORY_SEPARATOR . 'sess_' . $id); // PHP's name for the file.
+    return g2ml_sessionFileMayExist($handler, $savePath, $id); // The one rule.
 }
 
 // ============================================================================
