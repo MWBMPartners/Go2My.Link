@@ -118,7 +118,13 @@ function g2ml_formOwnerSecret(): string
         return hash('sha256', 'g2ml-form-owner-secret|' . ENCRYPTION_SALT);
     }
 
-    // No site secret: make one for this session once.
+    // No site secret: make one for this session once. It lives in the session,
+    // so the session is started now if it was put off (#369).
+    if (function_exists('g2ml_sessionStartNow'))
+    {
+        g2ml_sessionStartNow();
+    }
+
     if (!isset($_SESSION['_g2ml_form_owner_secret']) || !is_string($_SESSION['_g2ml_form_owner_secret']) || strlen($_SESSION['_g2ml_form_owner_secret']) < 32)
     {
         // 📖 Reference: https://www.php.net/manual/en/function.random-bytes.php
@@ -650,6 +656,12 @@ function g2ml_formStashAfterSignInEnded(int $endedUserUID): bool
     {
         // The path and query, exactly as sent.
         $address = $_SERVER['REQUEST_URI'];
+    }
+
+    // The values are kept in the session: start it if it was put off (#369).
+    if (function_exists('g2ml_sessionStartNow'))
+    {
+        g2ml_sessionStartNow();
     }
 
     // One set only: a newer refused form replaces an older one.

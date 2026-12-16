@@ -915,6 +915,12 @@ function g2ml_testGateHandOverRedeem(mixed $token, string $copy, string $host): 
  */
 function g2ml_testGateSignInUser(int $userUID): bool
 {
+    // A sign-in needs a session: start it if it was put off (#369).
+    if (function_exists('g2ml_sessionStartNow'))
+    {
+        g2ml_sessionStartNow(); // Started now, if it was put off.
+    }
+
     if (!function_exists('dbSelectOne') || !function_exists('createUserSession') || session_status() !== PHP_SESSION_ACTIVE) // Nothing to sign in with.
     {
         return false; // Not signed in.
@@ -1283,6 +1289,11 @@ function g2ml_testSignInModeWords(string $mode): array
 function g2ml_testSignInMarkFresh(string $copy): string
 {
     $code = bin2hex(random_bytes(16)); // 128 random bits.
+
+    if (function_exists('g2ml_sessionStartNow')) // The session functions are loaded.
+    {
+        g2ml_sessionStartNow(); // Kept in the session: start it if it was put off (#369).
+    }
 
     $_SESSION['_g2ml_test_signin_fresh'] = [ // Kept in this browser's session only.
         'copy' => $copy,                 // Which test site.

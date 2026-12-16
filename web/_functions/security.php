@@ -507,6 +507,19 @@ function g2ml_csrfLiveTokens(string $formName, int $now): array
  */
 function g2ml_csrfStoreTokens(string $formName, array $tokens): void
 {
+    // Nothing to keep and no session: there is nothing to remove, and a failed
+    // check by a visitor with no session must not make one (#369).
+    if (count($tokens) === 0 && function_exists('g2ml_sessionWaiting') && g2ml_sessionWaiting())
+    {
+        return;
+    }
+
+    // Something to keep: start the session if it was put off (#369).
+    if (count($tokens) > 0 && function_exists('g2ml_sessionStartNow'))
+    {
+        g2ml_sessionStartNow();
+    }
+
     if (!isset($_SESSION['_csrf_tokens']) || !is_array($_SESSION['_csrf_tokens']))
     {
         $_SESSION['_csrf_tokens'] = [];
@@ -544,6 +557,12 @@ function g2ml_pruneCSRFTokens(?int $now = null): void
     if ($now === null)
     {
         $now = time();
+    }
+
+    // No session, and none wanted yet: there is nothing to tidy (#369).
+    if (function_exists('g2ml_sessionWaiting') && g2ml_sessionWaiting())
+    {
+        return;
     }
 
     // The store is missing or damaged, so start it empty and stop.
@@ -673,6 +692,12 @@ function g2ml_generateCSRFToken(string $formName = 'default', ?int $lifetime = n
     if ($lifetime === null)
     {
         $lifetime = g2ml_formTokenLifetime();
+    }
+
+    // A token is kept in the session: start it now if it was put off (#369).
+    if (function_exists('g2ml_sessionStartNow'))
+    {
+        g2ml_sessionStartNow();
     }
 
     // Tidy the store once per request, before the first new token (see
@@ -967,6 +992,18 @@ function g2ml_csrfLiveResults(string $formName, int $now): array
  */
 function g2ml_csrfStoreResults(string $formName, array $results): void
 {
+    // Nothing to keep and no session: nothing to remove (#369).
+    if (count($results) === 0 && function_exists('g2ml_sessionWaiting') && g2ml_sessionWaiting())
+    {
+        return;
+    }
+
+    // Something to keep: start the session if it was put off (#369).
+    if (count($results) > 0 && function_exists('g2ml_sessionStartNow'))
+    {
+        g2ml_sessionStartNow();
+    }
+
     if (!isset($_SESSION['_csrf_results']) || !is_array($_SESSION['_csrf_results']))
     {
         $_SESSION['_csrf_results'] = [];

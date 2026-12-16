@@ -211,6 +211,13 @@ function g2ml_setLocale(string $locale): void
         $GLOBALS['_g2ml_text_direction'] = $GLOBALS['_g2ml_languages'][$locale]['direction'];
     }
 
+    // A session is started only for a language the visitor chose themselves
+    // that nothing else would remember (#369).
+    if (session_status() !== PHP_SESSION_ACTIVE && g2ml_localeChoiceNeedsSession($locale) && function_exists('g2ml_sessionStartNow'))
+    {
+        g2ml_sessionStartNow(); // Started now, if it was put off.
+    }
+
     // Persist to session
     if (session_status() === PHP_SESSION_ACTIVE)
     {
@@ -219,6 +226,72 @@ function g2ml_setLocale(string $locale): void
 
     // Persist to a cookie, when the visitor allows it
     g2ml_sendLocaleCookie($locale);
+}
+
+/**
+ * The language the visitor's own browser would give, with no choice made on the
+ * site: the browser's language setting, or the site's default.
+ *
+ * @return string  A locale code.
+ */
+function g2ml_localeBrowserDefault(): string
+{
+    // The browser's own language setting, when it sent one.
+    if (!empty($_SERVER['HTTP_ACCEPT_LANGUAGE']) && is_string($_SERVER['HTTP_ACCEPT_LANGUAGE']))
+    {
+        $fromBrowser = _g2ml_parseAcceptLanguage($_SERVER['HTTP_ACCEPT_LANGUAGE']);
+
+        // It named a language the site has.
+        if ($fromBrowser !== null)
+        {
+            return $fromBrowser; // That one.
+        }
+    }
+
+    // The site's default.
+    if (function_exists('getSetting'))
+    {
+        return (string) getSetting('site.default_locale', 'en-GB');
+    }
+
+    return 'en-GB';
+}
+
+/**
+ * Whether a chosen language is worth a session (#369). True only when ALL of
+ * these hold: the address carried a language choice (?lang=) that gave this
+ * locale, the language cookie is not allowed (so nothing else would remember
+ * the choice), and the choice differs from what the browser's own setting
+ * would give anyway. Otherwise the next page already gets the same language
+ * without one.
+ *
+ * @param  string $locale  The locale now chosen.
+ * @return bool
+ */
+function g2ml_localeChoiceNeedsSession(string $locale): bool
+{
+    // No choice in the address.
+    if (!isset($_GET['lang']) || !is_string($_GET['lang']))
+    {
+        return false;
+    }
+
+    // The choice must be what was settled on.
+    $resolved = _g2ml_resolveLocale(g2ml_sanitiseInput($_GET['lang']));
+
+    if ($resolved === null || $resolved !== $locale)
+    {
+        return false;
+    }
+
+    // An allowed language cookie remembers it already.
+    if (function_exists('g2ml_isCookieAllowed') && g2ml_isCookieAllowed('functional'))
+    {
+        return false;
+    }
+
+    // The same as the browser's own setting: nothing is lost.
+    return $locale !== g2ml_localeBrowserDefault();
 }
 
 /**

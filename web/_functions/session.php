@@ -569,6 +569,20 @@ function g2ml_sessionDeferred(?bool $set = null): bool
 }
 
 /**
+ * Whether this request has no session and is waiting for something to need
+ * one. Code that would only REMOVE something from the session uses this to
+ * do nothing, so a visitor with no session never gets one just to have an
+ * empty list tidied.
+ *
+ * @return bool
+ */
+function g2ml_sessionWaiting(): bool
+{
+    // Put off, and not started since.
+    return g2ml_sessionDeferred() && session_status() !== PHP_SESSION_ACTIVE;
+}
+
+/**
  * Keep the session's number fresh: a number older than 30 minutes is replaced
  * (against fixation), and a new session is stamped with its start time. Shared
  * by the normal start and the late start, so the two cannot drift apart.
@@ -802,6 +816,9 @@ function createUserSession(int $userUID, bool $staysSignedIn = false, ?string $r
     }
 
     // Store the plaintext token in the PHP session
+    // A sign-in must be kept: start the session if it was put off (#369).
+    g2ml_sessionStartNow();
+
     $_SESSION['session_token'] = $plainToken;
 
     // The once-a-request upkeep is not needed for a sign-in made just now.
@@ -1575,6 +1592,9 @@ function g2ml_afterSaveTake(string $method, string $address): array
  */
 function g2ml_flashSet(string $key, string $value): void
 {
+    // A message kept for the next page needs a session: start it if put off (#369).
+    g2ml_sessionStartNow();
+
     if (!isset($_SESSION['_g2ml_flash']) || !is_array($_SESSION['_g2ml_flash']))
     {
         $_SESSION['_g2ml_flash'] = array();
@@ -2200,6 +2220,9 @@ function g2ml_signInCookieForget(): void
  */
 function g2ml_signInFreshStart(int $userUID): void
 {
+    // A sign-in needs a session: start it if it was put off (#369).
+    g2ml_sessionStartNow();
+
     // A new session number; the old one stops working at once.
     // 📖 Reference: https://www.php.net/manual/en/function.session-regenerate-id.php
     if (session_status() === PHP_SESSION_ACTIVE && !headers_sent())
@@ -2241,6 +2264,9 @@ function g2ml_signInFreshStart(int $userUID): void
  */
 function g2ml_signInFillSession(array $user): void
 {
+    // A sign-in needs a session: start it if it was put off (#369).
+    g2ml_sessionStartNow();
+
     // The account's number.
     $userUID = (int) $user['userUID'];
 

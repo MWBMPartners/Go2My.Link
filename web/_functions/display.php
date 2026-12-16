@@ -669,6 +669,11 @@ function g2ml_displayConsentRefused(bool $onlyIfSent = true): void
         // After an explicit refusal, or when the session holds nothing yet.
         if (!$onlyIfSent || !isset($_SESSION['g2ml_display']))
         {
+            if (function_exists('g2ml_sessionStartNow')) // The session functions are loaded.
+            {
+                g2ml_sessionStartNow(); // The choice is held in the session: start it if it was put off (#369).
+            }
+
             $_SESSION['g2ml_display'] = g2ml_displayEncode($settings); // Held until the browser closes.
         }
     }
@@ -704,7 +709,12 @@ function g2ml_displayAccountRemember(array $row): void
         return;
     }
 
-    // Remember it.
+    // Remember it. It lives in the session, so start one if it was put off (#369).
+    if (function_exists('g2ml_sessionStartNow')) // The session functions are loaded.
+    {
+        g2ml_sessionStartNow(); // Started now, if it was put off.
+    }
+
     $_SESSION['user_display_prefs'] = g2ml_displayEncode($settings);
 }
 
@@ -847,6 +857,12 @@ function g2ml_displaySave(array $settings): string
     else
     {
         g2ml_displayConsentRefused(); // Remove any cookie left behind.
+
+        if (function_exists('g2ml_sessionStartNow')) // The session functions are loaded.
+        {
+            g2ml_sessionStartNow(); // The choice is held in the session: start it if it was put off (#369).
+        }
+
         $_SESSION['g2ml_display'] = $value; // Until the browser closes.
         $result = 'session'; // Where it went.
     }
