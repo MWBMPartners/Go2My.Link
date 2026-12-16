@@ -638,19 +638,75 @@ elseif (session_status() === PHP_SESSION_NONE)
         'samesite' => 'Lax',                               // CSRF protection
     ]);
 
-    // Start the session with the cookie settings given above.
-    session_start();
+    // The facts that decide whether the session starts now or only when something
+    // needs it (#369, D-159). The rule itself is g2ml_sessionStartDecision().
+    $g2mlSessionFacts = [
+        'apiOnly'             => false,                       // The interface took the branch above.
+        'component'           => '',                          // Filled in just below.
+        'adminArea'           => false,                       // A dashboard page run from a main-site file.
+        'sessionCookieUsable' => false,                       // The browser sent a session that may exist.
+        'signInCookie'        => false,                       // The browser sent the "keep me signed in" cookie.
+    ];
 
-    // Regenerate session ID periodically to prevent session fixation
-    // 📖 Reference: https://www.php.net/manual/en/function.session-regenerate-id.php
-    if (!isset($_SESSION['_g2ml_session_created']))
+    // Which site this is.
+    if (defined('G2ML_COMPONENT'))
     {
-        $_SESSION['_g2ml_session_created'] = time();
+        $g2mlSessionFacts['component'] = (string) G2ML_COMPONENT; // As the entry point said.
     }
-    elseif (time() - $_SESSION['_g2ml_session_created'] > 1800) // 30 minutes
+
+    // A dashboard page run from a main-site file (for example /api/consent).
+    if (isset($GLOBALS['g2mlAdminArea']) && $GLOBALS['g2mlAdminArea'] === true)
     {
-        session_regenerate_id(true);
-        $_SESSION['_g2ml_session_created'] = time();
+        $g2mlSessionFacts['adminArea'] = true; // Treated as the dashboard.
+    }
+
+    // The session cookie this copy would have been sent.
+    $g2mlSessionCookieSent = session_name();
+
+    // A well-formed number whose stored file may exist, found after the storage
+    // folder was set up above, so the right folder is looked in.
+    if (isset($_COOKIE[$g2mlSessionCookieSent]) && is_string($_COOKIE[$g2mlSessionCookieSent]) && preg_match('/\A[A-Za-z0-9,-]{1,128}\z/', $_COOKIE[$g2mlSessionCookieSent]) === 1)
+    {
+        // Ask the shared rule; the answer is true whenever it cannot be told.
+        $g2mlSessionFacts['sessionCookieUsable'] = g2ml_sessionFileMayExist((string) ini_get('session.save_handler'), (string) session_save_path(), $_COOKIE[$g2mlSessionCookieSent]);
+    }
+
+    // The "keep me signed in" cookie, if the browser sent one.
+    if (function_exists('g2ml_signInCookieValue') && g2ml_signInCookieValue() !== '')
+    {
+        $g2mlSessionFacts['signInCookie'] = true; // The sign-in is rebuilt at once.
+    }
+
+    // The decision: 'now' or 'later' here (the interface never reaches this point).
+    $g2mlSessionDecision = g2ml_sessionStartDecision($g2mlSessionFacts);
+
+    if ($g2mlSessionDecision === 'later')
+    {
+        // No session yet, and nothing is saved unless one is started later.
+        $_SESSION = [];
+
+        // Remember that the start was put off, for g2ml_sessionStartNow().
+        g2ml_sessionDeferred(true);
+
+        // Log, once an hour, any value that is put in the session and lost.
+        register_shutdown_function('g2ml_sessionLostWritesCheck');
+
+        // The same three headers session_start() sends, so caching is unchanged.
+        if (!headers_sent())
+        {
+            header('Expires: Thu, 19 Nov 1981 08:52:00 GMT'); // Already out of date.
+            header('Cache-Control: no-store, no-cache, must-revalidate'); // Not kept by a cache.
+            header('Pragma: no-cache'); // The same, for old caches.
+        }
+    }
+    else
+    {
+        // Start the session with the cookie settings given above.
+        session_start();
+
+        // Regenerate session ID periodically to prevent session fixation
+        // 📖 Reference: https://www.php.net/manual/en/function.session-regenerate-id.php
+        g2ml_sessionRegenerateIfOld();
     }
 }
 
