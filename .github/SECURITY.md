@@ -20,9 +20,10 @@ reaches the live sites.
 would tell everyone about it, including anyone who might misuse it, before it
 can be fixed.
 
-**Use the contact page at <https://go2my.link/contact> and start the subject
-with "Security".** A separate security report form is coming; until it is
-live, the contact page is the way to reach us.
+**Email <security@go2my.link>**, the address every one of our sites lists in its
+`security.txt` file. You can also use the contact page at
+<https://go2my.link/contact>: start the subject with "Security". A separate
+security report form is coming.
 <!-- SR-01 (issue #268) replaces this interim wording with the form link once it ships. -->
 
 If you would like to be credited by name, or would rather stay anonymous, tell

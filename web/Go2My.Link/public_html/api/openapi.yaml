@@ -129,6 +129,7 @@ info:
     | `urls:read` | `GET /urls`, `GET /urls/{code}` |
     | `urls:write` | `POST /urls`, `PUT /urls/{code}`, `POST /urls/bulk` |
     | `urls:delete` | `DELETE /urls/{code}` |
+    | `analytics:read` | `GET /analytics`, `GET /analytics/{code}` |
     | `qr:link` | Additional scope required (on top of `urls:write`) to use
       the CueRCode dynamic-QR create fields on `POST /urls` — checked when
       the request is processed, not by the route's own scope check. |
@@ -304,8 +305,9 @@ tags:
     description: |
       Click/redirect aggregates from the activity log: totals, a time
       series, a top-links ranking, a single whitelisted-dimension
-      breakdown, and CueRCode dynamic-QR scan attribution. Geographic
-      breakdowns are out of scope (no GeoIP data is populated yet).
+      breakdown, and CueRCode dynamic-QR scan attribution. Country
+      figures need a plan that includes them, and only hold data where the
+      operator has switched on location lookup.
 paths:
   /ping:
     get:
@@ -2040,7 +2042,7 @@ components:
       properties:
         dimension:
           type: string
-          enum: [browserName, osName, deviceType, requestReferer, scanSource]
+          enum: [browserName, osName, deviceType, requestReferer, scanSource, countryCode]
         items:
           type: array
           items:

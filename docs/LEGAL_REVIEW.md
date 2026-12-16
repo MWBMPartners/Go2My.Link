@@ -920,7 +920,7 @@ described as being in the United Kingdom, with hosting in the United States (Dre
 - **Risk if wrong:** Terms not binding; notice not given.
 - **For the developer:** `pages/register/index.php`, `web/_includes/terms_accept_page.php`,
   `web/_functions/terms.php` (#365), migration `056`
-  (adds the empty columns), `web/_sql/migrations/002_migrate_users.sql`, `install/index.php`,
+  (adds the empty columns), `web/_sql/migrations/002_migrate_users.sql`, the setup wizard (`web/_functions/setup/`),
   `linkspage_renderer.php`, settings
   `legal.*_version` and `legal.last_updated` (checklist row A3).
 - **Answer:**

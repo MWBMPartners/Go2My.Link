@@ -1,5 +1,7 @@
 # 🔒 SECURITY.md — Go2My.Link
 
+> 📜 **Historical record (June 2026).** Written when the old web installer (`web/Go2My.Link/public_html/install/`) still existed. The setup wizard (`web/Go2My.Link/_admin/public_html/setup/` and `web/_functions/setup/`) replaced it (#383), so statements here about the installer describe the past, not the code today.
+
 > **Owner:** `dev-team-security` (Phase 0 — threat model & attack-surface setup).
 > **Mode:** DOC-ONLY this cycle. No attacks, no exploits, no fixes, no code changes.
 > Purple-team (red-team + remediation) cycles come later.

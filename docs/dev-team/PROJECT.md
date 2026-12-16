@@ -1,5 +1,7 @@
 # 🔗 Go2My.Link — Autopilot Project Record
 
+> 📜 **Historical record (June 2026).** Written when the old web installer (`web/Go2My.Link/public_html/install/`) still existed. The setup wizard (`web/Go2My.Link/_admin/public_html/setup/` and `web/_functions/setup/`) replaced it (#383), so statements here about the installer describe the past, not the code today.
+
 > Machine-and-human source of truth for the `dev-team-autopilot` run on
 > branch `autopilot/2026-06-05`. The conductor's machine state lives in
 > `.dev-team/autopilot.json`; this file is the human-readable mirror. (That

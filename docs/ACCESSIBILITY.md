@@ -104,6 +104,13 @@ All helpers are in `web/_includes/accessibility.php`:
 ### 📝 Form Field Usage
 
 ```php
+// Work out the error text first: the empty string when this field has no error.
+$emailError = '';
+if (isset($errors['email']))
+{
+    $emailError = $errors['email'];
+}
+
 echo formField([
     'id'          => 'email',
     'name'        => 'email',
@@ -111,7 +118,7 @@ echo formField([
     'type'        => 'email',
     'required'    => true,
     'helpText'    => 'We will never share your email',
-    'error'       => $errors['email'] ?? '',
+    'error'       => $emailError,
     'autocomplete' => 'email',
 ]);
 ```

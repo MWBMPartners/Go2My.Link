@@ -104,8 +104,8 @@ The code is tested on PHP 8.4, 8.5 and 8.6 (8.4 is the minimum).
   `--add-host example.com:93.184.215.14` where host names do not resolve.
   `G2ML_TEST_DB_CONTAINER` and `G2ML_TEST_NET` rename the database container and the Docker
   network, so two runs can go at the same time (with the fixed default names, two runs remove each
-  other's database). `G2ML_TEST_DB_IMAGE` picks the database server (default `mysql:8.4`);
-  `G2ML_TEST_DB_IMAGE=mariadb:11.4` runs the database suite on MariaDB, which Dreamhost runs (#317).
+  other's database). `G2ML_TEST_DB_ENGINES` lists the database servers to run the database suite on, one after the other
+  (default `mysql:8.4 mariadb:11.4`); `G2ML_TEST_DB_ENGINES=mariadb:11.4` runs it on MariaDB only, which Dreamhost runs (#317).
   On 2026-11-28 that gave 314 passed and 5 failed on MariaDB: every #317 test passed, and the five
   failures are in older tests that assume MySQL's JSON spacing, MySQL's error number for a refused
   check, and MySQL's `DROP CHECK`.

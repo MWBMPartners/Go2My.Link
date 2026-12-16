@@ -13,7 +13,7 @@ behind it.
 | **🏢 Provider** | Dreamhost Shared Hosting |
 | **🖥️ PHP version** | PHP 8.4 or newer. Tested on 8.4, 8.5 and 8.6 (8.4 is the minimum). Whether Dreamhost offers 8.6 is not confirmed. |
 | **🗄️ MySQL version** | 8.0+ |
-| **❌ CLI tools** | No Composer, npm or artisan. **There is no command line on the host** (web tools only). The old data move is run by hand in phpMyAdmin ([INSTALL.md](INSTALL.md), Part 4) |
+| **❌ CLI tools** | No Composer, npm or artisan. **There is no command line on the host** (web tools only). The old data move is run by the setup wizard, or by hand in phpMyAdmin ([INSTALL.md](INSTALL.md), Part 4) |
 | **📤 File upload** | Automated — GitHub Actions [`sftp-deploy.yml`](../.github/workflows/sftp-deploy.yml) (lftp mirror over SFTP). Manual VS Code FTP-Sync is **not** the deployment path (see 🚀 Deployment Process below). |
 | **⚙️ .htaccess** | Supported (`AllowOverride All`) |
 
@@ -242,13 +242,18 @@ SFTP to Dreamhost). Manual VS Code FTP-Sync is no longer the deployment path.
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
-| 🔍 `ci.yml` | Push to `main`/`alpha`/`beta`, all PRs | Frontend + Backend gates (PHPStan, PHPCS) |
-| 🔍 `php-lint.yml` | Push / PR | PHP syntax validation |
+| 🔍 `ci.yml` | Push to any branch (pushes that only change documentation are skipped), all PRs | Frontend + Backend gates (PHP syntax check and PHPStan), plus the integration tests |
+| 🔍 `php-lint.yml` | Push or PR to `main`, only when a `.php` file changes | PHP syntax validation |
 | 🧹 `lint.yml` | Every push / PR | `actionlint` workflow linting |
-| 📏 `standards.yml` | PR / protected-branch push | Secret scan, changelog and commit message checks, warning-only front-end checks (see `docs/CI_CHECKS.md`) |
-| 🔍 `quality.yml` | PR / protected-branch push / weekly | Copied library list and known faults, changed-code coverage, rendered pages, PHP security scan (all but the list are warning only; see `docs/CI_CHECKS.md`) |
+| 📏 `standards.yml` | Push to any branch (documentation-only pushes skipped), all PRs | Secret scan, changelog and commit message checks, warning-only front-end checks (see `docs/CI_CHECKS.md`) |
+| 🔍 `quality.yml` | Push to any branch (documentation-only pushes skipped), all PRs | Copied library list and known faults, changed-code coverage, rendered pages, PHP security scan (all but the list are warning only; see `docs/CI_CHECKS.md`). It has no schedule of its own; the weekly run is `security-scan.yml` |
+| 🔐 `security-scan.yml` | Every Monday, and manual run | Weekly security scan of all four branches |
+| 🧠 `ai-context.yml` | Push / PR touching `CLAUDE.md`, `.claude/memory/`, `.OpenAI/` or the sync script, and manual run | Checks the copy of the project context kept for Codex matches the Claude side |
+| 📦 `backport-dependencies.yml` | Push to `main`, and manual run | Copies a merged dependency or security fix to the other branches |
+| 🤖 `dependabot-auto-merge.yml` | When another workflow finishes | Merges a Dependabot update that changes only workflow files, once every check has passed (D-143) |
+| ⏱️ `timed-jobs.yml` | Every hour, and manual run | The GitHub scheduled task that runs the site's timed jobs |
 | 🐬 `mariadb-import.yml` | Push / PR touching `web/**` or `tests/**`, plus manual dispatch | MariaDB 11.4: imports schema/procedures/seeds, then runs the database suite on PHP 8.4 (#330) (**advisory, not required — see #183**) |
-| 🚢 `sftp-deploy.yml` | Push to `main`/`alpha`/`beta` touching `web/**`, the workflow or its two scripts; manual run | SFTP upload by `scripts/sftp-deploy.sh` (**gated by `vars.SFTP_ENABLED`**) |
+| 🚢 `sftp-deploy.yml` | Push to `main`/`alpha`/`beta` touching `web/**`, the workflow or its three scripts; manual run | SFTP upload by `scripts/sftp-deploy.sh` (**gated by `vars.SFTP_ENABLED`**) |
 | 🏷️ `release.yml` | Manual run only | Signed release of the whole platform (#384); how it fits with the upload and the install button: [UPDATES.md](UPDATES.md) |
 
 ### 🔒 Making the integration tests a required check (owner action)
@@ -1178,13 +1183,14 @@ reference. No migration is part of a new installation.
    `132_org_choice_unnamed_words.sql`,
    `134_erasure_and_contact_wording.sql`,
    `135_leaked_password_check.sql`,
-   `136_maxmind_credit.sql` and
-   `137_product_name_spelling.sql` (see the table below for
+   `136_maxmind_credit.sql`,
+   `137_product_name_spelling.sql` and
+   `138_help_lookup_wording.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 94 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 96 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-15: 23 schema files, 2 stored procedures, 95 seeds,
+> 📝 Counts as at 2026-12-16: 23 schema files, 2 stored procedures, 96 seeds,
 > 42 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1379,8 +1385,9 @@ key names instead of words:
 | `135_leaked_password_check.sql` | #351 point 1, D-120: the setting `security.password_leak_check` (1, on; added only when missing), the refusal sentence and the Privacy Policy paragraph about the Have I Been Pwned service. New legal wording. No table change | The check is on and the sentences show the same words from the code |
 | `136_maxmind_credit.sql` | #341, D-155: the credit line for the MaxMind GeoLite2 data, shown in Section 5 of the Copyright page. Plain `INSERT IGNORE`. No table change | The page shows the translation key in place of the credit |
 | `137_product_name_spelling.sql` | #321, D-013: corrects the spelling `Lnks.page` to `Lnks.Page` on a database set up before the spelling sweep, in four places the earlier seeds never update: the Copyright page sentence `legal.copyright_s5_p2`, the name and description of the feature `linkspage.hide_branding`, and the "Powered by" footer line of the five system LinksPage templates. Each `UPDATE` matches only the exact old text, so wording or a template edited by hand keeps its changes. Safe to run again | The old spelling stays in those places; a fresh install shows the new one |
+| `138_help_lookup_wording.sql` | #315: replaces two sentences of the Short Links help guide (`help.short_links.s8_p3` and `help.short_links.s9_item8`) that wrongly said the /info lookup only finds links made from the homepage without signing in. Each `UPDATE` matches only the exact old sentence, so wording edited by hand is kept. Safe to run again | The help guide keeps saying a link made while signed in is not found by the lookup |
 
-All seventy-four are safe to run more than once and safe on a database that already has them.
+All seventy-five are safe to run more than once and safe on a database that already has them.
 Sixty are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,

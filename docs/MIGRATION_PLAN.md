@@ -40,14 +40,14 @@ Complete **all** items before beginning the migration:
       the old service's user**, whose password leaked (D-015, #93). The data
       move reads the old database and writes the new one through one
       connection, so it cannot work across two servers
-- [ ] Confirm the server is MySQL 8.0+ or MariaDB 10.3+ (Dreamhost runs
+- [ ] Confirm the server is MySQL 8.0+ or MariaDB 10.4+ (Dreamhost runs
       MariaDB; the move is tested on MySQL 8.4 and MariaDB 11.4)
 - [ ] Confirm InnoDB storage engine is available
 
 ### 📁 Application Files
 
 - [ ] All 22 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`) are current and tested
-- [ ] All 85 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
+- [ ] All 96 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
 - [ ] After installing: the setup wizard wrote `auth_creds.php` and made the encryption keys; a private copy is kept ([INSTALL.md](INSTALL.md), steps 22 and 23)

@@ -365,7 +365,7 @@ A comprehensive accessibility audit was performed across all components. Key fix
 
 ### 🌍 Translation System (Phase 6)
 
-The en-GB baseline translation seed contains ~1,075 keys in `web/_sql/seeds/010_phase6_translations.sql`. Keys follow dot-notation (`page.section_element`). 10 languages are registered in `tblLanguages` but only `en-GB` is active. The 9 additional locales are deferred to post-launch — the interim Google Translate widget provides machine translation coverage. See `docs/TRANSLATION.md` for the full guide.
+The en-GB translations (about 3,100 keys) are spread over many files in `web/_sql/seeds/` (the first is `010_phase6_translations.sql`). Keys follow dot-notation (`page.section_element`). 10 languages are registered in `tblLanguages` but only `en-GB` is active. The 9 additional locales are deferred to post-launch — the interim Google Translate widget provides machine translation coverage. See `docs/TRANSLATION.md` for the full guide.
 
 #### 🔄 Locale Resolution & Language-Family Fallback
 

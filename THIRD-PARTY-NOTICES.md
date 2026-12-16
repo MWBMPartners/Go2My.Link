@@ -6,9 +6,10 @@ where the site uses it. It is the plain-English list that the licence rules
 (B14) ask every repository to keep.
 
 The machine-readable version of this list is
-[.github/lint/copied-libraries.json](.github/lint/copied-libraries.json). A
-check in the Standards workflow (`php scripts/ci-check-libraries.php licences`)
-fails when a library there has no licence, has a licence that is not on the
+[.github/lint/copied-libraries.json](.github/lint/copied-libraries.json). Two
+checks use it. The job "Copied libraries listed" in the Quality workflow
+(`php scripts/ci-check-libraries.php files`) **fails** when a copied file is not in the list, or differs from it. The job "Third-party notices and licences" in the Standards workflow
+(`php scripts/ci-check-libraries.php licences`) only **warns** when a library there has no licence, has a licence that is not on the
 approved list without an owner decision, or is missing from this file. Change
 both together.
 

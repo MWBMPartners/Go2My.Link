@@ -15,6 +15,7 @@
 | 🎭 Font Awesome CSS | 6.5.1 | cdnjs.cloudflare.com | `fontawesome/css/all.min.css` | Icon library |
 | 🔤 Font Awesome Webfonts | 6.5.1 | cdnjs.cloudflare.com | `fontawesome/webfonts/*.woff2` | Icon font files |
 | 📊 Chart.js | 4.4.7 | jsdelivr.net | `chartjs/chart.umd.min.js` | Charts and data visualisation |
+| 🌍 MaxMind DB reader (`maxmind-db/reader`) | 1.13.1 | none (PHP code, not loaded by pages) | `maxminddb/` | Reads the GeoLite2 country data file, which is downloaded by `scripts/fetch-geoip.sh` and never committed |
 
 ## 🌐 CDN URLs
 
@@ -46,7 +47,6 @@ its folder here.
 | Library | Phase | Purpose |
 | --- | --- | --- |
 | 🗺️ Leaflet.js | 6 | Geographic maps for analytics |
-| 🌍 MaxMind GeoLite2 | 6 | IP geolocation database |
 | 🔍 WhichBrowser | 6 | Accurate User-Agent parsing |
 | 📊 PhpSpreadsheet | 6 | Excel/CSV export |
 | 🎨 GrapesJS | 7 | WYSIWYG LinksPage editor |

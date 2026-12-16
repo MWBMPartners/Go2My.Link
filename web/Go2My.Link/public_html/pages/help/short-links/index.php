@@ -287,7 +287,7 @@ if (function_exists('__')) {
                     </p>
 
                     <p>
-                        <?php if (function_exists('__')) { echo __('help.short_links.s8_p3'); } else { echo 'This lookup currently only finds links made from the Go2My.Link homepage without signing in. A link you created in your own signed-in dashboard does not currently appear in this lookup.'; } // Shows the text for translation key "help.short_links.s8_p3", or built-in English wording when the translation function is not loaded. ?>
+                        <?php if (function_exists('__')) { echo __('help.short_links.s8_p3'); } else { echo 'The lookup finds any link on g2my.link, whoever made it and whether or not they were signed in. It also finds a link on a short domain that belongs to an organisation, once that domain is verified and switched on. A link that staff have switched off is still found, but its destination is not shown.'; } // Shows the text for translation key "help.short_links.s8_p3", or built-in English wording when the translation function is not loaded. ?>
                     </p>
                 </section>
 
@@ -326,7 +326,7 @@ if (function_exists('__')) {
                             <?php if (function_exists('__')) { echo __('help.short_links.s9_item7'); } else { echo '<strong>"Link not found or you do not have permission to edit it"</strong> — you can only edit or turn off a link you created yourself while signed in.'; } ?>
                         </li>
                         <li>
-                            <?php if (function_exists('__')) { echo __('help.short_links.s9_item8'); } else { echo '<strong>A link you made while signed in does not show up on the /info lookup page</strong> — this is expected for now (see Checking where a link goes above); it does not mean the link is broken.'; } ?>
+                            <?php if (function_exists('__')) { echo __('help.short_links.s9_item8'); } else { echo '<strong>The /info lookup says it cannot find a link</strong> — check that the whole short address, or its code, was copied without a typo. A link on a short domain of an organisation is only found when that domain is verified and switched on.'; } ?>
                         </li>
                     </ul>
                 </section>

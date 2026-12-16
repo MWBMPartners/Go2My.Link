@@ -74,7 +74,7 @@ What the first version does and leaves out is in [docs/GOALS.md](docs/GOALS.md).
 | 🎨 **Frontend** | HTML5, CSS3, Bootstrap 5.3, Font Awesome 6 (no jQuery) |
 | 📈 **Charts** | Chart.js 4.4, Leaflet.js (planned) |
 | 🚢 **Hosting** | Dreamhost Shared Hosting (no CLI/Composer) |
-| 🤖 **CI/CD** | GitHub Actions (PHP lint, release, SFTP deploy) |
+| 🤖 **CI/CD** | GitHub Actions: tests, standards and quality checks, signed release, SFTP upload (see [docs/CI_CHECKS.md](docs/CI_CHECKS.md)) |
 
 ---
 
@@ -85,10 +85,10 @@ Go2My.Link/
 ├── 🎨 assets/BrandKit/          ← Full brand kit: logos, icons, favicons, PWA icons, press kit
 ├── 🤖 .claude/                  ← Claude AI context (project brief, plans, memory)
 ├── 🤖 .OpenAI/                  ← Codex context (generated copy of .claude/ — see AGENTS.md)
-├── ⚙️ .github/workflows/        ← CI/CD (PHP lint, release, SFTP deploy)
+├── ⚙️ .github/workflows/        ← CI/CD (tests, standards, quality checks, release, SFTP upload)
 ├── 📚 docs/                     ← ARCHITECTURE, DATABASE, API, DEPLOYMENT, LEGAL_REVIEW.md, privacy/data-inventory.md
 ├── 🌐 web/
-│   ├── ⚙️ _functions/           ← Shared PHP functions (32 files)
+│   ├── ⚙️ _functions/           ← Shared PHP functions (about 70 files)
 │   ├── 📦 _includes/            ← Shared templates + email templates
 │   ├── 📦 _libraries/           ← Master copies of the libraries (Bootstrap, FA, Chart.js, MaxMind reader); Bootstrap and FA are copied into the vendor/ folder of go2my.link, the dashboard and g2my.link, Chart.js into the dashboard's js/vendor/
 │   ├── 📐 _schemas/             ← JSON Schema definitions (api, database, external)
@@ -153,7 +153,7 @@ Go2My.Link/
 
 5. Import the two stored procedures from `web/_sql/procedures/`. Without `sp_lookupShortURL`, no short link redirects.
 
-6. Run the seed scripts from `web/_sql/seeds/` (90 files, in filename order). [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) lists them and says which migrations an existing database also needs.
+6. Run the seed scripts from `web/_sql/seeds/` (96 files, in filename order). [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) lists them and says which migrations an existing database also needs.
 
 7. Point your web server document roots to the appropriate `public_html/` directories.
 

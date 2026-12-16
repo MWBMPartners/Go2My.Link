@@ -54,7 +54,7 @@ explanation of a careful piece of work wastes the care.
   - Always use `if () { }`, `foreach () { }`, etc. with curly braces on ALL control structures — braces are never optional, regardless of brace *placement* (see the note below)
   - In HTML-template contexts: `<?php if ($x) { ?>...<?php } ?>` or `<?php if ($x) { echo 'val'; } ?>`
   - For array values that would need a ternary: extract to a variable with if/else before the array
-  - Null coalescing (`??`, `??=`) and `match`: banned since 2026-11-29 (D-053). Use `if/else` (with `isset()` where needed) or `switch` with `break` in every `case`. Older code that still uses them is converted before launch (#336)
+  - Null coalescing (`??`, `??=`) and `match`: banned since 2026-11-29 (D-053). Use `if/else` (with `isset()` where needed) or `switch` with `break` in every `case`. Older code was converted under #336 (finished 2026-12-16), and a check that allows no problems now enforces the ban
   - Comments: a header block on every file, a block comment on every function, and a comment on every line that does something (`.llm-rules/standards/B01-comments.md`; same decision)
 - **Brace *placement* (as opposed to whether braces exist at all) is not itself part of the
   no-shorthand ban.** What is enforced everywhere, without exception, is the list above — no

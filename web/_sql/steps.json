@@ -3739,6 +3739,42 @@
             "note": "Spelling fix (#321, D-013): the lower-case p in the LinksPage service name becomes a capital in rows the earlier seeds never update on an existing database. Matches only the exact old text, so edited wording and templates keep their changes."
         },
         {
+            "file": "seeds/138_help_lookup_wording.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "Each UPDATE matches only the exact old sentence, so after the first run nothing matches and a second run changes nothing.",
+            "sharedSafe": false,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "changes",
+            "allows": [
+                "update"
+            ],
+            "allowsBecause": "update: replaces two sentences of the Short Links help guide about the /info lookup, and only where the text is exactly the old sentence.",
+            "probe": [
+                {
+                    "check": "rowValue",
+                    "table": "tblTranslations",
+                    "where": {
+                        "localeCode": "en-GB",
+                        "translationKey": "help.short_links.s8_p3",
+                        "translationValue": "The lookup finds any link on g2my.link, whoever made it and whether or not they were signed in. It also finds a link on a short domain that belongs to an organisation, once that domain is verified and switched on. A link that staff have switched off is still found, but its destination is not shown."
+                    }
+                }
+            ],
+            "probeBecause": "The paragraph is written by seed 022 and this file, always with the corrected wording once updated, so a database still holding the old sentence has not had this file. A paragraph changed by hand looks as if the file never ran; the file is safe to run again for that.",
+            "touches": [
+                "tblTranslations"
+            ],
+            "after": [
+                "seeds/022_help_translations.sql"
+            ],
+            "note": "Help wording fix (#315): the /info lookup finds any link, not only links made from the homepage without signing in. Matches only the exact old sentences, so edited wording is kept."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",

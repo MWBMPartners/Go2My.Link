@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📝 Documentation sweep (#315)
+
+- 📝 Documentation sweep (#315): the API description and `docs/API.md` now match the code (analytics scope, country breakdown, the Terms pause, `meta.timestamp`, `field` being `null`); the Short Links help no longer says the /info lookup misses links made while signed in (new seed `138_help_lookup_wording.sql`, listed in `web/_sql/steps.json` and `docs/DEPLOYMENT.md`; it matches only the exact old sentences); stale counts, the workflow table, the test-runner setting name, the security contact address and the notes about the old installer were corrected.
+
 ### 🔄 House style: pieces of #336
 
 - ✅ #336 is finished: every file under `web/`, `scripts/` and `tests/` follows the stricter writing rules (no `??`, `match`, shorthand; a comment on every group of lines; header and function comments). The allowed list `.github/lint/house-style-baseline.json` is empty, and the house-style check stays on as a check that allows no problems. Also fixed while getting CI green: PHPStan errors, the secret scan, and two unit tests that depended on the server's settings.

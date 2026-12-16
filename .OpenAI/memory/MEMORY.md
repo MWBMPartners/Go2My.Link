@@ -5,7 +5,7 @@
 > with the owner on 2026-09-21/22 after comparing LinksPage with Linktree, Beacons and about twenty
 > other "link in bio" services. **The owner's 45 decisions are GitHub issue #243 and are binding.**
 > The plan, the build order and what is already done are in
-> [.claude/programme/build-plan.json](programme/build-plan.json) (with a schema and a unit test);
+> [.claude/programme/build-plan.json](../programme/build-plan.json) (with a schema and a unit test);
 > each item's full plan is posted on its own GitHub issue; `.claude/programme/README.md` says how to
 > run the next batch.
 >
@@ -87,7 +87,7 @@
 > 🚀 **[Launch Plan 2026-07-09](../../docs/LAUNCH_PLAN_2026-07-09.md)** — Fable-5 strategic launch & roadmap plan (11 sections: verdict, API arch, CueRCode contract, SIGNula OIDC, custom-domain DNS, tier ladder, Component C, exec backlog P0–P4). **Read this for current direction.**
 > 🤝 **[HANDOFF.md](../../.github/HANDOFF.md)** — session pick-up point: what's done, in-flight, decisions pending, next steps.
 > 📑 [Audit 2026-06-04](audit-2026-06-04.md) — full deployment-readiness audit; A+B launchable after fixes, C unbuilt; issues #93–#120 filed.
-> 🗄️ [Installer, schema & CueRCode 2026-06](installer-schema-cuercode-2026-06.md) — web installer + 2 critical schema fixes + CueRCode dynamic-QR integration; issues #121–#128.
+> 🗄️ [Installer, schema & CueRCode 2026-06](installer-schema-cuercode-2026-06.md) — the old web installer (since replaced by the setup wizard) + 2 critical schema fixes + CueRCode dynamic-QR integration; issues #121–#128.
 > 🕓 [HISTORY.md](../HISTORY.md) — chronological work log.
 
 > ⚠️ **2026-07-09 current state (supersedes the 2026-06-05 notes below):** the
@@ -258,7 +258,7 @@
 - Legal pages: `legal/{terms,privacy,cookies,copyright,acceptable-use}/index.php` (`{{LEGAL_REVIEW_NEEDED}}` placeholders; need professional review)
 - Settings seed: `009_phase6_settings.sql` · PWA: `manifest.json` + `sw.js` (A/Admin/C) · WCAG audit done
 - Migration plan: `docs/MIGRATION_PLAN.md` + `web/_sql/dry_run.sql`
-- Translations: en-GB seed (~1,075 keys); 9 locales deferred (#71)
+- Translations: en-GB seed (about 3,100 keys, spread over many seed files); 9 locales deferred (#71)
 - **Releases tagged:** v0.7.0, v1.0.0-rc
 
 ## 🏷️ Account Types (Multi-Type Support)
@@ -279,7 +279,7 @@
 
 ## 🗄️ Database — key facts & gotchas
 
-- New DB: `mwtools_Go2MyLink` (InnoDB, utf8mb4_unicode_ci). Schema in `web/_sql/schema/` (000–036), procedures in `procedures/`, seeds in `seeds/`, data-migrations in `migrations/`.
+- New DB: `mwtools_Go2MyLink` (InnoDB, utf8mb4_unicode_ci). Schema in `web/_sql/schema/` (23 files, `000` to `060`), procedures in `procedures/`, seeds in `seeds/`, data-migrations in `migrations/`.
 - Redirect hot path: `sp_lookupShortURL` + `tblShortURLs.UQ_shortcode_org (shortCode, orgHandle)`.
 - **Fixed on branch (2026-06-04, verified on MySQL 9.6):** `sp_lookupShortURL` declared its EXIT HANDLER before variable DECLAREs (proc wouldn't compile → broke all B redirects); `033_payments.sql` had `tblPayments` FK to `tblPaymentDiscounts` before that table was created (aborted import).
 - Stored procedures use `DELIMITER //`; schema files begin with `USE mwtools_Go2MyLink;` and `000_create_database.sql` has `CREATE DATABASE`. `sp_logActivity` was **removed** (#126, dead code — the app does a direct INSERT) — a correctly-provisioned DB now has **2** stored procedures, not 3; `dry_run.sql` matches.
@@ -309,7 +309,7 @@ These were built in the 2026-07-09/10/18 launch-prep cycle but were missing from
 - **Premium-tier entitlements (#146):** `web/_functions/entitlements.php` (fail-open; enforces `maxLinks`/API-daily/domain-cap from `tblSubscriptionTiers`).
 - **Component C — LinksPage (#45–#50, 6/6 BUILT):** `web/Lnks.page/` is the live component (public_html/index.php resolves a handle to a rendered page — no longer a coming-soon placeholder); `web/Lnks.page/_functions/linkspage_{resolver,renderer}.php`; shared `web/_functions/{linkspage_manage,html_sanitiser,adult_content}.php`; custom-domain fallback `web/G2My.Link/_functions/linkspage_fallback.php`; management UI `web/Go2My.Link/_admin/public_html/pages/linkspage/`. `customHTML`/WYSIWYG (#49) is DOM-allowlist-sanitised, `script-src 'none'` CSP, premium-gated, **kill switch OFF by default** pending security sign-off — the product's highest stored-XSS surface.
 - **CueRCode wiring (#145):** QR-link create/re-point/scan attribution folded into `createShortURL()` + `logActivity()`; authenticates via a `qr:link`-scoped API key (no local `tblQRCodes`).
-- **Tests:** `tests/unit/` (DB-free; 58 test files as of 2026-07-19, 82 files and 1069 tests as of 2026-11-23) and `tests/integration/` (DB-backed, skips cleanly with no DB) — see `tests/README.md` for the throwaway-MySQL one-liner. 519 unit tests passing per the 2026-07-19 gate run (see the top banner).
+- **Tests:** `tests/unit/` (DB-free; for the current counts run `php tests/run.php`, see the handoff) and `tests/integration/` (DB-backed, skips cleanly with no DB) — see `tests/README.md` for the throwaway-MySQL one-liner.
 
 ## 🧹 Site polish sweep (2026-10-05 → 2026-11-02) — what changed and the traps
 
@@ -329,8 +329,7 @@ Finished table. Things a future session needs to know:
   `vendor/` folder in go2my.link, the dashboard and g2my.link (lnks.page has none; g2my.link's own
   error and holding pages carry the fallbacks). The `onerror` handler puts the replacement in the failed tag's place; it relies on the
   CSP's `'unsafe-inline'` (DEV_NOTES.md). jQuery is gone. `library_fallbacks_test.php` checks them.
-- **`/pages/...` answers the branded 404** (an `.htaccess` rule, #285), and the installer answers a
-  plain 404 once installed. PHP's own `require` of page files is not affected.
+- **`/pages/...` answers the branded 404** (an `.htaccess` rule, #285). PHP's own `require` of page files is not affected.
 - **Service workers (#283):** go2my.link's and the dashboard's cache static files only, never pages.
   lnks.page has an old `sw.js` and `manifest.json` that nothing registers or links (noted on #305); the offline page's text comes
   from `web/_includes/offline_page.php` (`g2ml_offlinePageText()`), with a thin `offline.php` on go2my.link and the dashboard.
@@ -362,7 +361,7 @@ Finished table. Things a future session needs to know:
 
 ## 🐘 PHP 8.6 readiness (2026-11-18 → 2026-11-23, #308) — what changed and the traps
 
-Supported: PHP 8.4 or newer, tested on 8.4, 8.5 and 8.6 (8.4 is the minimum). Baseline: 1069 unit and
+Supported: PHP 8.4 or newer, tested on 8.4, 8.5 and 8.6 (8.4 is the minimum). Baseline when this section was written (2026-11-23): 1069 unit and
 241 database tests on each of PHP 8.4.27, 8.5.12 and 8.6.0. Seeds: 37 (`074` added). The rules for
 supporting several versions are in `patterns.md` and `DEV_NOTES.md`.
 

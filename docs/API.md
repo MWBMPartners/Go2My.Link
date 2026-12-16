@@ -1,7 +1,7 @@
 # Go2My.Link — API Documentation
 
 > An overview of the public API, written for a person deciding whether and how to use it.
-> **Last checked against the code:** 2026-09-07; plan rule added and checked 2026-11-28 (#328).
+> **Last checked against the code:** 2026-12-16 (#315); the plan rule was added and checked on 2026-11-28 (#328).
 
 ## 📋 Overview
 
@@ -33,7 +33,8 @@ to look at it. They cannot disagree with each other, because they are all readin
 > counted against that key's allowance and written to the audit log just like any other.
 
 **This page is a plain-English overview, not the authoritative reference.** Where this page and
-the specification disagree, the specification is right — it is generated from the shipped code.
+the specification disagree, the specification is right. It is written by hand and kept in step
+with the code by hand and by a test that checks every error name in the code appears in it.
 
 ## 🔑 Proving who you are
 
@@ -122,6 +123,13 @@ changed: it works once the address is confirmed. As above, the message is only g
 that would otherwise work. If the account also has to set a new password, this message comes
 first.
 
+**A key is paused until its owner has accepted the Terms** (owner decision D-095, #365). This
+applies to accounts made before sign-up asked for the Terms and to accounts moved from the old
+service. Every call is answered `401` with "This API key is paused until the account that owns it
+accepts the Terms. The owner can do this by signing in at go2my.link." The key works again as soon
+as the owner accepts, and short links made with it keep working throughout. As above, the message
+is only given for a key that would otherwise work.
+
 ### 🎫 Permissions
 
 Each key carries a list of permissions, and a route refuses a key that does not hold the right
@@ -181,6 +189,7 @@ Every successful reply is wrapped the same way:
     "status": "success",
     "data": { },
     "meta": {
+        "timestamp": "2026-09-08T11:59:00Z",
         "requestId": "…",
         "rateLimit": {
             "limit": 100,
@@ -197,15 +206,15 @@ seconds after the check (not the time the daily allowance frees up).
 
 For XML instead, send `Accept: application/xml` or add `?format=xml` to the address.
 
-An error looks like this. `field` is only present when the problem is one specific value you
-sent:
+An error looks like this. `field` is `null` unless the problem is one specific value you
+sent, in which case it names that value:
 
 ```json
 {
     "status": "error",
     "error": {
         "code": 422,
-        "message": "A short code may contain only letters, numbers and hyphens.",
+        "message": "Custom alias must be 3 to 50 characters using only letters, numbers, hyphens, and underscores.",
         "field": "custom_code",
         "error_code": "alias_invalid"
     }
@@ -336,7 +345,7 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | ✅ 200 | It worked |
 | ✨ 201 | Created — a new link, or a bulk batch |
 | ⚠️ 400 | The JSON body could not be read |
-| 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, its owner is no longer an administrator of the organisation, or it is paused until its owner confirms their email address or sets a new password |
+| 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, its owner is no longer an administrator of the organisation, or it is paused until its owner confirms their email address, sets a new password or accepts the Terms |
 | 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs. Also returned if the request is not over HTTPS |
 | 🔍 404 | No such route, or no such link *for you* |
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
@@ -358,7 +367,7 @@ succeeded or not. The one exception: when the database cannot be reached, the ca
 5. The key is read from `Authorization: Bearer`, or failing that `X-API-Key` — `401` if neither.
 6. The key is checked — `401` if invalid, expired, withdrawn, suspended, its owner or
    organisation is inactive, its owner is no longer an administrator of the organisation, or
-   the key is paused until its owner confirms their email address or sets a new password.
+   the key is paused until its owner confirms their email address, sets a new password or accepts the Terms.
 7. The rate limits — `429` with `Retry-After`.
 8. The plan — `403` if it does not include API access, `503` if it cannot be checked.
 9. Route and permission — `404` for an unknown route, `403` for a missing permission.

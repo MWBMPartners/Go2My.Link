@@ -106,9 +106,9 @@ RewriteRule ^_libraries/ - [F,L]
 | Layer | Technology | Notes |
 | --- | --- | --- |
 | 🖥️ Backend | PHP 8.4 or newer (tested on 8.4, 8.5 and 8.6) | No framework; custom modular architecture |
-| 🗄️ Database | MySQL 8.0+ (InnoDB, utf8mb4) | MySQLi only (no PDO) |
-| 🎨 Frontend | HTML5, CSS3, Bootstrap 5.3 | Responsive, WCAG 2.1 AA compliant |
-| 📜 JavaScript | Plain JavaScript, Chart.js, Leaflet.js | AJAX with graceful no-JS fallback |
+| 🗄️ Database | MariaDB 10.4+ or MySQL 8.0+ (InnoDB, utf8mb4) | MySQLi only (no PDO) |
+| 🎨 Frontend | HTML5, CSS3, Bootstrap 5.3 | Responsive; the target is WCAG 2.2 AA (not yet met in full) |
+| 📜 JavaScript | Plain JavaScript, Chart.js (Leaflet.js is planned, not yet used) | AJAX with graceful no-JS fallback |
 | 🎭 Icons | Font Awesome 6 | CDN with local fallback |
 | 🚢 Hosting | Dreamhost Shared Hosting | No CLI/Composer |
 
