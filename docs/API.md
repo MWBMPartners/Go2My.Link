@@ -124,8 +124,8 @@ that would otherwise work. If the account also has to set a new password, this m
 first.
 
 **A key is paused until its owner has accepted the Terms** (owner decision D-095, #365). This
-applies to accounts made before sign-up asked for the Terms and to accounts moved from the old
-service. Every call is answered `401` with "This API key is paused until the account that owns it
+applies to accounts made before sign-up asked for the Terms, to accounts moved from the old
+service and to the first administrator made when the site was set up. Every call is answered `401` with "This API key is paused until the account that owns it
 accepts the Terms. The owner can do this by signing in at go2my.link." The key works again as soon
 as the owner accepts, and short links made with it keep working throughout. As above, the message
 is only given for a key that would otherwise work.

@@ -12,7 +12,7 @@ behind it.
 | --- | --- |
 | **🏢 Provider** | Dreamhost Shared Hosting |
 | **🖥️ PHP version** | PHP 8.4 or newer. Tested on 8.4, 8.5 and 8.6 (8.4 is the minimum). Whether Dreamhost offers 8.6 is not confirmed. |
-| **🗄️ MySQL version** | 8.0+ |
+| **🗄️ Database version** | MariaDB 10.4+ or MySQL 8.0+ (Dreamhost runs MariaDB) |
 | **❌ CLI tools** | No Composer, npm or artisan. **There is no command line on the host** (web tools only). The old data move is run by the setup wizard, or by hand in phpMyAdmin ([INSTALL.md](INSTALL.md), Part 4) |
 | **📤 File upload** | Automated — GitHub Actions [`sftp-deploy.yml`](../.github/workflows/sftp-deploy.yml) (lftp mirror over SFTP). Manual VS Code FTP-Sync is **not** the deployment path (see 🚀 Deployment Process below). |
 | **⚙️ .htaccess** | Supported (`AllowOverride All`) |
@@ -242,15 +242,15 @@ SFTP to Dreamhost). Manual VS Code FTP-Sync is no longer the deployment path.
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
-| 🔍 `ci.yml` | Push to any branch (pushes that only change documentation are skipped), all PRs | Frontend + Backend gates (PHP syntax check and PHPStan), plus the integration tests |
+| 🔍 `ci.yml` | Push to any branch (pushes that only change documentation are skipped), all PRs | Frontend and Backend gates (JavaScript and JSON checks, PHP syntax check, PHPStan, unit tests), plus the integration tests |
 | 🔍 `php-lint.yml` | Push or PR to `main`, only when a `.php` file changes | PHP syntax validation |
 | 🧹 `lint.yml` | Every push / PR | `actionlint` workflow linting |
 | 📏 `standards.yml` | Push to any branch (documentation-only pushes skipped), all PRs | Secret scan, changelog and commit message checks, warning-only front-end checks (see `docs/CI_CHECKS.md`) |
-| 🔍 `quality.yml` | Push to any branch (documentation-only pushes skipped), all PRs | Copied library list and known faults, changed-code coverage, rendered pages, PHP security scan (all but the list are warning only; see `docs/CI_CHECKS.md`). It has no schedule of its own; the weekly run is `security-scan.yml` |
-| 🔐 `security-scan.yml` | Every Monday, and manual run | Weekly security scan of all four branches |
-| 🧠 `ai-context.yml` | Push / PR touching `CLAUDE.md`, `.claude/memory/`, `.OpenAI/` or the sync script, and manual run | Checks the copy of the project context kept for Codex matches the Claude side |
-| 📦 `backport-dependencies.yml` | Push to `main`, and manual run | Copies a merged dependency or security fix to the other branches |
-| 🤖 `dependabot-auto-merge.yml` | When another workflow finishes | Merges a Dependabot update that changes only workflow files, once every check has passed (D-143) |
+| 🔍 `quality.yml` | Push to any branch (documentation-only pushes skipped), all PRs | Copied library list and house style (both blocking), then known faults in the libraries, changed-code coverage, rendered pages and a PHP security scan (warning only; see `docs/CI_CHECKS.md`). It has no schedule of its own; the weekly run is `security-scan.yml` |
+| 🔐 `security-scan.yml` | Every Monday, and manual run | Weekly secret search, code security scan and copied-library check of `main`, `alpha`, `beta` and `release-candidate` |
+| 🧠 `ai-context.yml` | Push / PR touching `CLAUDE.md`, `.claude/memory/`, `.claude/HISTORY.md`, `.OpenAI/`, the sync script or the workflow itself, and manual run | Checks the copy of the project context kept for Codex matches the Claude side |
+| 📦 `backport-dependencies.yml` | Push to `main`, and manual run | When a security fix is merged into `main`, opens a pull request copying it to each other branch (routine updates are not copied) |
+| 🤖 `dependabot-auto-merge.yml` | When another workflow finishes | Merges a Dependabot update that changes only the pinned versions in workflow files, once every check has passed (D-143) |
 | ⏱️ `timed-jobs.yml` | Every hour, and manual run | The GitHub scheduled task that runs the site's timed jobs |
 | 🐬 `mariadb-import.yml` | Push / PR touching `web/**` or `tests/**`, plus manual dispatch | MariaDB 11.4: imports schema/procedures/seeds, then runs the database suite on PHP 8.4 (#330) (**advisory, not required — see #183**) |
 | 🚢 `sftp-deploy.yml` | Push to `main`/`alpha`/`beta` touching `web/**`, the workflow or its three scripts; manual run | SFTP upload by `scripts/sftp-deploy.sh` (**gated by `vars.SFTP_ENABLED`**) |
@@ -1397,6 +1397,7 @@ including any edited by hand: `103` six Privacy Policy texts, `107` three, and `
 `104` adds its texts with `INSERT IGNORE` and changes only an untouched old countdown of 5 seconds.
 `116` writes its settings with `ON DUPLICATE KEY UPDATE` on the description only (a length you chose is
 kept), adds its texts with `INSERT IGNORE`, and replaces two texts of `113`.
+`137` and `138` add nothing: each only runs `UPDATE`, and only where the text is exactly the old text.
 
 **Also re-import `004_linkspage_templates.sql` on an existing database (#287), after the new code is
 uploaded.** Unlike the files above, it is not INSERT IGNORE: it refreshes the five system LinksPage

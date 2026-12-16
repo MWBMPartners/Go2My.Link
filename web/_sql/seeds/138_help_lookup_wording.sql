@@ -41,7 +41,7 @@ WHERE `localeCode` = 'en-GB'
 
 -- 2. The list item: replace only when it is exactly the old sentence.
 UPDATE `tblTranslations`
-SET `translationValue` = '<strong>The /info lookup says it cannot find a link</strong> — check that the whole short address, or its code, was copied without a typo. A link on a short domain of an organisation is only found when that domain is verified and switched on.'
+SET `translationValue` = '<strong>The /info lookup says it cannot find a link</strong> — check that the whole short address, or its code, was copied without a typo. For a link on a short domain of an organisation, paste the whole address, not just the code; such a link is only found when that domain is verified and switched on.'
 WHERE `localeCode` = 'en-GB'
   AND `translationKey` = 'help.short_links.s9_item8'
   AND BINARY `translationValue` = BINARY '<strong>A link you made while signed in does not show up on the /info lookup page</strong> — this is expected for now (see Checking where a link goes above); it does not mean the link is broken.';

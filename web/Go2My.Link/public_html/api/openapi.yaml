@@ -307,7 +307,8 @@ tags:
       series, a top-links ranking, a single whitelisted-dimension
       breakdown, and CueRCode dynamic-QR scan attribution. Country
       figures need a plan that includes them, and only hold data where the
-      operator has switched on location lookup.
+      operator has switched on location lookup and installed the country
+      data file.
 paths:
   /ping:
     get:

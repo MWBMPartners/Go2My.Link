@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 📝 Documentation sweep (#315)
 
-- 📝 Documentation sweep (#315): the API description and `docs/API.md` now match the code (analytics scope, country breakdown, the Terms pause, `meta.timestamp`, `field` being `null`); the Short Links help no longer says the /info lookup misses links made while signed in (new seed `138_help_lookup_wording.sql`, listed in `web/_sql/steps.json` and `docs/DEPLOYMENT.md`; it matches only the exact old sentences); stale counts, the workflow table, the test-runner setting name, the security contact address and the notes about the old installer were corrected.
+- 📝 Documentation sweep (#315): the API description and `docs/API.md` now match the code (analytics scope, country breakdown, the Terms pause, `meta.timestamp`, `field` being `null`); the Short Links help no longer says the /info lookup misses links made while signed in (new seed `138_help_lookup_wording.sql`, listed in `web/_sql/steps.json` and `docs/DEPLOYMENT.md`; it matches only the exact old sentences); stale counts, the workflow table, the test-runner setting name, the security contact address, the notes about the old installer and the migration plan's schema and seed lists were corrected, and the instruction files now name D-156 (old code needs one comment per group of lines).
 
 ### 🔄 House style: pieces of #336
 

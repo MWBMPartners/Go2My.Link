@@ -10,7 +10,7 @@
 | **⚙️ Engine** | InnoDB (all tables) |
 | **🔤 Character set** | utf8mb4 |
 | **🔤 Collation** | utf8mb4_unicode_ci |
-| **🗄️ MySQL version** | 8.0+ |
+| **🗄️ Database version** | MariaDB 10.4+ or MySQL 8.0+ |
 | **🔌 Access method** | MySQLi only (no PDO) |
 | **🔒 Connection** | Prepared statements exclusively |
 

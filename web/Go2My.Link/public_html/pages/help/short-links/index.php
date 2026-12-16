@@ -326,7 +326,7 @@ if (function_exists('__')) {
                             <?php if (function_exists('__')) { echo __('help.short_links.s9_item7'); } else { echo '<strong>"Link not found or you do not have permission to edit it"</strong> — you can only edit or turn off a link you created yourself while signed in.'; } ?>
                         </li>
                         <li>
-                            <?php if (function_exists('__')) { echo __('help.short_links.s9_item8'); } else { echo '<strong>The /info lookup says it cannot find a link</strong> — check that the whole short address, or its code, was copied without a typo. A link on a short domain of an organisation is only found when that domain is verified and switched on.'; } ?>
+                            <?php if (function_exists('__')) { echo __('help.short_links.s9_item8'); } else { echo '<strong>The /info lookup says it cannot find a link</strong> — check that the whole short address, or its code, was copied without a typo. For a link on a short domain of an organisation, paste the whole address, not just the code; such a link is only found when that domain is verified and switched on.'; } ?>
                         </li>
                     </ul>
                 </section>

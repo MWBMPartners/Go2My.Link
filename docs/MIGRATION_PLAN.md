@@ -46,7 +46,7 @@ Complete **all** items before beginning the migration:
 
 ### 📁 Application Files
 
-- [ ] All 22 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`) are current and tested
+- [ ] All 23 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`, `060`) are current and tested
 - [ ] All 96 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
@@ -241,15 +241,26 @@ Step C82:  web/_sql/seeds/122_org_choice_organisation_words.sql
 Step C83:  web/_sql/seeds/123_test_signin_choice.sql
 Step C84:  web/_sql/seeds/124_followups_sign_out_and_devices_words.sql
 Step C85:  web/_sql/seeds/126_expiry_and_signout_words.sql
+Step C86:  web/_sql/seeds/127_maintenance_mode.sql
+Step C87:  web/_sql/seeds/128_cuercode_staff_words.sql
+Step C88:  web/_sql/seeds/129_privacy_direct_contact_words.sql
+Step C89:  web/_sql/seeds/130_upgrade_notice_words.sql
+Step C90:  web/_sql/seeds/131_updates_screen_words.sql
+Step C91:  web/_sql/seeds/132_org_choice_unnamed_words.sql
+Step C92:  web/_sql/seeds/134_erasure_and_contact_wording.sql
+Step C93:  web/_sql/seeds/135_leaked_password_check.sql
+Step C94:  web/_sql/seeds/136_maxmind_credit.sql
+Step C95:  web/_sql/seeds/137_product_name_spelling.sql
+Step C96:  web/_sql/seeds/138_help_lookup_wording.sql
 ```
 
-⚠️ **All 85 must be loaded, in filename order.** The numbers have gaps (there
-is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105` or `125`); that is expected. Many
+⚠️ **All 96 must be loaded, in filename order.** The numbers have gaps (there
+is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105`, `125` or `133`); that is expected. Many
 features read settings these seeds define, and the later ones hold the words
 the pages show, so most pages without their seed show key names instead of
 text.
 This list matches `docs/DEPLOYMENT.md` → New Installation, step 4, as at
-2026-11-30; if the two ever differ, the files in `web/_sql/seeds/` win.
+2026-12-16; if the two ever differ, the files in `web/_sql/seeds/` win.
 
 ### Phase D: The Old Data Move (#317)
 

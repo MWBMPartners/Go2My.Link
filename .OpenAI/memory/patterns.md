@@ -55,7 +55,7 @@ explanation of a careful piece of work wastes the care.
   - In HTML-template contexts: `<?php if ($x) { ?>...<?php } ?>` or `<?php if ($x) { echo 'val'; } ?>`
   - For array values that would need a ternary: extract to a variable with if/else before the array
   - Null coalescing (`??`, `??=`) and `match`: banned since 2026-11-29 (D-053). Use `if/else` (with `isset()` where needed) or `switch` with `break` in every `case`. Older code was converted under #336 (finished 2026-12-16), and a check that allows no problems now enforces the ban
-  - Comments: a header block on every file, a block comment on every function, and a comment on every line that does something (`.llm-rules/standards/B01-comments.md`; same decision)
+  - Comments: a header block on every file, a block comment on every function, and a comment on every line that does something (`.llm-rules/standards/B01-comments.md`; same decision). Old lines not otherwise changed need one comment per group of lines instead (D-156); the house-style check counts groups with none
 - **Brace *placement* (as opposed to whether braces exist at all) is not itself part of the
   no-shorthand ban.** What is enforced everywhere, without exception, is the list above — no
   alternative syntax, no ternary/Elvis, no braceless ifs. Where the opening brace goes is a
