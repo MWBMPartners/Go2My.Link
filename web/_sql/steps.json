@@ -3775,6 +3775,34 @@
             "note": "Help wording fix (#315): the /info lookup finds any link, not only links made from the homepage without signing in. Matches only the exact old sentences, so edited wording is kept."
         },
         {
+            "file": "seeds/139_session_cookie_wording.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "legal.storage_session_condition_v2"
+                }
+            ],
+            "probeBecause": "The wording checks name things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblTranslations"
+            ],
+            "after": [],
+            "note": "The Cookie Policy's words for when the session cookie is set: the main site now sets it only when something needs it (#369, D-159). Only adds missing rows; the older rows stay unused. New legal wording."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",

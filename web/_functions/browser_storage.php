@@ -91,7 +91,7 @@ function g2ml_browserStorageList(string $environment, int $consentDays, int $sig
     $optionalWords = 'Only while optional cookies are allowed: after you accept them, or, where we have switched the cookie banner off, unless you refused them. Never when your browser sends Do Not Track or Global Privacy Control while we are set to honour those signals (our normal setting).';
 
     return [
-        // The sign-in cookie: web/_includes/page_init.php (Step 7).
+        // The session cookie: web/_includes/page_init.php (Step 7) and the late start in session.php (#369).
         'session' => [
             'name'     => g2ml_sessionCookieName($environment), // Test copies add their own name.
             'kind'     => 'cookie', // A cookie.
@@ -105,7 +105,7 @@ function g2ml_browserStorageList(string $environment, int $consentDays, int $sig
                 '_includes/api_docs_display.php|session_start' => 1, // The two API documentation pages read it; sends no cookie.
             ],
             'purpose'  => [
-                'legal.storage_session_purpose', // The key.
+                'legal.storage_session_purpose_v2', // The key (the older one is left unused, #369).
                 'Holds a random number that links your browser to information kept on our server: your sign-in, security tokens for forms, your language, and a display choice (one made while optional cookies are not allowed, your account\'s saved choice while you are signed in, or the one carried on after you sign out).',
             ],
             'duration' => [
@@ -114,8 +114,8 @@ function g2ml_browserStorageList(string $environment, int $consentDays, int $sig
             ],
             'scope'    => $sharedScope, // Shared on the live main site.
             'condition' => [
-                'legal.storage_session_condition', // The key.
-                'When our program handles a page or request on any of our sites, including opening a short link or a LinksPage. The cookie choice does not switch it off.',
+                'legal.storage_session_condition_v2', // The key (the older one is left unused, #369).
+                'On go2my.link: only when a page has a form, when you sign in, or when you choose a language or a display setting while optional cookies are not allowed. On our other sites (g2my.link and lnks.page) and on the dashboard: whenever they handle a page or request, including opening a short link or a LinksPage. The cookie choice does not switch it off.',
             ],
         ],
         // The "Keep me signed in" cookie: g2ml_signInCookieSend() (#368, D-100).

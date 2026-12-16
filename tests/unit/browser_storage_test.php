@@ -329,6 +329,19 @@ test('browser storage #349: both policies print the shared list, and seeds 111 a
     $seeded[$newestRows[0][1]] = str_replace('\'\'', '\'', $newestRows[0][2]); // Undo the doubled quotes.
     unset($seeded['legal.privacy_s5_direct']); // Replaced, so no page prints it.
 
+    // Seed 139 (#369) has the session cookie's new purpose and condition; the old two are left unused.
+    $session = (string) file_get_contents($root . '_sql/seeds/139_session_cookie_wording.sql'); // The session words.
+
+    preg_match_all('/^\(\'en-GB\', \'([a-z0-9_.]+)\', \'((?:[^\']|\'\')*)\',/m', $session, $sessionRows, PREG_SET_ORDER); // Each row.
+    assert_same(2, count($sessionRows)); // The condition and the purpose.
+
+    foreach ($sessionRows as $row) // Each row.
+    {
+        $seeded[$row[1]] = str_replace('\'\'', '\'', $row[2]); // Undo the doubled quotes.
+    }
+
+    unset($seeded['legal.storage_session_purpose'], $seeded['legal.storage_session_condition']); // Replaced, so nothing prints them.
+
     $used = []; // Every key and English sentence the pages and the list use.
 
     foreach (g2ml_browserStorageList('production', 365) as $entry) // Each entry.
