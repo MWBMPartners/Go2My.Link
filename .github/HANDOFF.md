@@ -6,7 +6,7 @@ Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-
 ## Goal
 
 First version ready to install and launch, old data moved across. Ask the owner in plain words;
-search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-160) and #243 before asking.
+search [docs/decisions/](../docs/decisions/README.md) (D-001 to D-161) and #243 before asking.
 Rules: `.llm-rules/`; at most 3 helper agents at once. Done means [docs/GOALS.md](../docs/GOALS.md);
 needs [docs/REQUIREMENTS.md](../docs/REQUIREMENTS.md); order [docs/PLAN.md](../docs/PLAN.md).
 

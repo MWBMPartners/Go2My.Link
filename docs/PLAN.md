@@ -67,6 +67,7 @@ file is what was true when it was written, so it is not proof either way.
 | 15 | Practice run of the data move with the real old export (D-010; [INSTALL.md](INSTALL.md), Part 2) | Owner supplies the export; **P** reads the results |
 | 16 | Legal review of the policy pages (D-014; [LEGAL_REVIEW.md](LEGAL_REVIEW.md)) | Owner |
 | 17 | Hosting, upload secrets, e-mail with SPF and DKIM, security mailbox, anti-robot keys | Owner ([DEPLOYMENT.md](DEPLOYMENT.md), "Owner set-up") |
+| 17b | Sessions in the database instead of files (#433, D-161): after the first release, before the full public launch | Opus plans, Sonnet builds |
 | 18 | Promote `alpha` → `beta` → `release-candidate` → `main` | Owner decides when |
 | 19 | Install, move the data, switch `g2my.link` ([INSTALL.md](INSTALL.md), Parts 3 to 6) | Owner, following the runbook |
 | 20 | Retire the old database user, switch on timed jobs and the clean-up (INSTALL Part 7) | Owner |
