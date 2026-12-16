@@ -432,7 +432,7 @@ test('#357: page_init.php runs the gate last, unguarded, and the API key check u
 
     $call    = strpos($init, "\ng2ml_testGateEnforce();"); // The call.
     $locale  = strpos($init, "\ndetectLocale();"); // The last step before it.
-    $session = strpos($init, "\n    session_start();"); // The session.
+    $session = strpos($init, "\n        session_start();"); // The session (inside the start-now branch, #369).
 
     assert_true($call !== false && $locale !== false && $session !== false, 'the gate call or an earlier step is missing'); // All there.
     assert_true($call > $locale && $call > $session, 'the gate must run after the session and the words are ready'); // Order.
