@@ -539,9 +539,11 @@ function g2ml_ts_capture(callable $work): mixed
         $g2mlTs['warnings'][]     = $text;
         $g2mlTs['lastDriverText'] = $text;
 
-        // Let the normal handler run too, then start capturing output.
+        // Return false so PHP also prints the warning, into the captured output.
         return false;
     }, E_WARNING | E_USER_WARNING);
+
+    // Capture everything PHP prints from here on.
     ob_start();
 
     // Run the work and hand back its result.

@@ -375,7 +375,7 @@ test('D-094: typing sent as the sign-in ran out is kept, then given once to the 
         $kept = $_SESSION['_g2ml_form_stash'];
     });
 
-    // Check these results, the first being: Secret fields are never kept
+    // Only the ordinary fields are kept (never secret ones), for the right person and page, for one hour.
     assert_same(['title' => 'My link', 'notes' => 'n'], $kept['values'], 'Secret fields are never kept');
     assert_same(42, $kept['userUID']);
     assert_same('/links/edit?code=abc', $kept['address']);

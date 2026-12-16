@@ -556,7 +556,7 @@ test('steps manifest: 018 part 2 can never be run, because the reader finds only
         $kinds[] = g2ml_sqlStatementKind($sql);
     }
 
-    // Only the USE and the single ALTER TABLE may be readable as SQL, and the second must still hold its comment text.
+    // Only the USE and the single ALTER TABLE may be readable as SQL, and that ALTER TABLE must be the table COMMENT change (the word COMMENT outside any quoted text).
     assert_same(array('USE', 'ALTER TABLE'), $kinds, 'Only USE and the one ALTER TABLE of part 1 may be readable as SQL.');
     assert_true(strpos(g2ml_sqlMaskLiterals($read['statements'][1]), 'COMMENT') !== false);
 });

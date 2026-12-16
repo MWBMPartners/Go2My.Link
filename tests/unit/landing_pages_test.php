@@ -205,7 +205,7 @@ test('collector finds all three coming-soon landing pages', function (): void
         $names[] = _g2mlLandingPagesTestRelativePath($webRoot, $file);
     }
 
-    // Check these results, the first being: Expected G2My.Link/public_html_landing/index.php to be scanned.
+    // The landing page of each of the three sites must have been scanned.
     assert_true(in_array('G2My.Link/public_html_landing/index.php', $names, true), 'Expected G2My.Link/public_html_landing/index.php to be scanned.');
     assert_true(in_array('Go2My.Link/public_html_landing/index.php', $names, true), 'Expected Go2My.Link/public_html_landing/index.php to be scanned.');
     assert_true(in_array('Lnks.page/public_html_landing/index.php', $names, true), 'Expected Lnks.page/public_html_landing/index.php to be scanned.');

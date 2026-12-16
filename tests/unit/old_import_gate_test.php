@@ -116,7 +116,7 @@ test('D-134 gate: a first install is allowed with nobody asked, on the command l
     assert_same('', $cli['message']);
     assert_same(0, $cli['reauth_at']);
 
-    // Check: the web with token, https and not a test copy
+    // The web is allowed with a valid install token, HTTPS and no test copy.
     assert_true(g2ml_oldImportDecide(g2ml_oig_first_web([]))['allowed'], 'the web with token, https and not a test copy');
 
     // The default channel is the web, the stricter one.
@@ -149,7 +149,7 @@ test('D-134 gate: a web first install needs the token, https and not a test copy
         assert_same('no_account', $decision['reason']);
     }
 
-    // Check: an unknown channel is refused
+    // A channel the gate does not know is refused.
     assert_false(g2ml_oldImportDecide(g2ml_oig_first(['channel' => 'telephone']))['allowed'], 'an unknown channel is refused');
 });
 
@@ -194,7 +194,7 @@ test('D-134 gate: any doubt about the database, the lock file or the row count r
     unset($missing['database_ok']);
     assert_false(g2ml_oldImportDecide($missing)['allowed']);
 
-    // Check: no facts at all is refused
+    // With no facts at all, the gate refuses.
     assert_false(g2ml_oldImportDecide([])['allowed'], 'no facts at all is refused');
 });
 
@@ -238,7 +238,7 @@ test('D-134 gate: a stale, missing or impossible password time refuses', functio
         assert_same('password_not_fresh', $decision['reason']);
     }
 
-    // Check these results, the first being: no clock is not fresh
+    // A missing or odd time, or no record of when the password was typed, is refused.
     assert_false(g2ml_oldImportDecide(g2ml_oig_facts(['now' => 0, 'reauth_at' => 0]))['allowed'], 'no clock is not fresh');
     assert_false(g2ml_oldImportDecide(g2ml_oig_facts(['now' => 0, 'password_ok' => true]))['allowed'], 'no clock, even with a matching password');
     assert_false(g2ml_oldImportDecide(g2ml_oig_facts(['typed_at' => 0]))['allowed'], 'no record of when the password was typed');
@@ -253,7 +253,7 @@ test('D-134 gate: ordinary staff, other roles and unknown accounts are refused o
     assert_false($notAdmin['allowed']);
     assert_same('not_global_admin', $notAdmin['reason']);
 
-    // Check these results, the first being: nobody signed in
+    // A missing, empty or odd account answer, or an administrator flag that is not a real true, is refused.
     assert_false(g2ml_oldImportDecide(g2ml_oig_facts(['user' => null]))['allowed'], 'nobody signed in');
     assert_false(g2ml_oldImportDecide(g2ml_oig_facts(['user' => []]))['allowed'], 'an empty account answer');
     assert_false(g2ml_oldImportDecide(g2ml_oig_facts(['user' => 'admin']))['allowed'], 'an odd account answer');
@@ -294,7 +294,7 @@ test('D-134 gate: every refusal is the one fixed sentence and names nothing sens
         assert_false($decision['allowed']);
     }
 
-    // Check these results, the first being: all refusals read the same
+    // Every refusal must show the same fixed sentence.
     assert_same(1, count(array_unique($messages)), 'all refusals read the same');
     assert_same(G2ML_OLD_IMPORT_REFUSAL, $messages[0]);
 
@@ -327,7 +327,7 @@ test('D-134 gate: each allowed step renews the window, up to 8 hours after the t
         $allowed = $allowed + 1;
     }
 
-    // Check: many steps were allowed
+    // More than 40 steps must have been allowed.
     assert_true($allowed > 40, 'many steps were allowed');
 
     // The cap: the next step over 8 hours after the password is refused, however recent the last step.
@@ -388,7 +388,7 @@ test('D-134 gate: the gate reads its clock from time() and not from the request 
 {
     $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_functions/setup/old_import_gate.php');
 
-    // Check these results, the first being: $now = time();
+    // The gate must read the clock itself and never take the time from the request.
     assert_contains('$now = time();', $source);
     assert_false(str_contains($source, "\$request['now']"), 'the request is never asked for a time');
 });
@@ -402,7 +402,7 @@ test('D-134 gate: the lock file reader tells present, absent and unknown apart',
     // Work out the lock file's path.
     $lock = $folder . DIRECTORY_SEPARATOR . '.installed';
 
-    // Check: a readable folder with no lock file
+    // A readable folder with no lock file reports the lock as absent.
     assert_same('absent', g2ml_oldImportLockState($lock), 'a readable folder with no lock file');
 
     // Check a lock file that exists is reported as present.
@@ -444,7 +444,7 @@ test('D-134 gate: the default freshness is 15 minutes', function (): void
     $facts = g2ml_oig_facts(['reauth_at' => 1000000 - 899, 'typed_at' => 1000000 - 899]);
     unset($facts['max_minutes']);
 
-    // Check: the default is used when no number is given
+    // With no time limit given, the default limit is used and the step is allowed.
     assert_true(g2ml_oldImportDecide($facts)['allowed'], 'the default is used when no number is given');
 });
 

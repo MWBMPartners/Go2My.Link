@@ -1018,7 +1018,7 @@ test('form feedback: seed 071 follows the seed-file layout and the number is not
 {
     $seed = g2mlFormFeedbackTest_read('web/_sql/seeds/071_form_feedback_translations.sql');
 
-    // Check these results, the first being: USE `mwtools_Go2MyLink`;
+    // The seed must select the database and add its rows with INSERT IGNORE, as other seed files do.
     assert_contains('USE `mwtools_Go2MyLink`;', $seed);
     assert_contains('INSERT IGNORE INTO tblTranslations (localeCode, translationKey, translationValue, context, isVerified)', $seed);
 

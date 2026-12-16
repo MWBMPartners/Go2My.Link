@@ -94,7 +94,7 @@ function _g2mlOrgAccessTestSeedRows(string $relativePath): array
     // Find every English row in the seed text.
     $matched = preg_match_all("/\\('en-GB', '([^']+)', '((?:[^']|'')*)'/", $text, $matches, PREG_SET_ORDER);
 
-    // Check: Could not read the rows of
+    // The seed file's rows must have been read.
     assert_true($matched !== false, 'Could not read the rows of ' . $relativePath);
 
     // Go through each row found.
@@ -336,7 +336,7 @@ test('access refused: a person with no organisation is told so and offered a way
 {
     $html = g2ml_orgAccessDeniedHTML('[default]', 'You do not have permission to manage members.');
 
-    // Check these results, the first being: You are not in an organisation yet
+    // With no organisation, the block explains why and offers to create one.
     assert_contains('You are not in an organisation yet', $html);
     assert_contains('API keys, domains and members belong to an organisation. Create one to use this page.', $html);
     assert_contains('href="/org/create"', $html);
@@ -365,7 +365,7 @@ test('access refused: a member who may not manage the organisation sees the page
 {
     $html = g2ml_orgAccessDeniedHTML('acme', 'You do not have permission to manage domains.');
 
-    // Check these results, the first being: Access Denied
+    // With an organisation, the block says access is denied and links back to the dashboard.
     assert_contains('Access Denied', $html);
     assert_contains('You do not have permission to manage domains.', $html);
     assert_contains('href="/"', $html);
@@ -417,7 +417,7 @@ test('access refused: with __() present, each piece of text asks for its own see
     $noOrganisation = _g2mlOrgAccessTestChild('[default]', 'unused', true);
     $hasOrganisation = _g2mlOrgAccessTestChild('acme', 'unused', true);
 
-    // Check these results, the first being: The child process did not return a result
+    // Both child processes must have returned a result.
     assert_true($noOrganisation !== null, 'The child process did not return a result');
     assert_true($hasOrganisation !== null, 'The child process did not return a result');
 
@@ -444,7 +444,7 @@ test('access refused: no organisation yet is a 200 empty state; a refused member
     $noOrganisation = _g2mlOrgAccessTestChild('[default]', 'unused', false);
     $hasOrganisation = _g2mlOrgAccessTestChild('acme', 'unused', false);
 
-    // Check these results, the first being: The child process did not return a result
+    // Both child processes must have returned a result.
     assert_true($noOrganisation !== null, 'The child process did not return a result');
     assert_true($hasOrganisation !== null, 'The child process did not return a result');
 
@@ -499,7 +499,7 @@ foreach ($g2mlOrgAccessTestPages as $g2mlOrgAccessTestPagePath => $g2mlOrgAccess
     {
         $source = _g2mlOrgAccessTestRead($g2mlOrgAccessTestPagePath);
 
-        // Check these results, the first being: The page does not call the shared function
+        // The page must call the shared function and translate its own message, with an English fallback, and no longer print its own box.
         assert_contains('g2ml_renderOrgAccessDenied($orgHandle, $deniedMessage);', $source, 'The page does not call the shared function');
         assert_contains("__('" . $g2mlOrgAccessTestPageInfo['key'] . "')", $source, 'The page does not translate its own message');
         assert_contains("'" . $g2mlOrgAccessTestPageInfo['fallback'] . "'", $source, 'The page lost its English fallback');
@@ -524,7 +524,7 @@ test('access refused: the generic block says "Access Denied", shows the page\'s 
     $plain = _g2mlOrgAccessTestChild('', 'Admins only <b>here</b>.', false, true);
     $translated = _g2mlOrgAccessTestChild('', 'unused', true, true);
 
-    // Check these results, the first being: The child process did not return a result
+    // Both child processes must have returned a result.
     assert_true($plain !== null, 'The child process did not return a result');
     assert_true($translated !== null, 'The child process did not return a result');
 
@@ -545,7 +545,7 @@ test('access refused: the breach-response page refuses non-admins with the gener
 {
     $source = _g2mlOrgAccessTestRead('web/Go2My.Link/_admin/public_html/pages/security/breach-response.php');
 
-    // Check these results, the first being: The page uses requireAuth()'s bare refusal page again
+    // The page must check the role itself and show the shared, translated refusal instead of requireAuth()'s bare page.
     assert_false(strpos($source, "requireAuth('GlobalAdmin')") !== false, 'The page uses requireAuth()\'s bare refusal page again');
     assert_contains("if (!hasMinimumRole(\$breachUserRole, 'GlobalAdmin'))", $source, 'The page no longer checks for GlobalAdmin');
     assert_contains('g2ml_renderAccessDenied($breachDeniedMessage);', $source, 'The page does not use the generic block');
@@ -554,7 +554,7 @@ test('access refused: the breach-response page refuses non-admins with the gener
     // Read the rows of seed 010.
     $seedRows = _g2mlOrgAccessTestSeedRows('web/_sql/seeds/010_phase6_translations.sql');
 
-    // Check these results, the first being: Seed 010 does not define error.403_message
+    // Seed 010 must define error.403_message, and the page's English fallback must match it.
     assert_true(array_key_exists('error.403_message', $seedRows), 'Seed 010 does not define error.403_message');
     assert_contains("'" . str_replace("'", "\\'", $seedRows['error.403_message']) . "'", $source, 'The English at the call site differs from the seeded English');
 });
@@ -565,7 +565,7 @@ test('access refused: an ordinary user who posts the breach form gets the refusa
     $ordinaryUser = _g2mlOrgAccessTestBreachChild('User');
     $globalAdmin  = _g2mlOrgAccessTestBreachChild('GlobalAdmin');
 
-    // Check these results, the first being: The child process for an ordinary user did not return a result
+    // Both child processes must have returned a result.
     assert_true($ordinaryUser !== null, 'The child process for an ordinary user did not return a result');
     assert_true($globalAdmin !== null, 'The child process for a GlobalAdmin did not return a result');
 
@@ -609,6 +609,6 @@ test('access refused: no dashboard page asks requireAuth() for a role above an o
         }
     }
 
-    // Check: requireAuth() refuses with a bare page with no menu; check the role and call g2ml_renderAccessDenied() instead
+    // No page may refuse through requireAuth()'s bare page with no menu.
     assert_same(array(), $offenders, 'requireAuth() refuses with a bare page with no menu; check the role and call g2ml_renderAccessDenied() instead');
 });

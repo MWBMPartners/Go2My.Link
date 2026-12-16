@@ -271,7 +271,7 @@ test('#383 L8: the program is wired to the reviewed libraries and documents its 
 {
     $program = (string) file_get_contents(dirname(__DIR__, 2) . '/web/_sql/move_old_data.php');
 
-    // Check these results, the first being: require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'old_source_copy.php';
+    // The program must load the old-data copy functions, call each of them and name the old password's variable.
     assert_contains("require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'old_source_copy.php';", $program);
     assert_contains('g2ml_oldSourceOpen(', $program);
     assert_contains('g2ml_oldSourceFitRun(', $program);

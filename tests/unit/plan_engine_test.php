@@ -252,7 +252,7 @@ test('plan engine (W4): a step that was cut off is decided by the server, then t
     // Take the decided items.
     $items = $plan['items'];
 
-    // A step still running must wait, with no process list nobody guesses, and a finished one is recorded done.
+    // A step still running must wait; when the server cannot tell, a person decides (nobody guesses); a finished one is recorded done, and a cut-off one that may run twice starts again from its top.
     assert_same('wait', $items['migration:301_still_running']['action'], 'never started twice while the server works on it');
     assert_true($items['migration:301_still_running']['blocking']);
     assert_same('needs-person', $items['migration:302_cannot_tell']['action'], 'no process list: never guess');

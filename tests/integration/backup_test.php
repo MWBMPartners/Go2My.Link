@@ -415,7 +415,7 @@ test('W6: refusals, a locked run, a keyless table too large, downloads, and dele
 {
     global $g2mlW6;
 
-    // Unknown or other-copy channels must be refused, and an empty targeted list is not needed.
+    // A backup on a test copy (beta) or on an unknown channel is refused, a targeted backup of no tables is not needed, and a run name that climbs out of the folder is refused.
     $source = g2ml_w6_fill();
     assert_same('refused', g2ml_backupStart($source, $g2mlW6['tmp'], 'full', array(), array('copyChannel' => 'beta'))['status']);
     assert_same('refused', g2ml_backupStart($source, $g2mlW6['tmp'], 'full', array(), array('copyChannel' => 'unknown'))['status']);

@@ -78,7 +78,7 @@ test('service workers: only static files and /offline are precached, and each ex
         $source = (string) file_get_contents($folder . '/sw.js');
         $files  = _g2mlServiceWorkerTestStaticFiles($source);
 
-        // Check: /sw.js has no STATIC_FILES list
+        // The service worker must have a list of files to store ahead of time.
         assert_true(count($files) > 0, $root . '/sw.js has no STATIC_FILES list');
 
         // Go through each precached file.
@@ -114,7 +114,7 @@ test('service workers: pages go to the network, only static files are stored, an
     {
         $source = (string) file_get_contents(dirname(__DIR__, 2) . '/' . $root . '/sw.js');
 
-        // Check these results, the first being: /sw.js should store responses in exactly one place (the static-file branch)
+        // The service worker must store responses only in the static-file branch, store files ahead of time only at install, and handle pages separately.
         assert_same(1, substr_count($source, '.put('), $root . '/sw.js should store responses in exactly one place (the static-file branch)');
         assert_same(1, substr_count($source, '.addAll('), $root . '/sw.js should precache in exactly one place (install)');
         assert_same(0, substr_count($source, '.add('), $root . '/sw.js should not add single responses to the cache');
@@ -148,7 +148,7 @@ test('service workers: pages go to the network, only static files are stored, an
             assert_true(strpos($source, $fragment) !== false, $root . '/sw.js has lost a guard (' . $meaning . '): ' . $fragment);
         }
 
-        // Check these results, the first being: /sw.js should precache
+        // The offline page must be stored ahead of time, and the old cache that held stored pages must be gone.
         assert_true(in_array($offlinePage, _g2mlServiceWorkerTestStaticFiles($source), true), $root . '/sw.js should precache ' . $offlinePage);
         assert_false(preg_match("/const CACHE_NAME = '[^']*-v1';/", $source) === 1, $root . '/sw.js still uses the old v1 cache, which held stored pages');
     }
@@ -165,7 +165,7 @@ test('offline page: the lnks.page file is self-contained, with no scripts (#213)
     // Read the file's text.
     $source = (string) file_get_contents($path);
 
-    // Check these results, the first being: <html lang="en-GB">
+    // The offline page must be in English, say it is offline, offer a way to try again and run no script.
     assert_contains('<html lang="en-GB">', $source);
     assert_contains('<h1>You are offline</h1>', $source);
     assert_contains('<a href="/">Try again</a>', $source);
@@ -250,7 +250,7 @@ test('offline page: a missing translation shows English, never a key name (#283)
 {
     $missing = _g2mlServiceWorkerTestOfflinePage(true);
 
-    // Check these results, the first being: offline_page.php did not run in the child process
+    // When a translation is missing (the key comes back unchanged), the page must still run and show its English wording.
     assert_true($missing !== null, 'offline_page.php did not run in the child process');
     assert_contains('<h1>You are offline</h1>', (string) $missing);
     assert_contains('This page needs an internet connection. Check your connection, then try again.', (string) $missing);
@@ -260,7 +260,7 @@ test('offline page: a missing translation shows English, never a key name (#283)
     // Run the page again with a translating function that translates.
     $translated = _g2mlServiceWorkerTestOfflinePage(false);
 
-    // Check these results, the first being: offline_page.php did not run in the child process
+    // When the translations exist, the page must still run and show the translated wording.
     assert_true($translated !== null, 'offline_page.php did not run in the child process');
     assert_contains('<h1>T:offline.title</h1>', (string) $translated);
 });

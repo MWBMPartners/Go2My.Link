@@ -175,7 +175,7 @@ test('statistics window (#259): every file that queries statistics also applies 
         }
     }
 
-    // Check these results, the first being: Expected the dashboard page, the CSV download and the API handler
+    // Exactly three files must have been checked (the dashboard page, the CSV download and the API handler), with no problems found.
     assert_same(3, $checked, 'Expected the dashboard page, the CSV download and the API handler');
     assert_same([], $problems, implode(PHP_EOL, $problems));
 });
@@ -210,7 +210,7 @@ test('statistics window (#259): every owner screen and API route showing a click
     // Read the API handler for links.
     $handler = g2mlWindowUnit_read('web/Go2My.Link/public_html/api/v1/handlers/urls.php');
 
-    // Check: A single-link reply skips the window
+    // A reply about a single link must not apply the date window.
     assert_same(0, preg_match('/_g2ml_apiUrlsFormatRow\(\$(row|updatedRow)\);\n\}/', $handler), 'A single-link reply skips the window');
 });
 
@@ -267,7 +267,7 @@ test('statistics window (#259): every seed 086 text is used, matches the code, u
     // Find every English row in seed 086.
     preg_match_all($pattern, g2mlWindowUnit_read('web/_sql/seeds/086_statistics_window_translations.sql'), $matches, PREG_SET_ORDER);
 
-    // Check: Unexpected number of rows in seed 086
+    // Seed 086 must hold exactly 16 English rows.
     assert_same(16, count($matches), 'Unexpected number of rows in seed 086');
 
     // Start the lists of problems and of other seeds' text.
