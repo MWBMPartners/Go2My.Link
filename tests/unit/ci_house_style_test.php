@@ -269,19 +269,24 @@ test('House style: the baseline of a branch is compared with the target branch, 
     exec($command . ' 2>&1', $output, $status); // Compare.
     assert_same(0, $status, 'The same baseline must pass: ' . implode(' ', $output)); // Passes.
 
-    $lower = $real; // A target branch with a lower number.
-    $key   = array_key_first($lower); // Any file.
-    $kind  = array_key_first($lower[$key]); // Any kind.
-    $lower[$key][$kind] = $lower[$key][$kind] - 1; // One less on the target.
-    file_put_contents($base, g2mlHouseStyle_encode($lower, '', $version)); // Save it.
-    exec($command . ' 2>&1', $output2, $status2); // Compare.
-    assert_same(1, $status2, 'A rise over the target branch must fail.'); // Fails.
+    // Once the allowed list is empty there is nothing to rise or fall, so only the same-baseline case above can be checked.
+    if (count($real) > 0)
+    {
+        $lower = $real; // A target branch with a lower number.
+        $key   = array_key_first($lower); // Any file.
+        $kind  = array_key_first($lower[$key]); // Any kind.
+        $lower[$key][$kind] = $lower[$key][$kind] - 1; // One less on the target.
+        file_put_contents($base, g2mlHouseStyle_encode($lower, '', $version)); // Save it.
+        exec($command . ' 2>&1', $output2, $status2); // Compare.
+        assert_same(1, $status2, 'A rise over the target branch must fail.'); // Fails.
 
-    $higher = $real; // A target branch with a higher number.
-    $higher[$key][$kind] = $higher[$key][$kind] + 5; // Five more on the target.
-    file_put_contents($base, g2mlHouseStyle_encode($higher, '', $version)); // Save it.
-    exec($command . ' 2>&1', $output3, $status3); // Compare.
-    assert_same(0, $status3, 'A fall must pass.'); // Passes.
+        $higher = $real; // A target branch with a higher number.
+        $higher[$key][$kind] = $higher[$key][$kind] + 5; // Five more on the target.
+        file_put_contents($base, g2mlHouseStyle_encode($higher, '', $version)); // Save it.
+        exec($command . ' 2>&1', $output3, $status3); // Compare.
+        assert_same(0, $status3, 'A fall must pass.'); // Passes.
+
+    }
 
     unlink($base); // Tidy up.
     $workflow = (string) file_get_contents($root . '/.github/workflows/quality.yml'); // The workflow.
