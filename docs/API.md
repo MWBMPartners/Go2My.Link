@@ -178,7 +178,12 @@ organisation's allowance.
 There is also a guard in front of authentication: 20 failed attempts a minute from one address
 (`api.preauth_fail_per_minute`), which slows down anyone guessing at keys.
 
-Going over any limit gives you `429` and a `Retry-After` header saying how long to wait.
+Going over any limit gives you `429` and a `Retry-After` header saying how long to wait. For the
+per-minute limit that is 60 seconds; for the daily allowance it is the time until enough earlier
+calls are 24 hours old. If both are used up, you are told about the per-minute one first.
+
+Calls refused with `429` use up neither allowance (they are still recorded in the log), so a
+program that waits and tries again gets back in.
 
 ## 📄 What a reply looks like
 

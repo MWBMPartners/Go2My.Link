@@ -175,9 +175,14 @@ info:
       given it one, over a rolling 60-second window, counted for each key
       separately, regardless of any daily limit of its own.
 
-    Exceeding either window returns `429` with a `Retry-After` header
-    (`86400` seconds for the daily window, `60` for the burst window) and a
-    plain error body — **no** `meta` block is present on an error response.
+    Calls refused with `429` use up neither allowance (they are still
+    logged), so a program that waits and tries again gets back in.
+
+    Exceeding either window returns `429` with a `Retry-After` header: `60`
+    seconds for the burst window; for the daily window, the seconds until
+    enough earlier calls are 24 hours old (at most `86400`). When both are
+    exceeded the burst answer comes first. The body is a plain error —
+    **no** `meta` block is present on an error response.
 
     On every **successful** response, `meta.rateLimit` reports
     `{limit, remaining, resetAt}`: `limit` is the daily limit that applies
@@ -1168,7 +1173,7 @@ components:
         this response; the body carries no `meta` block.
       headers:
         Retry-After:
-          description: Seconds to wait before retrying (60 for a burst/backoff trip, 86400 for the daily limit).
+          description: Seconds to wait before retrying (60 for a burst/backoff trip; for the daily limit, the time really left, 1 to 86400).
           schema:
             type: integer
       content:

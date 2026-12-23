@@ -148,6 +148,53 @@ function _g2ml_apiRateLimitUnreadable(): array
 }
 
 /**
+ * The seconds until the daily allowance has room again (#435).
+ *
+ * Room appears when enough counted calls are 24 hours old to bring the count
+ * below the limit. Usually the count equals the limit, so that is the oldest
+ * call, already read with the count. Only when more are counted than the limit
+ * (a limit that was lowered, or calls that arrived together) is one more query
+ * needed.
+ *
+ * @param  array  $dailyRow    The counting query's row: `cnt` and `freesIn`.
+ * @param  int    $dailyLimit  The limit that refused.
+ * @param  string $dailyFrom   The FROM and WHERE of the counting query.
+ * @param  string $types       Its parameter types.
+ * @param  array  $params      Its parameters.
+ * @return int                 Between 1 and 86400.
+ */
+function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dailyFrom, string $types, array $params): int
+{
+    $excess  = (int) $dailyRow['cnt'] - $dailyLimit; // How many beyond the limit.
+    $freesIn = null; // Not known yet.
+
+    if ($dailyLimit > 0 && $excess === 0) // The oldest counted call is the one to wait for.
+    {
+        $freesIn = $dailyRow['freesIn'];
+    }
+    elseif ($dailyLimit > 0) // A later one: skip past the extra calls.
+    {
+        $row = dbSelectOne(
+            'SELECT TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(rl.createdAt, INTERVAL 1 DAY)) AS freesIn ' . $dailyFrom . ' ORDER BY rl.createdAt ASC LIMIT 1 OFFSET ' . $excess,
+            $types,
+            $params
+        );
+
+        if (is_array($row)) // Read it.
+        {
+            $freesIn = $row['freesIn'];
+        }
+    }
+
+    if ($freesIn === null) // A limit of zero, or it could not be read: the longest wait.
+    {
+        return 86400;
+    }
+
+    return max(1, min(86400, (int) $freesIn + 1)); // The window includes its first second, hence the one more.
+}
+
+/**
  * Check a verified key against its daily and per-minute (burst) rate limits.
  *
  * The daily limit is resolved in this priority order (#146):
@@ -173,6 +220,9 @@ function _g2ml_apiRateLimitUnreadable(): array
  * narrow per-key grant, AND letting it draw from/count against the shared
  * org pool would mean one heavily-used override key could exhaust every
  * OTHER regular key's shared budget.
+ *
+ * Calls answered 401 or 429 use up neither allowance (#351, #435); they are
+ * still logged.
  *
  * The burst limit is `api.default_per_minute`, or the key's own
  * `perMinuteLimitOverride` when staff set one (#359), counted PER-KEY
@@ -243,16 +293,48 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         $burstLimit = $ownBurstLimit; // It replaces the shared limit, for this key only.
     }
 
+    // The per-minute count comes first (#435). When it already refuses, the much
+    // longer 24-hour count is not run, so a caller flooding the API with refused
+    // calls only ever costs a look at the last 60 seconds of the log.
+    $burstRow = dbSelectOne(
+        'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
+        . 'WHERE apiKeyUID = ? AND `responseCode` NOT IN (401, 429) AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)', // Refused keys (#351) and refused calls (#435) use no allowance.
+        'i',
+        [$apiKeyUID]
+    );
+
+    // The log could not be read, so the allowance cannot be checked (#434).
+    if (!is_array($burstRow))
+    {
+        return _g2ml_apiRateLimitUnreadable(); // Refuse with 503, never let through uncounted.
+    }
+
+    $burstCount = (int) $burstRow['cnt']; // Requests let through in the last 60 seconds.
+
+    if ($burstCount >= $burstLimit) // Over the per-minute limit.
+    {
+        if ($ownBurstLimit === null) // The shared setting refused, not the key's own number.
+        {
+            g2ml_testCopyNoteSettingRefusal('api.default_per_minute', $burstCount); // A test copy says when live refused (D-086).
+        }
+
+        return [
+            'allowed'    => false,
+            'limit'      => $burstLimit,
+            'remaining'  => 0,
+            'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + 60),
+            'retryAfter' => 60,
+            'window'     => 'minute', // Which limit refused (#360).
+        ];
+    }
+
     if ($dailyLimitIsPerKeyOverride)
     {
         // Case 1 — explicit per-key override: count only THIS key's own
         // requests, via IDX_apireq_key_created (apiKeyUID, createdAt).
-        $dailyRow = dbSelectOne(
-            'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
-            . 'WHERE apiKeyUID = ? AND `responseCode` <> 401 AND createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)', // Refused keys use no allowance (#351).
-            'i',
-            [$apiKeyUID]
-        );
+        $dailyFrom   = 'FROM tblAPIRequestLog rl WHERE rl.apiKeyUID = ? ';
+        $dailyTypes  = 'i';
+        $dailyParams = [$apiKeyUID];
     }
     else
     {
@@ -267,74 +349,46 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         // IDX_api_key_org (tblAPIKeys.orgHandle) to find the org's keys,
         // then IDX_apireq_key_created (tblAPIRequestLog.apiKeyUID, createdAt)
         // for each key's own range scan.
-        $dailyRow = dbSelectOne(
-            'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog rl '
-            . 'INNER JOIN tblAPIKeys k ON k.apiKeyUID = rl.apiKeyUID '
-            . 'WHERE k.orgHandle = ? AND k.rateLimitOverride IS NULL '
-            . 'AND rl.`responseCode` <> 401 AND rl.createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)', // Refused keys use no allowance (#351).
-            's',
-            [$keyOrgHandle]
-        );
+        $dailyFrom   = 'FROM tblAPIRequestLog rl INNER JOIN tblAPIKeys k ON k.apiKeyUID = rl.apiKeyUID '
+            . 'WHERE k.orgHandle = ? AND k.rateLimitOverride IS NULL ';
+        $dailyTypes  = 's';
+        $dailyParams = [$keyOrgHandle];
     }
 
-    // The log could not be read, so the allowance cannot be checked (#434).
-    if (!is_array($dailyRow))
-    {
-        return _g2ml_apiRateLimitUnreadable(); // Refuse with 503, never let through uncounted.
-    }
+    // Which rows use up the daily allowance: the last 24 hours, without refused keys (#351) or refused calls (#435).
+    $dailyFrom .= 'AND rl.`responseCode` NOT IN (401, 429) AND rl.createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)';
 
-    $dailyCount = (int) $dailyRow['cnt']; // Requests in the last day.
-
-    $burstRow = dbSelectOne(
-        'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
-        . 'WHERE apiKeyUID = ? AND `responseCode` <> 401 AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)', // Refused keys use no allowance (#351).
-        'i',
-        [$apiKeyUID]
+    // The count, and how long until the oldest of those rows is 24 hours old.
+    $dailyRow = dbSelectOne(
+        'SELECT COUNT(*) AS cnt, TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(MIN(rl.createdAt), INTERVAL 1 DAY)) AS freesIn ' . $dailyFrom,
+        $dailyTypes,
+        $dailyParams
     );
 
-    // The same for the per-minute count (#434).
-    if (!is_array($burstRow))
+    // The log could not be read (#434).
+    if (!is_array($dailyRow))
     {
         return _g2ml_apiRateLimitUnreadable(); // Refuse with 503.
     }
 
-    $burstCount = (int) $burstRow['cnt']; // Requests in the last 60 seconds.
+    $dailyCount = (int) $dailyRow['cnt']; // Requests in the last day.
 
-    // Compare the counts with the limits.
-    $dailyExceeded = $dailyCount >= $dailyLimit;
-    $burstExceeded = $burstCount >= $burstLimit;
-
-    if ($dailyExceeded)
+    if ($dailyCount >= $dailyLimit) // Over the daily limit.
     {
         if (isset($ownDailyLimit) && $dailyCount < $ownDailyLimit) // Only live's limit refused.
         {
             g2ml_testCopyNoteLiveRefusal('api_daily'); // Say so (D-086).
         }
 
+        $retryAfter = _g2ml_apiDailyRetryAfter($dailyRow, $dailyLimit, $dailyFrom, $dailyTypes, $dailyParams); // The time really left.
+
         return [
             'allowed'    => false,
             'limit'      => $dailyLimit,
             'remaining'  => 0,
-            'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + 86400),
-            'retryAfter' => 86400,
+            'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + $retryAfter),
+            'retryAfter' => $retryAfter,
             'window'     => 'daily', // Which limit refused (#360).
-        ];
-    }
-
-    if ($burstExceeded)
-    {
-        if ($ownBurstLimit === null) // The shared setting refused, not the key's own number.
-        {
-            g2ml_testCopyNoteSettingRefusal('api.default_per_minute', $burstCount); // A test copy says when live refused (D-086).
-        }
-
-        return [
-            'allowed'    => false,
-            'limit'      => $burstLimit,
-            'remaining'  => 0,
-            'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + 60),
-            'retryAfter' => 60,
-            'window'     => 'minute', // Which limit refused (#360).
         ];
     }
 

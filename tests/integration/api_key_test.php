@@ -742,7 +742,8 @@ test('rateLimit: the per-key rateLimitOverride (daily) is enforced and returns a
     assert_false($rateLimit['allowed'], 'Reaching the per-key daily override must deny the request');
     assert_same(2, $rateLimit['limit'], 'The reported limit must reflect the per-key override, not the global default');
     assert_same(0, $rateLimit['remaining'], 'remaining must be 0 once the limit is reached');
-    assert_same(86400, $rateLimit['retryAfter'], 'A daily-window exhaustion must report a ~24h Retry-After');
+    // The older of the two calls was 2 hours ago, so it frees up in 22 hours (#435).
+    assert_true($rateLimit['retryAfter'] >= 79190 && $rateLimit['retryAfter'] <= 79201, 'Retry-After must be the time really left, got ' . $rateLimit['retryAfter']);
 
     // Remove this test's rows so nothing is left behind.
     g2ml_apikey_test_clear_log($db, (int) $created['apiKeyUID']);

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🩹 Refused calls no longer use up the API allowance (#435)
+
+- A call refused with `429` counts towards neither the per-minute limit nor the daily allowance, so a program that
+  keeps retrying gets back in. It is still recorded in the request log.
+- The daily refusal's `Retry-After` is now the time really left, not always 24 hours.
+- The per-minute limit is checked first, so a flood of refused calls does not run the 24-hour count each time.
+
 ### 🩹 The API says "try again" when it cannot read the database (#434)
 
 - Every `/api/v1` route now answers `503` with `Retry-After: 60` and `error_code` `service_unavailable` when a read
